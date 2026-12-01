@@ -337,7 +337,7 @@ function Auth() {
           복성고 축제은행
         </div>
         <h1>
-          online banking system<br>
+          online banking system<br />
           for Suncheon Bokseong High Scgool
         </h1>
         <p>안전하고 빠르게 결제하세요!</p>
