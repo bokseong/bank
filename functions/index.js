@@ -620,7 +620,9 @@ export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
   throw new HttpsError("resource-exhausted", "현재 같은 금액대의 충전 요청이 많습니다. 잠시 후 다시 시도해 주세요.");
 });
 
-export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+// Flutter cloud_functions는 1회용 App Check 토큰 옵션을 제공하지 않는다.
+// 이 경로는 활성 App Check와 Android Keystore 서명·등록 기기·이벤트 중복 방지로 검증한다.
+export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["deposit_checker"]);
   if (request.auth.token.collector !== true) throw new HttpsError("permission-denied", "등록된 입금 수집기만 사용할 수 있습니다.");
