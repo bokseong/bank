@@ -19,7 +19,10 @@ class MainActivity : AppCompatActivity() {
     val device = TextView(this).apply { text = "기기 ID: ${Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)}\n공개키(SPKI): ${DeviceKeys.publicKeySpki()}"; textIsSelectable = true }
     val login = Button(this).apply { text = "수집기 로그인 및 설정 저장"; setOnClickListener {
       CollectorPreferences.savePackages(this@MainActivity, packages.text.toString())
-      FirebaseAuth.getInstance().signInWithEmailAndPassword(email.text.toString().trim(), password.text.toString()).addOnSuccessListener { status.text = "로그인 완료. 알림 접근 권한을 허용해 주세요." }.addOnFailureListener { status.text = "로그인 실패: ${it.localizedMessage}" }
+      FirebaseAuth.getInstance().signInWithEmailAndPassword(email.text.toString().trim(), password.text.toString()).addOnSuccessListener {
+        startForegroundService(Intent(this@MainActivity, CollectorHealthService::class.java))
+        status.text = "로그인 완료. 수집 상태 알림을 켰습니다. 알림 접근 권한도 허용해 주세요."
+      }.addOnFailureListener { status.text = "로그인 실패: ${it.localizedMessage}" }
     } }
     val permission = Button(this).apply { text = "알림 접근 권한 열기"; setOnClickListener { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) } }
     listOf(status, email, password, packages, login, permission, device).forEach { root.addView(it, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }

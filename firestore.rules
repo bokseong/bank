@@ -28,7 +28,7 @@ service cloud.firestore {
         && tx.amount >= config().minPayment && tx.amount <= config().maxPayment
         && order.status == 'paid' && order.payerUid == request.auth.uid && order.transactionId == id
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','lastTransactionId','updatedAt'])
-        && ((uid == tx.payerUid && request.resource.data.balance == resource.data.balance - tx.amount)
+        && ((uid == tx.payerUid && request.resource.data.balance >= 0 && request.resource.data.balance == resource.data.balance - tx.amount)
           || (uid == tx.boothUid && resource.data.role in ['shop', 'booth'] && resource.data.status == 'active'
             && request.resource.data.balance == resource.data.balance + tx.amount));
     }
@@ -60,7 +60,7 @@ service cloud.firestore {
         && tx.type == 'payment' && tx.payerUid == request.auth.uid && tx.boothUid == order.shopUid && tx.amount == order.amount
         && tx.amount is int && tx.amount >= config().minPayment && tx.amount <= config().maxPayment && tx.participantUids == [tx.payerUid,tx.boothUid]
         && order.status == 'paid' && order.payerUid == request.auth.uid && order.transactionId == request.resource.id
-        && payerAfter.balance == payerBefore.balance-tx.amount && payerAfter.lastTransactionId == request.resource.id
+        && payerAfter.balance >= 0 && payerAfter.balance == payerBefore.balance-tx.amount && payerAfter.lastTransactionId == request.resource.id
         && shopAfter.balance == shopBefore.balance+tx.amount && shopAfter.lastTransactionId == request.resource.id;
     }
     function validAdjustmentTxCreate(){
@@ -83,12 +83,14 @@ service cloud.firestore {
           && request.resource.data.studentId is string && request.resource.data.studentId.size() > 0 && request.resource.data.studentId.size() <= 10
           && request.resource.data.keys().hasOnly(['name','studentId','role','status','balance','createdAt','updatedAt']));
       allow get: if signedIn() && (uid == request.auth.uid || admin2());
-      allow list: if admin2() || (active() && resource.data.role in ['shop', 'booth'] && resource.data.status == 'active');
-      allow update: if validPaymentUserUpdate(uid) || validAdjustmentUserUpdate(uid) || adminUserUpdate(uid);
+      // 잔액 변경은 Callable Function의 Admin SDK 트랜잭션에서만 수행한다.
+      // 클라이언트는 관리자 권한·상태 변경만 요청할 수 있다.
+      allow list: if admin2();
+      allow update: if adminUserUpdate(uid);
       allow delete: if signedIn() && uid == request.auth.uid;
     }
     match /transactions/{id} {
-      allow create: if validPaymentTxCreate() || validAdjustmentTxCreate();
+      allow create: if false;
       allow read: if admin2() || (signedIn() && request.auth.uid in resource.data.participantUids);
       allow update,delete: if false;
     }
@@ -109,7 +111,7 @@ service cloud.firestore {
          && request.resource.data.amount == get(/databases/$(database)/documents/shops/$(request.auth.uid)/products/$(request.resource.data.productId)).data.price * request.resource.data.quantity
          && request.resource.data.amount is int && request.resource.data.amount >= config().minPayment && request.resource.data.amount <= config().maxPayment
          && request.resource.data.status == 'pending' && request.resource.data.expiresAt is timestamp && request.resource.data.expiresAt > request.time && request.resource.data.expiresAt <= request.time + duration.value(300, 's');
-       allow update: if validOrderPayment(id);
+      allow update: if false;
       allow delete: if false;
     }
     match /topUpOrders/{id} {
@@ -132,7 +134,7 @@ service cloud.firestore {
     match /settings/{id} {
       allow read: if signedIn();
        allow create, update: if admin1() && id == 'config'
-         && request.resource.data.keys().hasOnly(['festivalName','announcement','systemOpen','paymentsEnabled','topupEnabled','autoTopupEnabled','refundEnabled','forcePaymentPassword','minPayment','maxPayment','maxTopupAmount','qrExpirySeconds','bankAccountLabel','bankAccountNumber','updatedAt','updatedBy'])
+         && request.resource.data.keys().hasOnly(['festivalName','announcement','systemOpen','paymentsEnabled','topupEnabled','autoTopupEnabled','refundEnabled','forcePaymentPassword','minPayment','maxPayment','maxTopupAmount','qrExpirySeconds','topupOrderExpirySeconds','bankAccountLabel','bankAccountNumber','updatedAt','updatedBy'])
          && request.resource.data.updatedBy == request.auth.uid;
       allow delete: if false;
     }

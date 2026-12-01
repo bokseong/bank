@@ -30,7 +30,6 @@ import {
   Timestamp,
   updateDoc,
   where,
-  writeBatch,
 } from "firebase/firestore";
 import { push, ref, serverTimestamp as rtdbServerTimestamp } from "firebase/database";
 import { httpsCallable } from "firebase/functions";
@@ -74,7 +73,24 @@ const base = import.meta.env.BASE_URL;
 const googleProvider = new GoogleAuthProvider(),
   githubProvider = new GithubAuthProvider();
 const ROOT_ADMIN_EMAIL = "github.jwastro09@gmail.com";
-const AUTO_TOPUP_PACKAGES = [1000, 2000, 3000, 5000, 10000];
+const AUTO_TOPUP_PACKAGES = [1000, 5000, 10000, 15000, 20000];
+const TEXT_SCALE_KEY = "bokseong-festival-bank-text-scale";
+const TEXT_SCALES = [
+  ["0.9", "작게"],
+  ["1", "기본"],
+  ["1.1", "크게"],
+  ["1.2", "아주 크게"],
+];
+function readTextScale() {
+  const value = localStorage.getItem(TEXT_SCALE_KEY);
+  return TEXT_SCALES.some(([scale]) => scale === value) ? value : "1";
+}
+function applyTextScale(value) {
+  const scale = TEXT_SCALES.some(([candidate]) => candidate === value) ? value : "1";
+  document.documentElement.style.setProperty("--app-font-scale", scale);
+  localStorage.setItem(TEXT_SCALE_KEY, scale);
+  return scale;
+}
 const requestNativeGoogleSignIn = () => {
   const bridge = window.BokseongBank;
   if (typeof bridge?.postMessage !== "function") return false;
@@ -101,6 +117,7 @@ const defaultConfig = {
   bankAccountLabel: "학생회 운영 계좌",
   bankAccountNumber: "",
   qrExpirySeconds: 180,
+  topupOrderExpirySeconds: 60,
 };
 async function writeOperationalLog(event, detail = "") {
   const uid = auth.currentUser?.uid;
@@ -175,6 +192,9 @@ function useSession() {
             });
             p = await getDoc(ref);
             provisioningRef.current = false;
+            // 신규 계정은 로그인 화면·딥링크에 남지 않도록 홈으로 한 번만 이동한다.
+            window.location.replace(`${base}index.html`);
+            return;
           }
           setS((x) => ({
             ...x,
@@ -544,8 +564,8 @@ function About() {
     <main className="about-page">
       <header className="about-header">
         <a className="brand" href={base}><SchoolLogo />{siteConfig.festivalName}</a>
-        <button type="button" className="about-home-button" onClick={() => window.location.assign(base)}>
-          메인 화면으로 돌아가기
+        <button type="button" className="about-home-button" onClick={async () => { await signOut(auth).catch(() => {}); window.location.assign(base); }}>
+          로그아웃
         </button>
       </header>
       <div className="about-content">
@@ -909,7 +929,11 @@ function AccessDenied() {
 function Scanner({ onRead, onClose }) {
   const video = useRef(null),
     controls = useRef(null),
+    onReadRef = useRef(onRead),
     [error, setError] = useState("");
+  useEffect(() => {
+    onReadRef.current = onRead;
+  }, [onRead]);
   useEffect(() => {
     let live = true;
     const reader = new BrowserQRCodeReader();
@@ -923,7 +947,7 @@ function Scanner({ onRead, onClose }) {
             live = false;
             ctl.stop();
             try {
-              onRead(parseOrderQr(result.getText()));
+              onReadRef.current(parseOrderQr(result.getText()));
             } catch (e) {
               setError(e.message);
               live = true;
@@ -942,7 +966,7 @@ function Scanner({ onRead, onClose }) {
       live = false;
       controls.current?.stop();
     };
-  }, [onRead]);
+  }, []);
   return (
     <div className="scanner">
       <div className="scanner-head">
@@ -1014,25 +1038,16 @@ function Pay({ profile, config }) {
     setMsg("");
     try {
       if (reservationCheckout) {
-        const result = await httpsCallable(functions, "payReservationCheckout")({ checkoutId: reservationCheckout.id });
+        const result = await httpsCallable(functions, "payReservationCheckout", { limitedUseAppCheckTokens: true })({ checkoutId: reservationCheckout.id });
         location.assign(result.data.returnUrl);
         return;
       }
       if (externalCheckout) {
-        const result = await httpsCallable(functions, "payExternalCheckout")({ checkoutId: externalCheckout.id });
+        const result = await httpsCallable(functions, "payExternalCheckout", { limitedUseAppCheckTokens: true })({ checkoutId: externalCheckout.id });
         location.assign(result.data.returnUrl);
         return;
       }
-      const payerRef = doc(db, "users", profile.id), shopRef = doc(db, "users", invoice.shopUid), orderRef = doc(db, "orders", invoice.id);
-      const [payer, shop, order] = await Promise.all([getDoc(payerRef), getDoc(shopRef), getDoc(orderRef)]);
-      if (!payer.exists() || !shop.exists() || !order.exists() || order.data().status !== "pending") throw new Error("이미 처리되었거나 사용할 수 없는 주문입니다.");
-      if (payer.data().balance < invoice.amount) throw new Error("잔액이 부족합니다.");
-      const transactionRef = doc(collection(db, "transactions")), batch = writeBatch(db);
-      batch.update(payerRef, { balance: payer.data().balance - invoice.amount, lastTransactionId: transactionRef.id, updatedAt: serverTimestamp() });
-      batch.update(shopRef, { balance: shop.data().balance + invoice.amount, lastTransactionId: transactionRef.id, updatedAt: serverTimestamp() });
-      batch.update(orderRef, { status: "paid", payerUid: profile.id, transactionId: transactionRef.id, paidAt: serverTimestamp() });
-      batch.set(transactionRef, { type: "payment", payerUid: profile.id, boothUid: invoice.shopUid, boothName: invoice.shopName, amount: invoice.amount, memo: `${invoice.productName} ${invoice.quantity}개`.slice(0, 120), orderId: invoice.id, participantUids: [profile.id, invoice.shopUid], createdAt: serverTimestamp() });
-      await batch.commit();
+      await httpsCallable(functions, "processOrderPayment", { limitedUseAppCheckTokens: true })({ orderId: invoice.id });
       void writeOperationalLog("payment_completed", `${invoice.id}:${invoice.amount}`);
       setInvoice(null);
       setMsg("결제가 완료되었습니다.");
@@ -1225,7 +1240,7 @@ function ExternalMerchantIntegration() {
     e.preventDefault();
     setBusy(true); setMsg("");
     try {
-      await httpsCallable(functions, "submitExternalMerchantIntegration")(form);
+      await httpsCallable(functions, "submitExternalMerchantIntegration", { limitedUseAppCheckTokens: true })(form);
       setMsg("외부 사이트 연동 신청을 제출했습니다. 1급 관리자의 승인을 기다려 주세요.");
       await load();
     } catch (error) { setMsg(friendlyError(error)); setBusy(false); }
@@ -1242,11 +1257,22 @@ function ExternalMerchantIntegration() {
       <button disabled={busy}>{busy ? "불러오는 중…" : integration?.status === "rejected" ? "연동 재신청" : "외부 사이트 연동 신청"}</button>
     </form>}
     {integration && !active && <p className={integration.status === "rejected" ? "error" : "hint"}>상태: {integration.status === "pending" ? "승인 대기" : "반려"}{integration.rejectionReason ? ` · ${integration.rejectionReason}` : ""}</p>}
+    <details className="external-guide">
+      <summary>외부 사이트 연동 신청·구현 방법</summary>
+      <ol>
+        <li>상점 권한 계정으로 위의 사이트 주소, 결제 완료 콜백 URL, 결제 후 복귀 URL을 모두 HTTPS로 등록합니다.</li>
+        <li>1급 관리자가 신청 내용을 확인한 뒤 Merchant ID와 API Key를 한 번만 발급합니다. API Key는 브라우저 코드나 GitHub 저장소에 넣지 말고 서버 환경 변수에만 저장합니다.</li>
+        <li>외부 사이트 서버가 주문마다 <code>createExternalCheckout</code>에 Merchant ID, API Key, 주문 번호, 상품명, 금액을 POST로 전송합니다. 응답의 결제 URL로 사용자를 이동시킵니다.</li>
+        <li>결제 뒤 축제은행이 등록한 Callback URL로 서명된 결과를 보냅니다. 외부 서버는 콜백 검증값과 서명을 확인한 뒤에만 주문을 결제 완료로 변경합니다.</li>
+      </ol>
+      <p><b>Firebase 예시:</b> Cloud Functions 또는 Cloud Run에서 API Key를 Secret Manager·Functions Secret으로 읽습니다. <b>Supabase 예시:</b> Edge Function의 환경 변수에 API Key를 저장하고, 브라우저가 아닌 Edge Function에서 축제은행 API를 호출합니다.</p>
+      <p>결제 URL은 <code>https://bokseong.github.io/bank/payment.html?externalCheckout=…</code> 형식으로 발급됩니다. 승인 전에는 외부 결제를 시작할 수 없습니다.</p>
+    </details>
     {msg && <p className="notice">{msg}</p>}
   </section>;
 }
 function AutoTopUp({ profile, config }) {
-  const [amount, setAmount] = useState("5000"), [order, setOrder] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now());
+  const [cart, setCart] = useState(() => Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0]))), [order, setOrder] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now());
   const enabled = config.autoTopupEnabled === true && config.topupEnabled !== false;
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
@@ -1262,13 +1288,14 @@ function AutoTopUp({ profile, config }) {
   }
   async function createOrder(e) {
     e.preventDefault();
-    const requestedPoints = Number(amount);
-    if (!AUTO_TOPUP_PACKAGES.includes(requestedPoints)) return setMsg("자동 충전은 1,000P, 2,000P, 3,000P, 5,000P, 10,000P만 선택할 수 있습니다.");
+    const requestedPoints = AUTO_TOPUP_PACKAGES.reduce((sum, amount) => sum + amount * Number(cart[amount] || 0), 0);
+    if (!requestedPoints || requestedPoints > 20000) return setMsg("상품권 구매 금액은 한 번에 1,000원 이상, 20,000원 이하로 선택해 주세요.");
     setBusy(true); setMsg("");
     try {
-      const call = httpsCallable(functions, "createTopUpOrder", { limitedUseAppCheckTokens: true });
-      const result = await call({ requestedPoints });
+      const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
+      const result = await call({ packageQuantities: cart });
       setOrder({ id: result.data.orderId, ...result.data, status: "pending", expiresAt: Timestamp.fromMillis(result.data.expiresAt) });
+      setCart(Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0])));
       setMsg("고유 입금 금액을 발급했습니다. 안내 금액 그대로 송금해 주세요.");
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
@@ -1278,14 +1305,17 @@ function AutoTopUp({ profile, config }) {
   const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
   return <>
     <section className="panel auto-topup">
-      <h2>일반회원 자동 계좌 충전</h2>
+      <h2>일반회원 상품권 구매·자동 충전</h2>
       <p><b>{profile.name}</b> 본인 계정에만 충전됩니다. 입금자명을 바꾸지 않아도 됩니다. 시스템이 발급한 <b>정확한 입금 금액</b>을 학생회 계좌로 송금하면, 운영 기기의 은행 입금 알림과 자동으로 대조해 선택한 포인트를 지급합니다.</p>
       {!enabled && <p className="error">자동 계좌 충전이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요.</p>}
       <form onSubmit={createOrder}>
-        <label>충전 포인트<select disabled={!enabled || busy} value={amount} onChange={(e) => setAmount(e.target.value)}>{AUTO_TOPUP_PACKAGES.map((points) => <option key={points} value={points}>{points.toLocaleString("ko-KR")}P</option>)}</select></label>
+        <fieldset className="topup-package-grid" disabled={!enabled || busy}>
+          <legend>구매할 상품권 <small>합계 {won(AUTO_TOPUP_PACKAGES.reduce((sum, amount) => sum + amount * Number(cart[amount] || 0), 0))} / 최대 20,000원</small></legend>
+          {AUTO_TOPUP_PACKAGES.map((packageAmount) => <label key={packageAmount}>{won(packageAmount)}<input aria-label={`${won(packageAmount)} 수량`} inputMode="numeric" value={cart[packageAmount] || ""} onChange={(e) => setCart({ ...cart, [packageAmount]: Math.min(20, Number(e.target.value.replace(/\D/g, "") || 0)) })} placeholder="0" /></label>)}
+        </fieldset>
         <button disabled={!enabled || busy}>{busy ? "고유 금액을 발급하는 중…" : "입금 금액 발급"}</button>
       </form>
-      <p className="hint">한 번에 10,000P보다 많은 금액 또는 현금 충전은 기부 부스에 문의해 주세요.</p>
+      <p className="hint">1,000원·5,000원·10,000원·15,000원·20,000원 상품권을 함께 선택할 수 있습니다. 합계가 20,000원을 넘거나 현금 충전이 필요하면 기부 부스에 문의해 주세요.</p>
     </section>
     {order && <section className="panel topup-order">
       <h2>{order.status === "paid" ? "충전 완료" : expired ? "입금 기한 만료" : "송금 안내"}</h2>
@@ -1295,10 +1325,10 @@ function AutoTopUp({ profile, config }) {
           <div><dt>받는 계좌</dt><dd>{order.bankAccountLabel || config.bankAccountLabel}</dd></div>
           <div><dt>계좌번호</dt><dd>{order.bankAccountNumber || config.bankAccountNumber || "관리자 설정 필요"}</dd></div>
           <div><dt>확인 코드</dt><dd>{String(order.matchCode || "").padStart(2, "0")}</dd></div>
-          <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "1분"}까지</dd></div>
+          <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
         <div className="topup-actions"><button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">은행 앱에서 평소처럼 송금하면 됩니다. 입금자명·메모는 바꾸지 마세요. 코드 끝 두 자리가 포함된 금액을 <b>1분 안에</b> 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
+        <p className="hint">은행 앱에서 평소처럼 송금하면 됩니다. 입금자명·메모는 바꾸지 마세요. 코드 끝 두 자리가 포함된 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
       </>}
     </section>}
     {msg && <p className="notice">{msg}</p>}
@@ -1320,7 +1350,7 @@ function DepositReview() {
     if (!window.confirm(`${order.name} (${order.studentId || "학번 없음"})의 실제 입금 ${won(order.transferAmount)}을 은행 거래내역에서 직접 확인했습니까?\n확정 후에는 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P가 즉시 지급됩니다.`)) return;
     setBusy(true); setMsg("");
     try {
-      const call = httpsCallable(functions, "confirmTopUpOrder", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "confirmTopUpOrderV2", { limitedUseAppCheckTokens: true });
       const result = await call({ orderId: order.id, confirmedAmount: order.transferAmount });
       setMsg(result.data?.state === "already_confirmed" ? "이미 처리된 충전 요청입니다." : `${order.name} 계정에 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P를 지급했습니다.`);
       await load();
@@ -1349,12 +1379,7 @@ function PointControl({ profile, config }) {
     try {
       if (!window.confirm(`${users.find((u) => u.id === form.uid)?.name || "선택한 사용자"}에게 ${won(amount)}을 충전합니까?`)) return;
       if (!profile || !config?.topupEnabled) throw new Error("현재 포인트 충전이 중지되어 있습니다.");
-      const targetRef = doc(db, "users", form.uid), target = await getDoc(targetRef);
-      if (!target.exists() || target.data().status !== "active") throw new Error("충전할 수 없는 계정입니다.");
-      const transactionRef = doc(collection(db, "transactions")), batch = writeBatch(db);
-      batch.update(targetRef, { balance: target.data().balance + amount, lastTransactionId: transactionRef.id, updatedAt: serverTimestamp() });
-      batch.set(transactionRef, { type: "adjustment", uid: form.uid, amount, memo: form.memo.trim().slice(0, 80), participantUids: [form.uid], processedBy: profile.id, createdAt: serverTimestamp() });
-      await batch.commit();
+      await httpsCallable(functions, "adjustUserBalance", { limitedUseAppCheckTokens: true })({ uid: form.uid, amount, memo: form.memo.trim().slice(0, 80) });
       void writeOperationalLog("points_adjusted", `${form.uid}:${amount}`);
       setForm({ uid: "", amount: "", memo: "" });
       setMsg("포인트 조절을 기록했습니다.");
@@ -1370,45 +1395,16 @@ function PointControl({ profile, config }) {
     <button>충전 확인 및 저장</button>
   </form>{msg && <p className="notice">{msg}</p>}</section></>;
 }
-function RefundRequestForm({ profile, config }) {
-  const [amount, setAmount] = useState(""), [memo, setMemo] = useState(""), [msg, setMsg] = useState("");
-  async function submit(e) {
-    e.preventDefault(); const value = validAmount(amount);
-    if (!value) return setMsg("올바른 환불 금액을 입력하세요.");
-    try { if (!config.refundEnabled) throw new Error("현재 환불 신청이 중지되어 있습니다."); await addDoc(collection(db, "refundRequests"), { requesterUid: profile.id, requesterName: profile.name, requesterRole: profile.role, amount: value, memo: memo.slice(0, 80), status: "pending", createdAt: serverTimestamp() }); void writeOperationalLog("refund_requested", String(value)); setAmount(""); setMemo(""); setMsg("환불 신청이 접수되었습니다. 관리자의 최종 승인을 기다려 주세요."); }
-    catch (e) { setMsg(friendlyError(e)); }
-  }
-  return <form className="refund-request" onSubmit={submit}><h3>포인트 잔액 정산 신청</h3><p>결제 건 환불·취소는 결제 내역에서 상대방 동의를 먼저 받아야 합니다. 이 양식은 축제 종료 후 남은 포인트의 계좌 정산용입니다.</p><label>정산 금액<input required inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} placeholder={`잔액 ${won(profile.balance)} 이하`} /></label><label>사유(선택)<input maxLength="80" value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="예: 축제 종료 잔액 정산" /></label><button>정산 신청</button>{msg && <p className="notice">{msg}</p>}</form>;
-}
-function RefundReviewList({ final }) {
-  const [items, setItems] = useState([]), [msg, setMsg] = useState("");
-  useEffect(() => onSnapshot(query(collection(db, "refundRequests"), orderBy("createdAt", "desc"), limit(100)), (s) => setItems(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => setMsg("환불 신청 목록을 불러올 수 없습니다.")), []);
-  const visible = final ? items.filter((x) => ["pending", "reviewed"].includes(x.status)) : items.filter((x) => x.status === "pending");
-  async function review(id) { try { await updateDoc(doc(db, "refundRequests", id), { status: "reviewed", reviewedBy: auth.currentUser.uid, reviewedAt: serverTimestamp() }); void writeOperationalLog("refund_reviewed", id); setMsg("1급 관리자의 최종 승인을 위해 검토 완료로 표시했습니다."); } catch (e) { setMsg(friendlyError(e)); } }
-  async function finish(id, approved) { try { if (!window.confirm(approved ? "환불을 최종 승인합니까?" : "환불 신청을 반려합니까?")) return; const requestRef = doc(db, "refundRequests", id), request = await getDoc(requestRef); if (!request.exists()) throw new Error("환불 신청을 찾을 수 없습니다."); if (!approved) { await updateDoc(requestRef, { status: "rejected", finalizedBy: auth.currentUser.uid, finalizedAt: serverTimestamp() }); } else { const data = request.data(), targetRef = doc(db, "users", data.requesterUid), target = await getDoc(targetRef); if (!target.exists() || target.data().balance < data.amount) throw new Error("대상 잔액이 부족합니다."); const transactionRef = doc(collection(db, "transactions")), batch = writeBatch(db); batch.update(targetRef, { balance: target.data().balance - data.amount, lastTransactionId: transactionRef.id, updatedAt: serverTimestamp() }); batch.update(requestRef, { status: "approved", finalizedBy: auth.currentUser.uid, finalizedAt: serverTimestamp(), transactionId: transactionRef.id }); batch.set(transactionRef, { type: "refund", uid: data.requesterUid, amount: data.amount, memo: data.memo || "", participantUids: [data.requesterUid], processedBy: auth.currentUser.uid, refundRequestId: id, createdAt: serverTimestamp() }); await batch.commit(); } setMsg(approved ? "환불이 승인되었습니다." : "환불 신청을 반려했습니다."); } catch (e) { setMsg(friendlyError(e)); } }
-  return <section className="panel refund-review"><h2>{final ? "환불 최종 승인" : "환불 검토 대기"}</h2><div className="list">{!visible.length && <div className="empty">처리할 환불 신청이 없습니다.</div>}{visible.map((x) => <div className="row admin-row" key={x.id}><Banknote /><div><b>{x.requesterName} · {won(x.amount)}</b><small>{x.requesterRole === "shop" ? "상점" : "사용자"} · {x.memo || "사유 없음"} · {x.status}</small></div>{final ? <><button onClick={() => finish(x.id, true)}>최종 승인</button><button className="danger" onClick={() => finish(x.id, false)}>반려</button></> : <button onClick={() => review(x.id)}>검토 완료</button>}</div>)}</div>{msg && <p className="notice">{msg}</p>}</section>;
-}
-function CancellationReviewList() {
-  const [items, setItems] = useState([]), [msg, setMsg] = useState("");
-  useEffect(() => onSnapshot(query(collection(db, "cancellationRequests"), orderBy("createdAt", "desc"), limit(100)), (s) => setItems(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => setMsg("결제 취소 신청 목록을 불러올 수 없습니다.")), []);
-  async function finish(id, approved) {
-    try {
-      if (!window.confirm(approved ? "양측 동의가 확인된 요청을 승인하고 포인트를 되돌립니까?" : "환불·결제 취소 요청을 반려합니까?")) return;
-      const requestRef = doc(db, "cancellationRequests", id), request = await getDoc(requestRef);
-      if (!request.exists()) throw new Error("결제 취소 신청을 찾을 수 없습니다.");
-      if (!approved) await updateDoc(requestRef, { status: "rejected", finalizedBy: auth.currentUser.uid, finalizedAt: serverTimestamp() });
-      else { const data = request.data(), payerRef = doc(db, "users", data.payerUid), shopRef = doc(db, "users", data.shopUid); const [payer, shop] = await Promise.all([getDoc(payerRef), getDoc(shopRef)]); if (!payer.exists() || !shop.exists() || shop.data().balance < data.amount) throw new Error("취소에 필요한 상점 잔액이 부족합니다."); const transactionRef = doc(collection(db, "transactions")), batch = writeBatch(db); batch.update(payerRef, { balance: payer.data().balance + data.amount, lastTransactionId: transactionRef.id, updatedAt: serverTimestamp() }); batch.update(shopRef, { balance: shop.data().balance - data.amount, lastTransactionId: transactionRef.id, updatedAt: serverTimestamp() }); batch.update(requestRef, { status: "approved", finalizedBy: auth.currentUser.uid, finalizedAt: serverTimestamp(), reversalTransactionId: transactionRef.id }); batch.set(transactionRef, { type: "cancellation", payerUid: data.payerUid, boothUid: data.shopUid, boothName: data.shopName, amount: data.amount, memo: `결제 취소: ${data.memo || ""}`.slice(0, 120), participantUids: [data.payerUid, data.shopUid], processedBy: auth.currentUser.uid, cancellationRequestId: id, originalTransactionId: data.transactionId, createdAt: serverTimestamp() }); await batch.commit(); }
-      setMsg(approved ? "결제 취소를 승인했습니다." : "결제 취소 신청을 반려했습니다.");
-    } catch (e) { setMsg(friendlyError(e)); }
-  }
-  const pending = items.filter((x) => x.status === "awaiting_admin" && x.payerConsent === true && x.shopConsent === true);
-  return <section className="panel refund-review"><h2>환불·결제 취소 최종 승인</h2><p className="hint">일반회원과 상점의 동의가 모두 완료된 요청만 승인할 수 있습니다.</p><div className="list">{!pending.length && <div className="empty">양측 동의가 완료된 요청이 없습니다.</div>}{pending.map((x) => <div className="row admin-row" key={x.id}><Banknote /><div><b>{x.shopName} · {won(x.amount)}</b><small>{x.kind === "refund" ? "환불" : "결제 취소"} · 양측 동의 완료 · {x.memo || "상품 정보 없음"}</small></div><button onClick={() => finish(x.id, true)}>최종 승인</button><button className="danger" onClick={() => finish(x.id, false)}>반려</button></div>)}</div>{msg && <p className="notice">{msg}</p>}</section>;
-}
 function UserSettings({ profile }) {
   const [msg, setMsg] = useState(""),
     [withdrawOpen, setWithdrawOpen] = useState(false),
     [password, setPassword] = useState(""),
+    [textScale, setTextScale] = useState(readTextScale),
     [busy, setBusy] = useState(false);
+  function changeTextScale(value) {
+    setTextScale(applyTextScale(value));
+    setMsg("글자 크기를 적용했습니다.");
+  }
   async function requestPasswordReset() {
     const email = auth.currentUser?.email;
     if (!email) {
@@ -1488,6 +1484,11 @@ function UserSettings({ profile }) {
         </div>
       </dl>
       <section className="password-reset-section">
+        <h3>글자 크기</h3>
+        <p>이 기기에서 웹사이트와 설치형 웹 앱(PWA)의 글자 크기를 조절합니다.</p>
+        <label>화면 글자 크기<select value={textScale} onChange={(e) => changeTextScale(e.target.value)}>{TEXT_SCALES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      </section>
+      <section className="password-reset-section">
         <h3>비밀번호</h3>
         <p>현재 계정 이메일로 비밀번호 재설정 링크를 보냅니다.</p>
         <button type="button" className="secondary" disabled={busy} onClick={requestPasswordReset}>비밀번호 찾기 및 재설정</button>
@@ -1543,7 +1544,7 @@ function ExternalMerchantAdmin() {
     [busy, setBusy] = useState(false);
   const load = async () => {
     setBusy(true);
-    try { setData((await httpsCallable(functions, "listExternalMerchantIntegrations")()).data); }
+    try { setData((await httpsCallable(functions, "listExternalMerchantIntegrationsV2")()).data); }
     catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   };
@@ -1552,7 +1553,7 @@ function ExternalMerchantAdmin() {
     if (!approved && !window.confirm("이 외부 사이트 연동 신청을 반려합니까?")) return;
     setBusy(true); setMsg("");
     try {
-      const result = await httpsCallable(functions, "approveExternalMerchantIntegration")({ ownerUid, approved });
+      const result = await httpsCallable(functions, "approveExternalMerchantIntegration", { limitedUseAppCheckTokens: true })({ ownerUid, approved });
       if (approved) setIssued(result.data);
       setMsg(approved ? "연동을 승인하고 새 API Key를 발급했습니다. 아래 값을 담당자에게 안전하게 전달하세요." : "연동 신청을 반려했습니다.");
       await load();
@@ -1561,13 +1562,13 @@ function ExternalMerchantAdmin() {
   async function setStatus(merchantId, status) {
     if (!window.confirm(status === "disabled" ? "이 외부 사이트 연동을 중지합니까?" : "이 외부 사이트 연동을 다시 활성화합니까?")) return;
     setBusy(true); setMsg("");
-    try { await httpsCallable(functions, "setExternalMerchantStatus")({ merchantId, status }); await load(); }
+    try { await httpsCallable(functions, "setExternalMerchantStatus", { limitedUseAppCheckTokens: true })({ merchantId, status }); await load(); }
     catch (error) { setMsg(friendlyError(error)); setBusy(false); }
   }
   async function rotate(merchantId) {
     if (!window.confirm("기존 API Key는 즉시 무효화됩니다. 새 키를 발급합니까?")) return;
     setBusy(true); setMsg("");
-    try { setIssued((await httpsCallable(functions, "rotateExternalMerchantApiKey")({ merchantId })).data); setMsg("새 API Key를 발급했습니다. 기존 키는 더 이상 사용할 수 없습니다."); }
+    try { setIssued((await httpsCallable(functions, "rotateExternalMerchantApiKey", { limitedUseAppCheckTokens: true })({ merchantId })).data); setMsg("새 API Key를 발급했습니다. 기존 키는 더 이상 사용할 수 없습니다."); }
     catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   }
@@ -1620,7 +1621,7 @@ function Admin({ config, profile }) {
     if (!min || !max || min > max)
       return setMsg("결제 최소·최대 금액을 확인하세요.");
     try {
-      await setDoc(doc(db, "settings", "config"), { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid }, { merge: true });
+      await setDoc(doc(db, "settings", "config"), { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: Math.min(Math.max(validAmount(form.topupOrderExpirySeconds) || 60, 60), 600), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid }, { merge: true });
       setMsg("운영 설정이 저장되었습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
   }
@@ -1684,6 +1685,11 @@ function Admin({ config, profile }) {
             </label>
           ))}
         </div>
+        <label>
+          자동 충전 입금 기한(초)
+          <input inputMode="numeric" value={form.topupOrderExpirySeconds || 60} onChange={(e) => setForm({ ...form, topupOrderExpirySeconds: e.target.value.replace(/\D/g, "") })} />
+          <small>60초부터 600초까지 설정할 수 있습니다. 이미 발급된 충전 요청에는 적용되지 않습니다.</small>
+        </label>
         <button>운영 설정 저장</button>
       </form>
       </>}
@@ -1723,6 +1729,7 @@ function App() {
   useEffect(() => {
     document.documentElement.classList.remove("dark-theme");
     localStorage.removeItem("bokseong-festival-bank-theme");
+    applyTextScale(readTextScale());
   }, []);
   useEffect(() => {
     const signInFromNativeApp = async (event) => {

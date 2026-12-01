@@ -31,8 +31,8 @@ class BankNotificationListener : NotificationListenerService() {
   }
   private fun uploadOrQueue(event: DepositEvent) {
     val map = hashMapOf<String, Any>("deviceId" to event.deviceId, "notificationKey" to event.notificationKey, "sourcePackage" to event.sourcePackage, "receivedAt" to event.receivedAt, "amount" to event.amount, "senderName" to event.senderName, "nonce" to event.nonce, "signature" to event.signature)
-    try { Tasks.await(FirebaseFunctions.getInstance("asia-northeast3").getHttpsCallable("ingestDepositNotification").call(hashMapOf("event" to map))) }
-    catch (_: Exception) { WorkManager.getInstance(this).enqueueUniqueWork("deposit-${event.notificationKey.hashCode()}-${event.receivedAt}", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<DepositUploadWorker>().setInputData(DepositUploadWorker.data(event)).build()) }
+    try { Tasks.await(FirebaseFunctions.getInstance("asia-northeast3").getHttpsCallable("ingestDepositNotificationV2").call(hashMapOf("event" to map))) }
+    catch (_: Exception) { WorkManager.getInstance(this).enqueueUniqueWork("deposit-${event.notificationKey.hashCode()}-${event.receivedAt}", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<DepositUploadWorker>().setConstraints(DepositUploadWorker.networkConstraints()).setInputData(DepositUploadWorker.data(event)).build()) }
   }
   private fun parseAmount(text: String): Long? {
     val patterns = listOf(Regex("입금[^0-9]{0,30}([0-9,]+)원"), Regex("([0-9,]+)원\\s*입금"), Regex("받음[^0-9]{0,30}([0-9,]+)원"))
