@@ -77,18 +77,17 @@ service cloud.firestore {
         && request.resource.data.role in ['member','shop','admin2','admin1','deposit_checker'] && request.resource.data.status in ['active','suspended'];
     }
     match /users/{uid} {
-      allow create: if (rootAdmin() && uid == request.auth.uid && request.resource.data.role == 'admin1' && request.resource.data.status == 'active' && request.resource.data.balance == 0)
-        || (signedIn() && uid == request.auth.uid && request.resource.data.role == 'member' && request.resource.data.status == 'active' && request.resource.data.balance == 0
-          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20
-          && request.resource.data.studentId is string && request.resource.data.studentId.size() > 0 && request.resource.data.studentId.size() <= 10
-          && request.resource.data.keys().hasOnly(['name','studentId','role','status','balance','createdAt','updatedAt']));
+      // 일반 회원 생성·탈퇴는 Callable Function에서 학번 레지스트리와 함께 처리한다.
+      allow create: if rootAdmin() && uid == request.auth.uid && request.resource.data.role == 'admin1' && request.resource.data.status == 'active' && request.resource.data.balance == 0;
       allow get: if signedIn() && (uid == request.auth.uid || admin2());
       // 잔액 변경은 Callable Function의 Admin SDK 트랜잭션에서만 수행한다.
       // 클라이언트는 관리자 권한·상태 변경만 요청할 수 있다.
       allow list: if admin2();
       allow update: if adminUserUpdate(uid);
-      allow delete: if signedIn() && uid == request.auth.uid;
+      allow delete: if false;
     }
+    match /studentIds/{id} { allow read, write: if false; }
+    match /profileChangeRequests/{id} { allow read, write: if false; }
     match /transactions/{id} {
       allow create: if false;
       allow read: if admin2() || (signedIn() && request.auth.uid in resource.data.participantUids);

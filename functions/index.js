@@ -37,6 +37,16 @@ async function requireActiveRole(request, acceptedRoles) {
   return profile.data();
 }
 function positiveInteger(value, field) { const number = Number(value); if (!Number.isSafeInteger(number) || number <= 0) throw new HttpsError("invalid-argument", `${field}은(는) 양의 정수여야 합니다.`); return number; }
+function profileName(value) {
+  const name = String(value || "").trim();
+  if (!name || name.length > 20) throw new HttpsError("invalid-argument", "이름은 1~20자로 입력해 주세요.");
+  return name;
+}
+function profileStudentId(value) {
+  const studentId = String(value || "").trim();
+  if (!/^\d{1,10}$/.test(studentId)) throw new HttpsError("invalid-argument", "학번은 숫자 1~10자리로 입력해 주세요.");
+  return studentId;
+}
 function safeSenderName(value) { return String(value || "").replace(/[\r\n]/g, " ").trim().slice(0, 40); }
 function eventHash(event) { return crypto.createHash("sha256").update(`${event.deviceId}|${event.notificationKey}|${event.receivedAt}|${event.amount}`).digest("hex"); }
 function canonicalEvent(event) { return [event.deviceId, event.notificationKey, event.sourcePackage, event.receivedAt, event.amount, event.senderName || "", event.nonce].join("|"); }
@@ -92,6 +102,165 @@ async function postReservationCallback(checkout, transactionId) {
   const response = await fetch(RESERVATION_CALLBACK_URL, { method: "POST", headers: { "content-type": "application/json", "x-reservation-timestamp": timestamp, "x-reservation-signature": signedPayload(reservationPaymentSecret.value(), timestamp, payload) }, body: payload });
   if (!response.ok) throw new Error(`reservation callback failed: ${response.status}`);
 }
+
+// 학생 식별번호는 Admin SDK 트랜잭션에서만 등록한다. 레지스트리와 기존 사용자
+// 조회를 함께 확인해 동시 가입과 과거 계정 모두에서 중복 학번을 막는다.
+export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+  requireSignedIn(request);
+  const name = profileName(request.data?.name);
+  const studentId = profileStudentId(request.data?.studentId);
+  const userRef = db.doc(`users/${request.auth.uid}`);
+  const studentIdRef = db.doc(`studentIds/${studentId}`);
+  const existingStudentQuery = db.collection("users").where("studentId", "==", studentId).limit(1);
+  const result = await db.runTransaction(async (tx) => {
+    const [userSnap, idSnap, existingStudentSnap] = await Promise.all([
+      tx.get(userRef),
+      tx.get(studentIdRef),
+      tx.get(existingStudentQuery),
+    ]);
+    if (userSnap.exists) return { state: "existing" };
+    if (idSnap.exists && idSnap.data().uid !== request.auth.uid) {
+      throw new HttpsError("already-exists", "이미 등록된 학번입니다. 다른 학번을 입력해 주세요.");
+    }
+    const legacyOwner = existingStudentSnap.docs.find((item) => item.id !== request.auth.uid);
+    if (legacyOwner) throw new HttpsError("already-exists", "이미 등록된 학번입니다. 다른 학번을 입력해 주세요.");
+    tx.create(userRef, {
+      name,
+      studentId,
+      role: "member",
+      status: "active",
+      balance: 0,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    if (!idSnap.exists) {
+      tx.create(studentIdRef, {
+        uid: request.auth.uid,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+    return { state: "created" };
+  });
+  return { ...result, studentId };
+});
+
+// 회원 탈퇴는 프로필과 학번 레지스트리를 함께 삭제해 재가입 시 정상적으로 검증한다.
+export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  rejectReplayedAppCheck(request);
+  requireSignedIn(request);
+  const userRef = db.doc(`users/${request.auth.uid}`);
+  const result = await db.runTransaction(async (tx) => {
+    const userSnap = await tx.get(userRef);
+    if (!userSnap.exists) return { state: "already_deleted" };
+    const studentId = String(userSnap.data().studentId || "");
+    const studentIdRef = /^\d{1,10}$/.test(studentId) ? db.doc(`studentIds/${studentId}`) : null;
+    const idSnap = studentIdRef ? await tx.get(studentIdRef) : null;
+    tx.delete(userRef);
+    if (studentIdRef && idSnap?.exists && idSnap.data().uid === request.auth.uid) tx.delete(studentIdRef);
+    return { state: "deleted" };
+  });
+  return result;
+});
+
+// 사용자는 요청만 만들 수 있고, 실제 이름·학번 변경은 1급 관리자의 승인 트랜잭션에서만 수행한다.
+export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  rejectReplayedAppCheck(request);
+  requireSignedIn(request);
+  const requestedName = profileName(request.data?.name);
+  const requestedStudentId = profileStudentId(request.data?.studentId);
+  const userRef = db.doc(`users/${request.auth.uid}`);
+  const requestRef = db.doc(`profileChangeRequests/${request.auth.uid}`);
+  const result = await db.runTransaction(async (tx) => {
+    const [userSnap, changeSnap] = await Promise.all([tx.get(userRef), tx.get(requestRef)]);
+    if (!userSnap.exists || userSnap.data().status !== "active") throw new HttpsError("permission-denied", "사용할 수 없는 계정입니다.");
+    if (changeSnap.exists && changeSnap.data().status === "pending") {
+      throw new HttpsError("already-exists", "이미 처리 대기 중인 정보 수정 요청이 있습니다.");
+    }
+    const current = userSnap.data();
+    if (current.name === requestedName && current.studentId === requestedStudentId) {
+      throw new HttpsError("failed-precondition", "변경할 이름 또는 학번을 입력해 주세요.");
+    }
+    tx.set(requestRef, {
+      uid: request.auth.uid,
+      currentName: String(current.name || ""),
+      currentStudentId: String(current.studentId || ""),
+      requestedName,
+      requestedStudentId,
+      status: "pending",
+      requestedAt: FieldValue.serverTimestamp(),
+      resolvedAt: null,
+      resolvedBy: null,
+      resolutionReason: null,
+    });
+    return { state: "pending" };
+  });
+  return result;
+});
+
+export const listProfileChangeRequests = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+  await requireActiveRole(request, ["admin1"]);
+  const snapshot = await db.collection("profileChangeRequests").where("status", "==", "pending").limit(100).get();
+  const requests = snapshot.docs.map((item) => {
+    const data = item.data();
+    return {
+      id: item.id,
+      uid: String(data.uid || item.id),
+      currentName: String(data.currentName || ""),
+      currentStudentId: String(data.currentStudentId || ""),
+      requestedName: String(data.requestedName || ""),
+      requestedStudentId: String(data.requestedStudentId || ""),
+      requestedAt: data.requestedAt?.toMillis?.() || null,
+    };
+  }).sort((a, b) => (a.requestedAt || 0) - (b.requestedAt || 0));
+  return { requests };
+});
+
+export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  rejectReplayedAppCheck(request);
+  await requireActiveRole(request, ["admin1"]);
+  const uid = String(request.data?.uid || "").trim();
+  const approve = request.data?.approve === true;
+  if (!uid || uid.length > 160) throw new HttpsError("invalid-argument", "정보 수정 요청을 찾을 수 없습니다.");
+  const requestRef = db.doc(`profileChangeRequests/${uid}`);
+  const userRef = db.doc(`users/${uid}`);
+  const result = await db.runTransaction(async (tx) => {
+    const [changeSnap, userSnap] = await Promise.all([tx.get(requestRef), tx.get(userRef)]);
+    if (!changeSnap.exists || changeSnap.data().status !== "pending") throw new HttpsError("failed-precondition", "이미 처리되었거나 존재하지 않는 요청입니다.");
+    const change = changeSnap.data();
+    if (!approve) {
+      tx.update(requestRef, { status: "rejected", resolvedAt: FieldValue.serverTimestamp(), resolvedBy: request.auth.uid, resolutionReason: "관리자 반려" });
+      return { state: "rejected" };
+    }
+    if (!userSnap.exists || userSnap.data().status !== "active") {
+      tx.update(requestRef, { status: "rejected", resolvedAt: FieldValue.serverTimestamp(), resolvedBy: request.auth.uid, resolutionReason: "대상 계정을 사용할 수 없음" });
+      return { state: "rejected", reason: "target_unavailable" };
+    }
+    const requestedName = profileName(change.requestedName);
+    const requestedStudentId = profileStudentId(change.requestedStudentId);
+    const currentStudentId = String(userSnap.data().studentId || "");
+    const changingStudentId = currentStudentId !== requestedStudentId;
+    const newStudentIdRef = db.doc(`studentIds/${requestedStudentId}`);
+    const oldStudentIdRef = /^\d{1,10}$/.test(currentStudentId) ? db.doc(`studentIds/${currentStudentId}`) : null;
+    const existingStudentQuery = db.collection("users").where("studentId", "==", requestedStudentId).limit(2);
+    const [newIdSnap, oldIdSnap, existingStudents] = await Promise.all([
+      tx.get(newStudentIdRef),
+      oldStudentIdRef ? tx.get(oldStudentIdRef) : Promise.resolve(null),
+      tx.get(existingStudentQuery),
+    ]);
+    const hasOtherOwner = existingStudents.docs.some((item) => item.id !== uid);
+    const registryOwnedElsewhere = newIdSnap.exists && newIdSnap.data().uid !== uid;
+    if (hasOtherOwner || registryOwnedElsewhere) {
+      tx.update(requestRef, { status: "rejected", resolvedAt: FieldValue.serverTimestamp(), resolvedBy: request.auth.uid, resolutionReason: "요청 학번이 이미 사용 중" });
+      return { state: "rejected", reason: "student_id_taken" };
+    }
+    tx.update(userRef, { name: requestedName, studentId: requestedStudentId, updatedAt: FieldValue.serverTimestamp() });
+    if (changingStudentId && oldStudentIdRef && oldIdSnap?.exists && oldIdSnap.data().uid === uid) tx.delete(oldStudentIdRef);
+    if (!newIdSnap.exists) tx.create(newStudentIdRef, { uid, createdAt: FieldValue.serverTimestamp() });
+    tx.update(requestRef, { status: "approved", resolvedAt: FieldValue.serverTimestamp(), resolvedBy: request.auth.uid, resolutionReason: null });
+    return { state: "approved" };
+  });
+  return result;
+});
 
 // Only first-level administrators may see the reservation-system merchant's settlement figures.
 export const getStudentCouncilSummary = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {

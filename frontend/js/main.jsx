@@ -124,18 +124,22 @@ async function writeOperationalLog(event, detail = "") {
   if (!uid) return;
   try { await push(ref(rtdb, `operationalLogs/${uid}`), { event: String(event).slice(0, 40), detail: String(detail).slice(0, 160), at: rtdbServerTimestamp() }); } catch { /* 로그 실패는 결제 흐름을 중단하지 않습니다. */ }
 }
-function requestProfileDetails() {
-  alert("처음 로그인한 계정입니다. 이름과 학번을 입력해 계정 정보를 생성해 주세요.");
+function requestProfileDetails(initialName = "", showIntro = true) {
+  if (showIntro) alert("처음 로그인한 계정입니다. 이름과 학번을 입력해 계정 정보를 생성해 주세요.");
+  let savedName = initialName;
   while (true) {
-    const name = window.prompt("이름을 입력하세요.");
-    if (name === null) return null;
+    if (!savedName) {
+      const name = window.prompt("이름을 입력하세요.");
+      if (name === null) return null;
+      savedName = name.trim();
+    }
     const studentId = window.prompt("학번을 숫자로 입력하세요.");
     if (studentId === null) return null;
-    const cleanName = name.trim();
     const cleanStudentId = studentId.replace(/\D/g, "");
-    if (cleanName && cleanName.length <= 20 && cleanStudentId && cleanStudentId.length <= 10)
-      return { name: cleanName, studentId: cleanStudentId };
+    if (savedName && savedName.length <= 20 && cleanStudentId && cleanStudentId.length <= 10)
+      return { name: savedName, studentId: cleanStudentId };
     alert("이름(1~20자)과 학번(숫자 1~10자리)을 확인해 주세요.");
+    savedName = "";
   }
 }
 function useSession() {
@@ -176,22 +180,30 @@ function useSession() {
           if (!p.exists() && !isRootAdmin(user)) {
             if (provisioningRef.current) return;
             provisioningRef.current = true;
-            const details = requestProfileDetails();
-            if (!details) {
-              alert("이름과 학번을 입력하지 않아 로그아웃되었습니다.");
-              await signOut(auth);
-              return;
+            let details = null;
+            try {
+              while (true) {
+                details = requestProfileDetails(details?.name || "", !details);
+                if (!details) {
+                  alert("이름과 학번을 입력하지 않아 로그아웃되었습니다.");
+                  await signOut(auth);
+                  return;
+                }
+                try {
+                  await httpsCallable(functions, "provisionUserProfile")({ name: details.name, studentId: details.studentId });
+                  break;
+                } catch (provisionError) {
+                  if (String(provisionError?.code || "").endsWith("already-exists")) {
+                    alert("이미 사용 중인 학번입니다. 학번을 다시 입력해 주세요.");
+                    continue;
+                  }
+                  throw provisionError;
+                }
+              }
+            } finally {
+              provisioningRef.current = false;
             }
-            await setDoc(ref, {
-              ...details,
-              role: "member",
-              status: "active",
-              balance: 0,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
             p = await getDoc(ref);
-            provisioningRef.current = false;
             // 신규 계정은 로그인 화면·딥링크에 남지 않도록 홈으로 한 번만 이동한다.
             window.location.replace(`${base}index.html`);
             return;
@@ -655,21 +667,11 @@ function Signup() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [legal, setLegal] = useState(null);
-  const profileData = () => ({
-    name: form.name.trim(),
-    studentId: form.studentId.trim(),
-    role: "member",
-    status: "active",
-    balance: 0,
-    termsAcceptedAt: serverTimestamp(),
-    privacyAcceptedAt: serverTimestamp(),
-    termsVersion: "2026-11-08",
-    privacyVersion: "2026-11-08",
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  async function createProfile(user) {
-    await setDoc(doc(db, "users", user.uid), profileData());
+  async function createProfile() {
+    await httpsCallable(functions, "provisionUserProfile")({
+      name: form.name.trim(),
+      studentId: form.studentId.trim(),
+    });
   }
   function validIdentity() {
     if (!form.name.trim() || !form.studentId.trim()) {
@@ -696,7 +698,7 @@ function Signup() {
         form.password,
       );
       try {
-        await createProfile(c.user);
+        await createProfile();
       } catch (e) {
         await deleteUser(c.user);
         throw e;
@@ -720,7 +722,7 @@ function Signup() {
           "이미 가입된 계정입니다. 로그인 페이지를 이용해 주세요.",
         );
       }
-      await createProfile(result.user);
+      await createProfile();
     } catch (e) {
       await signOut(auth).catch(() => {});
       setError(friendlyError(e));
@@ -1445,6 +1447,42 @@ function PointControl({ profile, config }) {
     <button>충전 확인 및 저장</button>
   </form>{msg && <p className="notice">{msg}</p>}</section></>;
 }
+function ProfileChangeRequestForm({ profile }) {
+  const [open, setOpen] = useState(false),
+    [form, setForm] = useState({ name: profile.name || "", studentId: profile.studentId || "" }),
+    [busy, setBusy] = useState(false),
+    [msg, setMsg] = useState("");
+  useEffect(() => setForm({ name: profile.name || "", studentId: profile.studentId || "" }), [profile.name, profile.studentId]);
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg("");
+    try {
+      await httpsCallable(functions, "requestProfileChange", { limitedUseAppCheckTokens: true })({
+        name: form.name.trim(),
+        studentId: form.studentId.replace(/\D/g, ""),
+      });
+      setOpen(false);
+      setMsg("정보 수정 요청을 보냈습니다. 1급 관리자 승인 후 반영됩니다.");
+    } catch (error) {
+      setMsg(friendlyError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="password-reset-section">
+    <h3>이름·학번 수정 요청</h3>
+    <p>오타가 있으면 수정 요청을 제출하세요. 관리자가 승인하기 전에는 현재 정보가 유지됩니다.</p>
+    {!open && <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(true)}>정보 수정 요청</button>}
+    {open && <form onSubmit={submit} className="profile-change-form">
+      <label>이름<input required maxLength="20" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+      <label>학번<input required inputMode="numeric" maxLength="10" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value.replace(/\D/g, "") })} /></label>
+      <button disabled={busy}>{busy ? "요청 전송 중…" : "관리자 승인 요청"}</button>
+      <button type="button" className="secondary" disabled={busy} onClick={() => { setOpen(false); setForm({ name: profile.name || "", studentId: profile.studentId || "" }); }}>취소</button>
+    </form>}
+    {msg && <p className="notice">{msg}</p>}
+  </section>;
+}
 function UserSettings({ profile }) {
   const [msg, setMsg] = useState(""),
     [withdrawOpen, setWithdrawOpen] = useState(false),
@@ -1497,7 +1535,7 @@ function UserSettings({ profile }) {
       } else {
         throw new Error("이 로그인 방식은 재인증을 지원하지 않습니다.");
       }
-      await deleteDoc(doc(db, "users", profile.id));
+      await httpsCallable(functions, "deleteOwnProfile", { limitedUseAppCheckTokens: true })();
       await deleteUser(user);
       setWithdrawOpen(false);
       setPassword("");
@@ -1538,6 +1576,7 @@ function UserSettings({ profile }) {
         <p>이 기기에서 웹사이트와 설치형 웹 앱(PWA)의 글자 크기를 조절합니다.</p>
         <label>화면 글자 크기<select value={textScale} onChange={(e) => changeTextScale(e.target.value)}>{TEXT_SCALES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </section>
+      <ProfileChangeRequestForm profile={profile} />
       <section className="password-reset-section">
         <h3>비밀번호</h3>
         <p>현재 계정 이메일로 비밀번호 재설정 링크를 보냅니다.</p>
@@ -1629,6 +1668,43 @@ function ExternalMerchantAdmin() {
     <div className="list">{!data.requests.filter((item) => item.status === "pending").length && <div className="empty">승인 대기 중인 신청이 없습니다.</div>}{data.requests.filter((item) => item.status === "pending").map((item) => <article className="external-merchant-row" key={item.id}><div><b>{item.displayName}</b><small>{item.shopName} · {item.siteUrl}</small><small>Callback: {item.callbackUrl}</small><small>복귀: {item.returnUrl}</small></div><div><button disabled={busy} onClick={() => approve(item.ownerUid, true)}>승인·키 발급</button><button className="danger" disabled={busy} onClick={() => approve(item.ownerUid, false)}>반려</button></div></article>)}</div>
     <h3>승인된 외부 사이트</h3>
     <div className="list">{!data.merchants.length && <div className="empty">승인된 외부 사이트가 없습니다.</div>}{data.merchants.map((merchant) => <article className="external-merchant-row" key={merchant.id}><div><b>{merchant.displayName}</b><small>{merchant.id} · {merchant.shopName}</small><small>{merchant.siteUrl}</small><small>상태: {merchant.status === "active" ? "활성" : "중지"}</small></div><div><button className="secondary" disabled={busy} onClick={() => rotate(merchant.id)}>키 재발급</button><button className={merchant.status === "active" ? "danger" : "secondary"} disabled={busy} onClick={() => setStatus(merchant.id, merchant.status === "active" ? "disabled" : "active")}>{merchant.status === "active" ? "연동 중지" : "연동 활성화"}</button></div></article>)}</div>
+    {msg && <p className="notice">{msg}</p>}
+  </section>;
+}
+function ProfileChangeRequestAdmin() {
+  const [requests, setRequests] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  const load = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const result = await httpsCallable(functions, "listProfileChangeRequests", { limitedUseAppCheckTokens: true })();
+      setRequests(result.data?.requests || []);
+    } catch (error) {
+      setMsg(friendlyError(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => { void load(); }, []);
+  async function review(item, approve) {
+    if (!window.confirm(`${item.currentName} (${item.currentStudentId})의 정보를 ${item.requestedName} (${item.requestedStudentId})로 ${approve ? "승인" : "반려"}합니까?`)) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      const result = await httpsCallable(functions, "reviewProfileChangeRequest", { limitedUseAppCheckTokens: true })({ uid: item.uid, approve });
+      const state = result.data?.state;
+      setMsg(state === "approved" ? "정보 수정 요청을 승인했습니다." : state === "rejected" && result.data?.reason === "student_id_taken" ? "요청 학번이 이미 사용 중이어서 반려했습니다." : "정보 수정 요청을 반려했습니다.");
+      await load();
+    } catch (error) {
+      setMsg(friendlyError(error));
+      setBusy(false);
+    }
+  }
+  return <section className="panel profile-change-admin">
+    <div className="section-heading"><div><h2>이름·학번 수정 요청</h2><p className="hint">승인 시 학번 중복을 다시 검사한 뒤 계정 정보에 반영합니다.</p></div><button type="button" className="secondary" disabled={busy} onClick={load}>새로고침</button></div>
+    {!requests.length && !busy && <p className="empty">처리 대기 중인 정보 수정 요청이 없습니다.</p>}
+    <div className="list">{requests.map((item) => <article className="external-merchant-row" key={item.id}><div><b>{item.currentName} · {item.currentStudentId}</b><small>변경 요청: {item.requestedName} · {item.requestedStudentId}</small><small>요청 시각: {item.requestedAt ? new Date(item.requestedAt).toLocaleString("ko-KR") : "확인 중"}</small></div><div><button disabled={busy} onClick={() => review(item, true)}>승인</button><button className="danger" disabled={busy} onClick={() => review(item, false)}>반려</button></div></article>)}</div>
+    {busy && <p className="hint">요청을 확인하는 중입니다…</p>}
     {msg && <p className="notice">{msg}</p>}
   </section>;
 }
@@ -1770,6 +1846,7 @@ function Admin({ config, profile }) {
         </div>
       </section>
       <section className="panel"><h2>정산 안내</h2><p>포인트는 현금으로 환급하거나 출금하지 않습니다. 축제 종료 후 남은 포인트는 지역 불우이웃 돕기 센터에 기부할 예정입니다. 결제 건 환불·결제 취소는 거래 내역에서 상대방 동의로 즉시 처리됩니다.</p></section>
+      <ProfileChangeRequestAdmin />
       <HistoryList admin />
       </>}
       {canManage && section === "external" && <ExternalMerchantAdmin />}
