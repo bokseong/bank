@@ -517,14 +517,17 @@ function DownloadPage() {
       window.history.back();
       return;
     }
-    window.location.assign(base);
+    window.location.assign(`${base}index.html`);
   };
 
   return (
     <main className="download-page">
       <header className="download-header">
         <a className="brand" href={`${base}index.html`}><SchoolLogo />복성고</a>
-        <button type="button" className="download-home" onClick={async () => { await signOut(auth).catch(() => {}); window.location.assign(base); }}>로그아웃</button>
+        <button type="button" className="logout" onClick={async () => { await signOut(auth).catch(() => {}); window.location.assign(`${base}index.html`); }}>
+          <LogOut />
+          로그아웃
+        </button>
       </header>
       <div className="download-content">
         <section className="download-intro">
@@ -600,6 +603,7 @@ function About() {
       <header className="about-header">
         <a className="brand" href={base}><SchoolLogo />{siteConfig.festivalName}</a>
         <button type="button" className="logout" onClick={async () => { await signOut(auth).catch(() => {}); window.location.assign(base); }}>
+          <LogOut />
           로그아웃
         </button>
       </header>

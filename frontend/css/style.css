@@ -104,8 +104,11 @@ html.dark-theme .home-shell .home-link-icon{background:#e8f1ff;color:#175fa8}
 .shell .account-status.active{background:#e8f1ff;color:#175fa8}
 .about-page{min-height:100vh;background:#f5f8fc;color:#223850}
 .about-page .site-footer{background:#fff;border-color:#d9e1ec}
-.floating-back{color:#174f92;border-color:#c8d9ec;box-shadow:0 8px 22px #27415d1f}
-.floating-back:hover{background:#1769c2;color:#fff}
+.floating-back{background:#fff;color:#174f92;border-color:#c8d9ec;box-shadow:0 8px 22px #27415d1f;transition:background .18s ease,color .18s ease,border-color .18s ease}
+.floating-back:hover,.floating-back:focus-visible,.floating-back:active{background:#1769c2;color:#fff;border-color:#0f579f}
+.about-header .logout,.download-header .logout{display:inline-flex;align-items:center;gap:6px;background:#e8f1ff;color:#174f92;padding:8px 12px}
+.about-header .logout:hover,.download-header .logout:hover{background:#d7e9ff}
+.about-header .logout svg,.download-header .logout svg{width:16px}
 @media(max-width:1024px){.shell nav,.shell:has(.announcement) nav{background:#f8fbff;border-top-color:#c8d9ec;box-shadow:0 -4px 18px #27415d14}.shell nav a{color:#213b59;background:#eef5ff;border:1px solid transparent;border-radius:10px;font-weight:800;opacity:1}.shell nav a.active{background:#1769c2;color:#fff;border-color:#0f579f;box-shadow:0 3px 8px #1769c24d}}
 
 /* 로그인 화면도 홈과 같은 파란색·흰색 계열로 통일한다. */
