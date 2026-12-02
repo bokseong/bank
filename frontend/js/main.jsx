@@ -527,9 +527,10 @@ function DownloadPage() {
         </section>
         <section className="download-grid">
           <article className="download-card recommended">
-            <span className="download-badge">iPhone · iPad · Android 권장</span>
+            <span className="download-badge">iPhone · iPad · Android · Galaxy Tab 권장</span>
             <h2>웹 앱으로 설치</h2>
             <p>앱 스토어 없이 홈 화면에 설치되며, 사이트가 업데이트되면 최신 기능이 자동으로 적용됩니다.</p>
+            <p>아래 다운로드 버튼을 통해 바로 설치 가능합니다.</p>
             <ol>
               <li>Android: Chrome 메뉴(⋮)에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b> 또는 <b>홈페이지 우측 하단 다운로드</b> 표시 클릭</li>
               <li>iPhone·iPad: Safari 공유 메뉴에서 <b>홈 화면에 추가</b> 또는 <b>홈페이지 우측 하단 다운로드</b> 표시 클릭</li>
@@ -541,6 +542,7 @@ function DownloadPage() {
             <span className="download-badge">Android 전용</span>
             <h2>APK 설치</h2>
             <p>Android용 네이티브 앱입니다. GitHub Release에서 받은 APK만 사용합니다.</p>
+            <p>아이폰 전용 어플은 제작 및 배포 시 수수료가 비싸서(거의 10만원...) 제작 못했습니다. 양해 부탁드립니다.</p>
             <a className="primary-download" href={apk.url}>{apk.label}</a>
             <a className="checksum-link" href={apk.checksumUrl}>SHA256SUMS.txt 확인</a>
             <small>Android가 외부 앱 설치 허용을 요청할 수 있습니다. 이때는 설정에서 보안 위협 자동 차단만 잠시 해제 하고, google Play Protect는 끄지 마세요.</small>
