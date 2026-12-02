@@ -512,12 +512,19 @@ function DownloadPage() {
         : "Chrome 메뉴(⋮)에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 선택해 주세요.",
     );
   }
+  const goBack = () => {
+    if (window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    window.location.assign(base);
+  };
 
   return (
     <main className="download-page">
       <header className="download-header">
         <a className="brand" href={`${base}index.html`}><SchoolLogo />복성고</a>
-        <a className="download-home" href={`${base}index.html`}>메인 화면</a>
+        <button type="button" className="download-home" onClick={async () => { await signOut(auth).catch(() => {}); window.location.assign(base); }}>로그아웃</button>
       </header>
       <div className="download-content">
         <section className="download-intro">
@@ -556,6 +563,9 @@ function DownloadPage() {
           </div>
         </section>
       </div>
+      <button type="button" className="floating-back" onClick={goBack} aria-label="이전 페이지로 이동" title="뒤로가기">
+        <ArrowLeft />
+      </button>
     </main>
   );
 }

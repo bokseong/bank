@@ -164,4 +164,10 @@ html.dark-theme .home-shell .home-link-icon{background:#e8f1ff;color:#175fa8}
 .about-header{position:sticky;top:0;z-index:30}
 @media(max-width:720px){.about-header,.download-header{min-height:72px;padding:0 16px}.about-content,.download-content{padding:24px 16px 98px}.download-content{padding-bottom:98px}.download-security{padding:24px}}
 html{font-size:calc(16px * var(--app-font-scale,1))}
+/* 모든 페이지의 뒤로가기는 기본 흰색, 상호작용 시 메인과 같은 파란색으로 표시한다. */
+.floating-back{background:#fff;color:#174f92;border-color:#c8d9ec}
+.floating-back:hover,.floating-back:focus-visible,.floating-back:active{background:#1769c2;color:#fff;border-color:#0f579f}
+.floating-back:focus-visible{outline:3px solid #1769c233;outline-offset:3px}
+html.dark-theme .floating-back{background:#fff;color:#174f92;border-color:#c8d9ec}
+html.dark-theme .floating-back:hover,html.dark-theme .floating-back:focus-visible,html.dark-theme .floating-back:active{background:#1769c2;color:#fff;border-color:#0f579f}
 .topup-package-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0 0 16px;padding:14px;border:1px solid #d9e3ef;border-radius:12px}.topup-package-grid legend{padding:0 6px;font-weight:800}.topup-package-grid legend small{margin-left:6px;color:#5d6e82;font-weight:500}.topup-package-grid label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;font-weight:700}.topup-package-grid input{width:58px;margin:0;padding:8px;text-align:right}.external-guide{margin-top:20px;border-top:1px solid #d9e3ef;padding-top:16px;color:#415064;line-height:1.7}.external-guide summary{cursor:pointer;font-weight:800;color:#174f92}.external-guide ol{padding-left:22px}.external-guide code{word-break:break-all;background:#eef5ff;padding:1px 4px;border-radius:4px}
