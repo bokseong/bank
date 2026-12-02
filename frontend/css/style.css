@@ -188,6 +188,8 @@ html.dark-theme .floating-back:hover,html.dark-theme .floating-back:focus-visibl
 .floating-back{transition:background .18s ease,color .18s ease,border-color .18s ease,transform .18s ease,box-shadow .18s ease}
 .floating-back:hover,.floating-back:focus-visible{transform:translateY(-2px);box-shadow:0 12px 26px #174f9230}
 .floating-back:active{transform:scale(.94)}
+.shell .floating-back{background:#fff;color:#174f92;border-color:#c8d9ec}
+.shell .floating-back:hover,.shell .floating-back:focus-visible,.shell .floating-back:active{background:#1769c2;color:#fff;border-color:#0f579f}
 .page-leaving #root{animation:page-leave .18s ease-in forwards;pointer-events:none}
 @keyframes page-leave{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(14px)}}
 @media(prefers-reduced-motion:reduce){.floating-back{transition:none}.page-leaving #root{animation:none}}
