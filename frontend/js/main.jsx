@@ -297,7 +297,19 @@ function Auth() {
     try {
       await signInWithEmailAndPassword(auth, email, password);
     } catch (e) {
-      setError(friendlyError(e));
+      // 하나의 화면에서 기존 계정 로그인과 신규 계정 생성을 처리합니다.
+      // 계정이 없을 때만 생성하며, 생성 직후 useSession이 이름·학번을 요청합니다.
+      // 이메일 열거 방지가 켜진 Firebase 프로젝트는 신규 이메일도
+      // auth/invalid-credential로 응답할 수 있으므로 두 경우를 함께 처리합니다.
+      if (["auth/user-not-found", "auth/invalid-credential"].includes(e.code)) {
+        try {
+          await createUserWithEmailAndPassword(auth, email, password);
+        } catch (createError) {
+          setError(friendlyError(createError));
+        }
+      } else {
+        setError(friendlyError(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -352,7 +364,8 @@ function Auth() {
         </div>
       </section>
       <section className="auth-card">
-        <h2>로그인</h2>
+        <h2>로그인 · 회원가입</h2>
+        <p>기존 계정은 바로 로그인하고, 처음 사용하는 이메일은 회원가입 후 이름과 학번을 입력합니다.</p>
         <form onSubmit={submit}>
           <label>
             이메일
@@ -376,13 +389,13 @@ function Auth() {
           </label>
           {error && <div className="error">{error}</div>}
           <button disabled={busy}>
-            {busy ? "확인 중…" : "이메일로 로그인&회원가입"}
+            {busy ? "확인 중…" : "이메일로 로그인 · 회원가입"}
           </button>
         </form>
         <button type="button" className="auth-link password-reset" disabled={busy} onClick={requestPasswordReset}>
           비밀번호 찾기 및 재설정
         </button>
-        <ProviderButtons busy={busy} onProvider={oauth} mode="로그인" />
+        <ProviderButtons busy={busy} onProvider={oauth} mode="로그인 · 회원가입" />
         <small className="auth-help">
           로그인 및 회원가입 시 자동으로 이용약관 및 개인 정보 수집 및 이용에 동의한 것으로 간주됩니다.
           이용약관 및 개인정보 수집 및 이용 동의는 <a href="https://bokseong.github.io/bank/about.html">여기서</a> 확인하시길 바랍니다.
@@ -1660,6 +1673,7 @@ function Admin({ config, profile }) {
     try {
       await setDoc(doc(db, "settings", "config"), { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: Math.min(Math.max(validAmount(form.topupOrderExpirySeconds) || 60, 60), 600), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid }, { merge: true });
       setMsg("운영 설정이 저장되었습니다.");
+      alert("운영 설정이 저장되었습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
   }
   const activeUsers = users.filter((x) => x.status === "active");
