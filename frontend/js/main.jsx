@@ -337,8 +337,7 @@ function Auth() {
           복성고 축제은행
         </div>
         <h1>
-          online banking system<br />
-          for Suncheon Bokseong High Scgool
+          결제 시스템
         </h1>
         <p>안전하고 빠르게 결제하세요!</p>
         <div className="hero-points">
@@ -354,7 +353,6 @@ function Auth() {
       </section>
       <section className="auth-card">
         <h2>로그인</h2>
-        <p>축제은행 계정으로 로그인하세요.</p>
         <form onSubmit={submit}>
           <label>
             이메일
@@ -378,7 +376,7 @@ function Auth() {
           </label>
           {error && <div className="error">{error}</div>}
           <button disabled={busy}>
-            {busy ? "확인 중…" : "이메일로 로그인"}
+            {busy ? "확인 중…" : "이메일로 로그인&회원가입"}
           </button>
         </form>
         <button type="button" className="auth-link password-reset" disabled={busy} onClick={requestPasswordReset}>
@@ -493,7 +491,7 @@ function DownloadPage() {
   return (
     <main className="download-page">
       <header className="download-header">
-        <a className="brand" href={`${base}index.html`}><SchoolLogo />복성고 축제은행</a>
+        <a className="brand" href={`${base}index.html`}><SchoolLogo />복성고</a>
         <a className="download-home" href={`${base}index.html`}>메인 화면</a>
       </header>
       <div className="download-content">
