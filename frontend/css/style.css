@@ -102,7 +102,7 @@ html.dark-theme .home-shell .home-link-icon{background:#e8f1ff;color:#175fa8}
 .shell .home-link-action,.shell .home-qr-heading span,.about-page .about-intro>span{color:#175fa8}
 .shell .account-table th{background:#f2f7fd;color:#415064}
 .shell .account-status.active{background:#e8f1ff;color:#175fa8}
-.about-page{min-height:100vh;background:linear-gradient(180deg,#fbfdff 0%,#f5f8fc 100%);color:#223850}
+.about-page{min-height:100vh;background:#f5f8fc;color:#223850}
 .about-page .site-footer{background:#fff;border-color:#d9e1ec}
 .floating-back{color:#174f92;border-color:#c8d9ec;box-shadow:0 8px 22px #27415d1f}
 .floating-back:hover{background:#1769c2;color:#fff}
@@ -132,20 +132,20 @@ html.dark-theme .home-shell .home-link-icon{background:#e8f1ff;color:#175fa8}
 @media(display-mode:standalone){.download-shortcut{display:none!important}}
 
 /* PWA·APK 선택 다운로드 페이지 */
-.download-page{min-height:100vh;background:linear-gradient(180deg,#fbfdff 0%,#f1f6fd 100%);color:#223850}
-.download-header{height:72px;position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:0 max(24px,calc((100% - 1040px)/2));background:#fff;border-bottom:1px solid #d9e1ec;box-shadow:0 2px 12px #27415d0d}
+.download-page{min-height:100vh;background:#f5f8fc;color:#223850}
+.download-header{height:72px;position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;padding:0 max(24px,calc((100% - 1100px)/2));background:#fff;border-bottom:1px solid #d9e1ec;box-shadow:0 2px 12px #27415d0d}
 .download-header .brand{color:#223850;text-decoration:none}
 .download-header .brand svg{width:22px;color:#1769c2}
 .download-home{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:9px 15px;border-radius:10px;background:#e8f1ff;color:#174f92;font-weight:800;text-decoration:none}
 .download-home:hover{background:#d7e9ff}
-.download-content{max-width:1040px;margin:0 auto;padding:64px 24px 84px}
+.download-content,.about-content{max-width:900px;margin:0 auto;padding:42px 24px 80px;background:linear-gradient(180deg,#fbfdff 0%,#f5f8fc 100%)}
 .download-intro{max-width:720px;margin-bottom:32px}
 .download-intro>span{font-size:13px;font-weight:800;letter-spacing:.14em;color:#1769c2}
-.download-intro h1{font-size:clamp(34px,5vw,54px);line-height:1.15;letter-spacing:-2px;margin:10px 0 16px;color:#1c3552}
+.download-intro h1,.about-intro h1{font-size:clamp(30px,5vw,44px);line-height:1.15;letter-spacing:-2px;margin:10px 0 16px;color:#1c3552}
 .download-intro p{font-size:18px;line-height:1.7;color:#5d6e82;margin:0}
 .download-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
-.download-card{position:relative;padding:30px;background:#fff;border:1px solid #d9e3ef;border-radius:20px;box-shadow:0 12px 32px #27415d12}
-.download-card.recommended{border-color:#8eb6e6;box-shadow:0 16px 36px #1769c21a}
+.download-card{position:relative;padding:24px;background:#fff;border:1px solid #d9e3ef;border-radius:16px;box-shadow:0 8px 24px #27415d0c}
+.download-card.recommended{border-color:#8eb6e6;box-shadow:0 14px 30px #27415d1c}
 .download-badge{display:inline-flex;padding:6px 10px;border-radius:999px;background:#e8f1ff;color:#175fa8;font-size:12px;font-weight:800}
 .download-card h2{font-size:28px;margin:20px 0 10px;color:#1c3552}
 .download-card>p{color:#5d6e82;line-height:1.65;min-height:80px}
@@ -155,10 +155,13 @@ html.dark-theme .home-shell .home-link-icon{background:#e8f1ff;color:#175fa8}
 .checksum-link{display:block;margin:14px 0;text-align:center;color:#174f92;font-weight:700;text-underline-offset:3px}
 .download-card small{display:block;color:#6a7889;line-height:1.55}
 .install-message{min-height:24px!important;margin:12px 0 0!important;color:#174f92!important;font-size:14px}
-.download-security{display:flex;align-items:flex-start;gap:16px;margin-top:22px;padding:22px 24px;border:1px solid #bfd6f3;border-radius:16px;background:#eaf3ff;color:#1c3552}
+.download-security{display:flex;align-items:flex-start;gap:16px;margin-top:22px;padding:24px;border:1px solid #d9e3ef;border-radius:16px;background:#fff;box-shadow:0 8px 24px #27415d0c;color:#1c3552}
 .download-security>svg{width:28px;height:28px;flex:none;color:#1769c2}
 .download-security h2{font-size:18px;margin:0 0 6px}
 .download-security p{margin:0;color:#4a637f;line-height:1.6}
 @media(max-width:720px){.download-shortcut{right:16px;bottom:88px;width:44px;height:44px}.download-content{padding:42px 18px 112px}.download-header{padding:0 18px}.download-header .brand{font-size:17px}.download-home{padding:8px 11px;font-size:14px}.download-grid{grid-template-columns:1fr}.download-card{padding:24px}.download-card>p,.download-card ol{min-height:auto}.download-intro h1{letter-spacing:-1.5px}.download-security{padding:20px}}
+/* About·다운로드도 메인 화면의 고정 상단바와 모바일 콘텐츠 여백을 공유한다. */
+.about-header{position:sticky;top:0;z-index:30}
+@media(max-width:720px){.about-header,.download-header{min-height:72px;padding:0 16px}.about-content,.download-content{padding:24px 16px 98px}.download-content{padding-bottom:98px}.download-security{padding:24px}}
 html{font-size:calc(16px * var(--app-font-scale,1))}
 .topup-package-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0 0 16px;padding:14px;border:1px solid #d9e3ef;border-radius:12px}.topup-package-grid legend{padding:0 6px;font-weight:800}.topup-package-grid legend small{margin-left:6px;color:#5d6e82;font-weight:500}.topup-package-grid label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;font-weight:700}.topup-package-grid input{width:58px;margin:0;padding:8px;text-align:right}.external-guide{margin-top:20px;border-top:1px solid #d9e3ef;padding-top:16px;color:#415064;line-height:1.7}.external-guide summary{cursor:pointer;font-weight:800;color:#174f92}.external-guide ol{padding-left:22px}.external-guide code{word-break:break-all;background:#eef5ff;padding:1px 4px;border-radius:4px}
