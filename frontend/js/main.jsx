@@ -1555,7 +1555,7 @@ function UserSettings({ profile }) {
           <dd>{profile.name}</dd>
         </div>
         <div>
-          <dt>학번·식별번호</dt>
+          <dt>학번</dt>
           <dd>{profile.studentId || "-"}</dd>
         </div>
         <div>
