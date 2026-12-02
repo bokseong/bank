@@ -599,7 +599,7 @@ function About() {
     <main className="about-page">
       <header className="about-header">
         <a className="brand" href={base}><SchoolLogo />{siteConfig.festivalName}</a>
-        <button type="button" className="about-home-button" onClick={async () => { await signOut(auth).catch(() => {}); window.location.assign(base); }}>
+        <button type="button" className="logout" onClick={async () => { await signOut(auth).catch(() => {}); window.location.assign(base); }}>
           로그아웃
         </button>
       </header>

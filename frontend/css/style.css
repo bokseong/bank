@@ -171,3 +171,12 @@ html{font-size:calc(16px * var(--app-font-scale,1))}
 html.dark-theme .floating-back{background:#fff;color:#174f92;border-color:#c8d9ec}
 html.dark-theme .floating-back:hover,html.dark-theme .floating-back:focus-visible,html.dark-theme .floating-back:active{background:#1769c2;color:#fff;border-color:#0f579f}
 .topup-package-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0 0 16px;padding:14px;border:1px solid #d9e3ef;border-radius:12px}.topup-package-grid legend{padding:0 6px;font-weight:800}.topup-package-grid legend small{margin-left:6px;color:#5d6e82;font-weight:500}.topup-package-grid label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;font-weight:700}.topup-package-grid input{width:58px;margin:0;padding:8px;text-align:right}.external-guide{margin-top:20px;border-top:1px solid #d9e3ef;padding-top:16px;color:#415064;line-height:1.7}.external-guide summary{cursor:pointer;font-weight:800;color:#174f92}.external-guide ol{padding-left:22px}.external-guide code{word-break:break-all;background:#eef5ff;padding:1px 4px;border-radius:4px}
+
+/* About 로그아웃은 메인 화면의 로그아웃 버튼과 동일한 파란 계열을 사용한다. */
+.about-header .logout{background:#e8f1ff;color:#174f92;border:1px solid transparent}
+.about-header .logout:hover,.about-header .logout:focus-visible{background:#d7e9ff}
+
+/* 뒤로가기 버튼은 테마와 관계없이 흰색에서 파란색으로 전환한다. */
+.floating-back,html.dark-theme .floating-back{background:#fff;color:#174f92;border-color:#c8d9ec}
+.floating-back:hover,.floating-back:focus-visible,.floating-back:active,html.dark-theme .floating-back:hover,html.dark-theme .floating-back:focus-visible,html.dark-theme .floating-back:active{background:#1769c2;color:#fff;border-color:#0f579f}
+.floating-back:focus-visible{outline:3px solid #1769c233;outline-offset:3px}
