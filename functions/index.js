@@ -263,9 +263,11 @@ export const listPendingTopUpOrders = onCall({ region: REGION, enforceAppCheck: 
       studentId: String(user.studentId || ""),
       requestedPoints: Number(data.requestedPoints || 0),
       transferAmount: Number(data.transferAmount || 0),
+      subsidyAmount: Number(data.subsidyAmount || 0),
       matchCode: Number(data.matchCode || 0),
       createdAt: data.createdAt?.toMillis?.() || null,
       expiresAt: data.expiresAt?.toMillis?.() || null,
+      extensionCount: Number(data.extensionCount || 0),
     };
   }).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   return { orders };
@@ -555,6 +557,10 @@ export const payExternalCheckout = onCall({ region: REGION, enforceAppCheck: tru
 // 이미 배포된 수집기와의 호환성을 위해 그대로 두고, 웹·수집기 앱은 이 경로만 사용한다.
 const TOPUP_PACKAGES_V2 = [1000, 5000, 10000, 15000, 20000];
 const MAX_TOPUP_CART_TOTAL = 20000;
+// 사용자는 원금보다 최대 30원 적은 고유 금액을 송금한다. 같은 금액은
+// 유효 시간 동안 잠그므로, 같은 충전 총액 기준 동시 30건까지 식별할 수 있다.
+const MIN_TOPUP_DISCOUNT = 1;
+const MAX_TOPUP_DISCOUNT = 30;
 function topUpExpiryMs(config) {
   const seconds = Number(config?.topupOrderExpirySeconds || 60);
   return Math.min(Math.max(Number.isSafeInteger(seconds) ? seconds : 60, 60), 600) * 1000;
@@ -573,6 +579,44 @@ function normalizeTopUpCart(raw) {
   return { quantities, total };
 }
 
+async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
+  const now = Date.now();
+  const expiresAt = Timestamp.fromMillis(now + topUpExpiryMs(config));
+  const reuseAfter = Timestamp.fromMillis(now + LOCK_HOLD_MS);
+  const start = crypto.randomInt(MIN_TOPUP_DISCOUNT, MAX_TOPUP_DISCOUNT + 1);
+  for (let offset = 0; offset <= MAX_TOPUP_DISCOUNT - MIN_TOPUP_DISCOUNT; offset += 1) {
+    const subsidyAmount = MIN_TOPUP_DISCOUNT + ((start - MIN_TOPUP_DISCOUNT + offset) % (MAX_TOPUP_DISCOUNT - MIN_TOPUP_DISCOUNT + 1));
+    const transferAmount = cart.total - subsidyAmount;
+    const lockRef = db.doc(`topupAmountLocks/${transferAmount}`);
+    const orderRef = db.collection("topUpOrders").doc();
+    const assigned = await db.runTransaction(async (tx) => {
+      if (queueRef) {
+        const [queueSnap, headSnap] = await Promise.all([
+          tx.get(queueRef),
+          tx.get(db.collection("topUpOrderQueues").where("requestedPoints", "==", cart.total).where("status", "==", "waiting").orderBy("sequence").limit(1)),
+        ]);
+        if (!queueSnap.exists || queueSnap.data().status !== "waiting" || headSnap.empty || headSnap.docs[0].id !== queueRef.id) return false;
+      }
+      const lock = await tx.get(lockRef);
+      if (lock.exists && lock.data().reuseAfter?.toMillis?.() > now) return false;
+      tx.set(lockRef, { orderId: orderRef.id, transferAmount, requestedPoints: cart.total, subsidyAmount, reuseAfter, state: "reserved", version: 2, updatedAt: FieldValue.serverTimestamp() });
+      tx.set(orderRef, {
+        version: 2, uid, packageQuantities: cart.quantities, requestedPoints: cart.total, transferAmount, subsidyAmount,
+        status: "pending", createdAt: FieldValue.serverTimestamp(), expiresAt,
+        bankAccountLabel: String(config.bankAccountLabel || "학생회 운영 계좌").slice(0, 60),
+        bankAccountNumber: String(config.bankAccountNumber || "").replace(/\s/g, "").slice(0, 32),
+      });
+      if (queueRef) tx.update(queueRef, { status: "assigned", orderId: orderRef.id, assignedAt: FieldValue.serverTimestamp() });
+      return true;
+    });
+    if (assigned) {
+      await rtdb.ref(`collectorLogs/orders/${orderRef.id}`).set({ event: queueRef ? "order_assigned_from_queue_v2" : "order_created_v2", uid, requestedPoints: cart.total, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), at: Date.now() });
+      return { orderId: orderRef.id, requestedPoints: cart.total, packageQuantities: cart.quantities, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), bankAccountLabel: String(config.bankAccountLabel || "학생회 운영 계좌"), bankAccountNumber: String(config.bankAccountNumber || "") };
+    }
+  }
+  return null;
+}
+
 export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
@@ -582,42 +626,40 @@ export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
   if (!userSnap.exists || userSnap.data().status !== "active" || userSnap.data().role !== "member") throw new HttpsError("permission-denied", "일반회원 계정만 자동 충전을 신청할 수 있습니다.");
   const config = configSnap.exists ? configSnap.data() : {};
   if (config.systemOpen === false || config.topupEnabled === false || config.autoTopupEnabled !== true) throw new HttpsError("failed-precondition", "자동 계좌 충전이 현재 중지되어 있습니다.");
-  const now = Date.now();
-  const expiresAt = Timestamp.fromMillis(now + topUpExpiryMs(config));
-  const reuseAfter = Timestamp.fromMillis(now + LOCK_HOLD_MS);
-  const start = crypto.randomInt(MIN_MATCH_CODE, MAX_MATCH_CODE + 1);
-  for (let offset = 0; offset <= MAX_MATCH_CODE - MIN_MATCH_CODE; offset += 1) {
-    const matchCode = MIN_MATCH_CODE + ((start - MIN_MATCH_CODE + offset) % (MAX_MATCH_CODE - MIN_MATCH_CODE + 1));
-    const subsidyAmount = 100 - matchCode;
-    const transferAmount = cart.total - subsidyAmount;
-    const lockRef = db.doc(`topupAmountLocks/${transferAmount}`);
-    const orderRef = db.collection("topUpOrders").doc();
-    const assigned = await db.runTransaction(async (tx) => {
-      const lock = await tx.get(lockRef);
-      if (lock.exists && lock.data().reuseAfter?.toMillis?.() > now) return false;
-      tx.set(lockRef, { orderId: orderRef.id, transferAmount, requestedPoints: cart.total, matchCode, reuseAfter, state: "reserved", version: 2, updatedAt: FieldValue.serverTimestamp() });
-      tx.set(orderRef, {
-        version: 2,
-        uid: request.auth.uid,
-        packageQuantities: cart.quantities,
-        requestedPoints: cart.total,
-        transferAmount,
-        matchCode,
-        subsidyAmount,
-        status: "pending",
-        createdAt: FieldValue.serverTimestamp(),
-        expiresAt,
-        bankAccountLabel: String(config.bankAccountLabel || "학생회 운영 계좌").slice(0, 60),
-        bankAccountNumber: String(config.bankAccountNumber || "").replace(/\s/g, "").slice(0, 32),
-      });
-      return true;
-    });
-    if (assigned) {
-      await rtdb.ref(`collectorLogs/orders/${orderRef.id}`).set({ event: "order_created_v2", uid: request.auth.uid, requestedPoints: cart.total, transferAmount, matchCode, subsidyAmount, expiresAt: expiresAt.toMillis(), at: Date.now() });
-      return { orderId: orderRef.id, requestedPoints: cart.total, packageQuantities: cart.quantities, transferAmount, matchCode, subsidyAmount, expiresAt: expiresAt.toMillis(), bankAccountLabel: String(config.bankAccountLabel || "학생회 운영 계좌"), bankAccountNumber: String(config.bankAccountNumber || "") };
-    }
-  }
-  throw new HttpsError("resource-exhausted", "현재 같은 금액대의 충전 요청이 많습니다. 잠시 후 다시 시도해 주세요.");
+  const allocated = await allocateTopUpOrderV2({ uid: request.auth.uid, cart, config });
+  if (allocated) return { queued: false, ...allocated };
+  const queueRef = db.collection("topUpOrderQueues").doc();
+  const counterRef = db.doc(`topUpQueueCounters/${cart.total}`);
+  const queued = await db.runTransaction(async (tx) => {
+    const counter = await tx.get(counterRef);
+    const sequence = Number(counter.data()?.nextSequence || 0) + 1;
+    tx.set(counterRef, { nextSequence: sequence, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    tx.create(queueRef, { uid: request.auth.uid, requestedPoints: cart.total, packageQuantities: cart.quantities, sequence, status: "waiting", createdAt: FieldValue.serverTimestamp() });
+    return sequence;
+  });
+  await rtdb.ref(`collectorLogs/queues/${queueRef.id}`).set({ event: "queued", uid: request.auth.uid, requestedPoints: cart.total, sequence: queued, at: Date.now() });
+  return { queued: true, queueId: queueRef.id, requestedPoints: cart.total, sequence: queued };
+});
+
+export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  rejectReplayedAppCheck(request);
+  requireSignedIn(request);
+  const queueId = String(request.data?.queueId || "").trim();
+  if (!queueId || queueId.length > 160) throw new HttpsError("invalid-argument", "대기 요청을 찾을 수 없습니다.");
+  const queueRef = db.doc(`topUpOrderQueues/${queueId}`);
+  const [profileSnap, configSnap, queueSnap] = await Promise.all([db.doc(`users/${request.auth.uid}`).get(), db.doc("settings/config").get(), queueRef.get()]);
+  if (!profileSnap.exists || profileSnap.data().status !== "active" || profileSnap.data().role !== "member") throw new HttpsError("permission-denied", "일반회원 계정만 자동 충전을 신청할 수 있습니다.");
+  if (!queueSnap.exists || queueSnap.data().uid !== request.auth.uid) throw new HttpsError("permission-denied", "대기 요청을 확인할 수 없습니다.");
+  if (queueSnap.data().status === "assigned") return { queued: false, orderId: queueSnap.data().orderId, assigned: true };
+  if (queueSnap.data().status !== "waiting") throw new HttpsError("failed-precondition", "사용할 수 없는 대기 요청입니다.");
+  const config = configSnap.exists ? configSnap.data() : {};
+  if (config.systemOpen === false || config.topupEnabled === false || config.autoTopupEnabled !== true) throw new HttpsError("failed-precondition", "자동 계좌 충전이 현재 중지되어 있습니다.");
+  const cart = normalizeTopUpCart(queueSnap.data().packageQuantities);
+  const allocated = await allocateTopUpOrderV2({ uid: request.auth.uid, cart, config, queueRef });
+  if (allocated) return { queued: false, ...allocated };
+  const waiting = await db.collection("topUpOrderQueues").where("requestedPoints", "==", cart.total).where("status", "==", "waiting").orderBy("sequence").limit(100).get();
+  const position = Math.max(1, waiting.docs.findIndex((item) => item.id === queueId) + 1);
+  return { queued: true, queueId, position };
 });
 
 // Flutter cloud_functions는 1회용 App Check 토큰 옵션을 제공하지 않는다.
@@ -634,7 +676,8 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   if (Math.abs(Date.now() - receivedAt) > MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "너무 오래된 알림입니다.");
   const deviceSnap = await db.doc(`collectorDevices/${deviceId}`).get();
   const device = deviceSnap.data();
-  if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active" || !Array.isArray(device.allowedPackages) || !device.allowedPackages.includes(sourcePackage)) throw new HttpsError("permission-denied", "등록되지 않은 수집기 또는 은행 앱입니다.");
+  const packageAllowed = device?.allowAllBanks === true || (Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage));
+  if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active" || !packageAllowed) throw new HttpsError("permission-denied", "등록되지 않은 수집기 또는 은행 앱입니다.");
   const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, senderName: safeSenderName(raw.senderName), nonce };
   if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) throw new HttpsError("permission-denied", "수집기 서명을 검증하지 못했습니다.");
   const eventId = eventHash(event), eventRef = db.doc(`depositEvents/${eventId}`), lockRef = db.doc(`topupAmountLocks/${amount}`), transactionRef = db.collection("transactions").doc();
@@ -652,6 +695,12 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       return { state: "review_required", reason: "order_expired" };
     }
     const order = orderSnap.data();
+    // 같은 고유 금액을 결제 직후 다시 발급할 수 있으므로, 새 주문이 생기기 전의
+    // 지연·중복 알림이 다음 주문을 충전하지 못하게 막는다.
+    if (event.receivedAt < (order.createdAt?.toMillis?.() || Date.now())) {
+      tx.set(eventRef, { ...event, orderId: orderRef.id, state: "review_required", reason: "received_before_order", createdAt: FieldValue.serverTimestamp() });
+      return { state: "review_required", reason: "received_before_order" };
+    }
     if (Number(order.transferAmount) !== amount || !Number.isSafeInteger(Number(order.requestedPoints)) || Number(order.requestedPoints) < 1000 || Number(order.requestedPoints) > MAX_TOPUP_CART_TOTAL) {
       tx.set(eventRef, { ...event, orderId: orderRef.id, state: "review_required", reason: "invalid_order", createdAt: FieldValue.serverTimestamp() });
       return { state: "review_required", reason: "invalid_order" };
@@ -661,7 +710,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     if (!userSnap.exists || userSnap.data().status !== "active" || userSnap.data().role !== "member") throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, senderName: event.senderName });
-    tx.update(lockRef, { state: "paid", depositEventId: eventId, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() });
     tx.create(transactionRef, { type: "topup", uid: order.uid, amount: Number(order.requestedPoints), cashAmount: amount, subsidyAmount: Number(order.subsidyAmount || 0), memo: "운영 계좌 입금 자동 확인", participantUids: [order.uid], processedBy: `collector:${deviceId}`, topUpOrderId: orderRef.id, depositEventId: eventId, createdAt: FieldValue.serverTimestamp() });
     tx.create(eventRef, { ...event, orderId: orderRef.id, transactionId: transactionRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", orderId: orderRef.id, transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: amount };
@@ -689,13 +738,37 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     const lockRef = db.doc(`topupAmountLocks/${confirmedAmount}`), requestedPoints = Number(order.requestedPoints);
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + requestedPoints, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventRef.id, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "manual" });
-    tx.set(lockRef, { state: "paid", orderId, transferAmount: confirmedAmount, depositEventId: eventRef.id, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    tx.set(lockRef, { state: "paid", orderId, transferAmount: confirmedAmount, depositEventId: eventRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     tx.create(transactionRef, { type: "topup", uid: order.uid, amount: requestedPoints, cashAmount: confirmedAmount, subsidyAmount: Number(order.subsidyAmount || 0), memo: "입금 확인 담당자 수동 대조", participantUids: [order.uid], processedBy: request.auth.uid, topUpOrderId: orderId, depositEventId: eventRef.id, createdAt: FieldValue.serverTimestamp() });
     tx.create(eventRef, { state: "manual_paid", orderId, transactionId: transactionRef.id, amount: confirmedAmount, confirmedBy: request.auth.uid, checkerName: String(checker.name || "").slice(0, 40), createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", transactionId: transactionRef.id, uid: order.uid, requestedPoints, transferAmount: confirmedAmount };
   });
   await rtdb.ref(`collectorLogs/manualConfirmations/${orderId}`).set({ ...result, checkerUid: request.auth.uid, amount: confirmedAmount, at: Date.now() });
   return result;
+});
+
+// 입금 확인 담당자가 대기 주문의 시간을 한 번 연장한다. 동일 고유 금액의 잠금도
+// 함께 연장되어 다른 사용자에게 중복 발급되지 않는다.
+export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  rejectReplayedAppCheck(request);
+  await requireActiveRole(request, ["deposit_checker", "admin1"]);
+  const orderId = String(request.data?.orderId || "").trim();
+  if (!orderId || orderId.length > 160) throw new HttpsError("invalid-argument", "충전 요청을 찾을 수 없습니다.");
+  const orderRef = db.doc(`topUpOrders/${orderId}`);
+  return db.runTransaction(async (tx) => {
+    const [orderSnap, configSnap] = await Promise.all([tx.get(orderRef), tx.get(db.doc("settings/config"))]);
+    if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
+    const order = orderSnap.data();
+    if (order.status !== "pending") throw new HttpsError("failed-precondition", "이미 처리된 충전 요청입니다.");
+    if (order.extensionCount === 1) throw new HttpsError("failed-precondition", "이 충전 요청은 이미 한 번 연장되었습니다.");
+    const now = Date.now(), expiresAt = Timestamp.fromMillis(now + topUpExpiryMs(configSnap.exists ? configSnap.data() : {}));
+    const lockRef = db.doc(`topupAmountLocks/${Number(order.transferAmount)}`);
+    const lockSnap = await tx.get(lockRef);
+    if (!lockSnap.exists || lockSnap.data().orderId !== orderId || lockSnap.data().state !== "reserved") throw new HttpsError("failed-precondition", "고유 입금 금액 잠금 정보를 확인할 수 없습니다.");
+    tx.update(orderRef, { expiresAt, extensionCount: 1, extendedAt: FieldValue.serverTimestamp() });
+    tx.update(lockRef, { reuseAfter: Timestamp.fromMillis(expiresAt.toMillis() + LOCK_HOLD_MS), updatedAt: FieldValue.serverTimestamp() });
+    return { expiresAt: expiresAt.toMillis() };
+  });
 });
 
 // QR 결제와 관리자 충전은 클라이언트 쓰기 규칙이 아니라 이 트랜잭션만 사용한다.

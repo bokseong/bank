@@ -1272,7 +1272,7 @@ function ExternalMerchantIntegration() {
   </section>;
 }
 function AutoTopUp({ profile, config }) {
-  const [cart, setCart] = useState(() => Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0]))), [order, setOrder] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now());
+  const [cart, setCart] = useState(() => Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0]))), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now());
   const enabled = config.autoTopupEnabled === true && config.topupEnabled !== false;
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
@@ -1294,12 +1294,39 @@ function AutoTopUp({ profile, config }) {
     try {
       const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
       const result = await call({ packageQuantities: cart });
+      if (result.data?.queued) {
+        setQueue({ id: result.data.queueId, sequence: result.data.sequence, position: 1 });
+        setCart(Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0])));
+        setMsg("현재 같은 충전 금액 신청자가 많습니다. 대기열에 등록했으며, 고유 금액이 생기면 선착순으로 자동 배정합니다.");
+        return;
+      }
       setOrder({ id: result.data.orderId, ...result.data, status: "pending", expiresAt: Timestamp.fromMillis(result.data.expiresAt) });
       setCart(Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0])));
       setMsg("고유 입금 금액을 발급했습니다. 안내 금액 그대로 송금해 주세요.");
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   }
+  async function claimQueue() {
+    if (!queue?.id || busy) return;
+    try {
+      const result = await httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true })({ queueId: queue.id });
+      if (result.data?.queued) {
+        setQueue((current) => current ? { ...current, position: result.data.position || current.position } : current);
+        return;
+      }
+      if (result.data?.orderId && result.data?.expiresAt) {
+        setOrder({ id: result.data.orderId, ...result.data, status: "pending", expiresAt: Timestamp.fromMillis(result.data.expiresAt) });
+        setQueue(null);
+        setMsg("대기열 순서가 되어 고유 입금 금액을 배정했습니다. 안내 금액 그대로 송금해 주세요.");
+      }
+    } catch (error) { setMsg(friendlyError(error)); }
+  }
+  useEffect(() => {
+    if (!queue?.id) return undefined;
+    void claimQueue();
+    const timer = window.setInterval(() => void claimQueue(), 5000);
+    return () => window.clearInterval(timer);
+  }, [queue?.id]);
   const requestedPoints = Number(order?.requestedPoints || 0);
   const transferAmount = Number(order?.transferAmount || 0);
   const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
@@ -1317,18 +1344,19 @@ function AutoTopUp({ profile, config }) {
       </form>
       <p className="hint">1,000원·5,000원·10,000원·15,000원·20,000원 상품권을 함께 선택할 수 있습니다. 합계가 20,000원을 넘거나 현금 충전이 필요하면 기부 부스에 문의해 주세요.</p>
     </section>
+    {queue && <section className="panel topup-order"><h2>고유 금액 배정 대기</h2><p>현재 같은 충전 금액의 고유 코드가 모두 사용 중입니다. 사용자가 많으니 잠시 기다려 주세요.</p><p><b>대기 순번: {queue.position || 1}번</b> · 고유 금액이 생기면 5초 이내에 선착순으로 배정합니다.</p><button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button></section>}
     {order && <section className="panel topup-order">
       <h2>{order.status === "paid" ? "충전 완료" : expired ? "입금 기한 만료" : "송금 안내"}</h2>
       {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 자동 충전되었습니다. 지갑 잔액과 거래 내역에서 확인해 주세요.</p> : <>
-        <div className="topup-amount"><span>반드시 송금할 금액</span><strong>{won(transferAmount)}</strong><small>충전 포인트: {requestedPoints.toLocaleString("ko-KR")}P · 운영 지원: {won(Number(order.subsidyAmount || 0))}</small></div>
+        <div className="topup-amount"><span>반드시 송금할 고유 금액</span><strong>{won(transferAmount)}</strong><small>충전 포인트: {requestedPoints.toLocaleString("ko-KR")}P · 적용 혜택: {won(Number(order.subsidyAmount || 0))}</small></div>
         <dl className="topup-details">
           <div><dt>받는 계좌</dt><dd>{order.bankAccountLabel || config.bankAccountLabel}</dd></div>
           <div><dt>계좌번호</dt><dd>{order.bankAccountNumber || config.bankAccountNumber || "관리자 설정 필요"}</dd></div>
-          <div><dt>확인 코드</dt><dd>{String(order.matchCode || "").padStart(2, "0")}</dd></div>
+          <div><dt>고유 차감액</dt><dd>{won(Number(order.subsidyAmount || 0))}</dd></div>
           <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
         <div className="topup-actions"><button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">은행 앱에서 평소처럼 송금하면 됩니다. 입금자명·메모는 바꾸지 마세요. 코드 끝 두 자리가 포함된 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
+        <p className="hint">어느 은행 앱에서든 평소처럼 송금하면 됩니다. 입금자명·메모는 바꾸지 마세요. 화면에 표시된 고유 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
       </>}
     </section>}
     {msg && <p className="notice">{msg}</p>}
@@ -1356,9 +1384,20 @@ function DepositReview() {
       await load();
     } catch (error) { setMsg(friendlyError(error)); setBusy(false); }
   }
+  async function extendOrder(order) {
+    if (!window.confirm(`${order.name}의 고유 입금 금액 유효 시간을 한 번 연장합니까?`)) return;
+    setBusy(true); setMsg("");
+    try {
+      const call = httpsCallable(functions, "extendTopUpOrderV2", { limitedUseAppCheckTokens: true });
+      const result = await call({ orderId: order.id });
+      setMsg(`${order.name}의 입금 기한을 ${new Date(result.data.expiresAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}까지 연장했습니다.`);
+      await load();
+    } catch (error) { setMsg(friendlyError(error)); }
+    finally { setBusy(false); }
+  }
   return <section className="panel deposit-review">
     <div className="deposit-review-heading"><div><h2>입금 확인</h2><p>은행 거래내역의 입금 금액과 아래 고유 금액이 정확히 일치할 때만 확정하세요. 확정 처리는 감사 로그에 남으며 되돌릴 수 없습니다.</p></div><button className="secondary" disabled={busy} onClick={load}><RefreshCw /> 새로고침</button></div>
-    {orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 코드 {String(order.matchCode || "").padStart(2, "0")}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small></div><button disabled={busy} onClick={() => confirmOrder(order)}>입금 확인·지급</button></article>)}</div>}
+    {orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 차감 {won(Number(order.subsidyAmount || 0))}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small><small>기한 {order.expiresAt ? new Date(order.expiresAt).toLocaleTimeString("ko-KR") : "확인 중"}{order.extensionCount ? " · 연장됨" : ""}</small></div><div className="deposit-order-actions"><button disabled={busy} onClick={() => confirmOrder(order)}>입금 확인·지급</button><button className="secondary" disabled={busy || order.extensionCount === 1} onClick={() => extendOrder(order)}>1회 기한 연장</button></div></article>)}</div>}
     {busy && <p className="hint">충전 요청을 확인하는 중입니다…</p>}
     {msg && <p className="notice">{msg}</p>}
   </section>;

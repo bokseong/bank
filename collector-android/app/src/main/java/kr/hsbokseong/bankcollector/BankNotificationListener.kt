@@ -18,7 +18,7 @@ class BankNotificationListener : NotificationListenerService() {
   private val executor = Executors.newSingleThreadExecutor()
   override fun onNotificationPosted(sbn: StatusBarNotification) {
     val allowed = CollectorPreferences.allowedPackages(this)
-    if (!allowed.contains(sbn.packageName)) return
+    if (!CollectorPreferences.allowAllBanks(this) && !allowed.contains(sbn.packageName)) return
     val extras = sbn.notification.extras
     val body = listOf(extras.getCharSequence(Notification.EXTRA_TITLE), extras.getCharSequence(Notification.EXTRA_TEXT), extras.getCharSequence(Notification.EXTRA_BIG_TEXT)).filterNotNull().joinToString(" ")
     val amount = parseAmount(body) ?: return
