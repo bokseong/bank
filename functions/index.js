@@ -5,6 +5,7 @@ import { getDatabase } from "firebase-admin/database";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { logger } from "firebase-functions";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 
 initializeApp();
 const db = getFirestore();
@@ -101,6 +102,22 @@ async function postReservationCallback(checkout, transactionId) {
   const timestamp = String(Date.now());
   const response = await fetch(RESERVATION_CALLBACK_URL, { method: "POST", headers: { "content-type": "application/json", "x-reservation-timestamp": timestamp, "x-reservation-signature": signedPayload(reservationPaymentSecret.value(), timestamp, payload) }, body: payload });
   if (!response.ok) throw new Error(`reservation callback failed: ${response.status}`);
+}
+async function deliverReservationCallback(checkoutRef, checkout, transactionId) {
+  try {
+    await postReservationCallback(checkout, transactionId);
+    await checkoutRef.set({ callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp(), callbackError: FieldValue.delete() }, { merge: true });
+    return true;
+  } catch (error) {
+    await checkoutRef.set({
+      callbackState: "failed",
+      callbackAttempts: FieldValue.increment(1),
+      callbackError: String(error.message || error).slice(0, 300),
+      callbackLastAttemptAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    logger.error("reservation payment callback failed", { checkoutId: checkout.id, transactionId, error: String(error.message || error) });
+    return false;
+  }
 }
 
 // 학생 식별번호는 Admin SDK 트랜잭션에서만 등록한다. 레지스트리와 기존 사용자
@@ -293,6 +310,18 @@ export const createReservationCheckout = onRequest({ region: REGION, secrets: [r
       if (existing.exists) {
         const data = existing.data();
         if (data.amount !== amount || data.reservationNo !== reservationNo) throw new HttpsError("already-exists", "기존 예약 결제 요청과 일치하지 않습니다.");
+        // Checkout IDs are reservation IDs.  Renew an expired, unpaid checkout
+        // instead of trapping the customer behind a permanently expired URL.
+        if (data.status === "pending" && data.expiresAt?.toMillis?.() <= Date.now()) {
+          const renewed = {
+            menuName,
+            expiresAt: Timestamp.fromMillis(Date.now() + RESERVATION_CHECKOUT_TTL_MS),
+            callbackState: "pending",
+            renewedAt: FieldValue.serverTimestamp(),
+          };
+          tx.update(checkoutRef, renewed);
+          return { id: existing.id, ...data, ...renewed };
+        }
         return { id: existing.id, ...data };
       }
       tx.set(merchantRef, { name: "복성고 먹거리 예약", studentId: "SYSTEM", role: "booth", status: "active", balance: 0, systemMerchant: true, updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -339,14 +368,20 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     tx.create(transactionRef, { type: "reservation_payment", payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 먹거리 예약", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
     return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
   });
-  try {
-    await postReservationCallback(result.checkout, result.transactionId);
-    await checkoutRef.set({ callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp() }, { merge: true });
-  } catch (error) {
-    await checkoutRef.set({ callbackState: "failed", callbackError: String(error.message || error).slice(0, 300), callbackLastAttemptAt: FieldValue.serverTimestamp() }, { merge: true });
-    logger.error("reservation payment callback failed", { checkoutId, transactionId: result.transactionId, error: String(error.message || error) });
-  }
+  await deliverReservationCallback(checkoutRef, result.checkout, result.transactionId);
   return { ok: true, alreadyPaid: result.alreadyPaid, returnUrl: `https://bokseong.github.io/reservation/?checkout=${encodeURIComponent(checkoutId)}` };
+});
+
+// A completed bank transfer must eventually create its reservation even if the
+// cross-project callback had a temporary outage while the customer was paying.
+export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", secrets: [reservationPaymentSecret] }, async () => {
+  const paid = await db.collection("reservationCheckouts").where("status", "==", "paid").limit(100).get();
+  const pending = paid.docs.filter((item) => item.data().callbackState !== "delivered");
+  for (const item of pending) {
+    const checkout = { id: item.id, ...item.data() };
+    await deliverReservationCallback(item.ref, checkout, checkout.transactionId);
+  }
+  logger.info("reservation callback retry completed", { checked: paid.size, retried: pending.length });
 });
 
 // The suffix is credited too, so the real deposit and in-app balance always agree.
