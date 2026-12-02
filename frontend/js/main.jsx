@@ -119,6 +119,24 @@ const defaultConfig = {
   qrExpirySeconds: 180,
   topupOrderExpirySeconds: 60,
 };
+function navigateBackWithAnimation(fallback = `${base}index.html`) {
+  const root = document.documentElement;
+  if (root.dataset.backNavigationPending === "true") return;
+  const navigate = () => {
+    if (window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    window.location.assign(fallback);
+  };
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    navigate();
+    return;
+  }
+  root.dataset.backNavigationPending = "true";
+  root.classList.add("page-leaving");
+  window.setTimeout(navigate, 180);
+}
 async function writeOperationalLog(event, detail = "") {
   const uid = auth.currentUser?.uid;
   if (!uid) return;
@@ -512,13 +530,7 @@ function DownloadPage() {
         : "Chrome 메뉴(⋮)에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 선택해 주세요.",
     );
   }
-  const goBack = () => {
-    if (window.history.length > 1) {
-      window.history.back();
-      return;
-    }
-    window.location.assign(`${base}index.html`);
-  };
+  const goBack = () => navigateBackWithAnimation(`${base}index.html`);
 
   return (
     <main className="download-page">
@@ -591,13 +603,7 @@ function About() {
     privacy: document.getElementById("privacy-content")?.innerHTML || "",
   };
   const contacts = document.getElementById("site-contact-content")?.innerHTML || "";
-  const goBack = () => {
-    if (window.history.length > 1) {
-      window.history.back();
-      return;
-    }
-    window.location.assign(base);
-  };
+  const goBack = () => navigateBackWithAnimation(base);
   return (
     <main className="about-page">
       <header className="about-header">
@@ -1989,13 +1995,7 @@ function AuthenticatedApp() {
             ["history.html", History, "거래"],
             ["settings.html", Settings, "내 정보"],
           ];
-  const goBack = () => {
-    if (window.history.length > 1) {
-      window.history.back();
-      return;
-    }
-    window.location.assign(`${base}index.html`);
-  };
+  const goBack = () => navigateBackWithAnimation(`${base}index.html`);
   return (
     <div className={`shell${page === "index.html" ? " home-shell" : ""}`}>
       <header>
