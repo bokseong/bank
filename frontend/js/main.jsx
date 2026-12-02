@@ -636,7 +636,6 @@ function HomeDashboard({ profile, config }) {
     <>
       <section className="home-welcome">
         <span>FESTIVAL BANK</span>
-        <h1>{profile.name}님, 환영합니다.</h1>
         <p>{config.announcement || "필요한 메뉴를 선택해 축제은행을 이용하세요."}</p>
       </section>
       {canPay && <section className="panel home-qr-scanner">
