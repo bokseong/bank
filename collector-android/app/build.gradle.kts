@@ -1,7 +1,8 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("com.google.gms.google-services") }
 
-android { namespace = "kr.hsbokseong.bankcollector"; compileSdk = 35
-  defaultConfig { applicationId = "kr.hsbokseong.bankcollector"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0.0" }
+android { namespace = "kr.hsbokseong.bankcollector"; compileSdk = 35; buildToolsVersion = "36.0.0"
+  // Firebase Console과 google-services.json에 등록된 실제 Android application ID.
+  defaultConfig { applicationId = "kr.hsbokseong.bank_collector"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0.0" }
 }
 dependencies {
   implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
