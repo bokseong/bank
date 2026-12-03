@@ -9,7 +9,9 @@ import { defineSecret } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 
-initializeApp();
+// Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
+// 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
+initializeApp({ databaseURL: "https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app" });
 const db = getFirestore();
 const rtdb = getDatabase();
 const REGION = "asia-northeast3";

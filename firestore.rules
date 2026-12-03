@@ -10,67 +10,8 @@ service cloud.firestore {
     function admin1(){ return rootAdmin() || roleIs(['admin1', 'admin']); }
     function admin2(){ return admin1() || roleIs(['admin2']); }
     function depositChecker(){ return roleIs(['deposit_checker']); }
-    function canAdjustTarget(role){
-      return (admin1() && role in ['member','student','shop','booth','admin2','admin1','admin'])
-        || (roleIs(['admin2']) && role in ['member','student','shop','booth']);
-    }
     function shop(){ return roleIs(['shop', 'booth']); }
-    function payer(){ return roleIs(['member', 'student', 'admin1', 'admin', 'admin2']); }
     function active(){ return signedIn() && me().data.status == 'active' && config().systemOpen == true; }
-    function payTx(id){ return getAfter(/databases/$(database)/documents/transactions/$(id)); }
-    function orderAfter(id){ return getAfter(/databases/$(database)/documents/orders/$(id)); }
-    function validPaymentUserUpdate(uid){
-      let id=request.resource.data.lastTransactionId;
-      let tx=payTx(id).data;
-      let order=orderAfter(tx.orderId).data;
-      return active() && payer() && config().paymentsEnabled == true
-        && tx.type == 'payment' && tx.payerUid == request.auth.uid && tx.amount is int
-        && tx.amount >= config().minPayment && tx.amount <= config().maxPayment
-        && order.status == 'paid' && order.payerUid == request.auth.uid && order.transactionId == id
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','lastTransactionId','updatedAt'])
-        && ((uid == tx.payerUid && request.resource.data.balance >= 0 && request.resource.data.balance == resource.data.balance - tx.amount)
-          || (uid == tx.boothUid && resource.data.role in ['shop', 'booth'] && resource.data.status == 'active'
-            && request.resource.data.balance == resource.data.balance + tx.amount));
-    }
-    function validAdjustmentUserUpdate(uid){
-      let id=request.resource.data.lastTransactionId;
-      let tx=payTx(id).data;
-      return admin2() && canAdjustTarget(resource.data.role) && config().topupEnabled == true && tx.type == 'adjustment' && tx.uid == uid && tx.processedBy == request.auth.uid
-        && tx.amount is int && tx.amount > 0 && tx.amount <= config().maxTopupAmount && request.resource.data.balance == resource.data.balance + tx.amount
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','lastTransactionId','updatedAt']);
-    }
-    function validOrderPayment(id){
-      let tx=payTx(request.resource.data.transactionId).data;
-      return active() && payer() && config().paymentsEnabled == true
-        && resource.data.status == 'pending' && resource.data.expiresAt > request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','payerUid','transactionId','paidAt'])
-        && request.resource.data.status == 'paid' && request.resource.data.payerUid == request.auth.uid
-        && tx.type == 'payment' && tx.orderId == id && tx.payerUid == request.auth.uid
-        && tx.boothUid == resource.data.shopUid && tx.amount == resource.data.amount;
-    }
-    function validPaymentTxCreate(){
-      let tx=request.resource.data;
-      let order=orderAfter(tx.orderId).data;
-      let payerAfter=getAfter(userPath(tx.payerUid)).data;
-      let payerBefore=get(userPath(tx.payerUid)).data;
-      let shopAfter=getAfter(userPath(tx.boothUid)).data;
-      let shopBefore=get(userPath(tx.boothUid)).data;
-      return active() && payer() && config().paymentsEnabled == true
-        && tx.keys().hasOnly(['type','payerUid','boothUid','boothName','amount','memo','orderId','participantUids','createdAt'])
-        && tx.type == 'payment' && tx.payerUid == request.auth.uid && tx.boothUid == order.shopUid && tx.amount == order.amount
-        && tx.amount is int && tx.amount >= config().minPayment && tx.amount <= config().maxPayment && tx.participantUids == [tx.payerUid,tx.boothUid]
-        && order.status == 'paid' && order.payerUid == request.auth.uid && order.transactionId == request.resource.id
-        && payerAfter.balance >= 0 && payerAfter.balance == payerBefore.balance-tx.amount && payerAfter.lastTransactionId == request.resource.id
-        && shopAfter.balance == shopBefore.balance+tx.amount && shopAfter.lastTransactionId == request.resource.id;
-    }
-    function validAdjustmentTxCreate(){
-      let tx=request.resource.data;
-      let before=get(userPath(tx.uid)).data;
-      let after=getAfter(userPath(tx.uid)).data;
-      return admin2() && canAdjustTarget(before.role) && config().topupEnabled == true && tx.keys().hasOnly(['type','uid','amount','memo','participantUids','processedBy','createdAt'])
-        && tx.type == 'adjustment' && (admin1() || tx.uid != request.auth.uid) && tx.processedBy == request.auth.uid && tx.amount is int && tx.amount > 0 && tx.amount <= config().maxTopupAmount
-        && tx.participantUids == [tx.uid] && after.balance == before.balance+tx.amount && after.lastTransactionId == request.resource.id;
-    }
     match /users/{uid} {
       // 일반 회원 생성·탈퇴는 Callable Function에서 학번 레지스트리와 함께 처리한다.
       allow create: if rootAdmin() && uid == request.auth.uid && request.resource.data.role == 'admin1' && request.resource.data.status == 'active' && request.resource.data.balance == 0;
