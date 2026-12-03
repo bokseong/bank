@@ -20,8 +20,18 @@ class MainActivity : AppCompatActivity() {
     val login = Button(this).apply { text = "수집기 로그인 및 설정 저장"; setOnClickListener {
       CollectorPreferences.savePackages(this@MainActivity, packages.text.toString())
       FirebaseAuth.getInstance().signInWithEmailAndPassword(email.text.toString().trim(), password.text.toString()).addOnSuccessListener {
-        startForegroundService(Intent(this@MainActivity, CollectorHealthService::class.java))
-        status.text = "로그인 완료. 수집 상태 알림을 켰습니다. 알림 접근 권한도 허용해 주세요."
+        FirebaseAuth.getInstance().currentUser?.getIdTokenResult(true)?.addOnSuccessListener { token ->
+          if (token.claims["collector"] == true) {
+            startForegroundService(Intent(this@MainActivity, CollectorHealthService::class.java))
+            status.text = "입금 확인 담당자 인증이 완료되었습니다. 수집 상태 알림을 켰습니다. 알림 접근 권한도 허용해 주세요."
+          } else {
+            FirebaseAuth.getInstance().signOut()
+            status.text = "입금 확인 담당자 권한이 없는 계정입니다. 관리자에게 collector 권한 등록을 요청하세요."
+          }
+        }?.addOnFailureListener {
+          FirebaseAuth.getInstance().signOut()
+          status.text = "권한 토큰을 확인하지 못했습니다. 다시 로그인해 주세요."
+        }
       }.addOnFailureListener { status.text = "로그인 실패: ${it.localizedMessage}" }
     } }
     val permission = Button(this).apply { text = "알림 접근 권한 열기"; setOnClickListener { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) } }

@@ -18,7 +18,7 @@ class BankNotificationListener : NotificationListenerService() {
   private val executor = Executors.newSingleThreadExecutor()
   override fun onNotificationPosted(sbn: StatusBarNotification) {
     val allowed = CollectorPreferences.allowedPackages(this)
-    if (!CollectorPreferences.allowAllBanks(this) && !allowed.contains(sbn.packageName)) return
+    if (!allowed.contains(sbn.packageName)) return
     val extras = sbn.notification.extras
     val body = listOf(extras.getCharSequence(Notification.EXTRA_TITLE), extras.getCharSequence(Notification.EXTRA_TEXT), extras.getCharSequence(Notification.EXTRA_BIG_TEXT)).filterNotNull().joinToString(" ")
     val amount = parseAmount(body) ?: return
@@ -35,8 +35,14 @@ class BankNotificationListener : NotificationListenerService() {
     catch (_: Exception) { WorkManager.getInstance(this).enqueueUniqueWork("deposit-${event.notificationKey.hashCode()}-${event.receivedAt}", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<DepositUploadWorker>().setConstraints(DepositUploadWorker.networkConstraints()).setInputData(DepositUploadWorker.data(event)).build()) }
   }
   private fun parseAmount(text: String): Long? {
-    val patterns = listOf(Regex("입금[^0-9]{0,30}([0-9,]+)원"), Regex("([0-9,]+)원\\s*입금"), Regex("받음[^0-9]{0,30}([0-9,]+)원"))
-    return patterns.firstNotNullOfOrNull { it.find(text)?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull() }
+    // 입금·받음 바로 앞뒤에 붙은 금액만 허용한다. 잔액이 함께 표시되는 정상적인
+    // 입금 알림도 있으므로, '잔액'이라는 단어만으로 알림 전체를 버리지는 않는다.
+    val patterns = listOf(
+      Regex("(?:입금|받음)\\s*[:：]?\\s*([0-9,]+)\\s*원"),
+      Regex("([0-9,]+)\\s*원\\s*(?:입금|받음)"),
+    )
+    val amount = patterns.firstNotNullOfOrNull { it.find(text)?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull() }
+    return amount?.takeIf { it in 970L..20_000L }
   }
   private fun parseSender(text: String): String = Regex("(?:입금자|보낸 분|보낸사람)\\s*[:：]?\\s*([가-힣A-Za-z0-9*]{2,40})").find(text)?.groupValues?.getOrNull(1) ?: ""
 }

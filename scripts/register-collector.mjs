@@ -3,8 +3,8 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 
 const [email, deviceId, publicKeySpki, packageList] = process.argv.slice(2);
-if (!email || !deviceId || !publicKeySpki || !packageList) {
-  console.error("사용법: node scripts/register-collector.mjs <collector-email> <device-id> <public-key-spki-base64> <은행앱-package,은행앱-package|*>");
+if (!email || !deviceId || !publicKeySpki || !packageList || packageList.trim() === "*") {
+  console.error("사용법: node scripts/register-collector.mjs <collector-email> <device-id> <public-key-spki-base64> <은행앱-package,은행앱-package>");
   process.exit(1);
 }
 initializeApp({ credential: applicationDefault(), projectId: "hs-bokseong" });
@@ -15,13 +15,13 @@ if (!profile.exists || profile.data().role !== 'deposit_checker' || profile.data
   throw new Error('수집기 계정은 활성 상태의 deposit_checker(입금 확인 담당자) 역할이어야 합니다.');
 }
 await auth.setCustomUserClaims(user.uid, { ...(user.customClaims || {}), collector: true });
-const allowAllBanks = packageList.trim() === "*";
+const allowedPackages = packageList.split(",").map((item) => item.trim()).filter(Boolean);
+if (!allowedPackages.length) throw new Error("최소 한 개의 은행 앱 package name을 등록해야 합니다.");
 await db.doc(`collectorDevices/${deviceId}`).set({
   uid: user.uid,
   email,
   publicKeySpki,
-  allowedPackages: allowAllBanks ? [] : packageList.split(",").map((item) => item.trim()).filter(Boolean),
-  allowAllBanks,
+  allowedPackages,
   status: "active",
   createdAt: FieldValue.serverTimestamp(),
   updatedAt: FieldValue.serverTimestamp(),

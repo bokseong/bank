@@ -71,19 +71,14 @@ service cloud.firestore {
         && tx.type == 'adjustment' && (admin1() || tx.uid != request.auth.uid) && tx.processedBy == request.auth.uid && tx.amount is int && tx.amount > 0 && tx.amount <= config().maxTopupAmount
         && tx.participantUids == [tx.uid] && after.balance == before.balance+tx.amount && after.lastTransactionId == request.resource.id;
     }
-    function adminUserUpdate(uid){
-      return admin1() && uid != request.auth.uid && resource.data.studentId != 'ADMIN'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','status','updatedAt'])
-        && request.resource.data.role in ['member','shop','admin2','admin1','deposit_checker'] && request.resource.data.status in ['active','suspended'];
-    }
     match /users/{uid} {
       // 일반 회원 생성·탈퇴는 Callable Function에서 학번 레지스트리와 함께 처리한다.
       allow create: if rootAdmin() && uid == request.auth.uid && request.resource.data.role == 'admin1' && request.resource.data.status == 'active' && request.resource.data.balance == 0;
       allow get: if signedIn() && (uid == request.auth.uid || admin2());
       // 잔액 변경은 Callable Function의 Admin SDK 트랜잭션에서만 수행한다.
-      // 클라이언트는 관리자 권한·상태 변경만 요청할 수 있다.
+      // 관리자 권한·상태 변경도 Callable Function과 감사 로그를 통해서만 수행한다.
       allow list: if admin2();
-      allow update: if adminUserUpdate(uid);
+      allow update: if false;
       allow delete: if false;
     }
     match /studentIds/{id} { allow read, write: if false; }
@@ -132,9 +127,7 @@ service cloud.firestore {
     }
     match /settings/{id} {
       allow read: if signedIn();
-       allow create, update: if admin1() && id == 'config'
-         && request.resource.data.keys().hasOnly(['festivalName','announcement','systemOpen','paymentsEnabled','topupEnabled','autoTopupEnabled','refundEnabled','forcePaymentPassword','minPayment','maxPayment','maxTopupAmount','qrExpirySeconds','topupOrderExpirySeconds','bankAccountLabel','bankAccountNumber','updatedAt','updatedBy'])
-         && request.resource.data.updatedBy == request.auth.uid;
+       allow create, update: if false;
       allow delete: if false;
     }
     match /{document=**} { allow read,write: if false; }

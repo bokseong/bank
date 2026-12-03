@@ -28,7 +28,6 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
-  updateDoc,
   where,
 } from "firebase/firestore";
 import { push, ref, serverTimestamp as rtdbServerTimestamp } from "firebase/database";
@@ -110,6 +109,7 @@ const defaultConfig = {
   paymentsEnabled: true,
   topupEnabled: true,
   refundEnabled: true,
+  forcePaymentPassword: false,
   minPayment: 1,
   maxPayment: 1000000,
   maxTopupAmount: 50000,
@@ -200,6 +200,11 @@ function useSession() {
             provisioningRef.current = true;
             let details = null;
             try {
+              if (!window.confirm("이용약관과 개인정보 수집·이용 안내를 확인하고 동의하시겠습니까? 동의하지 않으면 계정을 만들 수 없습니다.\n\n자세한 내용: about.html")) {
+                alert("이용약관과 개인정보 수집·이용에 동의하지 않아 로그아웃되었습니다.");
+                await signOut(auth);
+                return;
+              }
               while (true) {
                 details = requestProfileDetails(details?.name || "", !details);
                 if (!details) {
@@ -208,7 +213,7 @@ function useSession() {
                   return;
                 }
                 try {
-                  await httpsCallable(functions, "provisionUserProfile")({ name: details.name, studentId: details.studentId });
+                  await httpsCallable(functions, "provisionUserProfile")({ name: details.name, studentId: details.studentId, termsAccepted: true, privacyAccepted: true });
                   break;
                 } catch (provisionError) {
                   if (String(provisionError?.code || "").endsWith("already-exists")) {
@@ -427,8 +432,7 @@ function Auth() {
         </button>
         <ProviderButtons busy={busy} onProvider={oauth} mode="로그인 · 회원가입" />
         <small className="auth-help">
-          로그인 및 회원가입 시 자동으로 이용약관 및 개인 정보 수집 및 이용에 동의한 것으로 간주됩니다.
-          이용약관 및 개인정보 수집 및 이용 동의는 <a href="https://bokseong.github.io/bank/about.html">여기서</a> 확인하시길 바랍니다.
+          최초 계정 생성 전에 이용약관과 개인정보 수집·이용 동의를 확인합니다. 내용은 <a href="https://bokseong.github.io/bank/about.html">여기서</a> 확인할 수 있습니다.
         </small>
       </section>
     </main>
@@ -651,7 +655,8 @@ function About() {
 }
 function HomeDashboard({ profile, config }) {
   const canPay = profile.role !== "shop" && !isDepositChecker(profile);
-  const [scanning, setScanning] = useState(canPay);
+  // 카메라는 사용자가 명시적으로 시작 버튼을 누른 뒤에만 권한을 요청한다.
+  const [scanning, setScanning] = useState(false);
   const destinations = isAdmin1(profile)
     ? [{ href: "admin.html", icon: ShieldCheck, title: "관리자 페이지", description: "계정 권한, 가입 승인과 운영 설정을 관리합니다." }, { href: "points.html", icon: Banknote, title: "포인트 충전", description: "모든 등급의 계정에 포인트를 충전합니다." }, { href: "history.html", icon: History, title: "결제 페이지", description: "전체 결제 기록을 조회합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
     : profile.role === "admin2"
@@ -706,6 +711,8 @@ function Signup() {
     await httpsCallable(functions, "provisionUserProfile")({
       name: form.name.trim(),
       studentId: form.studentId.trim(),
+      termsAccepted: form.termsAccepted,
+      privacyAccepted: form.privacyAccepted,
     });
   }
   function validIdentity() {
@@ -955,8 +962,8 @@ function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) 
                 {x.createdAt?.toDate?.().toLocaleString("ko-KR") || "처리 중"}
               </small>
             </div>
-            <strong className={x.payerUid === uid ? "minus" : "plus"}>
-              {x.payerUid === uid ? "-" : "+"}
+            <strong className={(x.type === "cancellation" ? x.payerUid !== uid : x.payerUid === uid) ? "minus" : "plus"}>
+              {(x.type === "cancellation" ? x.payerUid !== uid : x.payerUid === uid) ? "-" : "+"}
               {won(x.amount)}
             </strong>
             {canCancel && x.type === "payment" && !reversal && <span className="transaction-actions"><button className="secondary" onClick={() => requestCancellation(x.id, "refund")}>환불 요청</button><button className="secondary" onClick={() => requestCancellation(x.id, "cancellation")}>결제 취소 요청</button></span>}
@@ -1372,7 +1379,7 @@ function AutoTopUp({ profile, config }) {
   useEffect(() => {
     if (!queue?.id) return undefined;
     void claimQueue();
-    const timer = window.setInterval(() => void claimQueue(), 5000);
+    const timer = window.setInterval(() => void claimQueue(), 15000);
     return () => window.clearInterval(timer);
   }, [queue?.id]);
   const requestedPoints = Number(order?.requestedPoints || 0);
@@ -1392,7 +1399,7 @@ function AutoTopUp({ profile, config }) {
       </form>
       <p className="hint">1,000원·5,000원·10,000원·15,000원·20,000원 상품권을 함께 선택할 수 있습니다. 합계가 20,000원을 넘거나 현금 충전이 필요하면 기부 부스에 문의해 주세요.</p>
     </section>
-    {queue && <section className="panel topup-order"><h2>고유 금액 배정 대기</h2><p>현재 같은 충전 금액의 고유 코드가 모두 사용 중입니다. 사용자가 많으니 잠시 기다려 주세요.</p><p><b>대기 순번: {queue.position || 1}번</b> · 고유 금액이 생기면 5초 이내에 선착순으로 배정합니다.</p><button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button></section>}
+    {queue && <section className="panel topup-order"><h2>고유 금액 배정 대기</h2><p>현재 같은 충전 금액의 고유 코드가 모두 사용 중입니다. 사용자가 많으니 잠시 기다려 주세요.</p><p><b>대기 순번: {queue.position || 1}번</b> · 고유 금액이 생기면 최대 15초 안에 선착순으로 배정합니다.</p><button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button></section>}
     {order && <section className="panel topup-order">
       <h2>{order.status === "paid" ? "충전 완료" : expired ? "입금 기한 만료" : "송금 안내"}</h2>
       {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 자동 충전되었습니다. 지갑 잔액과 거래 내역에서 확인해 주세요.</p> : <>
@@ -1762,7 +1769,7 @@ function Admin({ config, profile }) {
   }, [canManage]);
   async function changeRole(u, role) {
     try {
-      await updateDoc(doc(db, "users", u.id), { role, status: u.status === "suspended" ? "suspended" : "active", updatedAt: serverTimestamp() });
+      await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role, status: u.status === "suspended" ? "suspended" : "active" });
       setMsg(`${u.name} 계정의 권한을 ${roles[role]}(으)로 변경했습니다.`);
     } catch (e) { setMsg(friendlyError(e)); }
   }
@@ -1770,7 +1777,7 @@ function Admin({ config, profile }) {
     const status = u.status === "suspended" ? "active" : "suspended";
     if (!window.confirm(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}합니까?`)) return;
     try {
-      await updateDoc(doc(db, "users", u.id), { role: normalizeRole(u.role), status, updatedAt: serverTimestamp() });
+      await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role: normalizeRole(u.role), status });
       setMsg(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}했습니다.`);
     } catch (e) { setMsg(friendlyError(e)); }
   }
@@ -1782,7 +1789,7 @@ function Admin({ config, profile }) {
     if (!min || !max || min > max)
       return setMsg("결제 최소·최대 금액을 확인하세요.");
     try {
-      await setDoc(doc(db, "settings", "config"), { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: Math.min(Math.max(validAmount(form.topupOrderExpirySeconds) || 60, 60), 600), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid }, { merge: true });
+      await httpsCallable(functions, "saveOperationalConfig", { limitedUseAppCheckTokens: true })({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: Math.min(Math.max(validAmount(form.topupOrderExpirySeconds) || 60, 60), 600) } });
       setMsg("운영 설정이 저장되었습니다.");
       alert("운영 설정이 저장되었습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
