@@ -400,7 +400,7 @@ function Auth() {
       </section>
       <section className="auth-card">
         <h2>로그인 · 회원가입</h2>
-        <p>기존 계정은 바로 로그인하고, 처음 사용하는 이메일은 회원가입 후 이름과 학번을 입력합니다.</p>
+        <p>로그인 시 회원 가입이 자동으로 진행됩니다.</p>
         <form onSubmit={submit}>
           <label>
             이메일
@@ -430,7 +430,7 @@ function Auth() {
         <button type="button" className="auth-link password-reset" disabled={busy} onClick={requestPasswordReset}>
           비밀번호 찾기 및 재설정
         </button>
-        <ProviderButtons busy={busy} onProvider={oauth} mode="로그인 · 회원가입" />
+        <ProviderButtons busy={busy} onProvider={oauth} mode="로그인" />
         <small className="auth-help">
           최초 계정 생성 전에 이용약관과 개인정보 수집·이용 동의를 확인합니다. 내용은 <a href="https://bokseong.github.io/bank/about.html">여기서</a> 확인할 수 있습니다.
         </small>
