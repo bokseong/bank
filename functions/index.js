@@ -21,6 +21,7 @@ const PAID_NOTIFICATION_HOLD_MS = 30 * 60 * 1000;
 const TOPUP_QUEUE_TTL_MS = 10 * 60 * 1000;
 const NOTIFICATION_CLOCK_SKEW_MS = 2 * 60 * 1000;
 const CALLBACK_RETRY_MAX_DELAY_MS = 60 * 60 * 1000;
+const CALLBACK_LEASE_MS = 30 * 1000;
 const TOPUP_PACKAGES = [1000, 2000, 3000, 5000, 10000];
 const MIN_MATCH_CODE = 50;
 const MAX_MATCH_CODE = 99;
@@ -91,6 +92,22 @@ function safeHttpsUrl(value, field) {
 function callbackRetryDelayMs(attempts) {
   return Math.min(CALLBACK_RETRY_MAX_DELAY_MS, 60 * 1000 * (2 ** Math.min(Math.max(attempts - 1, 0), 6)));
 }
+async function safeRtdbLog(path, value) {
+  try {
+    await rtdb.ref(path).set(value);
+  } catch (error) {
+    // RTDB 로그는 운영 감사에 유용하지만, Firestore 거래가 성공한 뒤 이를 이유로
+    // 사용자에게 실패 응답을 반환하면 재시도 혼란과 중복 작업을 유발한다.
+    logger.error("operational log write failed", { path, error: String(error.message || error) });
+  }
+}
+async function safeRtdbUpdate(path, value) {
+  try {
+    await rtdb.ref(path).update(value);
+  } catch (error) {
+    logger.error("operational log update failed", { path, error: String(error.message || error) });
+  }
+}
 async function safeOutboundHttpsUrl(value, field) {
   const url = new URL(safeHttpsUrl(value, field));
   let records;
@@ -139,31 +156,71 @@ async function postReservationCallback(checkout, transactionId) {
   const response = await fetch(RESERVATION_CALLBACK_URL, { method: "POST", headers: { "content-type": "application/json", "x-reservation-timestamp": timestamp, "x-reservation-signature": signedPayload(reservationPaymentSecret.value(), timestamp, payload) }, body: payload, redirect: "error", signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error(`reservation callback failed: ${response.status}`);
 }
-async function deliverReservationCallback(checkoutRef, checkout, transactionId) {
-  try {
-    await postReservationCallback(checkout, transactionId);
-    await checkoutRef.set({ callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp(), callbackError: FieldValue.delete() }, { merge: true });
-    return true;
-  } catch (error) {
-    await checkoutRef.set({
-      callbackState: "failed",
-      callbackAttempts: FieldValue.increment(1),
-      callbackError: String(error.message || error).slice(0, 300),
+async function claimCallbackDelivery(checkoutRef) {
+  const leaseId = crypto.randomUUID();
+  const claimed = await db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(checkoutRef);
+    if (!snapshot.exists) return null;
+    const checkout = snapshot.data();
+    const leaseUntil = checkout.callbackLeaseUntil?.toMillis?.() || 0;
+    if (checkout.status !== "paid" || checkout.callbackState === "delivered" || (checkout.callbackState === "delivering" && leaseUntil > Date.now())) return null;
+    tx.update(checkoutRef, {
+      callbackState: "delivering",
+      callbackLeaseId: leaseId,
+      callbackLeaseUntil: Timestamp.fromMillis(Date.now() + CALLBACK_LEASE_MS),
+      callbackAttempts: Number(checkout.callbackAttempts || 0) + 1,
       callbackLastAttemptAt: FieldValue.serverTimestamp(),
-      callbackNextRetryAt: Timestamp.fromMillis(Date.now() + callbackRetryDelayMs(Number(checkout.callbackAttempts || 0) + 1)),
-    }, { merge: true });
-    logger.error("reservation payment callback failed", { checkoutId: checkout.id, transactionId, error: String(error.message || error) });
+    });
+    return { checkout: { id: snapshot.id, ...checkout }, leaseId };
+  });
+  return claimed;
+}
+async function completeCallbackDelivery(checkoutRef, leaseId) {
+  return db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(checkoutRef);
+    if (!snapshot.exists || snapshot.data().callbackLeaseId !== leaseId || snapshot.data().callbackState !== "delivering") return false;
+    tx.update(checkoutRef, { callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp(), callbackError: FieldValue.delete(), callbackLeaseId: FieldValue.delete(), callbackLeaseUntil: FieldValue.delete() });
+    return true;
+  });
+}
+async function failCallbackDelivery(checkoutRef, leaseId, error) {
+  return db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(checkoutRef);
+    if (!snapshot.exists || snapshot.data().callbackLeaseId !== leaseId || snapshot.data().callbackState !== "delivering") return false;
+    const checkout = snapshot.data();
+    tx.update(checkoutRef, {
+      callbackState: "failed",
+      callbackError: String(error.message || error).slice(0, 300),
+      callbackNextRetryAt: Timestamp.fromMillis(Date.now() + callbackRetryDelayMs(Number(checkout.callbackAttempts || 1))),
+      callbackLeaseId: FieldValue.delete(),
+      callbackLeaseUntil: FieldValue.delete(),
+    });
+    return true;
+  });
+}
+async function deliverReservationCallback(checkoutRef) {
+  const claimed = await claimCallbackDelivery(checkoutRef);
+  if (!claimed) return false;
+  const { checkout, leaseId } = claimed;
+  try {
+    await postReservationCallback(checkout, checkout.transactionId);
+    return await completeCallbackDelivery(checkoutRef, leaseId);
+  } catch (error) {
+    await failCallbackDelivery(checkoutRef, leaseId, error);
+    logger.error("reservation payment callback failed", { checkoutId: checkout.id, transactionId: checkout.transactionId, error: String(error.message || error) });
     return false;
   }
 }
-async function deliverExternalCallback(checkoutRef, checkout, transactionId) {
+async function deliverExternalCallback(checkoutRef) {
+  const claimed = await claimCallbackDelivery(checkoutRef);
+  if (!claimed) return false;
+  const { checkout, leaseId } = claimed;
   try {
-    await postExternalCallback(checkout, transactionId);
-    await checkoutRef.set({ callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp(), callbackError: FieldValue.delete() }, { merge: true });
-    return true;
+    await postExternalCallback(checkout, checkout.transactionId);
+    return await completeCallbackDelivery(checkoutRef, leaseId);
   } catch (error) {
-    await checkoutRef.set({ callbackState: "failed", callbackAttempts: FieldValue.increment(1), callbackError: String(error.message || error).slice(0, 300), callbackLastAttemptAt: FieldValue.serverTimestamp(), callbackNextRetryAt: Timestamp.fromMillis(Date.now() + callbackRetryDelayMs(Number(checkout.callbackAttempts || 0) + 1)) }, { merge: true });
-    logger.error("external payment callback failed", { checkoutId: checkout.id, transactionId, error: String(error.message || error) });
+    await failCallbackDelivery(checkoutRef, leaseId, error);
+    logger.error("external payment callback failed", { checkoutId: checkout.id, transactionId: checkout.transactionId, error: String(error.message || error) });
     return false;
   }
 }
@@ -501,28 +558,32 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     tx.create(transactionRef, { type: "reservation_payment", payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 먹거리 예약", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
     return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
   });
-  if (!result.alreadyPaid) await deliverReservationCallback(checkoutRef, result.checkout, result.transactionId);
+  if (!result.alreadyPaid) await deliverReservationCallback(checkoutRef);
   return { ok: true, alreadyPaid: result.alreadyPaid, returnUrl: `https://bokseong.github.io/reservation/?checkout=${encodeURIComponent(checkoutId)}` };
 });
 
 // A completed bank transfer must eventually create its reservation even if the
 // cross-project callback had a temporary outage while the customer was paying.
 export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", secrets: [reservationPaymentSecret] }, async () => {
-  const pending = await db.collection("reservationCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed"]).get();
-  const due = pending.docs.filter((item) => (item.data().callbackNextRetryAt?.toMillis?.() || 0) <= Date.now()).sort((a, b) => (a.data().callbackNextRetryAt?.toMillis?.() || 0) - (b.data().callbackNextRetryAt?.toMillis?.() || 0)).slice(0, 100);
+  const pending = await db.collection("reservationCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
+  const due = pending.docs.filter((item) => {
+    const data = item.data();
+    return data.callbackState === "delivering" ? (data.callbackLeaseUntil?.toMillis?.() || 0) <= Date.now() : (data.callbackNextRetryAt?.toMillis?.() || 0) <= Date.now();
+  }).sort((a, b) => (a.data().callbackNextRetryAt?.toMillis?.() || 0) - (b.data().callbackNextRetryAt?.toMillis?.() || 0)).slice(0, 100);
   for (const item of due) {
-    const checkout = { id: item.id, ...item.data() };
-    await deliverReservationCallback(item.ref, checkout, checkout.transactionId);
+    await deliverReservationCallback(item.ref);
   }
   logger.info("reservation callback retry completed", { retried: due.length });
 });
 
 export const retryExternalCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", secrets: [reservationPaymentSecret] }, async () => {
-  const pending = await db.collection("externalCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed"]).get();
-  const due = pending.docs.filter((item) => (item.data().callbackNextRetryAt?.toMillis?.() || 0) <= Date.now()).sort((a, b) => (a.data().callbackNextRetryAt?.toMillis?.() || 0) - (b.data().callbackNextRetryAt?.toMillis?.() || 0)).slice(0, 100);
+  const pending = await db.collection("externalCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
+  const due = pending.docs.filter((item) => {
+    const data = item.data();
+    return data.callbackState === "delivering" ? (data.callbackLeaseUntil?.toMillis?.() || 0) <= Date.now() : (data.callbackNextRetryAt?.toMillis?.() || 0) <= Date.now();
+  }).sort((a, b) => (a.data().callbackNextRetryAt?.toMillis?.() || 0) - (b.data().callbackNextRetryAt?.toMillis?.() || 0)).slice(0, 100);
   for (const item of due) {
-    const checkout = { id: item.id, ...item.data() };
-    await deliverExternalCallback(item.ref, checkout, checkout.transactionId);
+    await deliverExternalCallback(item.ref);
   }
   logger.info("external callback retry completed", { retried: due.length });
 });
@@ -556,7 +617,7 @@ export const createTopUpOrder = onCall({ region: REGION, enforceAppCheck: true, 
       return true;
     });
     if (assigned) {
-      await rtdb.ref(`collectorLogs/orders/${orderRef.id}`).set({ event: "order_created", uid: request.auth.uid, requestedPoints, transferAmount, matchCode, subsidyAmount, at: Date.now() });
+      await safeRtdbLog(`collectorLogs/orders/${orderRef.id}`, { event: "order_created", uid: request.auth.uid, requestedPoints, transferAmount, matchCode, subsidyAmount, at: Date.now() });
       return { orderId: orderRef.id, requestedPoints, transferAmount, matchCode, subsidyAmount, expiresAt: expiresAt.toMillis(), bankAccountLabel: String(config.bankAccountLabel || "학생회 운영 계좌"), bankAccountNumber: String(config.bankAccountNumber || "") };
     }
   }
@@ -594,7 +655,7 @@ export const ingestDepositNotification = onCall({ region: REGION, enforceAppChec
     tx.set(eventRef, { ...event, orderId: orderRef.id, transactionId: txRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", orderId: orderRef.id, transactionId: txRef.id, uid: order.data().uid, requestedPoints, transferAmount: amount };
   });
-  await rtdb.ref(`collectorLogs/deposits/${id}`).set({ ...result, amount, deviceId, receivedAt, at: Date.now() });
+  await safeRtdbLog(`collectorLogs/deposits/${id}`, { ...result, amount, deviceId, receivedAt, at: Date.now() });
   logger.info("deposit notification processed", { id, ...result, amount, deviceId });
   return { eventId: id, ...result };
 });
@@ -651,7 +712,7 @@ export const confirmTopUpOrder = onCall({ region: REGION, enforceAppCheck: true,
     tx.set(eventRef, { state: "manual_paid", orderId, transactionId: txRef.id, amount: confirmedAmount, confirmedBy: request.auth.uid, checkerName: String(checker.name || "").slice(0, 40), createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", transactionId: txRef.id, uid: order.uid, requestedPoints, transferAmount: confirmedAmount };
   });
-  await rtdb.ref(`collectorLogs/manualConfirmations/${orderId}`).set({ ...result, checkerUid: request.auth.uid, amount: confirmedAmount, at: Date.now() });
+  await safeRtdbLog(`collectorLogs/manualConfirmations/${orderId}`, { ...result, checkerUid: request.auth.uid, amount: confirmedAmount, at: Date.now() });
   logger.info("topup manually confirmed", { orderId, ...result, checkerUid: request.auth.uid, amount: confirmedAmount });
   return result;
 });
@@ -673,7 +734,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
     tx.create(requestRef, { transactionId, kind, requesterUid: request.auth.uid, shopUid: payment.boothUid, shopName: String(payment.boothName || "상점"), payerUid: payment.payerUid, amount: Number(payment.amount), memo: String(payment.memo || "").slice(0, 120), participantUids: [payment.payerUid, payment.boothUid], payerConsent: isPayer, shopConsent: isShop, status: "awaiting_consent", createdAt: FieldValue.serverTimestamp() });
     return { status: "awaiting_consent", kind };
   });
-  await rtdb.ref(`operationalLogs/reversals/${transactionId}`).set({ event: "requested", uid: request.auth.uid, kind, at: Date.now() });
+  await safeRtdbLog(`operationalLogs/reversals/${transactionId}`, { event: "requested", uid: request.auth.uid, kind, at: Date.now() });
   return result;
 });
 
@@ -705,7 +766,7 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
     tx.create(reversalTxRef, { type: "cancellation", payerUid: reversal.payerUid, boothUid: reversal.shopUid, boothName: String(reversal.shopName || "상점"), amount, memo: `${reversal.kind === "refund" ? "환불" : "결제 취소"}: ${String(reversal.memo || "")}`.slice(0, 120), participantUids: [reversal.payerUid, reversal.shopUid], processedBy: "mutual_consent", cancellationRequestId: transactionId, originalTransactionId: transactionId, createdAt: FieldValue.serverTimestamp() });
     return { status: "approved", transactionId: reversalTxRef.id };
   });
-  await rtdb.ref(`operationalLogs/reversals/${transactionId}`).update({ event: result.status, respondedBy: request.auth.uid, at: Date.now() });
+  await safeRtdbUpdate(`operationalLogs/reversals/${transactionId}`, { event: result.status, respondedBy: request.auth.uid, at: Date.now() });
   return result;
 });
 
@@ -732,7 +793,7 @@ export const submitExternalMerchantIntegration = onCall({ region: REGION, enforc
     requestedAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
-  await rtdb.ref(`operationalLogs/externalMerchants/${request.auth.uid}`).set({ event: "requested", by: request.auth.uid, at: Date.now() });
+  await safeRtdbLog(`operationalLogs/externalMerchants/${request.auth.uid}`, { event: "requested", by: request.auth.uid, at: Date.now() });
   return { status: "pending" };
 });
 
@@ -796,7 +857,7 @@ export const approveExternalMerchantIntegration = onCall({ region: REGION, enfor
     tx.set(requestRef, { status: "approved", merchantId, reviewedBy: request.auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), rejectionReason: FieldValue.delete() }, { merge: true });
     return { approved: true, merchantId, apiKey, callbackSecret: externalCallbackSecret(merchantId), callbackUrl: item.callbackUrl, returnUrl: item.returnUrl };
   });
-  await rtdb.ref(`operationalLogs/externalMerchants/${ownerUid}`).set({ event: approved ? "approved" : "rejected", by: request.auth.uid, at: Date.now() });
+  await safeRtdbLog(`operationalLogs/externalMerchants/${ownerUid}`, { event: approved ? "approved" : "rejected", by: request.auth.uid, at: Date.now() });
   return result;
 });
 
@@ -896,7 +957,7 @@ export const payExternalCheckout = onCall({ region: REGION, enforceAppCheck: tru
     tx.create(transactionRef, { type: "external_payment", payerUid: request.auth.uid, boothUid: checkout.merchantUid, boothName: checkout.merchantName, amount: checkout.amount, memo: `${checkout.title} 외부 결제`.slice(0, 120), externalOrderId: checkout.externalOrderId, checkoutId: checkoutSnap.id, participantUids: [request.auth.uid, checkout.merchantUid], createdAt: FieldValue.serverTimestamp() });
     return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
   });
-  if (!result.alreadyPaid) await deliverExternalCallback(checkoutRef, result.checkout, result.transactionId);
+  if (!result.alreadyPaid) await deliverExternalCallback(checkoutRef);
   const returnUrl = new URL(result.checkout.returnUrl);
   returnUrl.searchParams.set("bankCheckout", checkoutId);
   returnUrl.searchParams.set("paymentResult", "paid");
@@ -976,7 +1037,7 @@ async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
       return true;
     });
     if (assigned) {
-      await rtdb.ref(`collectorLogs/orders/${orderRef.id}`).set({ event: queueRef ? "order_assigned_from_queue_v2" : "order_created_v2", uid, requestedPoints: cart.total, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), at: Date.now() });
+      await safeRtdbLog(`collectorLogs/orders/${orderRef.id}`, { event: queueRef ? "order_assigned_from_queue_v2" : "order_created_v2", uid, requestedPoints: cart.total, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), at: Date.now() });
       return { orderId: orderRef.id, requestedPoints: cart.total, packageQuantities: cart.quantities, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), bankAccountLabel: String(config.bankAccountLabel || "학생회 운영 계좌"), bankAccountNumber: String(config.bankAccountNumber || "") };
     }
   }
@@ -1016,7 +1077,7 @@ export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
     tx.set(userLockRef, { state: "queued", itemId: queueRef.id, reuseAfter: Timestamp.fromMillis(Date.now() + TOPUP_QUEUE_TTL_MS), updatedAt: FieldValue.serverTimestamp() });
     return sequence;
   });
-  await rtdb.ref(`collectorLogs/queues/${queueRef.id}`).set({ event: "queued", uid: request.auth.uid, requestedPoints: cart.total, sequence: queued, at: Date.now() });
+  await safeRtdbLog(`collectorLogs/queues/${queueRef.id}`, { event: "queued", uid: request.auth.uid, requestedPoints: cart.total, sequence: queued, at: Date.now() });
   return { queued: true, queueId: queueRef.id, requestedPoints: cart.total, sequence: queued };
 });
 
@@ -1101,8 +1162,36 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     tx.create(eventRef, { ...event, orderId: orderRef.id, transactionId: transactionRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", orderId: orderRef.id, transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: amount };
   });
-  await rtdb.ref(`collectorLogs/deposits/${eventId}`).set({ ...result, amount, deviceId, receivedAt, at: Date.now() });
+  await safeRtdbLog(`collectorLogs/deposits/${eventId}`, { ...result, amount, deviceId, receivedAt, at: Date.now() });
   return { eventId, ...result };
+});
+
+// V2 충전 주문만 반환한다. 구형 경로는 배포된 이전 수집기와의 호환성을 위해
+// 남아 있으나, 현재 관리자 화면과 수집기 앱은 이 목록을 사용한다.
+export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+  await requireActiveRole(request, ["deposit_checker"]);
+  const [pending, reviewEvents] = await Promise.all([
+    db.collection("topUpOrders").where("status", "==", "pending").where("version", "==", 2).limit(100).get(),
+    db.collection("depositEvents").where("state", "==", "review_required").limit(100).get(),
+  ]);
+  const orderRefs = new Map();
+  pending.docs.forEach((item) => orderRefs.set(item.id, item));
+  const missingOrderIds = [...new Set(reviewEvents.docs.map((item) => String(item.data().orderId || "")).filter(Boolean))].filter((id) => !orderRefs.has(id));
+  const missingOrders = await Promise.all(missingOrderIds.map((id) => db.doc(`topUpOrders/${id}`).get()));
+  missingOrders.forEach((item) => { if (item.exists) orderRefs.set(item.id, item); });
+  const userIds = [...new Set([...orderRefs.values()].map((item) => String(item.data().uid || "")).filter(Boolean))];
+  const users = await Promise.all(userIds.map((uid) => db.doc(`users/${uid}`).get()));
+  const userById = new Map(users.filter((item) => item.exists).map((item) => [item.id, item.data()]));
+  const orderView = (item) => {
+    const order = item.data(), user = userById.get(order.uid) || {};
+    return { id: item.id, uid: order.uid, name: String(user.name || "이름 미등록"), studentId: String(user.studentId || ""), requestedPoints: Number(order.requestedPoints || 0), transferAmount: Number(order.transferAmount || 0), subsidyAmount: Number(order.subsidyAmount || 0), status: order.status, extensionCount: Number(order.extensionCount || 0), createdAt: order.createdAt?.toMillis?.() || null, expiresAt: order.expiresAt?.toMillis?.() || null };
+  };
+  const orders = [...orderRefs.values()].filter((item) => item.data().status === "pending" && item.data().version === 2).map(orderView).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const reviews = reviewEvents.docs.map((item) => {
+    const event = item.data(), order = event.orderId ? orderRefs.get(event.orderId) : null;
+    return { id: item.id, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, senderName: String(event.senderName || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
+  }).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  return { orders, reviews };
 });
 
 export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
@@ -1130,7 +1219,43 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     tx.create(eventRef, { state: "manual_paid", orderId, transactionId: transactionRef.id, amount: confirmedAmount, confirmedBy: request.auth.uid, checkerName: String(checker.name || "").slice(0, 40), createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", transactionId: transactionRef.id, uid: order.uid, requestedPoints, transferAmount: confirmedAmount };
   });
-  await rtdb.ref(`collectorLogs/manualConfirmations/${orderId}`).set({ ...result, checkerUid: request.auth.uid, amount: confirmedAmount, at: Date.now() });
+  await safeRtdbLog(`collectorLogs/manualConfirmations/${orderId}`, { ...result, checkerUid: request.auth.uid, amount: confirmedAmount, at: Date.now() });
+  return result;
+});
+
+// 만료 후 늦게 업로드된 은행 알림은 자동으로 지급하지 않는다. 담당자가 해당
+// 알림과 은행 거래내역을 직접 대조한 뒤에만 이 경로로 처리할 수 있다.
+export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  rejectReplayedAppCheck(request);
+  const checker = await requireActiveRole(request, ["deposit_checker"]);
+  const eventId = String(request.data?.eventId || "").trim();
+  if (!/^[a-f0-9]{64}$/.test(eventId)) throw new HttpsError("invalid-argument", "입금 검토 기록을 찾을 수 없습니다.");
+  const eventRef = db.doc(`depositEvents/${eventId}`), transactionRef = db.collection("transactions").doc();
+  const result = await db.runTransaction(async (tx) => {
+    const eventSnap = await tx.get(eventRef);
+    if (!eventSnap.exists) throw new HttpsError("not-found", "입금 검토 기록을 찾을 수 없습니다.");
+    const event = eventSnap.data();
+    if (event.state === "paid") return { state: "already_confirmed", transactionId: event.transactionId || null };
+    if (event.state !== "review_required" || !event.orderId) throw new HttpsError("failed-precondition", "이 입금 기록은 자동으로 연결할 수 없습니다. 은행 거래내역을 보관하고 기부 부스에 문의해 주세요.");
+    const orderRef = db.doc(`topUpOrders/${event.orderId}`), orderSnap = await tx.get(orderRef);
+    if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "연결된 충전 요청을 찾을 수 없습니다.");
+    const order = orderSnap.data();
+    if (order.status === "paid") return { state: "already_confirmed", transactionId: order.transactionId || null };
+    if (!["pending", "expired"].includes(order.status) || Number(order.transferAmount) !== Number(event.amount)) throw new HttpsError("failed-precondition", "충전 요청 상태 또는 입금 금액이 일치하지 않습니다.");
+    const createdAt = order.createdAt?.toMillis?.() || 0, expiresAt = order.expiresAt?.toMillis?.() || 0, receivedAt = Number(event.receivedAt || 0);
+    if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt - NOTIFICATION_CLOCK_SKEW_MS || receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
+    const userRef = db.doc(`users/${order.uid}`), lockRef = db.doc(`topupAmountLocks/${Number(event.amount)}`), userLockRef = db.doc(`topUpUserLocks/${order.uid}`);
+    const [userSnap, lockSnap, userLockSnap] = await Promise.all([tx.get(userRef), tx.get(lockRef), tx.get(userLockRef)]);
+    if (!userSnap.exists || userSnap.data().status !== "active" || userSnap.data().role !== "member") throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
+    tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "late_notification_review" });
+    tx.update(eventRef, { state: "paid", transactionId: transactionRef.id, reviewedBy: request.auth.uid, reviewerName: String(checker.name || "").slice(0, 40), reviewedAt: FieldValue.serverTimestamp() });
+    if (lockSnap.exists && lockSnap.data().orderId === orderRef.id) tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: Timestamp.fromMillis(Date.now() + PAID_NOTIFICATION_HOLD_MS), updatedAt: FieldValue.serverTimestamp() });
+    if (userLockSnap.exists && userLockSnap.data().itemId === orderRef.id) tx.update(userLockRef, { state: "paid", itemId: orderRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() });
+    tx.create(transactionRef, { type: "topup", uid: order.uid, amount: Number(order.requestedPoints), cashAmount: Number(event.amount), subsidyAmount: Number(order.subsidyAmount || 0), memo: "지연 입금 알림 관리자 대조", participantUids: [order.uid], processedBy: request.auth.uid, topUpOrderId: orderRef.id, depositEventId: eventId, createdAt: FieldValue.serverTimestamp() });
+    return { state: "paid", transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: Number(event.amount) };
+  });
+  await safeRtdbLog(`collectorLogs/reviewConfirmations/${eventId}`, { ...result, checkerUid: request.auth.uid, at: Date.now() });
   return result;
 });
 
@@ -1167,11 +1292,21 @@ export const expireStaleTopUpRequests = onSchedule({ region: REGION, schedule: "
     db.collection("topUpOrders").where("status", "==", "pending").where("expiresAt", "<=", now).limit(200).get(),
     db.collection("topUpOrderQueues").where("status", "==", "waiting").where("expiresAt", "<=", now).limit(200).get(),
   ]);
-  const batch = db.batch();
-  orders.docs.forEach((item) => batch.update(item.ref, { status: "expired", expiredAt: FieldValue.serverTimestamp() }));
-  queues.docs.forEach((item) => batch.update(item.ref, { status: "expired", expiredAt: FieldValue.serverTimestamp() }));
-  if (orders.size || queues.size) await batch.commit();
-  logger.info("stale top-up requests expired", { orders: orders.size, queues: queues.size });
+  const expireIfStillStale = async (ref, status) => db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(ref);
+    const item = snapshot.data();
+    if (!snapshot.exists || item.status !== status || item.expiresAt?.toMillis?.() > now.toMillis()) return false;
+    tx.update(ref, { status: "expired", expiredAt: FieldValue.serverTimestamp() });
+    return true;
+  });
+  const results = await Promise.allSettled([
+    ...orders.docs.map((item) => expireIfStillStale(item.ref, "pending")),
+    ...queues.docs.map((item) => expireIfStillStale(item.ref, "waiting")),
+  ]);
+  const expired = results.filter((result) => result.status === "fulfilled" && result.value).length;
+  const failed = results.filter((result) => result.status === "rejected").length;
+  if (failed) logger.error("some stale top-up requests could not be expired", { failed });
+  logger.info("stale top-up requests expired", { candidates: orders.size + queues.size, expired, failed });
 });
 
 // QR 결제와 관리자 충전은 클라이언트 쓰기 규칙이 아니라 이 트랜잭션만 사용한다.
@@ -1233,16 +1368,9 @@ export const retryPaymentCallback = onCall({ region: REGION, enforceAppCheck: tr
   const collectionName = type === "external" ? "externalCheckouts" : "reservationCheckouts";
   const checkoutRef = db.doc(`${collectionName}/${checkoutId}`), snapshot = await checkoutRef.get();
   if (!snapshot.exists || snapshot.data().status !== "paid") throw new HttpsError("not-found", "재전송할 완료 결제를 찾을 수 없습니다.");
-  const checkout = { id: snapshot.id, ...snapshot.data() };
-  try {
-    if (type === "external") await postExternalCallback(checkout, checkout.transactionId);
-    else await postReservationCallback(checkout, checkout.transactionId);
-    await checkoutRef.set({ callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp(), callbackRetryCount: Number(checkout.callbackRetryCount || 0) + 1, callbackError: FieldValue.delete() }, { merge: true });
-    return { ok: true, callbackState: "delivered" };
-  } catch (error) {
-    await checkoutRef.set({ callbackState: "failed", callbackLastAttemptAt: FieldValue.serverTimestamp(), callbackRetryCount: Number(checkout.callbackRetryCount || 0) + 1, callbackError: String(error.message || error).slice(0, 300) }, { merge: true });
-    throw new HttpsError("unavailable", "콜백 재전송에 실패했습니다.");
-  }
+  const delivered = type === "external" ? await deliverExternalCallback(checkoutRef) : await deliverReservationCallback(checkoutRef);
+  if (!delivered) throw new HttpsError("unavailable", "콜백 재전송에 실패했거나 다른 작업이 전송 중입니다.");
+  return { ok: true, callbackState: "delivered" };
 });
 
 // API 키 해시는 Callable 응답에 포함하지 않는다. 기존 목록 API는 그대로 두고

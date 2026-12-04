@@ -1066,16 +1066,26 @@ function Pay({ profile, config }) {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const orderId = params.get("orderId"), shopId = params.get("shopId");
-    if (orderId && shopId) void read({ orderId, shopId });
     const checkoutId = params.get("checkout");
+    const externalCheckoutId = params.get("externalCheckout");
+    const hasQrOrder = Boolean(orderId || shopId);
+    const requestedTargets = [hasQrOrder, Boolean(checkoutId), Boolean(externalCheckoutId)].filter(Boolean).length;
+    if ((orderId && !shopId) || (!orderId && shopId) || requestedTargets > 1) {
+      setMsg("결제 링크에는 하나의 결제 요청만 포함되어야 합니다. 링크를 다시 확인해 주세요.");
+      return;
+    }
+    if (hasQrOrder) {
+      void read({ orderId, shopId });
+      return;
+    }
     if (checkoutId) {
       setBusy(true);
       httpsCallable(functions, "getReservationCheckout")({ checkoutId })
         .then((result) => { setReservationCheckout(result.data.checkout); setMsg(""); })
         .catch((error) => setMsg(friendlyError(error)))
         .finally(() => setBusy(false));
+      return;
     }
-    const externalCheckoutId = params.get("externalCheckout");
     if (externalCheckoutId) {
       setBusy(true);
       httpsCallable(functions, "getExternalCheckout")({ checkoutId: externalCheckoutId })
@@ -1318,7 +1328,7 @@ function ExternalMerchantIntegration() {
         <li>상점 권한 계정으로 위의 사이트 주소, 결제 완료 콜백 URL, 결제 후 복귀 URL을 모두 HTTPS로 등록합니다.</li>
         <li>1급 관리자가 신청 내용을 확인한 뒤 Merchant ID와 API Key를 한 번만 발급합니다. API Key는 브라우저 코드나 GitHub 저장소에 넣지 말고 서버 환경 변수에만 저장합니다.</li>
         <li>외부 사이트 서버가 주문마다 <code>createExternalCheckout</code>에 Merchant ID, API Key, 주문 번호, 상품명, 금액을 POST로 전송합니다. 응답의 결제 URL로 사용자를 이동시킵니다.</li>
-        <li>결제 뒤 축제은행이 등록한 Callback URL로 서명된 결과를 보냅니다. 외부 서버는 콜백 검증값과 서명을 확인한 뒤에만 주문을 결제 완료로 변경합니다.</li>
+        <li>결제 뒤 축제은행이 등록한 Callback URL로 서명된 결과를 보냅니다. 외부 서버는 콜백 검증값과 서명을 확인하고, <code>bankTransactionId</code>를 고유 키로 저장해 같은 콜백이 재전송되어도 주문을 한 번만 결제 완료로 변경해야 합니다.</li>
       </ol>
       <p><b>Firebase 예시:</b> Cloud Functions 또는 Cloud Run에서 API Key를 Secret Manager·Functions Secret으로 읽습니다. <b>Supabase 예시:</b> Edge Function의 환경 변수에 API Key를 저장하고, 브라우저가 아닌 Edge Function에서 축제은행 API를 호출합니다.</p>
       <p>결제 URL은 <code>https://bokseong.github.io/bank/payment.html?externalCheckout=…</code> 형식으로 발급됩니다. 승인 전에는 외부 결제를 시작할 수 없습니다.</p>
@@ -1418,13 +1428,14 @@ function AutoTopUp({ profile, config }) {
   </>;
 }
 function DepositReview() {
-  const [orders, setOrders] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  const [orders, setOrders] = useState([]), [reviews, setReviews] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const load = async () => {
     setBusy(true); setMsg("");
     try {
-      const call = httpsCallable(functions, "listPendingTopUpOrders", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "listPendingTopUpOrdersV2", { limitedUseAppCheckTokens: true });
       const result = await call();
       setOrders(result.data?.orders || []);
+      setReviews(result.data?.reviews || []);
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   };
@@ -1450,9 +1461,24 @@ function DepositReview() {
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   }
+  async function resolveReview(review) {
+    const order = review.order;
+    if (!order) return setMsg("이 알림에는 연결된 충전 요청이 없습니다. 은행 거래내역을 보관하고 기부 부스에 문의해 주세요.");
+    if (!window.confirm(`${order.name} (${order.studentId || "학번 없음"})의 ${won(review.amount)} 입금 알림을 은행 거래내역과 직접 대조했습니까?\n기한 내 입금 사실이 확인될 때만 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P를 지급하세요.`)) return;
+    setBusy(true); setMsg("");
+    try {
+      const call = httpsCallable(functions, "resolveTopUpReviewV2", { limitedUseAppCheckTokens: true });
+      const result = await call({ eventId: review.id });
+      setMsg(result.data?.state === "already_confirmed" ? "이미 처리된 입금 기록입니다." : `${order.name} 계정에 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P를 지급했습니다.`);
+      await load();
+    } catch (error) { setMsg(friendlyError(error)); }
+    finally { setBusy(false); }
+  }
   return <section className="panel deposit-review">
     <div className="deposit-review-heading"><div><h2>입금 확인</h2><p>은행 거래내역의 입금 금액과 아래 고유 금액이 정확히 일치할 때만 확정하세요. 확정 처리는 감사 로그에 남으며 되돌릴 수 없습니다.</p></div><button className="secondary" disabled={busy} onClick={load}><RefreshCw /> 새로고침</button></div>
     {orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 차감 {won(Number(order.subsidyAmount || 0))}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small><small>기한 {order.expiresAt ? new Date(order.expiresAt).toLocaleTimeString("ko-KR") : "확인 중"}{order.extensionCount ? " · 연장됨" : ""}</small></div><div className="deposit-order-actions"><button disabled={busy} onClick={() => confirmOrder(order)}>입금 확인·지급</button><button className="secondary" disabled={busy || order.extensionCount === 1} onClick={() => extendOrder(order)}>1회 기한 연장</button></div></article>)}</div>}
+    <div className="deposit-review-heading late-review-heading"><div><h3>지연 입금 알림 검토</h3><p>입금 기한은 지났지만, 수집기가 보관한 알림 시각이 기한 안인 경우입니다. 자동 지급되지 않으며 은행 거래내역을 직접 대조한 뒤에만 처리하세요.</p></div></div>
+    {reviews.length === 0 && !busy ? <p className="empty">검토할 지연 입금 알림이 없습니다.</p> : <div className="deposit-order-list">{reviews.map((review) => <article className="deposit-order" key={review.id}><div><strong>{review.order?.name || "연결되지 않은 입금 알림"}</strong><span>{review.order?.studentId || review.senderName || "입금자 정보 없음"}</span><small>알림 금액 {won(review.amount)} · 알림 시각 {review.receivedAt ? new Date(review.receivedAt).toLocaleString("ko-KR") : "확인 불가"}</small><small>{review.order ? `지급 예정 ${Number(review.order.requestedPoints).toLocaleString("ko-KR")}P · 요청 상태 ${review.order.status === "expired" ? "만료" : "대기"}` : "충전 요청 자동 연결 불가"}</small><small>검토 사유: {review.reason === "order_expired" ? "알림 처리 시점에 주문이 만료됨" : review.reason === "received_before_order" ? "주문 생성 전 알림" : "대기 주문을 찾지 못함"}</small></div><div className="deposit-order-actions"><button disabled={busy || !review.order} onClick={() => resolveReview(review)}>은행 내역 대조 후 지급</button></div></article>)}</div>}
     {busy && <p className="hint">충전 요청을 확인하는 중입니다…</p>}
     {msg && <p className="notice">{msg}</p>}
   </section>;
