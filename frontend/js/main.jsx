@@ -665,15 +665,6 @@ function About() {
 }
 function HomeDashboard({ profile, config }) {
   const canPay = profile.role !== "shop" && !isDepositChecker(profile);
-  const welcomeGuide = isAdmin1(profile)
-    ? "운영 현황과 계정 권한을 확인하고 필요한 관리 업무를 진행하세요."
-    : profile.role === "admin2"
-      ? "운영 설정을 확인하고 지급·정산 업무를 진행하세요."
-      : isDepositChecker(profile)
-        ? "대기 중인 입금 요청과 지연 알림을 은행 거래내역과 대조하세요."
-        : profile.role === "shop"
-          ? "상품을 등록하고 주문 QR을 만들어 부스 결제를 준비하세요."
-          : "QR 결제와 충전 메뉴를 이용해 축제 부스를 편리하게 이용하세요.";
   // 카메라는 사용자가 명시적으로 시작 버튼을 누른 뒤에만 권한을 요청한다.
   const [scanning, setScanning] = useState(false);
   const destinations = isAdmin1(profile)
@@ -694,12 +685,14 @@ function HomeDashboard({ profile, config }) {
     <>
       <section className="home-welcome">
         <span>FESTIVAL BANK</span>
-        <h1>{profile.name}님, 환영합니다</h1>
-        <p>{config.announcement || welcomeGuide}</p>
+        <h1>내 축제은행</h1>
+        <p>결제·충전·거래 내역을 한 곳에서 간편하게 확인하세요.</p>
         <div className="home-welcome-summary">
-          <span>현재 잔액</span>
+          <span>사용 가능 잔액</span>
           <strong>{won(profile.balance)}</strong>
+          <small>{canPay ? "부스 QR을 스캔해 바로 결제할 수 있어요." : "아래 메뉴에서 필요한 업무를 시작하세요."}</small>
         </div>
+        {config.announcement && <p className="home-welcome-notice">알림 · {config.announcement}</p>}
       </section>
       {canPay && <section className="panel home-qr-scanner">
         <div className="home-qr-heading"><div><span>QUICK PAY</span><h2>바로 QR 결제</h2><p>부스의 결제 QR을 카메라로 인식하세요.</p></div>{!scanning && <button onClick={() => setScanning(true)}><Camera /> QR 인식 시작</button>}</div>
