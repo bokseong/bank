@@ -2065,7 +2065,7 @@ function AuthenticatedApp() {
         </a>
         <div>
           <span>
-            {profile.name} · {roles[profile.role]}
+            내 잔액 {won(profile.balance)} · {roles[profile.role]}
           </span>
           <button className="logout" onClick={() => signOut(auth)}>
             <LogOut />
