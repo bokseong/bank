@@ -2064,9 +2064,7 @@ function AuthenticatedApp() {
           {config.festivalName}
         </a>
         <div>
-          <span>
-            내 잔액 {won(profile.balance)} · {roles[profile.role]}
-          </span>
+          <span>내 잔액 {won(profile.balance)}</span>
           <button className="logout" onClick={() => signOut(auth)}>
             <LogOut />
             로그아웃
