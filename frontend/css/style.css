@@ -35,6 +35,9 @@ html.dark-theme{color:#ededed;background:#101010}html.dark-theme body{background
 /* 로그인 제출 버튼은 화면 폭과 관계없이 한 줄로 표시한다. */
 .auth-card form > button{white-space:nowrap}
 
+/* 모바일에서도 상단 잔액을 남기되, 로그아웃 버튼과 겹치지 않게 압축한다. */
+@media(max-width:760px){.shell header .header-balance{display:inline-block;font-size:12px;font-weight:800;white-space:nowrap;color:#174f92}.shell header>div{gap:8px}.shell header .logout{padding:8px 10px}}
+
 /* 홈은 메뉴·QR 인식기를 빠르게 확인할 수 있도록 밝은 대비로 고정한다. */
 .home-shell{background:#f5f8fc;min-height:100vh}
 .home-shell header{background:#fff;border-bottom-color:#d9e1ec;box-shadow:0 2px 12px #27415d0d}
