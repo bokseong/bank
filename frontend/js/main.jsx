@@ -21,6 +21,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   limit,
   onSnapshot,
   orderBy,
@@ -182,7 +183,10 @@ function useSession() {
               error: "",
             }));
           const ref = doc(db, "users", user.uid);
-          let p = await getDoc(ref);
+          const configRef = doc(db, "settings", "config");
+          // 로그인 직후 로컬 Firestore 캐시가 이전 이름·운영 설정을 먼저 돌려주는
+          // 경우가 있다. 첫 화면은 서버에서 확인된 값으로만 구성해 표시 깜빡임을 막는다.
+          let p = await getDocFromServer(ref);
           if (!p.exists() && isRootAdmin(user)) {
             await setDoc(ref, {
               name: user.displayName || "최상위 관리자",
@@ -193,7 +197,7 @@ function useSession() {
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
-            p = await getDoc(ref);
+            p = await getDocFromServer(ref);
           }
           if (!p.exists() && !isRootAdmin(user)) {
             if (provisioningRef.current) return;
@@ -226,16 +230,20 @@ function useSession() {
             } finally {
               provisioningRef.current = false;
             }
-            p = await getDoc(ref);
+            p = await getDocFromServer(ref);
             // 신규 계정은 로그인 화면·딥링크에 남지 않도록 홈으로 한 번만 이동한다.
             window.location.replace(`${base}index.html`);
             return;
           }
+          const configSnapshot = await getDocFromServer(configRef);
           setS((x) => ({
             ...x,
             loading: false,
             user,
             error: "",
+            config: configSnapshot.exists()
+              ? { ...defaultConfig, ...configSnapshot.data() }
+              : defaultConfig,
             profile: p.exists()
               ? {
                   id: p.id,
@@ -262,7 +270,7 @@ function useSession() {
     const a = onSnapshot(
       doc(db, "users", s.user.uid),
       (p) =>
-        p.exists() &&
+        p.exists() && !p.metadata.fromCache &&
         setS((x) => ({
           ...x,
           profile: {
@@ -272,12 +280,14 @@ function useSession() {
           },
         })),
     );
-    const b = onSnapshot(doc(db, "settings", "config"), (c) =>
+    const b = onSnapshot(doc(db, "settings", "config"), (c) => {
+      // 초기 캐시 스냅샷이 서버에서 읽은 설정을 이전 값으로 덮어쓰지 않게 한다.
+      if (c.metadata.fromCache) return;
       setS((x) => ({
         ...x,
         config: c.exists() ? { ...defaultConfig, ...c.data() } : defaultConfig,
-      })),
-    );
+      }));
+    });
     return () => {
       a();
       b();

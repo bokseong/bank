@@ -5,10 +5,13 @@ android { namespace = "kr.hsbokseong.bankcollector"; compileSdk = 35; buildTools
   defaultConfig { applicationId = "kr.hsbokseong.bank_collector"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0.0" }
 }
 dependencies {
-  implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
+  // Fraud Defense(reCAPTCHA Enterprise) App Check requires Firebase Android
+  // BoM 34.17.0 or newer. Keep the provider aligned with the Firebase
+  // Console registration for kr.hsbokseong.bank_collector.
+  implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
   implementation("com.google.firebase:firebase-auth")
   implementation("com.google.firebase:firebase-functions")
-  implementation("com.google.firebase:firebase-appcheck-playintegrity")
+  implementation("com.google.firebase:firebase-appcheck-recaptcha")
   implementation("androidx.core:core-ktx:1.15.0")
   implementation("androidx.appcompat:appcompat:1.7.0")
   implementation("androidx.work:work-runtime-ktx:2.10.0")
