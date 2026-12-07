@@ -1,10 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
 import { processOrderPayment, createPaymentReversalRequest, respondPaymentReversal,
   requestReservationRefund, settleReservationRefund, listPaymentAudit, createKioskOrder, getKioskOrder, payExternalCheckout,
-  listPaymentRecovery, retryPaymentRecovery, payReservationCheckout } from "../index.js";
+  listPaymentRecovery, retryPaymentRecovery, payReservationCheckout, ingestDepositNotificationV2, listPendingTopUpOrdersV2 } from "../index.js";
+
+test("collector roles and unregistered app notifications require review", async () => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db = getFirestore();
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const deviceId = "collector-test-device";
+  await db.doc("users/checkAdmin").set({ role: "admin1", status: "active" });
+  await db.doc("users/checkCollector").set({ role: "deposit_checker", status: "active" });
+  await db.doc("users/checkMember").set({ role: "member", status: "active" });
+  await db.doc("collectorDevices/" + deviceId).set({uid: "checkAdmin", status: "active", publicKeySpki: publicKey.export({type:"spki",format:"der"}).toString("base64"), allowedPackages: ["com.trusted.bank"]});
+  const event = {deviceId, notificationKey: "notice-1", sourcePackage: "com.other.bank", receivedAt: Date.now(), amount: 9876, senderName: "", nonce: "nonce-one"};
+  event.signature = sign("sha256", Buffer.from([event.deviceId,event.notificationKey,event.sourcePackage,event.receivedAt,event.amount,event.senderName,event.nonce].join("|")), privateKey).toString("base64");
+  const request = {auth:{uid:"checkAdmin",token:{}},data:{event}};
+  assert.equal((await ingestDepositNotificationV2.run(request)).state, "review_required");
+  assert.equal((await ingestDepositNotificationV2.run(request)).state, "duplicate");
+  assert.ok((await listPendingTopUpOrdersV2.run({auth:{uid:"checkAdmin"},data:{}})).reviews.some(row => row.sourcePackage === "com.other.bank"));
+  await assert.rejects(listPaymentRecovery.run({auth:{uid:"checkCollector"},data:{}}), {code:"permission-denied"});
+  await assert.rejects(listPendingTopUpOrdersV2.run({auth:{uid:"checkMember"},data:{}}), {code:"permission-denied"});
+});
 
 test("QR settlement, mutual refunds, reservation decisions and audit access", async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);

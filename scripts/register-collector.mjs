@@ -11,8 +11,8 @@ initializeApp({ credential: applicationDefault(), projectId: "hs-bokseong" });
 const auth = getAuth(), db = getFirestore();
 const user = await auth.getUserByEmail(email);
 const profile = await db.doc(`users/${user.uid}`).get();
-if (!profile.exists || profile.data().role !== 'deposit_checker' || profile.data().status !== 'active') {
-  throw new Error('수집기 계정은 활성 상태의 deposit_checker(입금 확인 담당자) 역할이어야 합니다.');
+if (!profile.exists || !['deposit_checker', 'admin1', 'admin'].includes(profile.data().role) || profile.data().status !== 'active') {
+  throw new Error('수집기 계정은 활성 상태의 입금 확인 담당자 또는 1급 관리자여야 합니다.');
 }
 await auth.setCustomUserClaims(user.uid, { ...(user.customClaims || {}), collector: true });
 const allowedPackages = packageList.split(",").map((item) => item.trim()).filter(Boolean);

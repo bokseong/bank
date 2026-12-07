@@ -1127,8 +1127,8 @@ export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck:
 // 이 경로는 활성 App Check와 Android Keystore 서명·등록 기기·이벤트 중복 방지로 검증한다.
 export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["deposit_checker"]);
-  if (request.auth.token.collector !== true) throw new HttpsError("permission-denied", "등록된 입금 수집기만 사용할 수 있습니다.");
+  const collectorProfile = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
+  if (!["admin1", "admin"].includes(collectorProfile.role) && request.auth.token.collector !== true) throw new HttpsError("permission-denied", "등록된 입금 수집기만 사용할 수 있습니다.");
   const raw = request.data?.event || {};
   const amount = positiveInteger(raw.amount, "입금 금액");
   const receivedAt = positiveInteger(raw.receivedAt, "수신 시각");
@@ -1138,13 +1138,18 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   const deviceSnap = await db.doc(`collectorDevices/${deviceId}`).get();
   const device = deviceSnap.data();
   const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
-  if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active" || !packageAllowed) throw new HttpsError("permission-denied", "등록되지 않은 수집기 또는 은행 앱입니다.");
+  if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") throw new HttpsError("permission-denied", "등록되지 않은 수집기입니다.");
   const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, senderName: safeSenderName(raw.senderName), nonce };
   if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) throw new HttpsError("permission-denied", "수집기 서명을 검증하지 못했습니다.");
   const eventId = eventHash(event), eventRef = db.doc(`depositEvents/${eventId}`), lockRef = db.doc(`topupAmountLocks/${amount}`), transactionRef = db.collection("transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     const [seen, lock] = await Promise.all([tx.get(eventRef), tx.get(lockRef)]);
     if (seen.exists) return { state: "duplicate" };
+    if (!packageAllowed) {
+      const orderId = lock.exists && lock.data().state === "reserved" && lock.data().version === 2 ? String(lock.data().orderId || "") : "";
+      tx.create(eventRef, { ...event, orderId, state: "review_required", reason: "unregistered_source", createdAt: FieldValue.serverTimestamp() });
+      return { state: "review_required", reason: "unregistered_source" };
+    }
     if (!lock.exists || lock.data().state !== "reserved" || lock.data().version !== 2) {
       tx.set(eventRef, { ...event, state: "review_required", reason: "no_pending_v2_amount", createdAt: FieldValue.serverTimestamp() });
       return { state: "review_required", reason: "no_pending_v2_amount" };
@@ -1184,7 +1189,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
 // V2 충전 주문만 반환한다. 구형 경로는 배포된 이전 수집기와의 호환성을 위해
 // 남아 있으나, 현재 관리자 화면과 수집기 앱은 이 목록을 사용한다.
 export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, ["deposit_checker"]);
+  await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
   const [pending, reviewEvents] = await Promise.all([
     db.collection("topUpOrders").where("status", "==", "pending").where("version", "==", 2).limit(100).get(),
     db.collection("depositEvents").where("state", "==", "review_required").limit(100).get(),
@@ -1204,14 +1209,14 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
   const orders = [...orderRefs.values()].filter((item) => item.data().status === "pending" && item.data().version === 2).map(orderView).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const reviews = reviewEvents.docs.map((item) => {
     const event = item.data(), order = event.orderId ? orderRefs.get(event.orderId) : null;
-    return { id: item.id, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, senderName: String(event.senderName || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
+    return { id: item.id, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, senderName: String(event.senderName || ""), sourcePackage: String(event.sourcePackage || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
   }).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   return { orders, reviews };
 });
 
 export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  const checker = await requireActiveRole(request, ["deposit_checker"]);
+  const checker = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
   const orderId = String(request.data?.orderId || "").trim();
   const confirmedAmount = positiveInteger(request.data?.confirmedAmount, "확인 금액");
   if (!orderId || orderId.length > 160) throw new HttpsError("invalid-argument", "충전 요청을 찾을 수 없습니다.");
@@ -1242,7 +1247,7 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
 // 알림과 은행 거래내역을 직접 대조한 뒤에만 이 경로로 처리할 수 있다.
 export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  const checker = await requireActiveRole(request, ["deposit_checker"]);
+  const checker = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
   const eventId = String(request.data?.eventId || "").trim();
   if (!/^[a-f0-9]{64}$/.test(eventId)) throw new HttpsError("invalid-argument", "입금 검토 기록을 찾을 수 없습니다.");
   const eventRef = db.doc(`depositEvents/${eventId}`), transactionRef = db.collection("transactions").doc();
