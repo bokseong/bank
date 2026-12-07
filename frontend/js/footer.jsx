@@ -14,7 +14,7 @@ export default function SiteFooter() {
         >
           jw-astro09
         </a>
-        , &nbsp; &nbsp;
+        , &nbsp;
         <a
           className="designer-link"
           href="https://github.com/kimdduramy"
