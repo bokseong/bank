@@ -23,7 +23,7 @@ function addBoothBadge(node, number) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   const badge = document.createElementNS(SVG_NS, 'g'); badge.setAttribute('class', 'booth-badge'); badge.setAttribute('aria-hidden', 'true');
   const circle = document.createElementNS(SVG_NS, 'circle'); circle.setAttribute('cx', x + 5.5); circle.setAttribute('cy', y + 5.5); circle.setAttribute('r', 4.2);
-  const text = document.createElementNS(SVG_NS, 'text'); text.setAttribute('x', x + 5.5); text.setAttribute('y', y + 5.6); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central'); text.textContent = number;
+  const text = document.createElementNS(SVG_NS, 'text'); text.setAttribute('x', x + 5.5); text.setAttribute('y', y + 5.6); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central'); text.setAttribute('transform', `rotate(-90 ${x + 5.5} ${y + 5.6})`); text.textContent = number;
   badge.append(circle, text); node.append(badge);
 }
 const roomName = booth => rooms.find(r => r.id === booth.roomId && r.floor === booth.floor)?.name || booth.roomId;
@@ -35,6 +35,20 @@ $('#close').onclick = () => $('#detail').close();
 async function renderMap() {
   const response = await fetch(`./maps/floor${floor}.svg`); if (!response.ok) throw Error('지도를 불러오지 못했습니다.');
   const svg = new DOMParser().parseFromString(await response.text(), 'image/svg+xml').documentElement;
+  const [minX, minY, width, height] = svg.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);
+  if (![minX, minY, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw Error('지도 좌표를 읽지 못했습니다.');
+  // Rotate the original drawing as one group; rotate labels back around their anchors.
+  for (const text of svg.querySelectorAll('text[x][y]')) {
+    const x = text.getAttribute('x'), y = text.getAttribute('y');
+    text.setAttribute('transform', `rotate(-90 ${x} ${y})`);
+  }
+  // Keep room IDs and geometry intact while softening the original floor-plan drawing.
+  for (const rect of svg.querySelectorAll('.room > rect')) rect.setAttribute('rx', '2.4');
+  const rotated = svg.ownerDocument.createElementNS(SVG_NS, 'g');
+  rotated.setAttribute('transform', `translate(${minY + height} ${-minX}) rotate(90)`);
+  for (const child of [...svg.children]) if (child.localName !== 'title') rotated.append(child);
+  svg.append(rotated);
+  svg.setAttribute('viewBox', `0 0 ${height} ${width}`);
   $('#map').replaceChildren(document.importNode(svg, true));
   const byRoom = new Map(), numbers = boothNumbers();
   for (const b of booths.filter(item => item.floor === floor)) byRoom.set(b.roomId, [...(byRoom.get(b.roomId) || []), b]);
