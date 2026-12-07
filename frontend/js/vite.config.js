@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const pages=['index','wallet','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
 const appBase='/bank/';
@@ -16,6 +16,7 @@ const pwaHead={
 };
 // `npm run dev:mock`: 로그인 없이 가짜 데이터로 화면을 띄운다(frontend/js/dev-mock/README.md). 개발 서버에서만 쓰이고 배포 빌드에는 들어가지 않는다.
 const mockDir=fileURLToPath(new URL('./dev-mock/',import.meta.url));
+const firebaseModule=fileURLToPath(new URL('./firebase',import.meta.url));
 const mockTargets={'firebase/auth':'auth.js','firebase/firestore':'firestore.js','firebase/functions':'functions.js','firebase/database':'database.js'};
 const devMock={
   name:'dev-mock',
@@ -24,7 +25,7 @@ const devMock={
   resolveId(source,importer){
     if(importer?.startsWith(mockDir))return null;
     if(mockTargets[source])return mockDir+mockTargets[source];
-    if(source==='./firebase'&&importer?.endsWith('/js/main.jsx'))return mockDir+'firebase.js';
+    if(importer&&source.startsWith('.')&&resolve(dirname(importer),source)===firebaseModule)return mockDir+'firebase.js';
     return null;
   },
 };

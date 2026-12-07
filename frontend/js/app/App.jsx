@@ -1,0 +1,198 @@
+import { signOut } from "firebase/auth";
+import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, QrCode, Settings, ShieldCheck } from "lucide-react";
+import React, { useEffect } from "react";
+import { AccessDenied } from "../components/AccessDenied";
+import { DownloadShortcut } from "../components/DownloadShortcut";
+import { HistoryList, PaymentAuditList } from "../components/HistoryList";
+import { auth } from "../firebase";
+import SiteFooter from "../footer";
+import { detectInstallEnvironment } from "../install";
+import SchoolLogo from "../logo";
+import { About } from "../pages/About";
+import { Admin } from "../pages/Admin";
+import { Auth } from "../pages/Auth";
+import { DepositReview } from "../pages/DepositReview";
+import { DownloadPage } from "../pages/Download";
+import { HomeDashboard } from "../pages/Home";
+import { Pay } from "../pages/Pay";
+import { PointControl } from "../pages/PointControl";
+import { UserSettings } from "../pages/Settings";
+import { Shop } from "../pages/Shop";
+import { AutoTopUp } from "../pages/TopUp";
+import { applyTextScale, base, isAdmin1, isAdmin2, isDepositChecker, navigateBackWithAnimation, readTextScale } from "./shared";
+import { useSession } from "./useSession";
+
+export function App() {
+  useEffect(() => {
+    document.documentElement.classList.remove("dark-theme");
+    localStorage.removeItem("bokseong-festival-bank-theme");
+    applyTextScale(readTextScale());
+  }, []);
+  const page = location.pathname.split("/").pop() || "index.html";
+  if (page === "about.html") return <About />;
+  if (page === "download.html") return <DownloadPage />;
+  return <AuthenticatedApp />;
+}
+
+export function AuthenticatedApp() {
+  const { loading, user, profile, config, error } = useSession();
+  const page = location.pathname.split("/").pop() || "index.html";
+  useEffect(() => {
+    if (!loading && user && profile && page === "index.html") {
+      window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));
+    }
+  }, [loading, page, profile?.id, user?.uid]);
+  if (loading) return <div className="loading">불러오는 중…</div>;
+  if (error)
+    return (
+      <main className="loading">
+        <p>서비스 연결을 완료하지 못했습니다.</p>
+        <p className="error">{error}</p>
+        <p className="hint">관리자는 Firebase App Check의 웹 앱 등록과 reCAPTCHA 허용 도메인(bokseong.github.io)을 확인해 주세요.</p>
+        <button onClick={() => location.reload()}>다시 시도</button>
+        {user && <button onClick={() => signOut(auth)}>로그아웃</button>}
+      </main>
+    );
+  if (!user) return <Auth />;
+  if (!profile)
+    return (
+      <div className="loading">
+        계정 정보를 생성하는 중입니다.
+        <button onClick={() => signOut(auth)}>로그아웃</button>
+      </div>
+    );
+  if (profile.status !== "active")
+    return (
+      <main className="pending">
+        <ShieldCheck />
+        <h1>사용할 수 없는 계정입니다</h1>
+        <p>계정 상태를 확인하려면 운영자에게 문의해 주세요.</p>
+        <button onClick={() => signOut(auth)}>로그아웃</button>
+      </main>
+    );
+  if (!config.systemOpen && !isAdmin1(profile))
+    return (
+      <main className="pending">
+        <ShieldCheck />
+        <h1>현재 축제은행 운영 시간이 아닙니다</h1>
+        <p>{config.announcement}</p>
+        <button onClick={() => signOut(auth)}>로그아웃</button>
+      </main>
+    );
+  let content;
+  if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
+  else if (page === "history.html")
+    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin2(profile)} canPay={profile.role !== "shop" && !isDepositChecker(profile)} canCancel={["member", "shop"].includes(profile.role)} />{isAdmin2(profile) && <PaymentAuditList />}</React.Fragment>;
+  else if (page === "settings.html") content = <UserSettings profile={profile} />;
+  else if (page === "admin.html") content = isAdmin2(profile) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
+  else if (page === "points.html") content = isAdmin2(profile) ? <PointControl profile={profile} config={config} /> : <AccessDenied />;
+  else if (page === "topup.html") content = profile.role === "member" ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;
+  else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview /> : <AccessDenied />;
+  else if (page === "booth.html") content = profile.role === "shop" ? <Shop profile={profile} config={config} /> : <AccessDenied />;
+  else if (page === "payment.html" && profile.role !== "shop" && !isDepositChecker(profile))
+    content = <Pay profile={profile} config={config} />;
+  else content = <AccessDenied />;
+  const tabs =
+    profile.role === "member"
+      ? [
+          ["index.html", Building2, "홈"],
+          ["payment.html", QrCode, "QR 결제"],
+          ["topup.html", Banknote, "충전"],
+          ["history.html", History, "내역"],
+          ["settings.html", Settings, "설정"],
+        ]
+      : profile.role === "shop"
+        ? [
+            ["index.html", Building2, "홈"],
+            ["booth.html", QrCode, "상점"],
+            ["history.html", History, "거래"],
+            ["settings.html", Settings, "설정"],
+          ]
+        : profile.role === "admin2"
+          ? [
+            ["index.html", Building2, "홈"],
+            ["admin.html", ShieldCheck, "관리"],
+            ["points.html", Banknote, "포인트"],
+            ["history.html", History, "거래"],
+            ["settings.html", Settings, "내 정보"],
+          ]
+          : isDepositChecker(profile)
+            ? [
+              ["index.html", Building2, "홈"],
+              ["deposit.html", ClipboardCheck, "입금 확인"],
+              ["settings.html", Settings, "내 정보"],
+            ]
+          : [
+            ["index.html", Building2, "홈"],
+            ["admin.html", ShieldCheck, "관리"],
+            ["points.html", Banknote, "충전"],
+            ["history.html", History, "거래"],
+            ["settings.html", Settings, "내 정보"],
+          ];
+  const goBack = () => navigateBackWithAnimation(`${base}index.html`);
+  return (
+    <div className={`shell${page === "index.html" ? " home-shell" : ""}`}>
+      <header>
+        <a
+          className="brand"
+          href={`${base}index.html`}
+        >
+          <SchoolLogo />
+          {config.festivalName}
+        </a>
+        <div>
+          <span className="header-user">{profile.name || "사용자"}님</span>
+          <button className="logout" onClick={() => signOut(auth)}>
+            <LogOut />
+            로그아웃
+          </button>
+        </div>
+      </header>
+      {config.announcement && (
+        <div className="announcement">{config.announcement}</div>
+      )}
+      {tabs.length > 0 && (
+        <nav>
+          {tabs.map(([file, Icon, label]) => (
+            <a
+              key={file}
+              className={
+                page === file
+                  ? "active"
+                  : ""
+              }
+              href={`${base}${file}`}
+            >
+              <Icon />
+              {label}
+            </a>
+          ))}
+        </nav>
+      )}
+      <main className="content">{content}</main>
+      <button type="button" className="floating-back" onClick={goBack} aria-label="이전 페이지로 이동" title="뒤로가기">
+        <ArrowLeft />
+      </button>
+    </div>
+  );
+}
+
+export function Root() {
+  const page = location.pathname.split("/").pop() || "index.html";
+  const environment = detectInstallEnvironment();
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator) || environment.nativeApp) return;
+    navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch((error) => {
+      console.warn("PWA Service Worker를 등록하지 못했습니다.", error);
+    });
+  }, [environment.nativeApp]);
+
+  return (
+    <>
+      <App />
+      <DownloadShortcut />
+      <SiteFooter />
+    </>
+  );
+}
