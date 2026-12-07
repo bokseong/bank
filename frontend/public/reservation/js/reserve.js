@@ -67,7 +67,7 @@ function showStep(step) {
     item.classList.toggle('active', itemStep === step);
     item.classList.toggle('complete', itemStep < step);
   });
-  show(qs('#step-back'), step > 1);
+  qs('#step-back').textContent = step > 1 ? '이전' : '처음';
   updateSummary();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -143,7 +143,8 @@ qs('#menu-options').addEventListener('click', (event) => {
 
 ['#reserve-student-id', '#reserve-student-name'].forEach((selector) => qs(selector).addEventListener('input', updateSummary));
 document.querySelectorAll('input[name="paymentMethod"]').forEach((input) => input.addEventListener('change', updateSummary));
-qs('#step-back').addEventListener('click', () => showStep(Math.max(1, currentStep - 1)));
+// 아래 바 왼쪽 버튼 하나로 뒤로 간다: 1단계에서는 예약 첫 화면, 그 뒤로는 이전 단계
+qs('#step-back').addEventListener('click', () => { if (currentStep === 1) location.assign('./index.html'); else showStep(currentStep - 1); });
 
 function goToConfirm() {
   const studentId = qs('#reserve-student-id');

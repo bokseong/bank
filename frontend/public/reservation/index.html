@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f4f7ff">
   <meta name="description" content="복성고 학술문화제 학생회 부스 예약">
   <title>복성고 학생회 부스</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261207-3">
+  <link rel="stylesheet" href="./css/app.css?v=20261207-4">
 </head>
 <body class="customer-page">
   <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30">복성고 축제은행</a></header>
@@ -24,15 +24,14 @@
     </section>
 
     <section id="form-view" class="card hidden">
-      <div class="section-heading"><span class="step-badge">내 예약</span><div><h2>예약 상태 조회</h2><p>학번, 이름, 예약 조회 코드를 입력해 자신의 예약을 확인하세요.</p></div></div>
-      <form id="reservation-form" novalidate><label>학번<input id="student-id" name="studentId" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>4자리 학번 · 5자리 입력은 자동 변환</small></label><label>이름<input id="student-name" name="studentName" autocomplete="name" maxlength="20" placeholder="예: 김복성" required></label><label>예약 조회 코드<input id="recovery-code" name="recoveryCode" autocomplete="one-time-code" autocapitalize="characters" maxlength="19" placeholder="예: ABCD-EF12-3456-7890" required><small>예약 후 이 기기에 표시되는 16자리 코드</small></label><button class="button button--secondary button--large" type="submit" id="lookup-button">예약 상태 조회</button></form>
-      <button id="back-home-button" class="button button--text" type="button">처음으로 돌아가기</button>
+      <div class="section-heading"><div><h2>예약 상태 조회</h2><p>학번, 이름, 예약 조회 코드를 입력해 자신의 예약을 확인하세요.</p></div></div>
+      <form id="reservation-form" novalidate><label>학번<input id="student-id" name="studentId" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>예: 2학년 3반 15번 → 2315 (20315로 적어도 돼요)</small></label><label>이름<input id="student-name" name="studentName" autocomplete="name" maxlength="20" placeholder="예: 김복성" required></label><label>예약 조회 코드<input id="recovery-code" name="recoveryCode" autocomplete="one-time-code" autocapitalize="characters" maxlength="19" placeholder="예: ABCD-EF12-3456-7890" required><small>예약 후 이 기기에 표시되는 16자리 코드</small></label><button class="button button--primary button--large" type="submit" id="lookup-button">예약 상태 조회</button></form>
       <div class="privacy-note"><strong>입력 정보</strong><span>학번, 이름, 예약 조회 코드는 본인 예약 확인 및 행사 운영에 사용합니다.</span></div>
     </section>
 
     <section id="reservation-view" class="hidden" aria-label="내 예약 상태">
       <div id="saved-reservations" class="data-list saved-reservations hidden" aria-label="이 기기에 저장된 예약"></div>
-      <article class="ticket card"><div class="ticket__top"><span class="eyebrow">내 예약 상태</span><strong id="reservation-no">R-0000</strong></div><p id="reservation-owner" class="muted"></p><div id="status-panel" class="status-panel"><span id="status-label" class="status-panel__label">대기 중</span><strong id="status-value" class="status-panel__value">앞에 0팀</strong><p id="status-help" class="status-panel__help"></p></div><div id="recovery-code-note" class="privacy-note hidden"><strong>예약 조회 코드</strong><code id="reservation-recovery-code"></code><span>다른 기기에서 조회할 때 필요합니다. 다른 사람에게 공유하지 마세요.</span></div><button id="pay-button" class="button button--primary hidden">축제은행에서 결제하기</button><button id="notify-button" class="button button--secondary hidden">조리 완료 알림 켜기</button><button id="cancel-button" class="button button--danger-outline hidden">예약 취소</button><div id="bank-refund" class="refund-note hidden"><strong>포인트로 결제한 예약 취소</strong><span>축제은행 결제 내역에서 이 결제를 환불하면 예약도 함께 취소돼요. 조리가 시작되면 환불할 수 없어요.</span><a id="bank-refund-link" class="button button--danger-outline" href="../history.html">축제은행에서 환불하고 취소하기</a></div><p id="readonly-hint" class="readonly-hint hidden">조회 코드로 다시 조회한 예약은 보기만 가능합니다.</p></article>
+      <article class="ticket card"><div class="ticket__top"><span class="eyebrow">내 예약 상태</span><strong id="reservation-no">R-0000</strong></div><p id="reservation-owner" class="muted"></p><div id="status-panel" class="status-panel"><span id="status-label" class="status-panel__label">대기 중</span><strong id="status-value" class="status-panel__value">앞에 0팀</strong><p id="status-help" class="status-panel__help"></p></div><div id="recovery-code-note" class="privacy-note hidden"><strong>예약 조회 코드</strong><div class="code-row"><code id="reservation-recovery-code"></code><button id="copy-code-button" class="button button--secondary code-row__copy" type="button">복사</button></div><span>다른 기기에서 예약을 찾을 때 필요해요. 복사해 두거나 화면을 캡처해 두세요. 다른 사람에게는 알려 주지 마세요.</span></div><button id="pay-button" class="button button--primary hidden">축제은행에서 결제하기</button><button id="notify-button" class="button button--secondary hidden">조리 완료 알림 켜기</button><button id="cancel-button" class="button button--danger-outline hidden">예약 취소</button><div id="bank-refund" class="refund-note hidden"><strong>포인트로 결제한 예약 취소</strong><span>축제은행 결제 내역에서 이 결제를 환불하면 예약도 함께 취소돼요. 조리가 시작되면 환불할 수 없어요.</span><a id="bank-refund-link" class="button button--danger-outline" href="../history.html">축제은행에서 환불하고 취소하기</a></div><p id="readonly-hint" class="readonly-hint hidden">조회 코드로 다시 조회한 예약은 보기만 가능합니다.</p></article>
     </section>
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
@@ -43,6 +42,6 @@
     <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
     <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
   </footer>
-  <script type="module" src="./js/customer.js?v=20261207-6"></script>
+  <script type="module" src="./js/customer.js?v=20261207-7"></script>
 </body>
 </html>

@@ -105,7 +105,6 @@ small { color: var(--muted); font-weight: 500; }
 
 .kiosk-page { background: var(--bg); }
 .kiosk-shell { max-width: 560px; }
-.kiosk-exit { flex: 0 0 auto; }
 .kiosk-progress { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
 .kiosk-progress li { display: flex; gap: 10px; align-items: center; min-height: 54px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 800; }
 .kiosk-progress b { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--line-soft); color: var(--muted); }
@@ -287,9 +286,6 @@ small { color: var(--muted); font-weight: 500; }
   .operations-toolbar { align-items: flex-start; flex-direction: column; }
   .reservation-record { flex-direction: column; gap: 6px; }
   .reservation-record__details { text-align: left; }
-  .kiosk-exit { min-height: 44px; padding: 8px 12px; font-size: 13px; }
-  .kiosk-progress li { justify-content: center; padding: 8px; }
-  .kiosk-progress li span { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -318,8 +314,6 @@ small { color: var(--muted); font-weight: 500; }
 .page-head { margin-bottom: 14px; padding: 14px 16px; border: 1px solid var(--line-soft); border-radius: var(--radius); background: var(--accent-soft); }
 .page-head h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -.02em; }
 .page-head p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; }
-.page-head--action { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.page-head--action > div { min-width: 0; }
 .floating-back { position: fixed; z-index: 50; left: 16px; bottom: calc(24px + env(safe-area-inset-bottom)); width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--accent-dark); border: 1px solid var(--line); box-shadow: 0 8px 22px rgba(24, 40, 74, .12); }
 .floating-back:active { transform: scale(.94); }
 
@@ -333,3 +327,15 @@ small { color: var(--muted); font-weight: 500; }
 .refund-note { display: grid; gap: 6px; margin-top: 12px; padding: 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-button); background: var(--surface-3); font-size: 13px; line-height: 1.5; color: var(--muted); }
 .refund-note strong { color: var(--text); font-size: 14px; }
 .refund-note .button { margin-top: 6px; }
+
+/* 단계 표시: 휴대폰에서도 단계 이름을 보여 주고 지난 단계는 체크로 표시 */
+.kiosk-progress li { flex-direction: column; justify-content: center; gap: 4px; min-height: 0; padding: 8px 4px; font-size: 12px; text-align: center; }
+.kiosk-progress b { width: 26px; height: 26px; font-size: 13px; }
+.kiosk-progress li.complete { color: var(--accent-text); }
+.kiosk-progress li.complete b { background: var(--accent-soft); color: var(--accent-text); font-size: 0; }
+.kiosk-progress li.complete b::after { content: '✓'; font-size: 14px; }
+
+/* 예약 조회 코드 + 복사 버튼 */
+.code-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.code-row code { min-width: 0; font-size: 15px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.code-row__copy { flex: 0 0 auto; }

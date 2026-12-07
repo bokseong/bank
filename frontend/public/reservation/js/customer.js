@@ -327,7 +327,19 @@ qs('#show-lookup-button').addEventListener('click', () => {
   showForm();
   setTimeout(() => qs('#student-id')?.focus(), 100);
 });
-qs('#back-home-button').addEventListener('click', showLanding);
+// 왼쪽 아래 ← 버튼 하나로 뒤로 간다: 조회 화면에서는 예약 첫 화면, 그 밖에는 은행 홈
+qs('.floating-back')?.addEventListener('click', (event) => {
+  if (qs('#form-view').classList.contains('hidden')) return;
+  event.preventDefault();
+  showLanding();
+});
+
+qs('#copy-code-button').addEventListener('click', async () => {
+  const code = qs('#reservation-recovery-code').textContent.trim();
+  if (!code) return;
+  try { await navigator.clipboard.writeText(code); showToast('조회 코드를 복사했어요.'); }
+  catch { showToast('복사하지 못했어요. 화면을 캡처해 두세요.', 4000); }
+});
 
 // 이 탭에서 운영실에 로그인한 1급·2급 관리자에게는 첫 화면에 '예약 운영실' 버튼을 보여 준다.
 // 로그인 기록(세션 저장소)이 없으면 직원용 Firebase 모듈을 아예 불러오지 않아 손님 화면은 가볍게 유지된다.

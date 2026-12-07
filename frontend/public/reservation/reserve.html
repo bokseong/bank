@@ -6,14 +6,13 @@
   <meta name="theme-color" content="#f4f7ff">
   <meta name="description" content="복성고 학술문화제 학생회 부스 예약 신청">
   <title>예약 신청 · 복성고 학생회 부스</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261207-3">
+  <link rel="stylesheet" href="./css/app.css?v=20261207-4">
 </head>
 <body class="customer-page kiosk-page">
   <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30">복성고 축제은행</a></header>
   <main class="shell kiosk-shell">
-    <header class="page-head page-head--action">
-      <div><h1>학생회 부스</h1><p id="reserve-subtitle">메뉴를 고르고 예약하세요.</p></div>
-      <a class="button button--secondary kiosk-exit" href="./index.html">처음으로</a>
+    <header class="page-head">
+      <h1>학생회 부스 예약</h1><p id="reserve-subtitle">메뉴를 고르고 예약하세요.</p>
     </header>
 
     <div id="reserve-notice" class="notice hidden" role="status"></div>
@@ -33,9 +32,9 @@
         </section>
 
         <section data-kiosk-step="2" class="kiosk-step card hidden">
-          <div class="kiosk-title"><h2>대표 학생 정보를 입력하세요</h2><p>예약 조회와 중복 확인에 사용합니다.</p></div>
+          <div class="kiosk-title"><h2>주문하는 학생 정보</h2><p>여러 명 몫을 한 번에 주문해도 대표 한 명만 적으면 돼요. 나중에 예약을 찾을 때 이 학번과 이름을 써요.</p></div>
           <div class="kiosk-inputs">
-            <label>학번<input id="reserve-student-id" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>4자리 학번 · 5자리 입력은 자동 변환</small></label>
+            <label>학번<input id="reserve-student-id" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>예: 2학년 3반 15번 → 2315 (20315로 적어도 돼요)</small></label>
             <label>이름<input id="reserve-student-name" autocomplete="name" maxlength="20" placeholder="예: 김복성" required></label>
           </div>
           <div class="privacy-note"><strong>입력 정보</strong><span>선택한 메뉴, 학번, 이름은 예약 운영과 행사 후 분석에 사용합니다.</span></div>
@@ -46,7 +45,7 @@
           <div class="receipt card">
             <ul id="confirm-items" class="receipt__items"></ul>
             <div class="receipt__total"><span>합계</span><strong id="confirm-total">0원</strong></div>
-            <div class="receipt__row"><span>대표 학생</span><strong id="confirm-student">-</strong></div>
+            <div class="receipt__row"><span>주문한 학생</span><strong id="confirm-student">-</strong></div>
           </div>
           <fieldset class="pay-methods card">
             <legend>결제 방식</legend>
@@ -58,7 +57,7 @@
         <p id="reserve-state" class="apply-state hidden" role="status"></p>
 
         <div class="cart-bar">
-          <button id="step-back" class="button button--secondary cart-bar__back hidden" type="button">이전</button>
+          <button id="step-back" class="button button--secondary cart-bar__back" type="button">처음</button>
           <div class="cart-bar__sum" aria-live="polite"><span id="cart-count">0개</span><strong id="cart-total">0원</strong></div>
           <button id="step-next" class="button button--primary cart-bar__next" type="submit" disabled>메뉴를 담아 주세요</button>
         </div>
@@ -71,6 +70,6 @@
     <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
     <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
   </footer>
-  <script type="module" src="./js/reserve.js?v=20261207-4"></script>
+  <script type="module" src="./js/reserve.js?v=20261207-5"></script>
 </body>
 </html>
