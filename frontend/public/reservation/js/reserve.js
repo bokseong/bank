@@ -68,6 +68,8 @@ function showStep(step) {
     item.classList.toggle('complete', itemStep < step);
   });
   qs('#step-back').textContent = step > 1 ? '이전' : '처음';
+  // 공지는 첫 단계에서만 보여 단계마다 화면 위를 차지하지 않게 한다.
+  show(qs('#reserve-notice'), step === 1 && Boolean(settings?.notice));
   updateSummary();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
