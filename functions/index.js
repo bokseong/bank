@@ -1450,3 +1450,46 @@ export const listExternalMerchantIntegrationsV2 = onCall({ region: REGION, enfor
     }),
   };
 });
+
+// Festival map data is separate from payment and legacy reservation records.
+export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async () => {
+  const snapshot = await db.collection('festivalBooths').limit(300).get();
+  return { booths: snapshot.docs.filter(doc => doc.data().visible === true).map(doc => {
+    const b = doc.data();
+    return { id: doc.id, roomId: b.roomId, floor: b.floor, name: b.name, description: b.description, products: b.products, breakActive: b.breakActive === true };
+  }) };
+});
+export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+  const profile = await requireActiveRole(request, ['admin1', 'admin', 'member', 'student', 'shop', 'booth']);
+  const admin = ['admin1', 'admin'].includes(profile.role);
+  const query = admin ? db.collection('festivalBooths') : db.collection('festivalBooths').where('managerUids', 'array-contains', request.auth.uid);
+  const snapshot = await query.limit(300).get();
+  return { admin, booths: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data(), updatedAt: undefined })) };
+});
+export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+  rejectReplayedAppCheck(request);
+  const profile = await requireActiveRole(request, ['admin1', 'admin', 'member', 'student', 'shop', 'booth']);
+  const admin = ['admin1', 'admin'].includes(profile.role);
+  const input = request.data || {}, id = String(input.id || '').trim();
+  if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
+  const name = String(input.name || '').trim(), description = String(input.description || '').trim();
+  if (!name || name.length > 60 || description.length > 500 || !Array.isArray(input.products) || input.products.length > 30) throw new HttpsError('invalid-argument', '부스 정보나 상품 개수를 확인하세요.');
+  const products = input.products.map(item => {
+    const productName = String(item?.name || '').trim(), price = Number(item?.price), productDescription = String(item?.description || '').trim();
+    if (!productName || productName.length > 60 || !Number.isSafeInteger(price) || price < 0 || price > 1000000 || productDescription.length > 200) throw new HttpsError('invalid-argument', '상품 이름과 가격을 확인하세요.');
+    return { name: productName, price, description: productDescription };
+  });
+  const ref = db.collection('festivalBooths').doc(id);
+  await db.runTransaction(async tx => {
+    const current = await tx.get(ref), old = current.data();
+    if (!admin && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
+    let settings = {};
+    if (admin) {
+      const roomId = String(input.roomId || '').trim(), floor = Number(input.floor), managerUids = input.managerUids;
+      if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5 || !Array.isArray(managerUids) || managerUids.length > 20 || managerUids.some(uid => typeof uid !== 'string' || !uid.trim() || uid.length > 128)) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
+      settings = { roomId, floor, managerUids: [...new Set(managerUids.map(uid => uid.trim()))], visible: input.visible === true };
+    }
+    tx.set(ref, { ...settings, name, description, products, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  });
+  return { ok: true };
+});
