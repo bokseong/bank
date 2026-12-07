@@ -20,7 +20,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getCountFromServer,
   getDocFromServer,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -30,9 +32,7 @@ import {
   Timestamp,
   where,
 } from "firebase/firestore";
-import { push, ref, serverTimestamp as rtdbServerTimestamp } from "firebase/database";
 import { httpsCallable } from "firebase/functions";
-import { BrowserQRCodeReader } from "@zxing/browser";
 import {
   ArrowLeft,
   Banknote,
@@ -51,7 +51,7 @@ import {
   WalletCards,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { auth, db, functions, rtdb } from "./firebase";
+import { auth, db, functions, getRtdb } from "./firebase";
 import { friendlyError, validAmount, won } from "./domain";
 import SiteFooter from "./footer";
 import SchoolLogo from "./logo";
@@ -134,7 +134,11 @@ function navigateBackWithAnimation(fallback = `${base}index.html`) {
 async function writeOperationalLog(event, detail = "") {
   const uid = auth.currentUser?.uid;
   if (!uid) return;
-  try { await push(ref(rtdb, `operationalLogs/${uid}`), { event: String(event).slice(0, 40), detail: String(detail).slice(0, 160), at: rtdbServerTimestamp() }); } catch { /* 로그 실패는 결제 흐름을 중단하지 않습니다. */ }
+  try {
+    // Realtime Database SDK는 로그를 쓸 때만 불러와 첫 화면 번들에서 제외한다.
+    const [{ push, ref, serverTimestamp }, rtdb] = await Promise.all([import("firebase/database"), getRtdb()]);
+    await push(ref(rtdb, `operationalLogs/${uid}`), { event: String(event).slice(0, 40), detail: String(detail).slice(0, 160), at: serverTimestamp() });
+  } catch { /* 로그 실패는 결제 흐름을 중단하지 않습니다. */ }
 }
 function requestProfileDetails(initialName = "", showIntro = true) {
   if (showIntro) alert("처음 로그인한 계정입니다. 이름과 학번을 입력해 계정 정보를 생성해 주세요.");
@@ -991,9 +995,11 @@ function Scanner({ onRead, onClose }) {
   }, [onRead]);
   useEffect(() => {
     let live = true;
-    const reader = new BrowserQRCodeReader();
-    reader
-      .decodeFromConstraints(
+    // QR 스캐너 라이브러리(약 400KB)는 스캐너를 열 때만 불러온다.
+    import("@zxing/browser")
+      .then(({ BrowserQRCodeReader }) => {
+        if (!live) return undefined;
+        return new BrowserQRCodeReader().decodeFromConstraints(
         { video: { facingMode: { ideal: "environment" } } },
         video.current,
         (result, err, ctl) => {
@@ -1009,7 +1015,14 @@ function Scanner({ onRead, onClose }) {
             }
           }
         },
-      )
+      );
+      })
+      .then((ctl) => {
+        if (!ctl) return;
+        controls.current = ctl;
+        // 라이브러리를 불러오는 사이에 스캐너가 닫혔다면 카메라를 바로 끈다.
+        if (!live) ctl.stop();
+      })
       .catch((e) =>
         setError(
           e.name === "NotAllowedError"
@@ -1492,15 +1505,35 @@ function DepositReview() {
     {msg && <p className="notice">{msg}</p>}
   </section>;
 }
-function PointControl({ profile, config }) {
+// 사용자 목록은 실시간 구독 대신 필요할 때 한 번만 읽는다.
+// 축제 중에는 잔액이 계속 바뀌어 전체 구독 시 결제마다 관리자 화면에 읽기 비용이 발생한다.
+function useUserList(enabled, field, onError) {
   const [users, setUsers] = useState([]),
-    [form, setForm] = useState({ uid: "", amount: "", memo: "" }),
+    [loading, setLoading] = useState(false);
+  const errorRef = useRef(onError);
+  errorRef.current = onError;
+  async function reload() {
+    setLoading(true);
+    try {
+      const snap = await getDocs(query(collection(db, "users"), orderBy(field, field === "createdAt" ? "desc" : "asc")));
+      setUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    } catch { errorRef.current?.(); } finally { setLoading(false); }
+  }
+  // 한 사용자만 다시 읽어 목록에 반영한다(권한·잔액 변경 직후).
+  async function refreshUser(uid) {
+    try {
+      const snap = await getDoc(doc(db, "users", uid));
+      setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { id: uid, ...snap.data() } : u)) : list.filter((u) => u.id !== uid));
+    } catch { /* 다음 새로고침 때 반영된다. */ }
+  }
+  useEffect(() => { if (enabled) void reload(); }, [enabled, field]);
+  return { users, loading, reload, refreshUser };
+}
+function PointControl({ profile, config }) {
+  const [form, setForm] = useState({ uid: "", amount: "", memo: "" }),
     [search, setSearch] = useState(""),
     [msg, setMsg] = useState("");
-  useEffect(
-    () => onSnapshot(query(collection(db, "users"), orderBy("name")), (s) => setUsers(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => setMsg("계정 목록을 불러올 수 없습니다.")),
-    [],
-  );
+  const { users, loading, reload, refreshUser } = useUserList(true, "name", () => setMsg("계정 목록을 불러올 수 없습니다."));
   async function adjust(e) {
     e.preventDefault();
     const amount = validAmount(form.amount);
@@ -1510,6 +1543,7 @@ function PointControl({ profile, config }) {
       if (!profile || !config?.topupEnabled) throw new Error("현재 포인트 충전이 중지되어 있습니다.");
       await httpsCallable(functions, "adjustUserBalance", { limitedUseAppCheckTokens: true })({ uid: form.uid, amount, memo: form.memo.trim().slice(0, 80) });
       void writeOperationalLog("points_adjusted", `${form.uid}:${amount}`);
+      void refreshUser(form.uid);
       setForm({ uid: "", amount: "", memo: "" });
       setMsg("포인트 조절을 기록했습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
@@ -1517,6 +1551,7 @@ function PointControl({ profile, config }) {
   const allowedRoles = isAdmin1(profile) ? ["member", "shop", "admin2", "admin1"] : ["member", "shop"];
   const visibleUsers = users.filter((u) => u.status === "active" && allowedRoles.includes(normalizeRole(u.role)) && `${u.name || ""} ${u.studentId || ""}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <><section className="panel point-control"><h2>포인트 충전</h2><p>{isAdmin1(profile) ? "1급 관리자는 모든 등급의 계정에 충전할 수 있습니다." : "2급 관리자는 일반회원과 상점 계정에만 충전할 수 있습니다."} 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
+    <button type="button" className="secondary" onClick={() => void reload()} disabled={loading}><RefreshCw /> {loading ? "불러오는 중…" : "계정 목록 새로고침"}</button>
     <label>이름·학번 검색<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="예: 홍길동 또는 10101" /></label>
     <label>대상 계정<select required value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })}><option value="">선택하세요</option>{visibleUsers.map((u) => <option key={u.id} value={u.id}>{u.name} · {u.studentId || "학번 없음"} · {roles[normalizeRole(u.role)] || u.role} · {won(u.balance)}</option>)}</select></label>
     <label>충전 금액<input required inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, "") })} placeholder="예: 1000" /></label>
@@ -1814,25 +1849,27 @@ function ProfileChangeRequestAdmin() {
   </section>;
 }
 function Admin({ config, profile }) {
-  const [users, setUsers] = useState([]),
-    [form, setForm] = useState(config),
+  const [form, setForm] = useState(config),
     [msg, setMsg] = useState(""),
-    [section, setSection] = useState("general");
+    [section, setSection] = useState("general"),
+    [counts, setCounts] = useState(null);
   const canManage = isAdmin1(profile);
+  // 계정 표는 '권한 관리' 탭을 열 때만 읽는다.
+  const { users, loading, reload, refreshUser } = useUserList(canManage && section === "roles", "createdAt", () => setMsg("계정 목록을 불러올 수 없습니다."));
   useEffect(() => setForm(config), [config]);
-  useEffect(() => {
-    if (!canManage) return undefined;
-    const a = onSnapshot(
-      query(collection(db, "users"), orderBy("createdAt", "desc")),
-      (s) => setUsers(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    );
-    return () => {
-      a();
-    };
-  }, [canManage]);
+  // 통계는 문서를 내려받지 않고 서버 집계(count)로만 계산한다.
+  async function loadCounts() {
+    try {
+      const usersRef = collection(db, "users");
+      const [all, active] = await Promise.all([getCountFromServer(usersRef), getCountFromServer(query(usersRef, where("status", "==", "active")))]);
+      setCounts({ total: all.data().count, active: active.data().count });
+    } catch { setCounts(null); }
+  }
+  useEffect(() => { if (canManage && section === "general") void loadCounts(); }, [canManage, section]);
   async function changeRole(u, role) {
     try {
       await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role, status: u.status === "suspended" ? "suspended" : "active" });
+      void refreshUser(u.id);
       setMsg(`${u.name} 계정의 권한을 ${roles[role]}(으)로 변경했습니다.`);
     } catch (e) { setMsg(friendlyError(e)); }
   }
@@ -1841,6 +1878,7 @@ function Admin({ config, profile }) {
     if (!window.confirm(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}합니까?`)) return;
     try {
       await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role: normalizeRole(u.role), status });
+      void refreshUser(u.id);
       setMsg(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}했습니다.`);
     } catch (e) { setMsg(friendlyError(e)); }
   }
@@ -1857,7 +1895,6 @@ function Admin({ config, profile }) {
       alert("운영 설정이 저장되었습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
   }
-  const activeUsers = users.filter((x) => x.status === "active");
   return (
     <>
       <section className="panel admin-menu">
@@ -1874,11 +1911,11 @@ function Admin({ config, profile }) {
       <section className="stats">
         <article>
           <span>사용자</span>
-          <strong>{users.length}</strong>
+          <strong>{counts ? counts.total : "…"}</strong>
         </article>
         <article>
           <span>활성 계정</span>
-          <strong>{activeUsers.length}</strong>
+          <strong>{counts ? counts.active : "…"}</strong>
         </article>
         <article><span>잔여 포인트</span><strong>축제 종료 후 기부</strong></article>
       </section>
@@ -1930,6 +1967,7 @@ function Admin({ config, profile }) {
       {canManage && section === "roles" && <>
       <section className="panel">
         <h2>계정 현황</h2>
+        <button type="button" className="secondary" onClick={() => void reload()} disabled={loading}><RefreshCw /> {loading ? "불러오는 중…" : "새로고침"}</button>
         <div className="account-table-wrap">
           <table className="account-table">
             <thead>
