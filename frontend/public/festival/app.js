@@ -46,7 +46,10 @@ async function reload() { await ensureAppCheck(); booths = (await listBooths()).
 function editBooth(b = {}) {
   const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
   form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
-  form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible; form.elements.managers.value = (b.managerUids || []).join(', '); form.elements.room.value = `${b.floor || 1}:${b.roomId || ''}`;
+  form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible; form.elements.managers.value = (b.managerUids || []).join(', ');
+  if (b.roomId && b.floor) form.elements.room.value = `${b.floor}:${b.roomId}`;
+  else form.elements.room.selectedIndex = 0;
+  $('#form-message').textContent = '';
   form.scrollIntoView({behavior:'smooth'});
 }
 $('#manage').onclick = async () => {
@@ -62,9 +65,10 @@ $('#manage').onclick = async () => {
 };
 $('#booth-form').onsubmit = async e => {
   e.preventDefault(); const f = e.currentTarget, [selectedFloor,roomId] = f.elements.room.value.split(':');
+  $('#form-message').textContent = '저장 중입니다…';
   const products = f.elements.products.value.split('\n').map(s => s.trim()).filter(Boolean).map(line => { const [name,price,description=''] = line.split('|').map(x=>x.trim()); return {name,price:Number(price),description}; });
   try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked, managerUids:f.elements.managers.value.split(',').map(x=>x.trim()).filter(Boolean) }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
-  catch(error) { $('#manager-message').textContent = error.message || '저장하지 못했습니다.'; }
+  catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
 };
 onAuthStateChanged(auth, () => {});
 try { rooms = await (await fetch('./maps/rooms.json')).json(); $('#booth-form').elements.room.innerHTML = rooms.map(r=>`<option value="${r.floor}:${esc(r.id)}">${r.floor}층 ${esc(r.name)}</option>`).join(''); await reload(); } catch(error) { showError(error); }
