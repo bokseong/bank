@@ -17,7 +17,10 @@
 
 ## 구조
 
-- `frontend/`: 은행 본체(React + Vite). 모든 HTML 페이지가 `frontend/js/main.jsx` 하나를 불러온다.
+- `frontend/`: 은행 본체(React + Vite). 모든 HTML 페이지가 진입점 `frontend/js/main.jsx`를 불러오고, 주소(`index.html`, `history.html` 등)에 따라 `frontend/js/app/App.jsx`가 화면을 고른다.
+  - `frontend/js/pages/`: 화면별 파일(홈 `Home.jsx`, 결제 `Pay.jsx`, 상점 `Shop.jsx`, 충전 `TopUp.jsx`, 입금 확인 `DepositReview.jsx`, 포인트 충전 `PointControl.jsx`, 설정 `Settings.jsx`, 관리자 `Admin.jsx`, 로그인 `Auth.jsx`, 가입 `Signup.jsx`, 소개 `About.jsx`, 다운로드 `Download.jsx`)
+  - `frontend/js/components/`: 여러 화면이 같이 쓰는 부품(결제 내역 `HistoryList.jsx`, QR 스캐너 `Scanner.jsx` 등)
+  - `frontend/js/app/`: 화면 선택(`App.jsx`), 로그인 상태(`useSession.js`), 공통 상수·등급 판별 함수(`shared.js`)
 - `frontend/public/reservation/`: 먹거리 예약(빌드 없이 쓰는 정적 JS·CSS).
 - `frontend/public/festival/`: 부스 지도(정적 JS·CSS, 층별 SVG는 `maps/`).
 - `functions/`: 은행 Cloud Functions. `reservation-functions/`: 예약 Cloud Functions.

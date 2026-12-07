@@ -1,0 +1,127 @@
+import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
+import { ShieldCheck, WalletCards } from "lucide-react";
+import { useState } from "react";
+import { InstallLink } from "../components/DownloadShortcut";
+import { ProviderButtons } from "../components/ProviderButtons";
+import { friendlyError } from "../domain";
+import { auth } from "../firebase";
+import SchoolLogo from "../logo";
+
+export function Auth() {
+  const [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (e) {
+      // 하나의 화면에서 기존 계정 로그인과 신규 계정 생성을 처리합니다.
+      // 계정이 없을 때만 생성하며, 생성 직후 useSession이 이름·학번을 요청합니다.
+      // 이메일 열거 방지가 켜진 Firebase 프로젝트는 신규 이메일도
+      // auth/invalid-credential로 응답할 수 있으므로 두 경우를 함께 처리합니다.
+      if (["auth/user-not-found", "auth/invalid-credential"].includes(e.code)) {
+        try {
+          await createUserWithEmailAndPassword(auth, email, password);
+        } catch (createError) {
+          setError(friendlyError(createError));
+        }
+      } else {
+        setError(friendlyError(e));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function oauth(provider) {
+    setBusy(true);
+    setError("");
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function requestPasswordReset() {
+    const resetEmail = window.prompt("비밀번호 재설정 메일을 받을 이메일 주소를 입력하세요.", email)?.trim();
+    if (!resetEmail) return;
+    setBusy(true);
+    setError("");
+    try {
+      await sendPasswordResetEmail(auth, resetEmail);
+      setEmail(resetEmail);
+      alert("비밀번호 재설정 메일을 보냈습니다. 받은편지함과 스팸함을 확인해 주세요.");
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="auth">
+      <section className="hero">
+        <div className="mark">
+          <SchoolLogo />
+          복성고 축제은행
+        </div>
+        <h1>
+          결제 시스템
+        </h1>
+        <p>안전하고 빠르게 결제하세요!</p>
+        <div className="hero-points">
+          <span>
+            <ShieldCheck />
+            거래 기록 보호
+          </span>
+          <span>
+            <WalletCards />
+            실시간 잔액 확인
+          </span>
+        </div>
+      </section>
+      <section className="auth-card">
+        <h2>로그인 · 회원가입</h2>
+        <p>로그인 시 회원 가입이 자동으로 진행됩니다.</p>
+        <form onSubmit={submit}>
+          <label>
+            이메일
+            <input
+              type="email"
+              required
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <label>
+            비밀번호
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          {error && <div className="error">{error}</div>}
+          <button disabled={busy}>
+            {busy ? "확인 중…" : "이메일로 로그인 · 회원가입"}
+          </button>
+        </form>
+        <button type="button" className="auth-link password-reset" disabled={busy} onClick={requestPasswordReset}>
+          비밀번호 찾기 및 재설정
+        </button>
+        <ProviderButtons busy={busy} onProvider={oauth} mode="로그인" />
+        <small className="auth-help">
+          최초 계정 생성 전에 이용약관과 개인정보 수집·이용 동의를 확인합니다. 내용은 <a href="https://bokseong.github.io/bank/about.html">여기서</a> 확인할 수 있습니다.
+        </small>
+        <InstallLink />
+      </section>
+    </main>
+  );
+}

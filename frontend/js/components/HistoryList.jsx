@@ -1,0 +1,135 @@
+import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
+import { Banknote, QrCode } from "lucide-react";
+import { useEffect, useState } from "react";
+import { base, types } from "../app/shared";
+import { friendlyError, won } from "../domain";
+import { db, functions } from "../firebase";
+
+export function PaymentAuditList() {
+  const [rows, setRows] = useState([]), [more, setMore] = useState(true), [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function load() {
+    setBusy(true);
+    try {
+      const call = httpsCallable(functions, "listPaymentAudit");
+      const { data } = await call({ before: rows.at(-1)?.transactionId ?? null });
+      setRows([...rows, ...data.rows]);
+      setMore(data.more);
+      setMessage(data.rows.length || rows.length ? "" : "기록된 결제가 없습니다.");
+    } catch (e) { setMessage(friendlyError(e)); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel"><h2>전체 결제·환불 로그</h2>
+    {rows.map(row => <div key={row.transactionId}>
+      <strong>{types[row.event] || row.event} · {won(row.amount)}</strong>
+      <p>{new Date(row.at).toLocaleString("ko-KR")} · {row.boothName}</p>
+      <p>출발 {row.fromUid} → 도착 {row.toUid}</p><p>결제 코드 {row.paymentCode}</p>
+    </div>)}
+    {more && <button disabled={busy} onClick={load}>{rows.length ? "더 보기" : "전체 로그 조회"}</button>}
+    <p role="status">{message}</p>
+  </section>;
+}
+
+export function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) {
+  const [items, setItems] = useState([]), [reversals, setReversals] = useState([]);
+  useEffect(() => {
+    const q = admin
+      ? query(
+          collection(db, "transactions"),
+          orderBy("createdAt", "desc"),
+          limit(100),
+        )
+      : query(
+          collection(db, "transactions"),
+          where("participantUids", "array-contains", uid),
+          orderBy("createdAt", "desc"),
+          limit(30),
+        );
+    return onSnapshot(
+      q,
+      (s) => setItems(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => {},
+    );
+  }, [uid, admin]);
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(
+      query(collection(db, "cancellationRequests"), where("participantUids", "array-contains", uid), limit(30)),
+      (s) => setReversals(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))),
+      () => {},
+    );
+  }, [uid, admin]);
+  async function requestCancellation(transactionId, kind) {
+    const label = kind === "refund" ? "환불" : "결제 취소";
+    if (!window.confirm(`${label}를 요청합니까? 결제 상대방이 동의하면 포인트가 즉시 되돌아갑니다.`)) return;
+    try {
+      const call = httpsCallable(functions, "createPaymentReversalRequest", { limitedUseAppCheckTokens: true });
+      await call({ transactionId, kind });
+      window.alert(`${label} 요청이 접수되었습니다. 상대방의 동의가 필요합니다.`);
+    } catch (e) { window.alert(friendlyError(e)); }
+  }
+  async function refundReservation(transactionId) {
+    if (!window.confirm("조리 시작 전이면 예약을 취소하고 결제한 포인트를 돌려받습니다. 환불을 요청할까요?")) return;
+    try {
+      const call = httpsCallable(functions, "requestReservationRefund", { limitedUseAppCheckTokens: true });
+      const { data } = await call({ transactionId });
+      window.alert(({ processing: "조리 상태를 확인 중입니다.", approved: "환불이 완료되었습니다.", declined: "조리가 시작되었거나 이미 종료된 예약입니다." })[data.status]);
+    } catch (e) { window.alert(friendlyError(e)); }
+  }
+  async function respondToCancellation(request, approved) {
+    const label = request.kind === "refund" ? "환불" : "결제 취소";
+    if (!window.confirm(approved ? `${label} 요청에 동의합니까? 동의하면 포인트가 즉시 되돌아갑니다.` : `${label} 요청을 거절합니까?`)) return;
+    try {
+      const call = httpsCallable(functions, "respondPaymentReversal", { limitedUseAppCheckTokens: true });
+      await call({ transactionId: request.transactionId, approve: approved });
+      window.alert(approved ? "동의가 완료되어 포인트를 되돌렸습니다." : "요청을 거절했습니다.");
+    } catch (e) { window.alert(friendlyError(e)); }
+  }
+  return (
+    <section className="panel">
+      <h2>결제 내역</h2>
+      {canPay && <a className="pay-now" href={`${base}payment.html`}><QrCode /> 결제하기</a>}
+      <div className="list">
+        {!items.length && (
+          <div className="empty">아직 결제 내역이 없습니다.</div>
+        )}
+        {items.map((x) => {
+          const reversal = reversals.find((r) => r.transactionId === x.id);
+          const label = reversal?.kind === "refund" ? "환불" : "결제 취소";
+          const isRequester = reversal?.requesterUid === uid;
+          const returning = ["cancellation", "refund"].includes(x.type);
+          const outgoing = returning ? x.boothUid === uid : x.payerUid === uid;
+          return (
+          <div className="row" key={x.id}>
+            <div className={`icon ${x.type}`}>
+              <Banknote />
+            </div>
+            <div>
+              <b>{x.boothName || types[x.type] || x.type}</b>
+              <small>
+                {types[x.type]} ·{" "}
+                {x.createdAt?.toDate?.().toLocaleString("ko-KR") || "처리 중"}
+              </small>
+            </div>
+            <strong className={outgoing ? "minus" : "plus"}>
+              {outgoing ? "-" : "+"}
+              {won(x.amount)}
+            </strong>
+            {x.type === "reservation_payment" && x.payerUid === uid && (reversal
+              ? (reversal.status === "processing"
+                ? <button className="secondary" onClick={() => refundReservation(x.id)}>환불 처리 상태 다시 확인</button>
+                : <small>{({ approved: "환불 완료", declined: "환불 불가 · 조리 시작 또는 종료" })[reversal.status]}</small>)
+              : <button className="secondary" onClick={() => refundReservation(x.id)}>예약 포인트 환불</button>)}
+            {canCancel && x.type === "payment" && !reversal && <span className="transaction-actions"><button className="secondary" onClick={() => requestCancellation(x.id, "refund")}>환불 요청</button><button className="secondary" onClick={() => requestCancellation(x.id, "cancellation")}>결제 취소 요청</button></span>}
+            {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && isRequester && <small className="consent-state">{label} · 상대방 동의 대기</small>}
+            {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && !isRequester && <span className="transaction-actions"><button onClick={() => respondToCancellation(reversal, true)}>동의</button><button className="danger" onClick={() => respondToCancellation(reversal, false)}>거절</button></span>}
+            {canCancel && x.type === "payment" && reversal?.status === "approved" && <small className="consent-state">{label} · 처리 완료</small>}
+            {canCancel && x.type === "payment" && reversal?.status === "declined" && <small className="consent-state">{label} · 상대방이 거절함</small>}
+          </div>
+        );
+        })}
+      </div>
+    </section>
+  );
+}
