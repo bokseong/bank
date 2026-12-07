@@ -228,3 +228,7 @@ nav.quick-nav a{flex:1;min-width:72px;display:flex;flex-direction:column;align-i
 nav.quick-nav a:hover,nav.quick-nav a:focus-visible{background:var(--color-primary);color:#fff;outline:none}
 nav.quick-nav svg{width:19px;height:19px}
 .about-page .about-content,.download-page .download-content{padding-bottom:108px}
+/* 로그인 화면: 떠 있는 다운로드 버튼 대신 카드 안 설치 링크를 쓴다. */
+body:has(.auth) .download-shortcut{display:none}
+.auth-install{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:18px;padding:12px;border-radius:10px;background:var(--color-primary-soft);color:var(--color-primary-dark);font-weight:700;font-size:14px;text-decoration:none}
+.auth-install svg{width:17px;height:17px}

@@ -432,8 +432,18 @@ function Auth() {
         <small className="auth-help">
           최초 계정 생성 전에 이용약관과 개인정보 수집·이용 동의를 확인합니다. 내용은 <a href="https://bokseong.github.io/bank/about.html">여기서</a> 확인할 수 있습니다.
         </small>
+        <InstallLink />
       </section>
     </main>
+  );
+}
+// 로그인 화면에서는 떠 있는 다운로드 버튼이 로그인 버튼을 가리므로, 카드 안에 글자 링크로 보여 준다.
+function InstallLink() {
+  if (detectInstallEnvironment().hideDownloads) return null;
+  return (
+    <a className="auth-install" href={`${base}download.html`}>
+      <Download /> 앱으로 설치하기
+    </a>
   );
 }
 function LegalModal({ type, onClose }) {
@@ -1867,6 +1877,11 @@ function Admin({ config, profile }) {
   }
   useEffect(() => { if (canManage && section === "general") void loadCounts(); }, [canManage, section]);
   async function changeRole(u, role) {
+    const current = normalizeRole(u.role);
+    if (role === current) return;
+    // 휴대폰에서 표를 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
+    const warning = role === "admin1" || role === "admin2" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
+    if (!window.confirm(`${u.name || "이 계정"}의 권한을 ${roles[current] || current}에서 ${roles[role]}(으)로 변경합니까?${warning}`)) return;
     try {
       await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role, status: u.status === "suspended" ? "suspended" : "active" });
       void refreshUser(u.id);
