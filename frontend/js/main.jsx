@@ -11,7 +11,6 @@ import {
   reauthenticateWithPopup,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithCredential,
   signInWithPopup,
   signOut,
 } from "firebase/auth";
@@ -91,12 +90,6 @@ function applyTextScale(value) {
   localStorage.setItem(TEXT_SCALE_KEY, scale);
   return scale;
 }
-const requestNativeGoogleSignIn = () => {
-  const bridge = window.BokseongBank;
-  if (typeof bridge?.postMessage !== "function") return false;
-  bridge.postMessage(JSON.stringify({ type: "google-sign-in" }));
-  return true;
-};
 const isRootAdmin = (user) =>
   user?.emailVerified && user.email?.toLowerCase() === ROOT_ADMIN_EMAIL;
 const normalizeRole = (role) => legacyRoles[role] || role || "member";
@@ -327,14 +320,6 @@ function Auth() {
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  useEffect(() => {
-    const showNativeAuthError = (event) => {
-      setBusy(false);
-      setError(event.detail?.message || "Google 로그인에 실패했습니다.");
-    };
-    window.addEventListener("bokseong-native-auth-error", showNativeAuthError);
-    return () => window.removeEventListener("bokseong-native-auth-error", showNativeAuthError);
-  }, []);
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
@@ -362,7 +347,6 @@ function Auth() {
   async function oauth(provider) {
     setBusy(true);
     setError("");
-    if (provider.providerId === "google.com" && requestNativeGoogleSignIn()) return;
     try {
       await signInWithPopup(auth, provider);
     } catch (e) {
@@ -500,12 +484,6 @@ function DownloadPage() {
   const environment = detectInstallEnvironment();
   const [installPrompt, setInstallPrompt] = useState(null);
   const [installMessage, setInstallMessage] = useState("");
-  const [apk, setApk] = useState({
-    url: "https://github.com/bokseong/bank/releases/latest",
-    label: "최신 GitHub Release 열기",
-    checksumUrl: "https://github.com/bokseong/bank/releases/latest",
-  });
-
   useEffect(() => {
     const capturePrompt = (event) => {
       event.preventDefault();
@@ -513,33 +491,6 @@ function DownloadPage() {
     };
     window.addEventListener("beforeinstallprompt", capturePrompt);
     return () => window.removeEventListener("beforeinstallprompt", capturePrompt);
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("https://api.github.com/repos/bokseong/bank/releases/latest", {
-      headers: { Accept: "application/vnd.github+json" },
-      signal: controller.signal,
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error("release lookup failed");
-        return response.json();
-      })
-      .then((release) => {
-        const assets = Array.isArray(release.assets) ? release.assets : [];
-        const apkAsset = assets.find((asset) => /^bank-users-android-.*\.apk$/i.test(asset.name));
-        const checksumAsset = assets.find((asset) => asset.name === "SHA256SUMS.txt");
-        if (!apkAsset) return;
-        setApk({
-          url: apkAsset.browser_download_url,
-          label: `Android APK 다운로드${release.tag_name ? ` (${release.tag_name})` : ""}`,
-          checksumUrl: checksumAsset?.browser_download_url || release.html_url,
-        });
-      })
-      .catch((error) => {
-        if (error.name !== "AbortError") console.warn("최신 APK 주소를 불러오지 못했습니다.", error);
-      });
-    return () => controller.abort();
   }, []);
 
   async function installPwa() {
@@ -571,7 +522,7 @@ function DownloadPage() {
         <section className="download-intro">
           <span>INSTALL THE APP</span>
           <h1>사용할 기기에 맞게 설치하세요</h1>
-          <p>iPhone·iPad는 웹 앱으로, Android는 웹 앱 또는 APK로 사용할 수 있습니다.</p>
+          <p>iPhone·iPad·Android 모두 웹 앱으로 안전하고 간편하게 사용할 수 있습니다.</p>
         </section>
         <section className="download-grid">
           <article className="download-card recommended">
@@ -586,21 +537,12 @@ function DownloadPage() {
             <button type="button" onClick={installPwa}>웹 앱 설치</button>
             {installMessage && <p className="install-message" role="status">{installMessage}</p>}
           </article>
-          <article className="download-card android-only">
-            <span className="download-badge">Android 전용</span>
-            <h2>APK 설치</h2>
-            <p>Android용 네이티브 앱입니다. GitHub Release에서 받은 APK만 사용합니다.</p>
-            <p>아이폰 전용 어플은 제작 및 배포 시 수수료가 비싸서(거의 10만원...) 제작 못했습니다. 양해 부탁드립니다.</p>
-            <a className="primary-download" href={apk.url}>{apk.label}</a>
-            <a className="checksum-link" href={apk.checksumUrl}>SHA256SUMS.txt 확인</a>
-            <small>Android가 외부 앱 설치 허용을 요청할 수 있습니다. 이때는 설정에서 보안 위협 자동 차단만 잠시 해제 하고, google Play Protect는 끄지 마세요.</small>
-          </article>
         </section>
         <section className="download-security">
           <ShieldCheck />
           <div>
             <h2>설치 보안 안내</h2>
-            <p>보안 기능을 자동으로 해제하거나 우회하지 않습니다. 웹 앱 또는 <a href="https://github.com/bokseong/bank/releases">공식 GitHub Release 파일</a>만 사용하세요.</p>
+            <p>사용자용 앱은 웹 앱(PWA)으로만 배포합니다. 보안 기능을 해제하거나 외부 APK를 설치할 필요가 없습니다.</p>
           </div>
         </section>
       </div>
@@ -1943,21 +1885,6 @@ function App() {
     document.documentElement.classList.remove("dark-theme");
     localStorage.removeItem("bokseong-festival-bank-theme");
     applyTextScale(readTextScale());
-  }, []);
-  useEffect(() => {
-    const signInFromNativeApp = async (event) => {
-      const idToken = event.detail?.idToken;
-      if (!idToken) return;
-      try {
-        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
-      } catch (error) {
-        const message = friendlyError(error);
-        window.dispatchEvent(new CustomEvent("bokseong-native-auth-error", { detail: { message } }));
-        window.BokseongBank?.postMessage?.(JSON.stringify({ type: "web-auth-error", message }));
-      }
-    };
-    window.addEventListener("bokseong-native-google-token", signInFromNativeApp);
-    return () => window.removeEventListener("bokseong-native-google-token", signInFromNativeApp);
   }, []);
   const page = location.pathname.split("/").pop() || "index.html";
   if (page === "about.html") return <About />;

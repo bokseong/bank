@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { detectInstallEnvironment } from "./install";
 
-function makeWindow({ userAgent = "", standalone = false, iosStandalone = false, bridge = false } = {}) {
+function makeWindow({ userAgent = "", standalone = false, iosStandalone = false } = {}) {
   return {
     navigator: { userAgent, standalone: iosStandalone, maxTouchPoints: 0 },
     matchMedia: () => ({ matches: standalone }),
-    BokseongBank: bridge ? { postMessage() {} } : undefined,
   };
 }
 
@@ -16,10 +15,6 @@ describe("detectInstallEnvironment", () => {
 
   it("hides downloads in an iOS home-screen web app", () => {
     expect(detectInstallEnvironment(makeWindow({ iosStandalone: true })).hideDownloads).toBe(true);
-  });
-
-  it("hides downloads in the native bank app bridge", () => {
-    expect(detectInstallEnvironment(makeWindow({ bridge: true })).hideDownloads).toBe(true);
   });
 
   it("hides downloads in an Android WebView", () => {
