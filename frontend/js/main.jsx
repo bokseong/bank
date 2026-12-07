@@ -997,13 +997,13 @@ function Scanner({ onRead, onClose }) {
         (result, err, ctl) => {
           controls.current = ctl;
           if (result && live) {
-            live = false;
-            ctl.stop();
             try {
-              onReadRef.current(parseOrderQr(result.getText()));
+              const qr = parseOrderQr(result.getText());
+              live = false;
+              ctl.stop();
+              onReadRef.current(qr);
             } catch (e) {
               setError(e.message);
-              live = true;
             }
           }
         },
