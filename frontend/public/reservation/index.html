@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#edf2f7">
+  <meta name="description" content="복성고 학술문화제 먹거리 부스 예약">
+  <title>복성고 먹거리 예약</title>
+  <link rel="stylesheet" href="./css/app.css?v=20261205-2">
+</head>
+<body class="customer-page">
+  <main class="shell shell--narrow">
+    <header class="brand-header customer-header">
+      <div><span class="eyebrow">2026 복성고 학술문화제</span><h1 id="service-title">먹거리 부스</h1><p id="service-subtitle">2026 복성고 학술문화제 · 줄 서지 말고 차례만 확인하세요.</p></div>
+    </header>
+    <div id="global-notice" class="notice hidden" role="status"></div>
+    <div id="break-notice" class="notice notice--break hidden" role="status"></div>
+    <section id="landing-view" class="card">
+      <div class="section-heading"><span class="step-badge">01</span><div><h2>먹거리 부스 예약</h2><p>새 예약을 신청하거나 이미 신청한 예약의 상태를 확인하세요.</p></div></div>
+      <div class="landing-actions"><a class="button button--primary button--large" href="./reserve.html">새 예약하기</a><button id="show-lookup-button" class="button button--secondary button--large" type="button">예약 조회하기</button></div>
+    </section>
+
+    <section id="form-view" class="card hidden">
+      <div class="section-heading"><span class="step-badge">내 예약</span><div><h2>예약 상태 조회</h2><p>학번, 이름, 예약 조회 코드를 입력해 자신의 예약을 확인하세요.</p></div></div>
+      <form id="reservation-form" novalidate><label>학번<input id="student-id" name="studentId" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>4자리 학번 · 5자리 입력은 자동 변환</small></label><label>이름<input id="student-name" name="studentName" autocomplete="name" maxlength="20" placeholder="예: 김복성" required></label><label>예약 조회 코드<input id="recovery-code" name="recoveryCode" autocomplete="one-time-code" autocapitalize="characters" maxlength="19" placeholder="예: ABCD-EF12-3456-7890" required><small>예약 후 이 기기에 표시되는 16자리 코드</small></label><button class="button button--secondary button--large" type="submit" id="lookup-button">예약 상태 조회</button></form>
+      <button id="back-home-button" class="button button--text" type="button">처음으로 돌아가기</button>
+      <div class="privacy-note"><strong>입력 정보</strong><span>학번, 이름, 예약 조회 코드는 본인 예약 확인 및 행사 운영에 사용합니다.</span></div>
+    </section>
+
+    <section id="reservation-view" class="hidden" aria-label="내 예약 상태">
+      <div id="saved-reservations" class="data-list saved-reservations hidden" aria-label="이 기기에 저장된 예약"></div>
+      <article class="ticket card"><div class="ticket__top"><span class="eyebrow">내 예약 상태</span><strong id="reservation-no">R-0000</strong></div><p id="reservation-owner" class="muted"></p><div id="status-panel" class="status-panel"><span id="status-label" class="status-panel__label">대기 중</span><strong id="status-value" class="status-panel__value">앞에 0팀</strong><p id="status-help" class="status-panel__help"></p></div><div id="recovery-code-note" class="privacy-note hidden"><strong>예약 조회 코드</strong><code id="reservation-recovery-code"></code><span>다른 기기에서 조회할 때 필요합니다. 다른 사람에게 공유하지 마세요.</span></div><button id="pay-button" class="button button--primary hidden">축제은행에서 결제하기</button><button id="notify-button" class="button button--secondary hidden">조리 완료 알림 켜기</button><button id="cancel-button" class="button button--danger-outline hidden">예약 취소</button><p id="readonly-hint" class="readonly-hint hidden">조회 코드로 다시 조회한 예약은 보기만 가능합니다.</p></article>
+      <a id="bank-refund-link" class="button button--secondary hidden" href="https://bokseong.github.io/bank/history.html">축제은행 결제 내역에서 포인트 환불</a>
+    </section>
+    <div id="toast" class="toast hidden" role="alert"></div>
+  </main>
+  <dialog id="cancel-dialog" class="modal"><form method="dialog"><span class="modal__icon">!</span><h2>예약을 취소할까요?</h2><p>취소하면 같은 학번으로 다시 예약할 수 없습니다. 이 작업은 되돌릴 수 없어요.</p><div class="modal__actions"><button value="back" class="button button--secondary">돌아가기</button><button value="confirm" class="button button--danger">취소하기</button></div></form></dialog>
+  <footer class="site-footer">
+    <p>이 사이트는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">서비스 약관</a>이 적용됩니다.</p>
+    <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
+    <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
+  </footer>
+  <script type="module" src="./js/customer.js?v=20261207-4"></script>
+</body>
+</html>

@@ -641,6 +641,7 @@ function HomeDashboard({ profile, config }) {
         {scanning && <Scanner onClose={() => setScanning(false)} onRead={(qr) => { location.href = `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`; }} />}
       </section>}
       <section className="home-links" aria-label="주요 메뉴">
+        <a className="home-link-card" href={`${base}reservation/`}><span className="home-link-icon"><ClipboardCheck /></span><strong>먹거리 예약</strong><p>예약 신청과 대기 상태를 확인합니다.</p><span className="home-link-action">이동하기 →</span></a>
         {destinations.map(({ href, icon: Icon, title, description }) => (
           <a className="home-link-card" href={`${base}${href}`} key={href}>
             <span className="home-link-icon"><Icon /></span>

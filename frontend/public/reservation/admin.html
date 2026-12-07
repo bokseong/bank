@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#edf2f7">
+  <title>관리자 운영 · 복성고 예약</title>
+  <link rel="stylesheet" href="./css/app.css?v=20261117-4">
+</head>
+<body class="admin-page">
+  <main class="shell shell--wide">
+    <section id="admin-login" class="auth-card card">
+      <span class="eyebrow">ADMIN ACCESS</span><h1>관리자 로그인</h1><p>1급·2급 관리자 계정으로 로그인하세요.</p>
+      <button id="admin-google-login" class="button button--google button--large">Google로 로그인</button>
+      <div class="form-divider"><span>또는 이메일 로그인</span></div>
+      <form id="admin-login-form"><label>이메일<input id="admin-email" type="email" autocomplete="username" required></label><label>비밀번호<input id="admin-password" type="password" autocomplete="current-password" required></label><button class="button button--primary button--large">이메일로 로그인</button></form>
+      <p id="admin-login-error" class="form-error hidden"></p>
+    </section>
+
+    <section id="admin-view" class="hidden" hidden>
+      <header class="staff-header"><div><span id="admin-role-label" class="eyebrow">관리자</span><h1>예약 운영실</h1><p id="admin-scope-label" class="section-help"></p></div><div class="header-actions"><a id="settings-link" class="button button--secondary hidden" href="./settings.html">설정 페이지</a><button id="admin-logout" class="button button--text">로그아웃</button></div></header>
+      <nav class="tabs" aria-label="관리 메뉴"><button data-tab="operations" class="active">운영</button><button data-tab="overview">예약 조회</button></nav>
+
+      <section data-panel="operations">
+        <section class="card operations-toolbar admin-only-control">
+          <div><span class="eyebrow">예약 접수</span><h2 id="admin-accepting-label">상태 확인 중</h2><p id="admin-accepting-help">고객 신청 가능 상태를 불러오고 있습니다.</p></div>
+          <div class="button-row"><button id="open-reservations" class="button button--primary">예약 접수 시작</button><button id="close-reservations" class="button button--danger-outline">예약 접수 중지</button></div>
+        </section>
+        <div id="admin-break-notice" class="notice notice--break hidden"></div>
+        <section class="current-card card admin-current-card">
+          <div class="current-card__identity"><span id="admin-current-label">지금 차례</span><strong id="admin-current-reservation">대기 팀 없음</strong><p id="admin-current-student"></p></div>
+          <div class="action-grid admin-action-grid">
+            <button data-admin-action="cooking_start" class="action-button action-button--cooking">조리 시작</button>
+            <button data-admin-action="cooking_complete" class="action-button action-button--ready">조리 완료</button>
+            <button data-admin-action="pickup" class="action-button action-button--pickup admin-only-control">수령 완료</button>
+            <button data-admin-action="no_show" class="action-button admin-only-control">미수령</button>
+            <button data-admin-action="hold" class="action-button admin-only-control">보류</button>
+            <button data-admin-action="cancel" class="action-button action-button--danger admin-only-control">취소</button>
+          </div>
+        </section>
+        <div class="utility-grid admin-only-control">
+          <button id="admin-no-show-button" class="utility-button"><span>미수령</span><b id="admin-no-show-count">0</b></button>
+          <button id="admin-history-button" class="utility-button">최근 기록</button>
+          <button id="admin-sold-out-button" class="utility-button utility-button--warning">재료 소진</button>
+        </div>
+        <section class="card queue-list-card"><div class="section-row"><h2>실시간 대기열</h2><strong>대기 <b id="admin-queue-count">0</b>팀</strong></div><div id="admin-queue-list" class="queue-list"></div></section>
+      </section>
+
+      <section data-panel="overview" class="hidden">
+        <div class="stats-grid"><article class="stat-card"><span>대기</span><strong id="stat-waiting">0</strong></article><article class="stat-card"><span>수령</span><strong id="stat-picked">0</strong></article><article class="stat-card"><span>미수령</span><strong id="stat-missed">0</strong></article><article class="stat-card"><span>취소</span><strong id="stat-cancelled">0</strong></article></div>
+        <div class="admin-grid">
+          <section class="card"><div class="section-row"><div><h2>예약자 · 메뉴 조회</h2><p id="reservation-result-count" class="section-help">예약 정보를 불러오는 중입니다.</p></div></div><div class="search-controls"><input id="reservation-search" class="search-input" placeholder="예약번호 · 학번 · 이름 · 메뉴"><select id="reservation-menu-filter" aria-label="메뉴 필터"><option value="">전체 메뉴</option></select></div><div id="admin-reservations" class="data-list"></div></section>
+          <section class="card admin-only-control"><h2>쉬는 시간</h2><p>쉬는 시간 설정은 설정 페이지에서 관리합니다.</p><a class="button button--secondary" href="./settings.html">설정 페이지로 이동</a><div id="break-active-panel" class="hidden"><p id="break-active-text"></p></div><form id="break-form" class="hidden"><input id="break-reason"><input id="break-minutes" type="range" value="10"><output id="break-minutes-output"></output><button>시작</button></form><button id="extend-break" class="hidden">연장</button><button id="end-break" class="hidden">종료</button></section>
+        </div>
+      </section>
+
+      <section data-panel="settings" class="hidden">
+        <form id="settings-form" class="card settings-form"><h2>행사 설정</h2><p>메뉴 이름과 가격은 <code>public/js/menu.js</code>에서 관리합니다.</p><div class="form-grid"><label>행사 이름<input name="eventName" required></label><label>서비스 이름<input name="serviceName" required></label><label>행사 운영 시작<input name="reservationStartAt" type="datetime-local" required></label><label>예약 접수 마감<input name="reservationEndAt" type="datetime-local" required></label><label class="span-2">고객 공지<input name="notice" maxlength="100"></label><label>미수령 수령 가능(초)<input name="noShowGraceSeconds" type="number" min="10" max="600"></label><label>미수령 목록 유지(초)<input name="noShowListSeconds" type="number" min="30" max="3600"></label><label>보류 최대 횟수<input name="maxHoldCount" type="number" min="0" max="10"></label><label class="toggle-label"><input name="acceptingReservations" type="checkbox"> 새 예약 받기</label></div><button class="button button--primary">설정 저장</button></form>
+      </section>
+
+      <section data-panel="staff" class="hidden"><div class="admin-grid"><form id="staff-create-form" class="card"><h2>직원 계정 추가</h2><label>표시 이름<input name="name" required maxlength="30"></label><label>이메일<input name="email" type="email" required></label><label>임시 비밀번호<input name="password" type="password" required minlength="8"></label><label>등급<select name="role"><option value="staff">2급 직원</option><option value="admin">1급 관리자</option></select></label><button class="button button--primary">계정 만들기</button></form><section class="card"><h2>직원 목록</h2><div id="staff-list" class="data-list"></div></section></div></section>
+
+      <section data-panel="export" class="hidden"><section class="card export-card"><h2>CSV 내보내기</h2><p>Firestore 기본 데이터와 Realtime Database 로그를 함께 추출할 수 있습니다.</p><div class="export-grid"><button data-export="events" class="button button--secondary">이력 CSV</button><button data-export="operations" class="button button--secondary">운영기록 CSV</button><button data-export="summary" class="button button--primary">요약 CSV</button><button data-export="all" class="button button--secondary">전체 데이터 CSV</button></div></section></section>
+    </section>
+    <div id="toast" class="toast hidden" role="alert"></div>
+  </main>
+  <dialog id="admin-list-dialog" class="modal modal--wide"><div class="modal-shell"><div class="section-row"><h2 id="admin-dialog-title">목록</h2><button class="icon-button" data-admin-close>×</button></div><div id="admin-dialog-content"></div></div></dialog>
+  <dialog id="admin-sold-out-dialog" class="modal"><div class="modal-shell"><div class="section-row"><h2>재료 소진</h2><button class="icon-button" data-admin-close>×</button></div><p id="admin-sold-out-summary"></p><button data-admin-mode="stop_new" class="choice-button"><strong>새 예약만 막기</strong><span>기존 대기 팀은 그대로 운영합니다.</span></button><button data-admin-mode="cancel_waiting" class="choice-button choice-button--danger"><strong>대기 팀도 모두 취소</strong><span>대기 예약에 재료 소진 사유를 기록합니다.</span></button></div></dialog>
+  <footer class="site-footer">
+    <p>이 사이트는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">서비스 약관</a>이 적용됩니다.</p>
+    <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
+    <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
+  </footer>
+  <script type="module" src="./js/admin.js?v=20261207-2"></script>
+</body>
+</html>

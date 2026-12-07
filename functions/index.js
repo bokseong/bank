@@ -34,7 +34,7 @@ const MAX_NOTIFICATION_AGE_MS = 4 * 60 * 60 * 1000;
 const MANUAL_REVIEW_TTL_MS = 24 * 60 * 60 * 1000;
 const RESERVATION_CHECKOUT_TTL_MS = 10 * 60 * 1000;
 const RESERVATION_MERCHANT_UID = "reservation-system";
-const RESERVATION_CALLBACK_URL = "https://asia-northeast3-jw-astro09.cloudfunctions.net/confirmBankPayment";
+const RESERVATION_CALLBACK_URL = "https://asia-northeast3-hs-bokseong.cloudfunctions.net/confirmBankPayment";
 const reservationPaymentSecret = defineSecret("RESERVATION_PAYMENT_SHARED_SECRET");
 
 function requireSignedIn(request) { if (!request.auth) throw new HttpsError("unauthenticated", "로그인이 필요합니다."); }
@@ -567,7 +567,7 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
   });
   if (!result.alreadyPaid) await deliverReservationCallback(checkoutRef);
-  return { ok: true, alreadyPaid: result.alreadyPaid, returnUrl: `https://bokseong.github.io/reservation/?checkout=${encodeURIComponent(checkoutId)}` };
+  return { ok: true, alreadyPaid: result.alreadyPaid, returnUrl: `https://bokseong.github.io/bank/reservation/?checkout=${encodeURIComponent(checkoutId)}` };
 });
 
 // A completed bank transfer must eventually create its reservation even if the
@@ -697,7 +697,7 @@ async function finishReservationRefund(job) {
   if (item?.channel !== "reservation" || item.status !== "processing") return;
   const body = JSON.stringify({ purpose: "refund", reservationId: item.reservationId, originalPaymentId: job.id, amount: item.amount });
   const timestamp = String(Date.now());
-  const response = await fetch("https://asia-northeast3-jw-astro09.cloudfunctions.net/authorizeBankRefund", {
+  const response = await fetch("https://asia-northeast3-hs-bokseong.cloudfunctions.net/authorizeBankRefund", {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(10000), body,
     headers: { "content-type": "application/json", "x-reservation-timestamp": timestamp,
       "x-reservation-signature": signedPayload(reservationPaymentSecret.value(), timestamp, body) },
