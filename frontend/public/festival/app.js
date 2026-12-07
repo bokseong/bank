@@ -20,10 +20,12 @@ async function renderMap() {
   $('#map').replaceChildren(document.importNode(svg, true));
   const byRoom = new Map();
   for (const b of booths.filter(item => item.floor === floor)) byRoom.set(b.roomId, [...(byRoom.get(b.roomId) || []), b]);
-  for (const [roomId, choices] of byRoom) {
-    const node = [...$('#map').querySelectorAll('[data-room]')].find(n => n.getAttribute('data-room') === roomId);
-    if (!node) continue; node.dataset.booth = choices[0].id; node.setAttribute('tabindex','0'); node.setAttribute('role','button'); node.setAttribute('aria-label', choices.map(b => b.name).join(', ') + ' 부스');
+  for (const node of $('#map').querySelectorAll('[data-room]')) {
+    const choices = byRoom.get(node.getAttribute('data-room')) || [];
+    if (choices.length) node.dataset.booth = choices[0].id;
+    node.setAttribute('tabindex','0'); node.setAttribute('role','button'); node.setAttribute('aria-label', choices.length ? choices.map(b => b.name).join(', ') + ' 부스' : node.getAttribute('data-name') + ' 장소');
     const open = () => {
+      if (choices.length === 0) { $('#detail-body').innerHTML = `<h2>${esc(node.getAttribute('data-name'))}</h2><p>${floor}층</p><p>이 위치에 공개된 부스 정보가 없습니다.</p>`; $('#detail').showModal(); return; }
       if (choices.length === 1) return detail(choices[0]);
       $('#detail-body').innerHTML = '<h2>이 위치의 부스</h2>' + choices.map(b => `<p><button data-choice="${esc(b.id)}">${esc(b.name)}</button></p>`).join('');
       $('#detail-body').onclick = event => { const selected = choices.find(b => b.id === event.target.dataset.choice); if (selected) { $('#detail').close(); detail(selected); } };
@@ -42,7 +44,7 @@ $('#list').onclick = e => { const booth = booths.find(b => b.id === e.target.dat
 $('#search').oninput = renderList;
 for (const [id, showMap] of [['#map-tab',true],['#list-tab',false]]) $(id).onclick = () => { $('#map-view').hidden = !showMap; $('#list-view').hidden = showMap; $('#map-tab').setAttribute('aria-pressed',showMap); $('#list-tab').setAttribute('aria-pressed',!showMap); };
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
-async function reload() { await ensureAppCheck(); booths = (await listBooths()).data.booths || []; await renderMap(); renderList(); }
+async function reload() { await renderMap(); renderList(); await ensureAppCheck(); booths = (await listBooths()).data.booths || []; await renderMap(); renderList(); }
 function editBooth(b = {}) {
   const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
   form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
