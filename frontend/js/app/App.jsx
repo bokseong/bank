@@ -1,5 +1,5 @@
 import { signOut } from "firebase/auth";
-import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, QrCode, Settings, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, QrCode, Settings, ShieldCheck, Utensils } from "lucide-react";
 import React, { useEffect } from "react";
 import { AccessDenied } from "../components/AccessDenied";
 import { HistoryList, PaymentAuditList } from "../components/HistoryList";
@@ -95,7 +95,7 @@ export function AuthenticatedApp() {
     profile.role === "member"
       ? [
           ["index.html", Building2, "홈"],
-          ["payment.html", QrCode, "QR 결제"],
+          ["reservation/", Utensils, "학생회 부스"],
           ["topup.html", Banknote, "충전"],
           ["history.html", History, "내역"],
           ["settings.html", Settings, "설정"],

@@ -33,7 +33,7 @@ const transactions = [
   { type: "payment", boothName: "2학년 3반 떡볶이", amount: 3000, payerUid: ME, boothUid: "u2" },
   { type: "topup", amount: 10000, uid: ME },
   { type: "payment", boothName: "1학년 1반 슬러시", amount: 1500, payerUid: ME, boothUid: "u6" },
-  { type: "reservation_payment", boothName: "먹거리 예약", amount: 4000, payerUid: ME, boothUid: "u2" },
+  { type: "reservation_payment", boothName: "학생회 부스", amount: 4000, payerUid: ME, boothUid: "u2" },
   { type: "refund", boothName: "2학년 3반 떡볶이", amount: 3000, payerUid: ME, boothUid: "u2" },
   { type: "adjustment", amount: 2000, uid: ME, memo: "환전소 수기 정산" },
 ];

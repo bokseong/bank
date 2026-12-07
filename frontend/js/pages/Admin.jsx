@@ -18,7 +18,7 @@ export function StudentCouncilSummary() {
   };
   useEffect(() => { void load(); }, []);
   return <section className="panel">
-    <div className="section-heading"><div><h2>학생회 예약 결제 정산</h2><p className="hint">먹거리 예약 시스템을 통해 학생회 계정에 적립된 포인트입니다.</p></div><button className="secondary" type="button" onClick={load} disabled={loading}><RefreshCw /> {loading ? "불러오는 중…" : "새로고침"}</button></div>
+    <div className="section-heading"><div><h2>학생회 예약 결제 정산</h2><p className="hint">학생회 부스 예약 시스템을 통해 학생회 계정에 적립된 포인트입니다.</p></div><button className="secondary" type="button" onClick={load} disabled={loading}><RefreshCw /> {loading ? "불러오는 중…" : "새로고침"}</button></div>
     {error ? <p className="error">{error}</p> : <div className="stats">
       <article><span>누적 예약 결제</span><strong>{summary ? won(summary.reservationPaymentTotal) : "-"}</strong></article>
       <article><span>현재 학생회 보유</span><strong>{summary ? won(summary.studentCouncilBalance) : "-"}</strong></article>

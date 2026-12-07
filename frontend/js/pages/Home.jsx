@@ -38,15 +38,12 @@ export function HomeDashboard({ profile }) {
           ];
   const tiles = [
     { href: "festival/", icon: Building2, title: "부스 지도" },
-    { href: "reservation/", icon: Utensils, title: "먹거리 예약" },
+    { href: "reservation/", icon: Utensils, title: "학생회 부스" },
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),
   ];
   return (
     <>
-      {scanning && <section className="panel home-qr-scanner">
-        <Scanner onClose={() => setScanning(false)} onRead={(qr) => { location.href = `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`; }} />
-      </section>}
       <section className="home-head">
         <h1>내 포인트</h1>
         <div className="home-balance">
@@ -71,10 +68,15 @@ export function HomeDashboard({ profile }) {
           href={`${base}payment.html`}
           aria-label="QR 결제"
           title="QR 결제"
-          onClick={(event) => { event.preventDefault(); setScanning(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          onClick={(event) => { event.preventDefault(); setScanning(true); }}
         >
           <QrCode />
         </a>
+      )}
+      {scanning && (
+        <div className="qr-modal" role="dialog" aria-modal="true" aria-label="결제 QR 스캔" onClick={(event) => event.target === event.currentTarget && setScanning(false)}>
+          <Scanner onClose={() => setScanning(false)} onRead={(qr) => { location.href = `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`; }} />
+        </div>
       )}
     </>
   );

@@ -518,7 +518,7 @@ export const createReservationCheckout = onRequest({ region: REGION, secrets: [r
       }
       // 기존 예약 결제 상점의 누적 잔액은 절대 초기화하지 않는다.
       if (!merchantSnap.exists) {
-        tx.create(merchantRef, { name: "복성고 먹거리 예약", studentId: "SYSTEM", role: "booth", status: "active", balance: 0, systemMerchant: true, updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() });
+        tx.create(merchantRef, { name: "복성고 학생회 부스", studentId: "SYSTEM", role: "booth", status: "active", balance: 0, systemMerchant: true, updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() });
       }
       const data = { reservationId, reservationNo, amount, menuName, merchantUid: RESERVATION_MERCHANT_UID, status: "pending", createdAt: FieldValue.serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + RESERVATION_CHECKOUT_TTL_MS), callbackState: "pending" };
       tx.create(checkoutRef, data);
@@ -563,7 +563,7 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(merchantSnap.ref, { balance: Number(merchantSnap.data().balance || 0) + checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(checkoutRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp(), callbackState: "pending", callbackLastAttemptAt: FieldValue.serverTimestamp(), callbackNextRetryAt: FieldValue.serverTimestamp() });
-    tx.create(transactionRef, { type: "reservation_payment", payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 먹거리 예약", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
+    tx.create(transactionRef, { type: "reservation_payment", payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 학생회 부스", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
     return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
   });
   if (!result.alreadyPaid) await deliverReservationCallback(checkoutRef);

@@ -12,7 +12,7 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 messaging.onBackgroundMessage((payload) => {
-  const title = payload.notification?.title || '복성고 먹거리 · 조리 완료';
+  const title = payload.notification?.title || '복성고 학생회 부스 · 조리 완료';
   const options = {
     body: payload.notification?.body || '음식이 준비됐어요. 지금 받아 주세요.',
     data: { link: payload.fcmOptions?.link || payload.data?.link || 'https://bokseong.github.io/bank/reservation/' },

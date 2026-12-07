@@ -165,7 +165,7 @@ export function ExternalMerchantIntegration() {
       <label>백엔드 프로그램<input required maxLength="100" placeholder="예: Firebase, Supabase, 없음" value={form.backend} onChange={(e) => setForm({ ...form, backend: e.target.value })} /></label>
       <label>신청자 측 API 키 발급 여부<select value={form.hasApiKey ? "yes" : "no"} onChange={(e) => setForm({ ...form, hasApiKey: e.target.value === "yes", publicApiKey: "" })}><option value="no">발급하지 않음</option><option value="yes">발급함</option></select></label>
       {form.hasApiKey && <label>신청자 측 공개 API 키<input required maxLength="2048" value={form.publicApiKey} onChange={(e) => setForm({ ...form, publicApiKey: e.target.value })} /></label>}
-      <label>연동 이름<input required maxLength="60" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="예: 복성고 먹거리 예약" /></label>
+      <label>연동 이름<input required maxLength="60" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="예: 복성고 학생회 부스" /></label>
       <label>외부 사이트 주소<input required type="url" value={form.siteUrl} onChange={(e) => setForm({ ...form, siteUrl: e.target.value })} placeholder="https://example.com" /></label>
       <label>결제 완료 콜백 URL (선택)<input type="url" value={form.callbackUrl} onChange={(e) => setForm({ ...form, callbackUrl: e.target.value })} placeholder="https://example.com/api/bank/payment-callback" /></label>
       <label>결제 후 복귀 URL (선택)<input type="url" value={form.returnUrl} onChange={(e) => setForm({ ...form, returnUrl: e.target.value })} placeholder="https://example.com/payment/result" /></label>

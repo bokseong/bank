@@ -96,7 +96,7 @@ export function Pay({ profile, config }) {
   }
   return (
     <section className="panel pay">
-      <h2>{externalCheckout ? "외부 사이트 결제" : reservationCheckout ? "먹거리 예약 결제" : "QR 결제"}</h2>
+      <h2>{externalCheckout ? "외부 사이트 결제" : reservationCheckout ? "학생회 부스 결제" : "QR 결제"}</h2>
       {!config.paymentsEnabled ? (
         <div className="error">현재 결제가 중지되어 있습니다.</div>
       ) : (
@@ -116,7 +116,7 @@ export function Pay({ profile, config }) {
             <form onSubmit={pay} className="invoice">
               <div className="invoice-title">
                 <span>결제 상점</span>
-                <strong>{externalCheckout ? externalCheckout.merchantName : reservationCheckout ? "복성고 먹거리 예약" : invoice.shopName}</strong>
+                <strong>{externalCheckout ? externalCheckout.merchantName : reservationCheckout ? "복성고 학생회 부스" : invoice.shopName}</strong>
               </div>
               <div className="invoice-amount">
                 <span>결제 금액</span>

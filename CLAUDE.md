@@ -21,7 +21,7 @@
   - `frontend/js/pages/`: 화면별 파일(홈 `Home.jsx`, 결제 `Pay.jsx`, 상점 `Shop.jsx`, 충전 `TopUp.jsx`, 입금 확인 `DepositReview.jsx`, 포인트 충전 `PointControl.jsx`, 설정 `Settings.jsx`, 관리자 `Admin.jsx`, 로그인 `Auth.jsx`, 가입 `Signup.jsx`, 소개 `About.jsx`, 다운로드 `Download.jsx`)
   - `frontend/js/components/`: 여러 화면이 같이 쓰는 부품(결제 내역 `HistoryList.jsx`, QR 스캐너 `Scanner.jsx` 등)
   - `frontend/js/app/`: 화면 선택(`App.jsx`), 로그인 상태(`useSession.js`), 공통 상수·등급 판별 함수(`shared.js`)
-- `frontend/public/reservation/`: 먹거리 예약(빌드 없이 쓰는 정적 JS·CSS).
+- `frontend/public/reservation/`: 학생회 부스 예약(빌드 없이 쓰는 정적 JS·CSS).
 - `frontend/public/festival/`: 부스 지도(정적 JS·CSS, 층별 SVG는 `maps/`).
 - `functions/`: 은행 Cloud Functions. `reservation-functions/`: 예약 Cloud Functions.
 - 규칙 파일: `firestore.rules`, `reservation-firestore.rules`, `database.rules.json`.
