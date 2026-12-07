@@ -329,5 +329,32 @@ qs('#show-lookup-button').addEventListener('click', () => {
 });
 qs('#back-home-button').addEventListener('click', showLanding);
 
+// 이 탭에서 운영실에 로그인한 1급·2급 관리자에게는 첫 화면에 '예약 운영실' 버튼을 보여 준다.
+// 로그인 기록(세션 저장소)이 없으면 직원용 Firebase 모듈을 아예 불러오지 않아 손님 화면은 가볍게 유지된다.
+async function showStaffEntry() {
+  if (!Object.keys(sessionStorage).some((key) => key.startsWith('firebase:authUser:'))) return;
+  try {
+    const [{ auth }, { onAuthStateChanged }] = await Promise.all([
+      import('./firebase-staff.js?v=20261117-1'),
+      import('https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js')
+    ]);
+    const user = await new Promise((resolve) => {
+      let stop = null;
+      stop = onAuthStateChanged(auth, (current) => { stop?.(); resolve(current); });
+    });
+    if (!user) return;
+    await ensureAppCheck();
+    const { data } = await httpsCallable(functions, 'getStaffSession')();
+    const role = data?.profile?.role;
+    if (role !== 'admin' && role !== 'staff') return;
+    qs('#staff-entry-label').textContent = role === 'admin' ? '1급 관리자로 로그인됨' : '2급 관리자로 로그인됨';
+    show(qs('#staff-entry'), true);
+    show(qs('#staff-login-link'), false);
+  } catch {
+    // 직원 확인에 실패해도 손님 화면은 그대로 쓴다.
+  }
+}
+
 initialize();
+showStaffEntry();
 

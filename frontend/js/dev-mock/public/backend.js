@@ -9,6 +9,10 @@ const later = (minutes) => new Date(now() + minutes * 60000).toISOString();
 
 // 등급은 은행 미리보기와 함께 쓴다(role.js). admin: 1급 관리자, staff: 2급 관리자, member: 부스 담당자, out: 로그인 안 함
 export const ROLE = STAFF_ROLE;
+// 실제 SDK는 로그인 상태를 sessionStorage에 남긴다. 미리보기 등급에 맞춰 같은 흔적을 만든다(예약 첫 화면의 운영실 버튼이 이 값을 본다).
+const AUTH_KEY = "firebase:authUser:mock:[DEFAULT]";
+if (ROLE !== "out" && sessionStorage.getItem("dev-mock-public-signed-out") !== "1") sessionStorage.setItem(AUTH_KEY, "1");
+else sessionStorage.removeItem(AUTH_KEY);
 
 const reservation = (n, studentId, name, items, status, extra = {}) => {
   const menuPrice = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
