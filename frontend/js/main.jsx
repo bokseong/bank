@@ -1311,7 +1311,7 @@ function ExternalMerchantIntegration() {
   const active = integration?.status === "approved";
   return <section className="panel external-integration">
     <h2>외부 사이트 연결</h2>
-    <p>외부 예약·주문 사이트에서 축제은행 결제를 사용하려면 연동을 신청하세요. API Key는 승인 후 1급 관리자를 통해 서버 담당자에게만 전달됩니다.</p>
+    <p>키오스크에서 축제은행 결제를 사용하려면 연동을 신청하세요. 승인된 상점 계정으로 주문을 만들고 상태를 확인할 수 있습니다.</p>
     {active ? <div className="success"><b>연동 승인 완료</b><br />Merchant ID: {integration.merchantId}<br />API Key와 콜백 검증값은 보안상 이 화면에 다시 표시되지 않습니다. 1급 관리자에게 재발급을 요청하세요.</div> : <form onSubmit={submit}>
       <label>담당자 학번<input required pattern="[0-9]{4,5}" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })} /></label>
       <label>담당자 이름<input required maxLength="60" value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} /></label>
@@ -1323,15 +1323,16 @@ function ExternalMerchantIntegration() {
       {form.hasApiKey && <label>신청자 측 공개 API 키<input required maxLength="2048" value={form.publicApiKey} onChange={(e) => setForm({ ...form, publicApiKey: e.target.value })} /></label>}
       <label>연동 이름<input required maxLength="60" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="예: 복성고 먹거리 예약" /></label>
       <label>외부 사이트 주소<input required type="url" value={form.siteUrl} onChange={(e) => setForm({ ...form, siteUrl: e.target.value })} placeholder="https://example.com" /></label>
-      <label>결제 완료 콜백 URL<input required type="url" value={form.callbackUrl} onChange={(e) => setForm({ ...form, callbackUrl: e.target.value })} placeholder="https://example.com/api/bank/payment-callback" /></label>
-      <label>결제 후 복귀 URL<input required type="url" value={form.returnUrl} onChange={(e) => setForm({ ...form, returnUrl: e.target.value })} placeholder="https://example.com/payment/result" /></label>
+      <label>결제 완료 콜백 URL (선택)<input type="url" value={form.callbackUrl} onChange={(e) => setForm({ ...form, callbackUrl: e.target.value })} placeholder="https://example.com/api/bank/payment-callback" /></label>
+      <label>결제 후 복귀 URL (선택)<input type="url" value={form.returnUrl} onChange={(e) => setForm({ ...form, returnUrl: e.target.value })} placeholder="https://example.com/payment/result" /></label>
       <button disabled={busy}>{busy ? "불러오는 중…" : integration?.status === "rejected" ? "연동 재신청" : "외부 사이트 연동 신청"}</button>
     </form>}
     {integration && !active && <p className={integration.status === "rejected" ? "error" : "hint"}>상태: {integration.status === "pending" ? "승인 대기" : "반려"}{integration.rejectionReason ? ` · ${integration.rejectionReason}` : ""}</p>}
     <details className="external-guide">
       <summary>외부 사이트 연동 신청·구현 방법</summary>
+      <p>키오스크는 축제은행 Firebase Authentication의 승인된 상점 계정으로 로그인하고 App Check를 초기화한 후 <code>createKioskOrder</code>와 <code>getKioskOrder</code>를 호출합니다. 반환된 QR 문자열을 QR 코드로 표시하고, 주문 상태를 조회해 결제를 확인하세요. 키오스크 도메인은 Firebase Authentication과 App Check 제공업체에 등록해야 합니다.</p>
       <ol>
-        <li>상점 권한 계정으로 위의 사이트 주소, 결제 완료 콜백 URL, 결제 후 복귀 URL을 모두 HTTPS로 등록합니다.</li>
+        <li>상점 권한 계정으로 사이트 주소를 등록합니다. 콜백과 복귀 URL은 서버 간 연동에만 필요합니다.</li>
         <li>1급 관리자가 신청 내용을 확인한 뒤 Merchant ID와 API Key를 한 번만 발급합니다. API Key는 브라우저 코드나 GitHub 저장소에 넣지 말고 서버 환경 변수에만 저장합니다.</li>
         <li>외부 사이트 서버가 주문마다 <code>createExternalCheckout</code>에 Merchant ID, API Key, 주문 번호, 상품명, 금액을 POST로 전송합니다. 응답의 결제 URL로 사용자를 이동시킵니다.</li>
         <li>결제 뒤 축제은행이 등록한 Callback URL로 서명된 결과를 보냅니다. 외부 서버는 콜백 검증값과 서명을 확인하고, <code>bankTransactionId</code>를 고유 키로 저장해 같은 콜백이 재전송되어도 주문을 한 번만 결제 완료로 변경해야 합니다.</li>
@@ -1700,6 +1701,34 @@ function StudentCouncilSummary() {
   </section>;
 }
 
+function PaymentRecoveryAdmin() {
+  const [rows, setRows] = useState([]), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
+  async function load() {
+    setBusy(true);
+    try {
+      const result = await httpsCallable(functions, "listPaymentRecovery")();
+      setRows(result.data.rows);
+      setMessage("");
+    } catch (error) { setMessage(friendlyError(error)); }
+    finally { setBusy(false); }
+  }
+  async function retry(row) {
+    setBusy(true);
+    try {
+      const result = await httpsCallable(functions, "retryPaymentRecovery", { limitedUseAppCheckTokens: true })({ kind: row.kind, id: row.id });
+      await load();
+      setMessage(`처리 결과: ${result.data.status}`);
+    } catch (error) { setMessage(friendlyError(error)); setBusy(false); }
+  }
+  const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", external: "외부 결제 알림 실패", audit: "최근 결제 로그 누락" };
+  return <section className="panel"><h2>결제 처리 확인</h2>
+    <p>처리 중인 예약 환불, 실패한 결제 알림과 최근 거래 100건의 로그 누락을 확인합니다.</p>
+    <button type="button" className="secondary" disabled={busy} onClick={load}>상태 확인</button>
+    {rows.map(row => <div className="external-merchant-row" key={row.kind + row.id}><div><b>{labels[row.kind]}</b><small>{row.id}</small>{row.at > 0 && <small>{new Date(row.at).toLocaleString("ko-KR")}</small>}{row.error && <small>{row.error}</small>}</div><button type="button" disabled={busy} onClick={() => retry(row)}>다시 처리</button></div>)}
+    {message && <p role="status">{message}</p>}
+  </section>;
+}
+
 function ExternalMerchantAdmin() {
   const [data, setData] = useState({ requests: [], merchants: [] }),
     [msg, setMsg] = useState(""),
@@ -1852,6 +1881,7 @@ function Admin({ config, profile }) {
         <article><span>잔여 포인트</span><strong>축제 종료 후 기부</strong></article>
       </section>
       <StudentCouncilSummary />
+      <PaymentRecoveryAdmin />
       <form className="panel admin-settings" onSubmit={save}>
         <h2>사이트 운영 설정</h2>
         <label>

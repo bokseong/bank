@@ -361,3 +361,34 @@ status: "active"
 4. 거래 기록과 운영 로그를 별도로 보관한다.
 5. 입금 확인 담당자와 상점 계정을 정지하거나 권한을 회수한다.
 6. 운영 계좌의 실제 거래내역과 시스템 총 충전·포인트 반환 기록을 대조한다.
+
+## 외부 키오스크 결제
+
+1급 관리자가 외부 사이트 신청을 승인한 상점 계정으로 키오스크에서 축제은행 Firebase Authentication에 로그인한다. 외부 사이트 도메인은 Firebase Authentication과 App Check의 Fraud Defense 설정에 등록해야 한다. 클라이언트에서 축제은행 웹 앱 설정으로 Firebase와 App Check를 초기화하고 Functions 리전은 `asia-northeast3`으로 지정한다. 소셜 로그인 제공업체 설정이 필요한 경우 해당 도메인도 함께 확인한다.
+
+```js
+import { getFunctions, httpsCallable } from "firebase/functions";
+
+// app은 축제은행 Firebase 설정과 App Check 초기화가 완료된 앱이다.
+// auth는 승인된 상점 계정으로 로그인되어 있어야 한다.
+const functions = getFunctions(app, "asia-northeast3");
+const createOrder = httpsCallable(functions, "createKioskOrder", {
+  limitedUseAppCheckTokens: true,
+});
+const getOrder = httpsCallable(functions, "getKioskOrder");
+
+// 주문번호는 상점 내에서 고유해야 한다. 재시도 시 같은 값을 사용한다.
+const { data: order } = await createOrder({
+  orderId: "order_20261207_001",
+  title: "음식 주문",
+  amount: 5000,
+});
+// order.qr 문자열을 QR 코드로 표시한다.
+// 화면에 표시하는 금액과 주문명은 위 요청과 일치해야 한다.
+
+const { data: result } = await getOrder({ orderId: order.orderId });
+// result.status는 pending, paid, expired 중 하나다.
+// paid일 때만 상품 전달 또는 주문 접수를 진행한다.
+```
+
+QR은 5분 동안 유효하다. 같은 주문번호로 같은 주문을 다시 요청하면 기존 주문을 반환하고, 내용이 다르면 거부한다. 만료 후 새 주문은 새로운 주문번호를 사용한다. 키오스크는 상태 조회를 적절한 간격으로 반복하고 결제 완료 또는 만료되면 중단한다. 상태 조회는 해당 상점 계정만 가능하다. 키오스크가 전달한 금액은 학생의 결제 확인 화면에 표시되며 상품 가격과 주문은 해당 상점 프로그램이 관리한다.

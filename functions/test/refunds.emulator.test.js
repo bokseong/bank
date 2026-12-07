@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
 import { processOrderPayment, createPaymentReversalRequest, respondPaymentReversal,
-  requestReservationRefund, settleReservationRefund, listPaymentAudit } from "../index.js";
+  requestReservationRefund, settleReservationRefund, listPaymentAudit, createKioskOrder, getKioskOrder, payExternalCheckout,
+  listPaymentRecovery, retryPaymentRecovery, payReservationCheckout } from "../index.js";
 
 test("QR settlement, mutual refunds, reservation decisions and audit access", async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
@@ -14,6 +15,21 @@ test("QR settlement, mutual refunds, reservation decisions and audit access", as
   const balance = async uid => (await db.doc("users/" + uid).get()).get("balance");
   await Promise.all([user("payer", "member", 1000), user("shop", "shop", 0),
     user("other", "member", 1000), user("admin", "admin2", 0), user("reservation-system", "booth", 1000)]);
+  await db.doc("externalMerchantRequests/shop").set({ status: "approved", merchantId: "ext_kiosk" });
+  await db.doc("externalMerchants/ext_kiosk").set({ status: "active", ownerUid: "shop" });
+  const kioskRequest = { orderId: "external_123", title: "축제 주문", amount: 100 };
+  const [kiosk, duplicate] = await Promise.all([run(createKioskOrder, "shop", kioskRequest), run(createKioskOrder, "shop", kioskRequest)]);
+  assert.equal(kiosk.orderId, duplicate.orderId);
+  await assert.rejects(run(createKioskOrder, "shop", { ...kioskRequest, amount: 200 }), { code: "already-exists" });
+  await assert.rejects(run(getKioskOrder, "payer", { orderId: kiosk.orderId }), { code: "permission-denied" });
+  await run(processOrderPayment, "payer", { orderId: kiosk.orderId });
+  assert.equal((await run(getKioskOrder, "shop", { orderId: kiosk.orderId })).status, "paid");
+  await db.doc("externalCheckouts/" + "a".repeat(64)).set({status: "paid", payerUid: "payer"});
+  await assert.rejects(run(payExternalCheckout, "other", {checkoutId: "a".repeat(64)}), {code: "already-exists"});
+  await db.doc("reservationCheckouts/reservation123").set({status: "paid", payerUid: "payer"});
+  await assert.rejects(run(payReservationCheckout, "other", {checkoutId: "reservation123"}), {code: "already-exists"});
+  await user("payer", "member", 1000);
+  await user("shop", "shop", 0);
   const orderId = "qrTestOrder123";
   const order = { amount: 300, shopUid: "shop", status: "pending", expiresAt: Timestamp.fromMillis(Date.now()+120000) };
   await db.doc("orders/" + orderId).set(order);
@@ -34,6 +50,13 @@ test("QR settlement, mutual refunds, reservation decisions and audit access", as
   await assert.rejects(pay("payer"), { code: "failed-precondition" });
   await assert.rejects(run(listPaymentAudit, "payer", {}), { code: "permission-denied" });
   assert.ok(Array.isArray((await run(listPaymentAudit, "admin", {})).rows));
+  await assert.rejects(run(listPaymentRecovery, "admin", {}), { code: "permission-denied" });
+  await user("admin1", "admin1", 0);
+  const recovery = await run(listPaymentRecovery, "admin1", {});
+  assert.ok(recovery.rows.some(row => row.kind === "audit" && row.id === one.transactionId));
+  await run(retryPaymentRecovery, "admin1", {kind: "audit", id: one.transactionId});
+  assert.equal((await getDatabase().ref(`paymentLogs/${one.transactionId}`).get()).val().amount, 300);
+  assert.ok(!(await run(listPaymentRecovery, "admin1", {})).rows.some(row => row.kind === "audit" && row.id === one.transactionId));
   for (const decision of ["approved", "declined"]) {
     const id = "reservation_" + decision;
     await db.doc("transactions/" + id).set({ type: "reservation_payment", payerUid: "payer", boothUid: "reservation-system",
@@ -60,7 +83,7 @@ test("ordinary members can query their own Firestore ledger only", async t => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
   const { initializeApp, deleteApp } = await import("firebase/app");
   const { getAuth, connectAuthEmulator, signInAnonymously } = await import("firebase/auth");
-  const { getFirestore: clientDb, connectFirestoreEmulator, collection, where, query, getDocs, doc, getDoc, terminate } = await import("firebase/firestore");
+  const { getFirestore: clientDb, connectFirestoreEmulator, collection, where, query, getDocs, doc, getDoc, setDoc, updateDoc, terminate } = await import("firebase/firestore");
   const app = initializeApp({ projectId: process.env.GCLOUD_PROJECT, apiKey: "emulator-only" });
   const auth = getAuth(app);
   connectAuthEmulator(auth, "http://" + process.env.FIREBASE_AUTH_EMULATOR_HOST, { disableWarnings: true });
@@ -78,4 +101,11 @@ test("ordinary members can query their own Firestore ledger only", async t => {
   await assert.rejects(getDoc(doc(ref, "otherLog")), { code: "permission-denied" });
   await server.doc("users/" + user.uid).update({ role: "admin2" });
   assert.ok((await getDocs(ref)).size >= 2);
+  await server.doc("users/" + user.uid).update({ role: "shop" });
+  const product = doc(client, "shops", user.uid, "products", "item");
+  await setDoc(product, {name: "음식", price: 1000, active: true});
+  await assert.rejects(updateDoc(product, {price: -1}), { code: "permission-denied" });
+  await assert.rejects(updateDoc(product, {price: 1.5}), { code: "permission-denied" });
+  await assert.rejects(updateDoc(product, {unexpected: true}), { code: "permission-denied" });
+  await updateDoc(product, {price: 2000});
 });

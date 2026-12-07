@@ -32,7 +32,11 @@ service cloud.firestore {
     match /shops/{shopId}/products/{productId} {
       allow read: if active() || (shop() && shopId == request.auth.uid) || admin1();
       allow create: if shop() && shopId == request.auth.uid && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40 && request.resource.data.price is int && request.resource.data.price > 0 && request.resource.data.active is bool;
-      allow update,delete: if shop() && shopId == request.auth.uid;
+      allow update: if shop() && shopId == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
+        && request.resource.data.price is int && request.resource.data.price > 0 && request.resource.data.active is bool
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','price','active']);
+      allow delete: if shop() && shopId == request.auth.uid;
     }
     match /orders/{id} {
       allow get: if admin1() || (shop() && resource.data.shopUid == request.auth.uid) || (active() && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (signedIn() && resource.data.payerUid == request.auth.uid);
