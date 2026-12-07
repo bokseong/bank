@@ -330,3 +330,9 @@ small { color: var(--muted); font-weight: 500; }
 .page-head--action > div { min-width: 0; }
 .floating-back { position: fixed; z-index: 50; left: 16px; bottom: calc(24px + env(safe-area-inset-bottom)); width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--accent-dark); border: 1px solid var(--line); box-shadow: 0 8px 22px rgba(24, 40, 74, .12); }
 .floating-back:active { transform: scale(.94); }
+
+/* 예약 첫 화면: 운영진 입구 */
+.staff-entry { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-button); background: var(--accent-soft); }
+.staff-entry span { min-width: 0; color: var(--accent-text); font-size: 13px; font-weight: 800; }
+.staff-entry .button { flex: 0 0 auto; min-height: 44px; }
+.staff-login-link { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 10px; color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

@@ -1,6 +1,8 @@
 // 미리보기 모드: 로그인 상태는 주소의 ?role=admin|staff|member|out 으로 고른다(기본 admin).
 import { ROLE } from "./backend.js";
 const OUT_KEY = "dev-mock-public-signed-out";
+// 실제 SDK(browserSessionPersistence)처럼 로그인 상태를 sessionStorage에 남긴다(값은 backend.js가 처음에 맞춘다).
+const AUTH_KEY = "firebase:authUser:mock:[DEFAULT]";
 const userFor = (role) => ({ uid: `mock-${role}`, email: `${role}@example.com`, displayName: "미리보기 사용자", isAnonymous: false });
 const signedIn = () => ROLE !== "out" && sessionStorage.getItem(OUT_KEY) !== "1";
 const listeners = new Set();
@@ -20,9 +22,9 @@ export function onAuthStateChanged(target, listener) {
   return () => listeners.delete(listener);
 }
 async function signIn() {
-  if (ROLE === "out") throw Object.assign(new Error("미리보기에서 로그인하려면 주소 끝에 ?role=admin 을 붙이세요."), { code: "auth/operation-not-allowed" });
-  sessionStorage.removeItem(OUT_KEY); setUser(userFor(ROLE)); return { user: auth.currentUser };
+  if (ROLE === "out") throw Object.assign(new Error("미리보기에서 로그인하려면 화면 아래 선택칸에서 1급·2급 관리자나 상점을 고르세요."), { code: "auth/operation-not-allowed" });
+  sessionStorage.removeItem(OUT_KEY); sessionStorage.setItem(AUTH_KEY, "1"); setUser(userFor(ROLE)); return { user: auth.currentUser };
 }
 export const signInWithEmailAndPassword = signIn;
 export const signInWithPopup = signIn;
-export async function signOut() { sessionStorage.setItem(OUT_KEY, "1"); setUser(null); }
+export async function signOut() { sessionStorage.setItem(OUT_KEY, "1"); sessionStorage.removeItem(AUTH_KEY); setUser(null); }
