@@ -62,7 +62,15 @@ $('#list').onclick = e => { const booth = booths.find(b => b.id === e.target.dat
 $('#search').oninput = renderList;
 for (const [id, showMap] of [['#map-tab',true],['#list-tab',false]]) $(id).onclick = () => { $('#map-view').hidden = !showMap; $('#list-view').hidden = showMap; $('#map-tab').setAttribute('aria-pressed',showMap); $('#list-tab').setAttribute('aria-pressed',!showMap); };
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
-async function reload() { await renderMap(); renderList(); await ensureAppCheck(); booths = (await listBooths()).data.booths || []; await renderMap(); renderList(); }
+async function reload() {
+  await renderMap(); renderList(); await ensureAppCheck();
+  const data = (await listBooths()).data;
+  const name = typeof data.festivalName === 'string' && data.festivalName.trim() ? data.festivalName.trim() : '복성고 축제은행';
+  $('#site-name').textContent = name;
+  document.title = `부스 지도 · ${name}`;
+  booths = data.booths || [];
+  await renderMap(); renderList();
+}
 function editBooth(b = {}) {
   const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
   form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
