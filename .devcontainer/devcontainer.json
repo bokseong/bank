@@ -1,0 +1,10 @@
+{
+  "name": "축제은행 프런트 미리보기",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "postCreateCommand": "npm ci",
+  "postAttachCommand": "npm run dev:mock",
+  "forwardPorts": [5173],
+  "portsAttributes": {
+    "5173": { "label": "미리보기", "onAutoForward": "openBrowser" }
+  }
+}

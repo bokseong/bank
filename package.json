@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --config frontend/js/vite.config.js",
+    "dev:mock": "vite --config frontend/js/vite.config.js --mode mock",
     "build": "vite build --config frontend/js/vite.config.js",
     "test": "vitest run --config frontend/js/vite.config.js",
     "deploy": "npm run test && npm run build",

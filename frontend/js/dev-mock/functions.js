@@ -1,0 +1,15 @@
+// 미리보기 전용 가짜 Cloud Functions. 화면에 필요한 응답만 흉내 낸다.
+import { CALLS, DB } from "./data.js";
+import { notifyChange } from "./firestore.js";
+
+const HANDLERS = {
+  updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
+  adjustUserBalance: ({ uid, amount }) => { DB[`users/${uid}`].balance += amount; return { ok: true }; },
+  saveOperationalConfig: ({ config }) => { Object.assign(DB["settings/config"], config); return { ok: true }; },
+};
+export const getFunctions = () => ({});
+export const httpsCallable = (_f, name) => async (input = {}) => {
+  await new Promise((r) => setTimeout(r, 250));
+  if (HANDLERS[name]) { const data = HANDLERS[name](input); notifyChange(); return { data }; }
+  return { data: typeof CALLS[name] === "function" ? CALLS[name](input) : CALLS[name] || {} };
+};
