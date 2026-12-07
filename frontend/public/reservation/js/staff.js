@@ -61,7 +61,7 @@ function subscribeData() {
 }
 
 function renderSettings() {
-  qs('#staff-service').textContent = settings.serviceName || '먹거리 부스';
+  qs('#staff-service').textContent = settings.serviceName || '학생회 부스';
   const accepting = settings.acceptingReservations === true;
   qs('#accepting-state').textContent = accepting ? '예약 받는 중' : '새 예약 마감';
   qs('#accepting-state').classList.toggle('closed', !accepting);

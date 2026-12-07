@@ -32,7 +32,7 @@ const rtdb = getDatabase(undefined, 'https://hs-bokseong-default-rtdb.asia-south
 
 const DEFAULT_SETTINGS = {
   eventName: '2026 복성고 학술문화제',
-  serviceName: '먹거리 부스',
+  serviceName: '학생회 부스',
   reservationStartAt: Timestamp.fromDate(new Date('2026-11-20T03:30:00.000Z')),
   reservationEndAt: Timestamp.fromDate(new Date('2026-11-20T07:30:00.000Z')),
   // A newly initialized project must never accept orders before an admin sets
@@ -166,7 +166,7 @@ async function sendReadyNotification(reservationId, reservation) {
   const response = await getMessaging().sendEachForMulticast({
     tokens: tokens.map((item) => item.token),
     notification: {
-      title: '복성고 먹거리 · 조리 완료',
+      title: '복성고 학생회 부스 · 조리 완료',
       body: `${reservation.reservationNo} ${reservation.menuName}이(가) 준비됐어요. 지금 받아 주세요.`
     },
     data: { reservationId, link: CUSTOMER_PAGE_URL },

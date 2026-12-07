@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { parseOrderQr } from "../qr";
 
@@ -55,8 +56,8 @@ export function Scanner({ onRead, onClose }) {
     <div className="scanner">
       <div className="scanner-head">
         <h3>결제 QR 스캔</h3>
-        <button type="button" className="secondary" onClick={onClose}>
-          닫기
+        <button type="button" className="secondary scanner-close" onClick={onClose} aria-label="닫기">
+          <X />
         </button>
       </div>
       <video ref={video} muted playsInline />

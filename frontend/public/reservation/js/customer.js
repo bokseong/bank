@@ -110,7 +110,7 @@ async function registerPushDevice(requestPermission = false) {
 
   if (!foregroundMessageListener) {
     messagingSdk.onMessage(messaging, (payload) => {
-      const title = payload.notification?.title || `${settings?.serviceName || '먹거리 부스'} 조리 완료`;
+      const title = payload.notification?.title || `${settings?.serviceName || '학생회 부스'} 조리 완료`;
       const body = payload.notification?.body || '음식이 준비됐어요. 지금 받아 주세요.';
       showToast(body, 6000);
       if (Notification.permission === 'granted') new Notification(title, { body });
