@@ -196,6 +196,8 @@ html.dark-theme .floating-back:hover,html.dark-theme .floating-back:focus-visibl
 .floating-back:active{transform:scale(.94)}
 .shell .floating-back{background:#fff;color:#174f92;border-color:#c8d9ec}
 .shell .floating-back:hover,.shell .floating-back:focus-visible,.shell .floating-back:active{background:#1769c2;color:#fff;border-color:#0f579f}
+.external-integration textarea.external-purpose{display:block;width:100%;min-height:48px;margin-top:7px;padding:13px;border:1px solid #c8d9ec;border-radius:10px;background:#fff;color:#223850;font:inherit;line-height:1.5;resize:none;overflow:hidden;overflow-wrap:anywhere;outline:none}
+.external-integration textarea.external-purpose:focus{border-color:#1769c2;box-shadow:0 0 0 3px #1769c21c}
 .page-leaving #root{animation:page-leave .18s ease-in forwards;pointer-events:none}
 @keyframes page-leave{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(14px)}}
 @media(prefers-reduced-motion:reduce){.floating-back{transition:none}.page-leaving #root{animation:none}}

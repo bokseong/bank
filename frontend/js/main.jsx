@@ -1284,7 +1284,7 @@ function Shop({ profile, config }) {
   );
 }
 function ExternalMerchantIntegration() {
-  const [form, setForm] = useState({ displayName: "", siteUrl: "", callbackUrl: "", returnUrl: "", studentId: "", contactName: "", contact: "", purpose: "", codespaceUrl: "", backend: "" }),
+  const [form, setForm] = useState({ displayName: "", siteUrl: "", callbackUrl: "", returnUrl: "", studentId: "", contactName: "", contact: "", purpose: "", codespaceUrl: "", backend: "", hasApiKey: false, publicApiKey: "" }),
     [integration, setIntegration] = useState(null),
     [msg, setMsg] = useState(""),
     [busy, setBusy] = useState(true);
@@ -1294,7 +1294,7 @@ function ExternalMerchantIntegration() {
       const result = await httpsCallable(functions, "getMyExternalMerchantIntegration")();
       const item = result.data?.request;
       setIntegration(item || null);
-      if (item) setForm({ displayName: item.displayName || "", siteUrl: item.siteUrl || "", callbackUrl: item.callbackUrl || "", returnUrl: item.returnUrl || "", studentId: item.studentId || "", contactName: item.contactName || "", contact: item.contact || "", purpose: item.purpose || "", codespaceUrl: item.codespaceUrl || "", backend: item.backend || "" });
+      if (item) setForm({ displayName: item.displayName || "", siteUrl: item.siteUrl || "", callbackUrl: item.callbackUrl || "", returnUrl: item.returnUrl || "", studentId: item.studentId || "", contactName: item.contactName || "", contact: item.contact || "", purpose: item.purpose || "", codespaceUrl: item.codespaceUrl || "", backend: item.backend || "", hasApiKey: item.hasApiKey === true, publicApiKey: item.publicApiKey || "" });
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   };
@@ -1316,9 +1316,11 @@ function ExternalMerchantIntegration() {
       <label>담당자 학번<input required pattern="[0-9]{4,5}" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })} /></label>
       <label>담당자 이름<input required maxLength="60" value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} /></label>
       <label>담당자 연락처<input required maxLength="100" value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} /></label>
-      <label>사용 목적<textarea required maxLength="500" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} /></label>
+      <label>사용 목적<textarea className="external-purpose" required rows="1" maxLength="500" value={form.purpose} onChange={(e) => { e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; setForm({ ...form, purpose: e.target.value }); }} /></label>
       <label>Codespace 주소<input required type="url" value={form.codespaceUrl} onChange={(e) => setForm({ ...form, codespaceUrl: e.target.value })} /></label>
       <label>백엔드 프로그램<input required maxLength="100" placeholder="예: Firebase, Supabase, 없음" value={form.backend} onChange={(e) => setForm({ ...form, backend: e.target.value })} /></label>
+      <label>신청자 측 API 키 발급 여부<select value={form.hasApiKey ? "yes" : "no"} onChange={(e) => setForm({ ...form, hasApiKey: e.target.value === "yes", publicApiKey: "" })}><option value="no">발급하지 않음</option><option value="yes">발급함</option></select></label>
+      {form.hasApiKey && <label>신청자 측 공개 API 키<input required maxLength="2048" value={form.publicApiKey} onChange={(e) => setForm({ ...form, publicApiKey: e.target.value })} /></label>}
       <label>연동 이름<input required maxLength="60" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="예: 복성고 먹거리 예약" /></label>
       <label>외부 사이트 주소<input required type="url" value={form.siteUrl} onChange={(e) => setForm({ ...form, siteUrl: e.target.value })} placeholder="https://example.com" /></label>
       <label>결제 완료 콜백 URL<input required type="url" value={form.callbackUrl} onChange={(e) => setForm({ ...form, callbackUrl: e.target.value })} placeholder="https://example.com/api/bank/payment-callback" /></label>
@@ -1737,7 +1739,7 @@ function ExternalMerchantAdmin() {
     <div className="section-heading"><div><h2>외부 사이트 연결</h2><p className="hint">상점이 신청한 외부 결제 연동을 승인하고 API Key를 발급합니다.</p></div><button type="button" className="secondary" disabled={busy} onClick={load}>새로고침</button></div>
     {issued && <div className="external-secret"><h3>발급 정보 — 지금만 표시됩니다</h3><p>API Key와 콜백 검증값은 외부 사이트의 서버 환경변수에만 저장하세요.</p><label>Merchant ID<input readOnly value={issued.merchantId} /></label><label>API Key<input readOnly value={issued.apiKey} /></label><label>콜백 검증값<input readOnly value={issued.callbackSecret} /></label><label>등록된 Callback URL<input readOnly value={issued.callbackUrl} /></label><label>등록된 복귀 URL<input readOnly value={issued.returnUrl} /></label></div>}
     <h3>승인 대기</h3>
-    <div className="list">{!data.requests.filter((item) => item.status === "pending").length && <div className="empty">승인 대기 중인 신청이 없습니다.</div>}{data.requests.filter((item) => item.status === "pending").map((item) => <article className="external-merchant-row" key={item.id}><div><b>{item.displayName}</b><small>{item.shopName} · {item.siteUrl}</small><small>담당자: {item.studentId} {item.contactName} · {item.contact}</small><small>목적: {item.purpose}</small><small>Codespace: {item.codespaceUrl} · 백엔드: {item.backend}</small><small>Callback: {item.callbackUrl}</small><small>복귀: {item.returnUrl}</small></div><div><button disabled={busy} onClick={() => approve(item.ownerUid, true)}>승인·키 발급</button><button className="danger" disabled={busy} onClick={() => approve(item.ownerUid, false)}>반려</button></div></article>)}</div>
+    <div className="list">{!data.requests.filter((item) => item.status === "pending").length && <div className="empty">승인 대기 중인 신청이 없습니다.</div>}{data.requests.filter((item) => item.status === "pending").map((item) => <article className="external-merchant-row" key={item.id}><div><b>{item.displayName}</b><small>{item.shopName} · {item.siteUrl}</small><small>담당자: {item.studentId} {item.contactName} · {item.contact}</small><small>목적: {item.purpose}</small><small>Codespace: {item.codespaceUrl} · 백엔드: {item.backend}</small><small>신청자 API 키: {item.hasApiKey ? item.publicApiKey : "미발급"}</small><small>Callback: {item.callbackUrl}</small><small>복귀: {item.returnUrl}</small></div><div><button disabled={busy} onClick={() => approve(item.ownerUid, true)}>승인·키 발급</button><button className="danger" disabled={busy} onClick={() => approve(item.ownerUid, false)}>반려</button></div></article>)}</div>
     <h3>승인된 외부 사이트</h3>
     <div className="list">{!data.merchants.length && <div className="empty">승인된 외부 사이트가 없습니다.</div>}{data.merchants.map((merchant) => <article className="external-merchant-row" key={merchant.id}><div><b>{merchant.displayName}</b><small>{merchant.id} · {merchant.shopName}</small><small>{merchant.siteUrl}</small><small>상태: {merchant.status === "active" ? "활성" : "중지"}</small></div><div><button className="secondary" disabled={busy} onClick={() => rotate(merchant.id)}>키 재발급</button><button className={merchant.status === "active" ? "danger" : "secondary"} disabled={busy} onClick={() => setStatus(merchant.id, merchant.status === "active" ? "disabled" : "active")}>{merchant.status === "active" ? "연동 중지" : "연동 활성화"}</button></div></article>)}</div>
     {msg && <p className="notice">{msg}</p>}

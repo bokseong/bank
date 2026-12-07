@@ -744,23 +744,29 @@ export const submitExternalMerchantIntegration = onCall({ region: REGION, enforc
   const purpose = String(request.data?.purpose || "").trim();
   const codespaceUrl = safeHttpsUrl(request.data?.codespaceUrl, "Codespace 주소");
   const backend = String(request.data?.backend || "").trim();
+  const hasApiKey = request.data?.hasApiKey === true;
+  const publicApiKey = hasApiKey ? String(request.data?.publicApiKey || "").trim() : "";
   if (!/^[0-9]{4,5}$/.test(studentId) || !contactName || contactName.length > 60 ||
       !contact || contact.length > 100 || !purpose || purpose.length > 500 ||
-      !backend || backend.length > 100) throw new HttpsError("invalid-argument", "담당자와 개발 환경 정보를 확인해 주세요.");
+      !backend || backend.length > 100 || (hasApiKey && (!publicApiKey || publicApiKey.length > 2048))) throw new HttpsError("invalid-argument", "담당자와 개발 환경 정보를 확인해 주세요.");
   if (!displayName) throw new HttpsError("invalid-argument", "연동 이름을 입력해 주세요.");
   const requestRef = db.doc(`externalMerchantRequests/${request.auth.uid}`);
-  await requestRef.set({
+  await db.runTransaction(async tx => {
+    const existing = await tx.get(requestRef);
+    if (existing.exists && existing.data().status === "approved") throw new HttpsError("failed-precondition", "이미 승인된 연동입니다.");
+    tx.set(requestRef, {
     ownerUid: request.auth.uid,
     shopName: String(shopProfile.name || "상점").slice(0, 60),
     displayName,
     siteUrl,
     callbackUrl,
     returnUrl,
-    studentId, contactName, contact, purpose, codespaceUrl, backend,
+    studentId, contactName, contact, purpose, codespaceUrl, backend, hasApiKey, publicApiKey,
     status: "pending",
     requestedAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
-  }, { merge: true });
+    });
+  });
   await safeRtdbLog(`operationalLogs/externalMerchants/${request.auth.uid}`, { event: "requested", by: request.auth.uid, at: Date.now() });
   return { status: "pending" };
 });
@@ -778,7 +784,7 @@ export const getMyExternalMerchantIntegration = onCall({ region: REGION, enforce
       merchant = { id: merchantSnap.id, status: data.status, displayName: data.displayName, siteUrl: data.siteUrl, callbackUrl: data.callbackUrl, returnUrl: data.returnUrl };
     }
   }
-  return { request: { status: item.status, displayName: item.displayName, siteUrl: item.siteUrl, callbackUrl: item.callbackUrl, returnUrl: item.returnUrl, studentId: item.studentId || "", contactName: item.contactName || "", contact: item.contact || "", purpose: item.purpose || "", codespaceUrl: item.codespaceUrl || "", backend: item.backend || "", merchantId: item.merchantId || null, rejectionReason: item.rejectionReason || "" }, merchant };
+  return { request: { status: item.status, displayName: item.displayName, siteUrl: item.siteUrl, callbackUrl: item.callbackUrl, returnUrl: item.returnUrl, studentId: item.studentId || "", contactName: item.contactName || "", contact: item.contact || "", purpose: item.purpose || "", codespaceUrl: item.codespaceUrl || "", backend: item.backend || "", hasApiKey: item.hasApiKey === true, publicApiKey: item.publicApiKey || "", merchantId: item.merchantId || null, rejectionReason: item.rejectionReason || "" }, merchant };
 });
 
 export const approveExternalMerchantIntegration = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
@@ -786,15 +792,15 @@ export const approveExternalMerchantIntegration = onCall({ region: REGION, enfor
   await requireActiveRole(request, ["admin1", "admin"]);
   const ownerUid = String(request.data?.ownerUid || "").trim();
   const approved = request.data?.approved === true;
-  const rejectionReason = String(request.data?.rejectionReason || "").trim().slice(0, 160);
   if (!ownerUid) throw new HttpsError("invalid-argument", "연동 신청을 찾을 수 없습니다.");
   const requestRef = db.doc(`externalMerchantRequests/${ownerUid}`);
   const result = await db.runTransaction(async (tx) => {
     const requestSnap = await tx.get(requestRef);
     if (!requestSnap.exists) throw new HttpsError("not-found", "연동 신청을 찾을 수 없습니다.");
     const item = requestSnap.data();
+    if (item.status !== "pending") throw new HttpsError("failed-precondition", "승인 대기 중인 신청만 처리할 수 있습니다.");
     if (!approved) {
-      tx.set(requestRef, { status: "rejected", rejectionReason: rejectionReason || "관리자가 신청을 반려했습니다.", reviewedBy: request.auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.delete(requestRef);
       return { approved: false };
     }
     const merchantId = item.merchantId || externalMerchantId();
