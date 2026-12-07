@@ -39,10 +39,7 @@ export function HomeDashboard({ profile }) {
   return (
     <>
       <section className="home-head">
-        <div>
-          <h1>내 축제은행</h1>
-          <p>결제·충전·거래 내역을 한 곳에서</p>
-        </div>
+        <h1>내 축제은행</h1>
         <div className="home-balance" aria-label="사용 가능 잔액">
           <span>잔액</span>
           <strong>{won(profile.balance)}</strong>
