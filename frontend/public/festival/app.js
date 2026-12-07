@@ -8,6 +8,24 @@ const listBooths = httpsCallable(functions, 'listFestivalBooths');
 const listManaged = httpsCallable(functions, 'listManagedFestivalBooths');
 const saveBooth = httpsCallable(functions, 'saveFestivalBooth', { limitedUseAppCheckTokens: true });
 let rooms = [], booths = [], managed = [], isAdmin = false, floor = 1;
+// 부스 번호: 층 → rooms.json의 장소 순서 → 이름 순으로 1번부터 매긴다. 지도 배지와 표에서 같은 번호를 쓴다.
+const boothNumbers = () => {
+  const order = booth => rooms.findIndex(r => r.id === booth.roomId && r.floor === booth.floor);
+  const sorted = [...booths].sort((a, b) => a.floor - b.floor || order(a) - order(b) || String(a.name).localeCompare(String(b.name), 'ko'));
+  return new Map(sorted.map((b, i) => [b.id, i + 1]));
+};
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function addBoothBadge(node, number) {
+  const shape = node.querySelector('rect, polygon, path'); if (!shape) return;
+  let x, y;
+  if (shape.tagName === 'rect') { x = Number(shape.getAttribute('x')); y = Number(shape.getAttribute('y')); }
+  else { try { ({ x, y } = shape.getBBox()); } catch { return; } }
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const badge = document.createElementNS(SVG_NS, 'g'); badge.setAttribute('class', 'booth-badge'); badge.setAttribute('aria-hidden', 'true');
+  const circle = document.createElementNS(SVG_NS, 'circle'); circle.setAttribute('cx', x + 5.5); circle.setAttribute('cy', y + 5.5); circle.setAttribute('r', 4.2);
+  const text = document.createElementNS(SVG_NS, 'text'); text.setAttribute('x', x + 5.5); text.setAttribute('y', y + 5.6); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central'); text.textContent = number;
+  badge.append(circle, text); node.append(badge);
+}
 const roomName = booth => rooms.find(r => r.id === booth.roomId && r.floor === booth.floor)?.name || booth.roomId;
 function detail(b) {
   $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.floor)}층 · ${esc(roomName(b))}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<p>${b.breakActive ? '휴식 중' : '운영 정보 확인'}</p><button disabled>부스별 예약 준비 중</button>`;
@@ -18,11 +36,11 @@ async function renderMap() {
   const response = await fetch(`./maps/floor${floor}.svg`); if (!response.ok) throw Error('지도를 불러오지 못했습니다.');
   const svg = new DOMParser().parseFromString(await response.text(), 'image/svg+xml').documentElement;
   $('#map').replaceChildren(document.importNode(svg, true));
-  const byRoom = new Map();
+  const byRoom = new Map(), numbers = boothNumbers();
   for (const b of booths.filter(item => item.floor === floor)) byRoom.set(b.roomId, [...(byRoom.get(b.roomId) || []), b]);
   for (const node of $('#map').querySelectorAll('[data-room]')) {
     const choices = byRoom.get(node.getAttribute('data-room')) || [];
-    if (choices.length) node.dataset.booth = choices[0].id;
+    if (choices.length) { node.dataset.booth = choices[0].id; addBoothBadge(node, choices.map(b => numbers.get(b.id)).join('·')); }
     node.setAttribute('tabindex','0'); node.setAttribute('role','button'); node.setAttribute('aria-label', choices.length ? choices.map(b => b.name).join(', ') + ' 부스' : node.getAttribute('data-name') + ' 장소');
     const open = () => {
       if (choices.length === 0) { $('#detail-body').innerHTML = `<h2>${esc(node.getAttribute('data-name'))}</h2><p>${floor}층</p><p>이 위치에 공개된 부스 정보가 없습니다.</p>`; $('#detail').showModal(); return; }
@@ -37,8 +55,8 @@ async function renderMap() {
 }
 $('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.target.dataset.floor); renderMap().catch(showError); } };
 function renderList() {
-  const term = $('#search').value.trim().toLowerCase(); const shown = booths.filter(b => `${b.name} ${roomName(b)} ${b.floor}`.toLowerCase().includes(term));
-  $('#list').innerHTML = shown.length ? `<table><thead><tr><th>부스</th><th>위치</th><th>상태</th><th></th></tr></thead><tbody>${shown.map(b => `<tr><td>${esc(b.name)}</td><td>${b.floor}층 ${esc(roomName(b))}</td><td>${b.breakActive?'휴식 중':'운영 정보 확인'}</td><td><button data-id="${esc(b.id)}">자세히</button></td></tr>`).join('')}</tbody></table>` : '<p>표시할 부스가 없습니다.</p>';
+  const numbers = boothNumbers(); const term = $('#search').value.trim().toLowerCase(); const shown = booths.filter(b => `${b.name} ${roomName(b)} ${b.floor}`.toLowerCase().includes(term));
+  $('#list').innerHTML = shown.length ? `<table><thead><tr><th>부스</th><th>위치</th><th>상태</th><th></th></tr></thead><tbody>${shown.map(b => `<tr><td><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</td><td>${b.floor}층 ${esc(roomName(b))}</td><td>${b.breakActive?'휴식 중':'운영 정보 확인'}</td><td><button data-id="${esc(b.id)}">자세히</button></td></tr>`).join('')}</tbody></table>` : '<p>표시할 부스가 없습니다.</p>';
 }
 $('#list').onclick = e => { const booth = booths.find(b => b.id === e.target.dataset.id); if (booth) detail(booth); };
 $('#search').oninput = renderList;

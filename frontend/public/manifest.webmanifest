@@ -8,7 +8,7 @@
   "scope": "/bank/",
   "display": "standalone",
   "background_color": "#f5f8fc",
-  "theme_color": "#1769c2",
+  "theme_color": "#1f63d6",
   "orientation": "any",
   "icons": [
     {
