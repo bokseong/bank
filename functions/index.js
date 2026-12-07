@@ -8,6 +8,8 @@ import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { onDocumentCreated } from "firebase-functions/v2/firestore";
+import { recordPaymentAudit } from "./payment-audit.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
@@ -15,6 +17,9 @@ initializeApp({ databaseURL: "https://hs-bokseong-default-rtdb.asia-southeast1.f
 const db = getFirestore();
 const rtdb = getDatabase();
 const REGION = "asia-northeast3";
+export const logPaymentTransaction = onDocumentCreated({
+  region: REGION, document: "transactions/{transactionId}", retry: true,
+}, (event) => recordPaymentAudit(event.data, db, rtdb));
 const ORDER_TTL_MS = 60 * 1000;
 const TOPUP_LOCK_GRACE_MS = 10 * 60 * 1000;
 const PAID_NOTIFICATION_HOLD_MS = 30 * 60 * 1000;
