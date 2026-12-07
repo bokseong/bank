@@ -9,9 +9,10 @@
   <link rel="stylesheet" href="./css/app.css?v=20261207-1">
 </head>
 <body class="customer-page kiosk-page">
+  <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30">복성고 축제은행</a></header>
   <main class="shell kiosk-shell">
-    <header class="kiosk-header">
-      <div><span class="eyebrow">BOKSEONG FOOD KIOSK</span><h1>학생회 부스</h1><p id="reserve-subtitle">메뉴를 고르고 예약하세요.</p></div>
+    <header class="page-head page-head--action">
+      <div><h1>학생회 부스</h1><p id="reserve-subtitle">메뉴를 고르고 예약하세요.</p></div>
       <a class="button button--secondary kiosk-exit" href="./index.html">처음으로</a>
     </header>
 
@@ -68,6 +69,7 @@
     </section>
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
+  <a class="floating-back" href="./index.html" aria-label="학생회 부스 처음으로" title="뒤로가기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></a>
   <dialog id="payment-dialog" class="modal"><div class="modal-shell"><h2>결제 방식 선택</h2><p>현장 결제는 예약이 바로 접수되며, 현장에서 결제합니다.</p><button type="button" class="button button--primary" data-payment-method="points">포인트 결제</button><button type="button" class="button button--secondary" data-payment-method="onsite">현장 결제</button><button type="button" class="button button--text" id="payment-close">돌아가기</button></div></dialog>
   <footer class="site-footer">
     <p>이 사이트는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">서비스 약관</a>이 적용됩니다.</p>
