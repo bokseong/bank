@@ -2,6 +2,8 @@ import { Banknote, Building2, ClipboardCheck, Download, History, QrCode, ShieldC
 import { useState } from "react";
 import { base, isAdmin1, isDepositChecker } from "../app/shared";
 import { detectInstallEnvironment } from "../install";
+import { posters } from "../app/posters";
+import { PosterCarousel } from "../components/PosterCarousel";
 import { Scanner } from "../components/Scanner";
 import { won } from "../domain";
 
@@ -62,6 +64,7 @@ export function HomeDashboard({ profile }) {
           </a>
         ))}
       </section>
+      <PosterCarousel posters={posters} />
       {canPay && !scanning && (
         <a
           className="qr-shortcut"
