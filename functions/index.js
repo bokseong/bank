@@ -738,6 +738,15 @@ export const submitExternalMerchantIntegration = onCall({ region: REGION, enforc
   const siteUrl = safeHttpsUrl(request.data?.siteUrl, "외부 사이트");
   const callbackUrl = safeHttpsUrl(request.data?.callbackUrl, "결제 완료 콜백");
   const returnUrl = safeHttpsUrl(request.data?.returnUrl, "결제 후 복귀");
+  const studentId = String(request.data?.studentId || "").trim();
+  const contactName = String(request.data?.contactName || "").trim();
+  const contact = String(request.data?.contact || "").trim();
+  const purpose = String(request.data?.purpose || "").trim();
+  const codespaceUrl = safeHttpsUrl(request.data?.codespaceUrl, "Codespace 주소");
+  const backend = String(request.data?.backend || "").trim();
+  if (!/^[0-9]{4,5}$/.test(studentId) || !contactName || contactName.length > 60 ||
+      !contact || contact.length > 100 || !purpose || purpose.length > 500 ||
+      !backend || backend.length > 100) throw new HttpsError("invalid-argument", "담당자와 개발 환경 정보를 확인해 주세요.");
   if (!displayName) throw new HttpsError("invalid-argument", "연동 이름을 입력해 주세요.");
   const requestRef = db.doc(`externalMerchantRequests/${request.auth.uid}`);
   await requestRef.set({
@@ -747,6 +756,7 @@ export const submitExternalMerchantIntegration = onCall({ region: REGION, enforc
     siteUrl,
     callbackUrl,
     returnUrl,
+    studentId, contactName, contact, purpose, codespaceUrl, backend,
     status: "pending",
     requestedAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
@@ -768,7 +778,7 @@ export const getMyExternalMerchantIntegration = onCall({ region: REGION, enforce
       merchant = { id: merchantSnap.id, status: data.status, displayName: data.displayName, siteUrl: data.siteUrl, callbackUrl: data.callbackUrl, returnUrl: data.returnUrl };
     }
   }
-  return { request: { status: item.status, displayName: item.displayName, siteUrl: item.siteUrl, callbackUrl: item.callbackUrl, returnUrl: item.returnUrl, merchantId: item.merchantId || null, rejectionReason: item.rejectionReason || "" }, merchant };
+  return { request: { status: item.status, displayName: item.displayName, siteUrl: item.siteUrl, callbackUrl: item.callbackUrl, returnUrl: item.returnUrl, studentId: item.studentId || "", contactName: item.contactName || "", contact: item.contact || "", purpose: item.purpose || "", codespaceUrl: item.codespaceUrl || "", backend: item.backend || "", merchantId: item.merchantId || null, rejectionReason: item.rejectionReason || "" }, merchant };
 });
 
 export const approveExternalMerchantIntegration = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
