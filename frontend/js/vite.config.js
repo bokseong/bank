@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const pages=['index','wallet','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
 const appBase='/bank/';
@@ -18,6 +19,25 @@ const pwaHead={
 const mockDir=fileURLToPath(new URL('./dev-mock/',import.meta.url));
 const firebaseModule=fileURLToPath(new URL('./firebase',import.meta.url));
 const mockTargets={'firebase/auth':'auth.js','firebase/firestore':'firestore.js','firebase/functions':'functions.js','firebase/database':'database.js'};
+// 개발 서버는 `/bank/festival/`처럼 '/'로 끝나는 주소를 은행 index.html로 돌려보낸다. 실제 사이트처럼 public 폴더의 index.html을 열도록 바꾼다.
+const publicDir=fileURLToPath(new URL('../public/',import.meta.url));
+const publicFolderIndex={
+  name:'public-folder-index',
+  apply:'serve',
+  configureServer(server){
+    server.middlewares.use((req,_res,next)=>{
+      const [path,query='']=(req.url||'').split('?');
+      if(path.startsWith(appBase)){
+        const folder=path.slice(appBase.length).replace(/\/?$/,'/');
+        if(folder!=='/'&&!folder.includes('..')&&existsSync(publicDir+folder+'index.html')){
+          if(!path.endsWith('/')){_res.statusCode=302;_res.setHeader('Location',path+'/'+(query?'?'+query:''));return _res.end();}
+          req.url=path+'index.html'+(query?'?'+query:'');
+        }
+      }
+      next();
+    });
+  },
+};
 const devMock={
   name:'dev-mock',
   enforce:'pre',
@@ -29,4 +49,4 @@ const devMock={
     return null;
   },
 };
-export default defineConfig({root,base:appBase,plugins:[react(),pwaHead,devMock],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-database':['firebase/database'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}});
+export default defineConfig({root,base:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-database':['firebase/database'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}});
