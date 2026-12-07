@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const pages=['index','wallet','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
 const appBase='/bank/';
@@ -47,6 +47,23 @@ const devMock={
     if(mockTargets[source])return mockDir+mockTargets[source];
     if(importer&&source.startsWith('.')&&resolve(dirname(importer),source)===firebaseModule)return mockDir+'firebase.js';
     return null;
+  },
+  // 빌드 없이 쓰는 예약·부스 지도 화면은 Firebase를 gstatic 주소에서 직접 불러온다.
+  // 미리보기에서는 HTML에 import map을 넣어 그 주소를 dev-mock/public/의 가짜 모듈로 바꾼다.
+  configureServer(server){
+    const sdk='https://www.gstatic.com/firebasejs/13.2.0/';
+    const local=`${appBase}js/dev-mock/public/`;
+    const names=['firebase-app','firebase-app-check','firebase-functions','firebase-auth','firebase-firestore','firebase-messaging'];
+    const importMap=`<script type="importmap">${JSON.stringify({imports:Object.fromEntries(names.map(name=>[`${sdk}${name}.js`,`${local}${name}.js`]))})}</script><script type="module" src="${local}badge.js"></script>`;
+    server.middlewares.use((req,res,next)=>{
+      const path=(req.url||'').split('?')[0];
+      const page=path.startsWith(appBase)?path.slice(appBase.length).replace(/\/$/,'/index.html'):'';
+      const file=/^(reservation|festival)\/[\w-]+\.html$/.test(page)&&publicDir+page;
+      if(!file||!existsSync(file))return next();
+      res.setHeader('Content-Type','text/html; charset=utf-8');
+      res.setHeader('Cache-Control','no-store');
+      res.end(readFileSync(file,'utf8').replace(/<head>/i,`<head>${importMap}`));
+    });
   },
 };
 export default defineConfig({root,base:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-database':['firebase/database'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}});
