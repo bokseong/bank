@@ -1,0 +1,12 @@
+// 미리보기 전용 가짜 Firebase Auth. 항상 로그인된 상태로 시작한다.
+import { ME } from "./data.js";
+
+const user = { uid: ME, email: "preview@example.com", displayName: "미리보기" };
+export const onAuthStateChanged = (_auth, cb) => { setTimeout(() => cb(user), 0); return () => {}; };
+const noop = async () => {};
+export const signOut = async () => { alert("미리보기 모드에서는 로그아웃하지 않습니다."); };
+export const signInWithEmailAndPassword = noop, createUserWithEmailAndPassword = noop, sendPasswordResetEmail = noop,
+  signInWithPopup = noop, deleteUser = noop, reauthenticateWithCredential = noop, reauthenticateWithPopup = noop;
+export class GoogleAuthProvider {}
+export class GithubAuthProvider {}
+export const EmailAuthProvider = { credential: () => ({}) };

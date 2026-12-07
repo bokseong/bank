@@ -33,6 +33,13 @@
 - 무거운 라이브러리(QR 스캐너 `@zxing/browser`, `firebase/database`, `firebase/analytics`)는 필요할 때 `import()`로 불러온다. 첫 화면 번들에 정적으로 import하지 않는다.
 - Firestore에서 `users`처럼 큰 컬렉션 전체를 `onSnapshot`으로 실시간 구독하지 않는다. 필요할 때 한 번 읽거나 집계(`getCountFromServer`)를 쓴다.
 
+## 미리보기 모드
+
+- `npm run dev:mock`: 로그인 없이 가짜 데이터로 은행 화면을 띄운다. 주소 끝 `?role=member|shop|admin1|admin2|deposit_checker`로 등급을 고른다. 자세한 내용은 `frontend/js/dev-mock/README.md`.
+- GitHub Codespaces에서 열면 `.devcontainer` 설정으로 미리보기가 자동 실행된다(태블릿 브라우저에서 수정·확인 가능).
+- 디자인을 바꿀 때는 이 모드로 수정 전후 화면을 휴대폰 폭(390px)으로 캡처해 사용자에게 함께 보여 준다.
+- 가짜 데이터는 실제 서버 응답 모양을 흉내 낼 뿐이다. 서버와 주고받는 동작은 실제 환경에서 따로 확인한다.
+
 ## 확인 명령
 
 - `npm test`: 프런트 단위 테스트(vitest)
