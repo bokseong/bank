@@ -6,14 +6,13 @@
   <meta name="theme-color" content="#f4f7ff">
   <meta name="description" content="복성고 학술문화제 학생회 부스 예약 신청">
   <title>예약 신청 · 복성고 학생회 부스</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261207-2">
+  <link rel="stylesheet" href="./css/app.css?v=20261207-5">
 </head>
 <body class="customer-page kiosk-page">
   <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30">복성고 축제은행</a></header>
   <main class="shell kiosk-shell">
-    <header class="page-head page-head--action">
-      <div><h1>학생회 부스</h1><p id="reserve-subtitle">메뉴를 고르고 예약하세요.</p></div>
-      <a class="button button--secondary kiosk-exit" href="./index.html">처음으로</a>
+    <header class="page-head">
+      <h1>학생회 부스 예약</h1><p id="reserve-subtitle">메뉴를 고르고 예약하세요.</p>
     </header>
 
     <div id="reserve-notice" class="notice hidden" role="status"></div>
@@ -26,56 +25,51 @@
         <li data-progress="3"><b>3</b><span>예약 확인</span></li>
       </ol>
 
-      <form id="reserve-form" class="kiosk-layout" novalidate>
-        <div class="kiosk-stage card">
-          <section data-kiosk-step="1">
-            <div class="kiosk-title"><span class="kiosk-title__number">01</span><div><h2>어떤 메뉴를 예약할까요?</h2><p>메뉴 카드를 눌러 담고, 오른쪽 주문표에서 수량을 조절하세요.</p></div></div>
-            <fieldset><legend class="visually-hidden">메뉴 선택</legend><div id="menu-options" class="kiosk-menu-grid"></div></fieldset>
-            <div class="kiosk-actions kiosk-actions--end"><button id="menu-next" class="button button--primary kiosk-next" type="button" disabled>다음 · 학생 정보 입력</button></div>
-          </section>
+      <form id="reserve-form" novalidate>
+        <section data-kiosk-step="1" class="kiosk-step">
+          <div class="kiosk-title"><h2>메뉴를 골라 주세요</h2><p>+ 를 눌러 담고, − 로 뺄 수 있어요.</p></div>
+          <ul id="menu-options" class="menu-list" aria-label="메뉴 목록"></ul>
+        </section>
 
-          <section data-kiosk-step="2" class="hidden">
-            <div class="kiosk-title"><span class="kiosk-title__number">02</span><div><h2>대표 학생 정보를 입력하세요</h2><p>예약 조회와 중복 확인에 사용합니다.</p></div></div>
-            <div class="kiosk-inputs">
-              <label>학번<input id="reserve-student-id" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>4자리 학번 · 5자리 입력은 자동 변환</small></label>
-              <label>이름<input id="reserve-student-name" autocomplete="name" maxlength="20" placeholder="예: 김복성" required></label>
-            </div>
-            <div class="privacy-note"><strong>입력 정보</strong><span>선택한 메뉴, 학번, 이름은 예약 운영과 행사 후 분석에 사용합니다.</span></div>
-            <div class="kiosk-actions"><button class="button button--secondary kiosk-back" type="button" data-back="1">이전</button><button id="info-next" class="button button--primary kiosk-next" type="button">다음 · 예약 확인</button></div>
-          </section>
+        <section data-kiosk-step="2" class="kiosk-step card hidden">
+          <div class="kiosk-title"><h2>주문하는 학생 정보</h2><p>여러 명 몫을 한 번에 주문해도 대표 한 명만 적으면 돼요. 나중에 예약을 찾을 때 이 학번과 이름을 써요.</p></div>
+          <div class="kiosk-inputs">
+            <label>학번<input id="reserve-student-id" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>예: 2학년 3반 15번 → 2315 (20315로 적어도 돼요)</small></label>
+            <label>이름<input id="reserve-student-name" autocomplete="name" maxlength="20" placeholder="예: 김복성" required></label>
+          </div>
+          <div class="privacy-note"><strong>입력 정보</strong><span>선택한 메뉴, 학번, 이름은 예약 운영과 행사 후 분석에 사용합니다.</span></div>
+        </section>
 
-          <section data-kiosk-step="3" class="hidden">
-            <div class="kiosk-title"><span class="kiosk-title__number">03</span><div><h2>예약 내용을 확인하세요</h2><p>확정 후에는 조리 시작 전까지만 취소할 수 있습니다.</p></div></div>
-            <div class="kiosk-confirm">
-              <div><span>선택 메뉴</span><strong id="confirm-menu">-</strong></div>
-              <div><span>대표 학생</span><strong id="confirm-student">-</strong></div>
-            </div>
-            <div class="kiosk-actions"><button class="button button--secondary kiosk-back" type="button" data-back="2">이전</button><button id="reserve-submit" class="button button--primary kiosk-next" type="submit">결제하기</button></div>
-          </section>
+        <section data-kiosk-step="3" class="kiosk-step hidden">
+          <div class="kiosk-title"><h2>예약 내용을 확인하세요</h2><p>확정 후에는 조리 시작 전까지만 취소할 수 있습니다.</p></div>
+          <div class="receipt card">
+            <ul id="confirm-items" class="receipt__items"></ul>
+            <div class="receipt__total"><span>합계</span><strong id="confirm-total">0원</strong></div>
+            <div class="receipt__row"><span>주문한 학생</span><strong id="confirm-student">-</strong></div>
+          </div>
+          <fieldset class="pay-methods card">
+            <legend>결제 방식</legend>
+            <label class="pay-method"><input type="radio" name="paymentMethod" value="points" checked><span><strong>포인트 결제</strong><small>축제은행 포인트로 지금 결제해요. 결제가 확인되면 대기 순서에 올라가요.</small></span></label>
+            <label class="pay-method"><input type="radio" name="paymentMethod" value="onsite"><span><strong>현장 결제</strong><small>예약은 바로 접수되고, 음식을 받을 때 부스에서 결제해요.</small></span></label>
+          </fieldset>
+        </section>
 
-          <p id="reserve-state" class="apply-state hidden" role="status"></p>
+        <p id="reserve-state" class="apply-state hidden" role="status"></p>
+
+        <div class="cart-bar">
+          <button id="step-back" class="button button--secondary cart-bar__back" type="button">처음</button>
+          <div class="cart-bar__sum" aria-live="polite"><span id="cart-count">0개</span><strong id="cart-total">0원</strong></div>
+          <button id="step-next" class="button button--primary cart-bar__next" type="submit" disabled>메뉴를 담아 주세요</button>
         </div>
-
-        <aside class="kiosk-summary card" aria-label="선택 내역">
-          <span class="eyebrow">MY ORDER</span><h2>선택 내역</h2>
-          <div class="kiosk-summary__icon">🍽️</div>
-          <strong id="summary-menu">메뉴를 선택해 주세요</strong>
-          <div id="summary-items" class="kiosk-summary__items" aria-live="polite"></div>
-          <p id="summary-student">학생 정보 입력 전</p>
-          <div class="kiosk-summary__status"><span>예약 수량</span><b id="summary-count">0개</b></div>
-          <div class="kiosk-summary__status"><span>결제 금액</span><b id="summary-total">0원</b></div>
-        </aside>
       </form>
     </section>
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
-  <a class="floating-back" href="./index.html" aria-label="학생회 부스 처음으로" title="뒤로가기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></a>
-  <dialog id="payment-dialog" class="modal"><div class="modal-shell"><h2>결제 방식 선택</h2><p>현장 결제는 예약이 바로 접수되며, 현장에서 결제합니다.</p><button type="button" class="button button--primary" data-payment-method="points">포인트 결제</button><button type="button" class="button button--secondary" data-payment-method="onsite">현장 결제</button><button type="button" class="button button--text" id="payment-close">돌아가기</button></div></dialog>
   <footer class="site-footer">
     <p>이 사이트는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">서비스 약관</a>이 적용됩니다.</p>
     <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
     <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
   </footer>
-  <script type="module" src="./js/reserve.js?v=20261207-3"></script>
+  <script type="module" src="./js/reserve.js?v=20261207-6"></script>
 </body>
 </html>
