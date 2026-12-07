@@ -12,17 +12,3 @@ export function InstallLink() {
     </a>
   );
 }
-
-export function DownloadShortcut() {
-  const page = location.pathname.split("/").pop() || "index.html";
-  if (page === "download.html" || detectInstallEnvironment().hideDownloads) return null;
-  const goToDownload = (event) => {
-    event.preventDefault();
-    window.location.assign(`${base}download.html`);
-  };
-  return (
-    <a className="download-shortcut" href={`${base}download.html`} onClick={goToDownload} aria-label="앱 다운로드" title="앱 다운로드">
-      <Download />
-    </a>
-  );
-}

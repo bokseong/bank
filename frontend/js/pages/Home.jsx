@@ -1,6 +1,7 @@
-import { Banknote, Building2, Camera, ClipboardCheck, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { Banknote, Building2, ClipboardCheck, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState } from "react";
 import { base, isAdmin1, isDepositChecker } from "../app/shared";
+import { detectInstallEnvironment } from "../install";
 import { Scanner } from "../components/Scanner";
 import { won } from "../domain";
 
@@ -16,6 +17,7 @@ const tileColors = {
   "deposit.html": "green",
   "points.html": "soft-yellow",
   "booth.html": "green",
+  "download.html": "soft-blue",
 };
 
 export function HomeDashboard({ profile }) {
@@ -36,8 +38,18 @@ export function HomeDashboard({ profile }) {
             { href: "topup.html", icon: Banknote, title: "포인트 충전", description: "고유 입금 금액을 발급받아 본인 계정에 충전합니다." },
             { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." },
           ];
+  // QR 결제 타일은 결제 페이지로 가지 않고 이 화면에서 바로 카메라를 연다.
+  const tiles = [
+    { href: "festival/", icon: Building2, title: "부스 지도" },
+    { href: "reservation/", icon: Utensils, title: "먹거리 예약" },
+    ...destinations,
+    ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),
+  ];
   return (
     <>
+      {scanning && <section className="panel home-qr-scanner">
+        <Scanner onClose={() => setScanning(false)} onRead={(qr) => { location.href = `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`; }} />
+      </section>}
       <section className="home-head">
         <h1>내 포인트</h1>
         <div className="home-balance">
@@ -48,13 +60,14 @@ export function HomeDashboard({ profile }) {
           </div>
         </div>
       </section>
-      {canPay && <section className="panel home-qr-scanner">
-        <div className="home-qr-heading"><div><span>QUICK PAY</span><h2>바로 QR 결제</h2><p>부스의 결제 QR을 카메라로 인식하세요.</p></div>{!scanning && <button onClick={() => setScanning(true)}><Camera /> QR 인식 시작</button>}</div>
-        {scanning && <Scanner onClose={() => setScanning(false)} onRead={(qr) => { location.href = `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`; }} />}
-      </section>}
       <section className="home-links" aria-label="주요 메뉴">
-        {[{ href: "festival/", icon: Building2, title: "부스 지도" }, { href: "reservation/", icon: Utensils, title: "먹거리 예약" }, ...destinations].map(({ href, icon: Icon, title }) => (
-          <a className="home-link-tile" href={`${base}${href}`} key={href}>
+        {tiles.map(({ href, icon: Icon, title }) => (
+          <a
+            className="home-link-tile"
+            href={`${base}${href}`}
+            key={href}
+            onClick={href === "payment.html" && canPay ? (event) => { event.preventDefault(); setScanning(true); window.scrollTo({ top: 0, behavior: "smooth" }); } : undefined}
+          >
             <span className={`home-tile-icon tile-${tileColors[href] || "soft"}`}><Icon /></span>
             <strong>{title}</strong>
           </a>

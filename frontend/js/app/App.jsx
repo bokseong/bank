@@ -2,7 +2,6 @@ import { signOut } from "firebase/auth";
 import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, QrCode, Settings, ShieldCheck } from "lucide-react";
 import React, { useEffect } from "react";
 import { AccessDenied } from "../components/AccessDenied";
-import { DownloadShortcut } from "../components/DownloadShortcut";
 import { HistoryList, PaymentAuditList } from "../components/HistoryList";
 import { auth } from "../firebase";
 import SiteFooter from "../footer";
@@ -150,7 +149,7 @@ export function AuthenticatedApp() {
       </header>
       {config.announcement && (
         <div className="announcement">
-          <strong className="announcement-label">공지:</strong>
+          <strong className="announcement-label">공지</strong>
           <span>{config.announcement}</span>
         </div>
       )}
@@ -194,7 +193,6 @@ export function Root() {
   return (
     <>
       <App />
-      <DownloadShortcut />
       <SiteFooter />
     </>
   );
