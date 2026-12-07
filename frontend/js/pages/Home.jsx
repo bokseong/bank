@@ -4,7 +4,7 @@ import { base, isAdmin1, isDepositChecker } from "../app/shared";
 import { Scanner } from "../components/Scanner";
 import { won } from "../domain";
 
-export function HomeDashboard({ profile, config }) {
+export function HomeDashboard({ profile }) {
   const canPay = profile.role !== "shop" && !isDepositChecker(profile);
   // 카메라는 사용자가 명시적으로 시작 버튼을 누른 뒤에만 권한을 요청한다.
   const [scanning, setScanning] = useState(false);
@@ -24,16 +24,15 @@ export function HomeDashboard({ profile, config }) {
           ];
   return (
     <>
-      <section className="home-welcome">
-        <span>FESTIVAL BANK</span>
-        <h1>내 축제은행</h1>
-        <p>결제·충전·거래 내역을 한 곳에서 간편하게 확인하세요.</p>
-        <div className="home-welcome-summary">
-          <span>사용 가능 잔액</span>
-          <strong>{won(profile.balance)}</strong>
-          <small>{canPay ? "부스 QR을 스캔해 바로 결제할 수 있어요." : "아래 메뉴에서 필요한 업무를 시작하세요."}</small>
+      <section className="home-head">
+        <div>
+          <h1>내 축제은행</h1>
+          <p>결제·충전·거래 내역을 한 곳에서</p>
         </div>
-        {config.announcement && <p className="home-welcome-notice">알림 · {config.announcement}</p>}
+        <div className="home-balance" aria-label="사용 가능 잔액">
+          <span>잔액</span>
+          <strong>{won(profile.balance)}</strong>
+        </div>
       </section>
       {canPay && <section className="panel home-qr-scanner">
         <div className="home-qr-heading"><div><span>QUICK PAY</span><h2>바로 QR 결제</h2><p>부스의 결제 QR을 카메라로 인식하세요.</p></div>{!scanning && <button onClick={() => setScanning(true)}><Camera /> QR 인식 시작</button>}</div>
