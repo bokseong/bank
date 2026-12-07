@@ -1,15 +1,14 @@
 // 미리보기 모드 전용: 학생회 부스 예약(reservation/)·부스 지도(festival/)가 부르는 Firebase를 대신하는 가짜 서버.
 // 상태는 이 탭의 sessionStorage에 저장돼 화면을 옮겨도 이어진다. 화면 아래 '초기화'로 처음 상태로 되돌린다.
+import { STAFF_ROLE } from "./role.js";
+
 const KEY = "dev-mock-public-backend-v1";
-const ROLE_KEY = "dev-mock-public-role";
 const now = () => Date.now();
 const ago = (minutes) => new Date(now() - minutes * 60000).toISOString();
 const later = (minutes) => new Date(now() + minutes * 60000).toISOString();
 
-const roleParam = new URLSearchParams(location.search).get("role");
-if (roleParam) sessionStorage.setItem(ROLE_KEY, roleParam);
-// admin: 1급 관리자(기본), staff: 2급 관리자, member: 일반 회원(부스 담당자), out: 로그아웃 상태
-export const ROLE = sessionStorage.getItem(ROLE_KEY) || "admin";
+// 등급은 은행 미리보기와 함께 쓴다(role.js). admin: 1급 관리자, staff: 2급 관리자, member: 부스 담당자, out: 로그인 안 함
+export const ROLE = STAFF_ROLE;
 
 const reservation = (n, studentId, name, items, status, extra = {}) => {
   const menuPrice = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -74,7 +73,7 @@ export function load() {
 const listeners = new Set();
 export function subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }
 function save(state) { sessionStorage.setItem(KEY, JSON.stringify(state)); listeners.forEach((listener) => listener(state)); }
-export function reset() { sessionStorage.removeItem(KEY); sessionStorage.removeItem(ROLE_KEY); }
+export function reset() { sessionStorage.removeItem(KEY); }
 
 const ACTIVE = ["waiting", "called", "held", "preparing", "ready"];
 const fail = (code, message) => Object.assign(new Error(message), { code: `functions/${code}` });

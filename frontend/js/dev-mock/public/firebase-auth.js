@@ -20,7 +20,7 @@ export function onAuthStateChanged(target, listener) {
   return () => listeners.delete(listener);
 }
 async function signIn() {
-  if (ROLE === "out") throw Object.assign(new Error("미리보기에서 로그인하려면 주소 끝에 ?role=admin 을 붙이세요."), { code: "auth/operation-not-allowed" });
+  if (ROLE === "out") throw Object.assign(new Error("미리보기에서 로그인하려면 화면 아래 선택칸에서 1급·2급 관리자나 상점을 고르세요."), { code: "auth/operation-not-allowed" });
   sessionStorage.removeItem(OUT_KEY); setUser(userFor(ROLE)); return { user: auth.currentUser };
 }
 export const signInWithEmailAndPassword = signIn;

@@ -1,7 +1,9 @@
 // 미리보기 모드의 가짜 데이터. 화면을 확인하고 싶은 상황에 맞게 자유롭게 고쳐도 된다.
 import { Timestamp } from "./firestore.js";
+import { ROLE } from "./public/role.js";
 
-export const ROLE = new URLSearchParams(location.search).get("role") || "member";
+// 등급은 학생회 부스·부스 지도 미리보기와 함께 쓴다(public/role.js).
+export { ROLE };
 export const ME = "me";
 
 const now = Date.now();
