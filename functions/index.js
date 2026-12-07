@@ -685,15 +685,6 @@ export const getMyExternalMerchantIntegration = onCall({ region: REGION, enforce
   return { request: { status: item.status, displayName: item.displayName, siteUrl: item.siteUrl, callbackUrl: item.callbackUrl, returnUrl: item.returnUrl, merchantId: item.merchantId || null, rejectionReason: item.rejectionReason || "" }, merchant };
 });
 
-export const listExternalMerchantIntegrations = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, ["admin1", "admin"]);
-  const [requests, merchants] = await Promise.all([db.collection("externalMerchantRequests").get(), db.collection("externalMerchants").get()]);
-  return {
-    requests: requests.docs.map((item) => ({ id: item.id, ...item.data() })),
-    merchants: merchants.docs.map((item) => ({ id: item.id, ...item.data(), apiKeyHash: undefined })),
-  };
-});
-
 export const approveExternalMerchantIntegration = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
@@ -1244,8 +1235,7 @@ export const retryPaymentCallback = onCall({ region: REGION, enforceAppCheck: tr
   return { ok: true, callbackState: "delivered" };
 });
 
-// API 키 해시는 Callable 응답에 포함하지 않는다. 기존 목록 API는 그대로 두고
-// 관리자 화면은 이 안전한 V2 조회 API를 사용한다.
+// 관리자 화면의 목록 응답에서 API 키 해시를 제외한다.
 export const listExternalMerchantIntegrationsV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["admin1"]);
   const [requests, merchants] = await Promise.all([db.collection("externalMerchantRequests").get(), db.collection("externalMerchants").get()]);
