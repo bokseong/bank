@@ -150,7 +150,7 @@ export function AuthenticatedApp() {
       </header>
       {config.announcement && (
         <div className="announcement">
-          <strong className="announcement-label">공지:</strong>
+          <strong className="announcement-label">공지</strong>
           <span>{config.announcement}</span>
         </div>
       )}
