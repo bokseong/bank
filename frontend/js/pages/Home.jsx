@@ -1,8 +1,22 @@
-import { Banknote, Building2, Camera, ClipboardCheck, History, QrCode, ShieldCheck, UserRound } from "lucide-react";
+import { Banknote, Building2, Camera, ClipboardCheck, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState } from "react";
 import { base, isAdmin1, isDepositChecker } from "../app/shared";
 import { Scanner } from "../components/Scanner";
 import { won } from "../domain";
+
+// 메뉴 타일 색: 진한 배경(흰 아이콘) 또는 연한 배경(soft-*, 색 아이콘)
+const tileColors = {
+  "festival/": "blue",
+  "reservation/": "red",
+  "payment.html": "green",
+  "topup.html": "soft-yellow",
+  "history.html": "purple",
+  "settings.html": "soft-blue",
+  "admin.html": "soft-blue",
+  "deposit.html": "green",
+  "points.html": "soft-yellow",
+  "booth.html": "green",
+};
 
 export function HomeDashboard({ profile }) {
   const canPay = profile.role !== "shop" && !isDepositChecker(profile);
@@ -39,14 +53,10 @@ export function HomeDashboard({ profile }) {
         {scanning && <Scanner onClose={() => setScanning(false)} onRead={(qr) => { location.href = `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`; }} />}
       </section>}
       <section className="home-links" aria-label="주요 메뉴">
-        <a className="home-link-card" href={`${base}festival/`}><span className="home-link-icon"><Building2 /></span><strong>축제 부스 지도</strong><p>층별 지도와 목록에서 부스를 찾아보세요.</p><span className="home-link-action">이동하기 →</span></a>
-        <a className="home-link-card" href={`${base}reservation/`}><span className="home-link-icon"><ClipboardCheck /></span><strong>먹거리 예약</strong><p>예약 신청과 대기 상태를 확인합니다.</p><span className="home-link-action">이동하기 →</span></a>
-        {destinations.map(({ href, icon: Icon, title, description }) => (
-          <a className="home-link-card" href={`${base}${href}`} key={href}>
-            <span className="home-link-icon"><Icon /></span>
+        {[{ href: "festival/", icon: Building2, title: "부스 지도" }, { href: "reservation/", icon: Utensils, title: "먹거리 예약" }, ...destinations].map(({ href, icon: Icon, title }) => (
+          <a className="home-link-tile" href={`${base}${href}`} key={href}>
+            <span className={`home-tile-icon tile-${tileColors[href] || "soft"}`}><Icon /></span>
             <strong>{title}</strong>
-            <p>{description}</p>
-            <span className="home-link-action">이동하기 →</span>
           </a>
         ))}
       </section>
