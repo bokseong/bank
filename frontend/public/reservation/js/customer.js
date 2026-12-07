@@ -252,7 +252,7 @@ function renderReservation(reservation, recovered) {
   const canPay = !recovered && status === 'payment_pending' && Boolean(session?.token);
   show(qs('#pay-button'), canPay);
   show(qs('#cancel-button'), canCancel && !reservation.paidWithPoints);
-  show(qs('#bank-refund-link'), reservation.paidWithPoints && ['waiting', 'called', 'held'].includes(status) && !reservation.cookingStartedAt);
+  show(qs('#bank-refund'), !recovered && reservation.paidWithPoints && ['waiting', 'called', 'held'].includes(status) && !reservation.cookingStartedAt);
   const canNotify = Boolean(session?.token) && 'Notification' in window && ['waiting', 'called', 'held', 'preparing', 'ready'].includes(status);
   show(qs('#notify-button'), canNotify);
   if (canNotify) {

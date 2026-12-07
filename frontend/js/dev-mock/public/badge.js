@@ -15,5 +15,6 @@ button.type = "button"; button.textContent = "초기화";
 button.style.cssText = "min-height:32px;border:0;border-radius:99px;padding:0 12px;font:inherit;color:#18284a;background:#ffc83d;cursor:pointer";
 button.onclick = () => { reset(); ["bokseong-reservation-sessions-v2", "bokseong-reservation-session-v1"].forEach((key) => localStorage.removeItem(key)); const url = new URL(location.href); url.searchParams.delete("role"); location.replace(url); };
 box.append(label, role, button);
-const mount = () => document.body.append(box);
+// 예약 신청 화면은 아래에 장바구니 바가 고정돼 있어 그 위로 올린다.
+const mount = () => { if (document.body.classList.contains("kiosk-page")) box.style.bottom = "calc(92px + env(safe-area-inset-bottom))"; document.body.append(box); };
 if (document.body) mount(); else addEventListener("DOMContentLoaded", mount);
