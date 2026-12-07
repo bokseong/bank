@@ -1453,8 +1453,9 @@ export const listExternalMerchantIntegrationsV2 = onCall({ region: REGION, enfor
 
 // Festival map data is separate from payment and legacy reservation records.
 export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async () => {
-  const snapshot = await db.collection('festivalBooths').limit(300).get();
-  return { booths: snapshot.docs.filter(doc => doc.data().visible === true).map(doc => {
+  const [snapshot, config] = await Promise.all([db.collection('festivalBooths').limit(300).get(), db.doc('settings/config').get()]);
+  const festivalName = String(config.data()?.festivalName || '').trim() || '복성고 축제은행';
+  return { festivalName, booths: snapshot.docs.filter(doc => doc.data().visible === true).map(doc => {
     const b = doc.data();
     return { id: doc.id, roomId: b.roomId, floor: b.floor, name: b.name, description: b.description, products: b.products, breakActive: b.breakActive === true };
   }) };

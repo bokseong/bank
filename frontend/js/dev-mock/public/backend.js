@@ -181,7 +181,7 @@ const handlers = {
     const rows = [["예약번호", "학번", "이름", "주문", "상태"], ...state.reservations.map((r) => [r.reservationNo, r.studentIdNormalized, r.studentName, r.menuName, r.currentStatus])];
     return { filename: `mock-${type || "all"}.csv`, content: rows.map((row) => row.join(",")).join("\n") };
   },
-  listFestivalBooths(_input, state) { return { booths: state.booths.filter((b) => b.visible) }; },
+  listFestivalBooths(_input, state) { return { festivalName: "복성고 축제은행", booths: state.booths.filter((b) => b.visible) }; },
   listManagedFestivalBooths(_input, state) {
     if (ROLE === "out") throw fail("unauthenticated", "로그인이 필요합니다.");
     return ROLE === "admin" ? { admin: true, booths: state.booths } : { admin: false, booths: state.booths.filter((b) => b.managerUids.includes("mock-member")) };
