@@ -286,7 +286,7 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
     const [userSnap, pendingOrders, pendingReversals] = await Promise.all([
       tx.get(userRef),
       tx.get(db.collection("topUpOrders").where("uid", "==", request.auth.uid).where("status", "==", "pending").limit(1)),
-      tx.get(db.collection("cancellationRequests").where("participantUids", "array-contains", request.auth.uid).where("status", "==", "awaiting_consent").limit(1)),
+      tx.get(db.collection("cancellationRequests").where("participantUids", "array-contains", request.auth.uid).where("status", "in", ["awaiting_consent", "processing"]).limit(1)),
     ]);
     if (!userSnap.exists) return { state: "already_deleted" };
     if (userSnap.data().status !== "active" || Number(userSnap.data().balance || 0) !== 0 || !pendingOrders.empty || !pendingReversals.empty) {
@@ -594,6 +594,87 @@ export const retryExternalCallbacks = onSchedule({ region: REGION, schedule: "ev
 });
 
 // The suffix is credited too, so the real deposit and in-app balance always agree.
+export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+  await requireActiveRole(request, ["admin", "admin1", "admin2"]);
+  let query = rtdb.ref("paymentLogs").orderByKey();
+  const before = request.data?.before;
+  if (before != null) {
+    if (typeof before !== "string" || !/^[\w-]{1,160}$/.test(before)) throw new HttpsError("invalid-argument", "잘못된 조회 위치입니다.");
+    query = query.endBefore(before);
+  }
+  const snapshot = await query.limitToLast(51).get();
+  const rows = [];
+  snapshot.forEach(child => { rows.push(child.val()); });
+  rows.reverse();
+  return { rows: rows.slice(0, 50), more: rows.length > 50 };
+});
+
+export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async request => {
+  rejectReplayedAppCheck(request);
+  await requireActiveRole(request, ["member", "student", "admin", "admin1", "admin2"]);
+  const id = request.data?.transactionId;
+  if (typeof id !== "string" || !/^[\w-]{8,160}$/.test(id)) throw new HttpsError("invalid-argument", "결제 코드를 확인해 주세요.");
+  const job = db.collection("cancellationRequests").doc(id);
+  const result = await db.runTransaction(async tx => {
+    const merchant = db.collection("users").doc(RESERVATION_MERCHANT_UID);
+    const [sale, existing, shop, config, payer] = await tx.getAll(db.collection("transactions").doc(id), job, merchant, db.doc("settings/config"), db.collection("users").doc(request.auth.uid));
+    const payment = sale.data();
+    if (payment?.type !== "reservation_payment" || payment.boothUid !== merchant.id || payment.payerUid !== request.auth.uid) {
+      throw new HttpsError("permission-denied", "본인이 결제한 예약만 환불할 수 있습니다.");
+    }
+    if (existing.exists) return { status: existing.data().status, retry: true };
+    if (payer.data()?.status !== "active") throw new HttpsError("failed-precondition", "계정 상태를 확인하세요.");
+    if (config.data()?.refundEnabled === false) throw new HttpsError("failed-precondition", "환불이 중지되어 있습니다.");
+    const amount = positiveInteger(payment.amount, "예약 결제 금액");
+    if (!Number.isSafeInteger(shop.data()?.balance) || shop.data().balance < amount) throw new HttpsError("failed-precondition", "예약 부스의 환불 가능 잔액이 부족합니다.");
+    // Hold once, then release to either the payer or the booth after the kitchen decides.
+    tx.update(merchant, { balance: FieldValue.increment(-amount) });
+    tx.create(job, { transactionId: id, channel: "reservation", kind: "refund", status: "processing",
+      requesterUid: payment.payerUid, payerUid: payment.payerUid, shopUid: merchant.id, shopName: payment.boothName,
+      reservationId: payment.reservationId, amount, participantUids: payment.participantUids, createdAt: FieldValue.serverTimestamp() });
+    return { status: "processing" };
+  });
+  if (result.retry && result.status === "processing") {
+    await finishReservationRefund(job);
+    return { status: (await job.get()).get("status") };
+  }
+  return { status: result.status };
+});
+
+export const settleReservationRefund = onDocumentCreated({
+  region: REGION, document: "cancellationRequests/{id}", retry: true, secrets: [reservationPaymentSecret],
+}, event => finishReservationRefund(event.data.ref));
+
+async function finishReservationRefund(job) {
+  const item = (await job.get()).data();
+  if (item?.channel !== "reservation" || item.status !== "processing") return;
+  const body = JSON.stringify({ purpose: "refund", reservationId: item.reservationId, originalPaymentId: job.id, amount: item.amount });
+  const timestamp = String(Date.now());
+  const response = await fetch("https://asia-northeast3-jw-astro09.cloudfunctions.net/authorizeBankRefund", {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(10000), body,
+    headers: { "content-type": "application/json", "x-reservation-timestamp": timestamp,
+      "x-reservation-signature": signedPayload(reservationPaymentSecret.value(), timestamp, body) },
+  });
+  if (!response.ok) throw new Error("Reservation refund service returned " + response.status);
+  const { decision, originalPaymentId } = await response.json();
+  if (originalPaymentId !== job.id || !["approved", "declined"].includes(decision)) throw new Error("Invalid reservation refund decision");
+  await db.runTransaction(async tx => {
+    if ((await tx.get(job)).data()?.status !== "processing") return;
+    const done = { status: decision, resolvedAt: FieldValue.serverTimestamp() };
+    const approved = decision === "approved";
+    const account = db.collection("users").doc(approved ? item.payerUid : item.shopUid);
+    tx.update(account, { balance: FieldValue.increment(item.amount), updatedAt: FieldValue.serverTimestamp() });
+    if (approved) {
+      const refund = db.collection("transactions").doc();
+      tx.create(refund, { type: "refund", originalTransactionId: job.id, cancellationRequestId: job.id,
+        amount: item.amount, payerUid: item.payerUid, boothUid: item.shopUid, boothName: item.shopName,
+        participantUids: item.participantUids, createdAt: FieldValue.serverTimestamp() });
+      done.reversalTransactionId = refund.id;
+    }
+    tx.update(job, done);
+  });
+}
+
 export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["member", "student", "shop", "booth"]);
@@ -1191,7 +1272,7 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
       if (order.payerUid !== request.auth.uid) throw new HttpsError("already-exists", "이미 다른 사용자가 결제한 주문입니다.");
       return { ok: true, alreadyPaid: true, transactionId: order.transactionId };
     }
-    if (order.status !== "pending" || order.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "주문 QR이 만료되었거나 사용할 수 없습니다.");
+    if (order.shopUid === request.auth.uid || order.status !== "pending" || !(order.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "주문 QR이 만료되었거나 사용할 수 없습니다.");
     const [payerSnap, shopSnap, configSnap] = await Promise.all([tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(db.doc(`users/${order.shopUid}`)), tx.get(db.doc("settings/config"))]);
     const config = configSnap.exists ? configSnap.data() : {};
     const amount = Number(order.amount);

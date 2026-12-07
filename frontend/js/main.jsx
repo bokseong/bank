@@ -850,6 +850,30 @@ function Signup() {
     </main>
   );
 }
+function PaymentAuditList() {
+  const [rows, setRows] = useState([]), [more, setMore] = useState(true), [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function load() {
+    setBusy(true);
+    try {
+      const call = httpsCallable(functions, "listPaymentAudit");
+      const { data } = await call({ before: rows.at(-1)?.transactionId ?? null });
+      setRows([...rows, ...data.rows]);
+      setMore(data.more);
+      setMessage(data.rows.length || rows.length ? "" : "기록된 결제가 없습니다.");
+    } catch (e) { setMessage(friendlyError(e)); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel"><h2>전체 결제·환불 로그</h2>
+    {rows.map(row => <div key={row.transactionId}>
+      <strong>{types[row.event] || row.event} · {won(row.amount)}</strong>
+      <p>{new Date(row.at).toLocaleString("ko-KR")} · {row.boothName}</p>
+      <p>출발 {row.fromUid} → 도착 {row.toUid}</p><p>결제 코드 {row.paymentCode}</p>
+    </div>)}
+    {more && <button disabled={busy} onClick={load}>{rows.length ? "더 보기" : "전체 로그 조회"}</button>}
+    <p role="status">{message}</p>
+  </section>;
+}
 function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) {
   const [items, setItems] = useState([]), [reversals, setReversals] = useState([]);
   useEffect(() => {
@@ -872,7 +896,7 @@ function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) 
     );
   }, [uid, admin]);
   useEffect(() => {
-    if (admin) return;
+    if (!uid) return;
     return onSnapshot(
       query(collection(db, "cancellationRequests"), where("participantUids", "array-contains", uid), limit(30)),
       (s) => setReversals(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))),
@@ -886,6 +910,14 @@ function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) 
       const call = httpsCallable(functions, "createPaymentReversalRequest", { limitedUseAppCheckTokens: true });
       await call({ transactionId, kind });
       window.alert(`${label} 요청이 접수되었습니다. 상대방의 동의가 필요합니다.`);
+    } catch (e) { window.alert(friendlyError(e)); }
+  }
+  async function refundReservation(transactionId) {
+    if (!window.confirm("조리 시작 전이면 예약을 취소하고 결제한 포인트를 돌려받습니다. 환불을 요청할까요?")) return;
+    try {
+      const call = httpsCallable(functions, "requestReservationRefund", { limitedUseAppCheckTokens: true });
+      const { data } = await call({ transactionId });
+      window.alert(({ processing: "조리 상태를 확인 중입니다.", approved: "환불이 완료되었습니다.", declined: "조리가 시작되었거나 이미 종료된 예약입니다." })[data.status]);
     } catch (e) { window.alert(friendlyError(e)); }
   }
   async function respondToCancellation(request, approved) {
@@ -909,6 +941,8 @@ function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) 
           const reversal = reversals.find((r) => r.transactionId === x.id);
           const label = reversal?.kind === "refund" ? "환불" : "결제 취소";
           const isRequester = reversal?.requesterUid === uid;
+          const returning = ["cancellation", "refund"].includes(x.type);
+          const outgoing = returning ? x.boothUid === uid : x.payerUid === uid;
           return (
           <div className="row" key={x.id}>
             <div className={`icon ${x.type}`}>
@@ -921,10 +955,15 @@ function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) 
                 {x.createdAt?.toDate?.().toLocaleString("ko-KR") || "처리 중"}
               </small>
             </div>
-            <strong className={(x.type === "cancellation" ? x.payerUid !== uid : x.payerUid === uid) ? "minus" : "plus"}>
-              {(x.type === "cancellation" ? x.payerUid !== uid : x.payerUid === uid) ? "-" : "+"}
+            <strong className={outgoing ? "minus" : "plus"}>
+              {outgoing ? "-" : "+"}
               {won(x.amount)}
             </strong>
+            {x.type === "reservation_payment" && x.payerUid === uid && (reversal
+              ? (reversal.status === "processing"
+                ? <button className="secondary" onClick={() => refundReservation(x.id)}>환불 처리 상태 다시 확인</button>
+                : <small>{({ approved: "환불 완료", declined: "환불 불가 · 조리 시작 또는 종료" })[reversal.status]}</small>)
+              : <button className="secondary" onClick={() => refundReservation(x.id)}>예약 포인트 환불</button>)}
             {canCancel && x.type === "payment" && !reversal && <span className="transaction-actions"><button className="secondary" onClick={() => requestCancellation(x.id, "refund")}>환불 요청</button><button className="secondary" onClick={() => requestCancellation(x.id, "cancellation")}>결제 취소 요청</button></span>}
             {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && isRequester && <small className="consent-state">{label} · 상대방 동의 대기</small>}
             {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && !isRequester && <span className="transaction-actions"><button onClick={() => respondToCancellation(reversal, true)}>동의</button><button className="danger" onClick={() => respondToCancellation(reversal, false)}>거절</button></span>}
@@ -1939,7 +1978,7 @@ function AuthenticatedApp() {
   let content;
   if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
   else if (page === "history.html")
-    content = <HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={profile.role !== "shop" && !isDepositChecker(profile)} canCancel={["member", "shop"].includes(profile.role)} />;
+    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin2(profile)} canPay={profile.role !== "shop" && !isDepositChecker(profile)} canCancel={["member", "shop"].includes(profile.role)} />{isAdmin2(profile) && <PaymentAuditList />}</React.Fragment>;
   else if (page === "settings.html") content = <UserSettings profile={profile} />;
   else if (page === "admin.html") content = isAdmin2(profile) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = isAdmin2(profile) ? <PointControl profile={profile} config={config} /> : <AccessDenied />;
