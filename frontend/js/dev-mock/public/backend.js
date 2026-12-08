@@ -172,11 +172,6 @@ const handlers = {
     return {};
   },
   updateSettings({ operationId, ...values }, state) { needAdmin(); Object.assign(state.settings, values); return {}; },
-  createStaffUser({ operationId, password, ...values }, state) { needAdmin(); state.staff.push({ id: `s${state.staff.length + 1}`, role: "staff", active: true, ...values }); return {}; },
-  updateStaffProfile({ uid, role, active }, state) {
-    needAdmin(); const member = state.staff.find((s) => s.id === uid); if (!member) throw fail("not-found", "계정이 없습니다.");
-    if (role) member.role = role; if (typeof active === "boolean") member.active = active; return {};
-  },
   exportCsv({ type }, state) {
     needStaff();
     const rows = [["예약번호", "학번", "이름", "주문", "상태"], ...state.reservations.map((r) => [r.reservationNo, r.studentIdNormalized, r.studentName, r.menuName, r.currentStatus])];

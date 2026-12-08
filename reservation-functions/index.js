@@ -762,13 +762,6 @@ export const manageBreak = checkedCall(async (request) => {
   return { ok: true };
 });
 
-// Older reservation clients must use the bank's audited role management.
-function bankRoleManagementOnly() {
-  throw new HttpsError('failed-precondition', '은행 관리자 페이지의 권한 관리를 이용하세요.');
-}
-export const createStaffUser = checkedCall(bankRoleManagementOnly);
-export const updateStaffProfile = checkedCall(bankRoleManagementOnly);
-
 export const exportCsv = checkedCall({ timeoutSeconds: 120, memory: '512MiB' }, async (request) => {
   const admin = await getProfile(request, 'admin');
   await logAdminRead(admin.uid,'reservation_export');

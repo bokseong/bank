@@ -9,8 +9,6 @@ import { availableMenuItems } from './menu.js';
 
 const updateSettings = httpsCallable(functions, 'updateSettings');
 const manageBreak = httpsCallable(functions, 'manageBreak');
-const createStaffUser = httpsCallable(functions, 'createStaffUser');
-const updateStaffProfile = httpsCallable(functions, 'updateStaffProfile');
 const exportCsv = httpsCallable(functions, 'exportCsv');
 const staffAction = httpsCallable(functions, 'staffAction');
 const undoReservationEvent = httpsCallable(functions, 'undoReservationEvent');
@@ -19,7 +17,6 @@ const setSoldOut = httpsCallable(functions, 'setSoldOut');
 let settings = {};
 let profile = null;
 let reservations = [];
-let staff = [];
 async function readHistory() {
   const uid = auth.currentUser?.uid;
   if (!uid || profile?.role !== 'admin') return null;
@@ -56,9 +53,6 @@ function subscribeData() {
     onSnapshot(doc(db, 'settings', 'event'), (snapshot) => { settings = snapshot.data() || {}; renderSettings(); renderOperations(); }),
     subscribeReservations()
   ];
-  if (profile?.role === 'admin') {
-    unsubscribers.push(onSnapshot(query(collection(db, 'staffProfiles'), orderBy('name')), (snapshot) => { staff = snapshot.docs.map((item) => ({ id: item.id, ...item.data() })); renderStaff(); }));
-  }
 }
 
 function subscribeReservations() {
@@ -152,19 +146,6 @@ function renderSettings() {
   form.elements.acceptingReservations.checked = settings.acceptingReservations === true;
   show(qs('#break-active-panel'), false);
   show(qs('#break-form'), false);
-}
-
-function renderStaff() {
-  qs('#staff-list').innerHTML = staff.map((item) => {
-    const absolute = item.absoluteAdmin === true || String(item.email || '').toLowerCase() === 'github.jwastro09@gmail.com';
-    const role = item.role === 'admin' ? '1급 관리자' : item.role === 'staff' ? '2급 관리자' : '일반 회원';
-    const roleButtons = item.role === 'member'
-      ? `<button data-staff-role="${item.id}" data-next-role="staff">2급으로</button><button data-staff-role="${item.id}" data-next-role="admin">1급으로</button>`
-      : item.role === 'staff'
-        ? `<button data-staff-role="${item.id}" data-next-role="member">일반으로</button><button data-staff-role="${item.id}" data-next-role="admin">1급으로</button>`
-        : `<button data-staff-role="${item.id}" data-next-role="member">일반으로</button><button data-staff-role="${item.id}" data-next-role="staff">2급으로</button>`;
-    return `<div class="data-row"><div><strong>${escapeHtml(item.name)}</strong><span>${absolute ? '절대 관리자' : role} · ${item.active ? '사용 중' : '비활성'}</span></div><div class="data-row__actions">${absolute ? '<span class="state-pill">보호됨</span>' : `${roleButtons}<button data-staff-active="${item.id}" data-next-active="${!item.active}">${item.active ? '비활성화' : '활성화'}</button>`}</div></div>`;
-  }).join('') || '<div class="empty-state">직원이 없습니다.</div>';
 }
 
 qsa('[data-tab]').forEach((button) => button.addEventListener('click', () => {
@@ -271,23 +252,6 @@ qs('#break-form').addEventListener('submit', async (event) => {
 });
 qs('#extend-break').addEventListener('click', async () => { try { await manageBreak({ action: 'extend', minutes: 5, operationId: operationId() }); showToast('5분 연장했습니다.'); } catch (error) { showToast(friendlyError(error)); } });
 qs('#end-break').addEventListener('click', async () => { try { await manageBreak({ action: 'end', operationId: operationId() }); showToast('쉬는 시간을 끝냈습니다.'); } catch (error) { showToast(friendlyError(error)); } });
-
-qs('#staff-create-form').addEventListener('submit', async (event) => {
-  event.preventDefault(); const button = event.submitter; setBusy(button, true);
-  const form = Object.fromEntries(new FormData(event.currentTarget));
-  try { await createStaffUser({ ...form, operationId: operationId() }); event.currentTarget.reset(); showToast('직원 계정을 만들었습니다.'); }
-  catch (error) { showToast(friendlyError(error), 5000); } finally { setBusy(button, false); }
-});
-
-qs('#staff-list').addEventListener('click', async (event) => {
-  const roleButton = event.target.closest('[data-staff-role]');
-  const activeButton = event.target.closest('[data-staff-active]');
-  try {
-    if (roleButton) await updateStaffProfile({ uid: roleButton.dataset.staffRole, role: roleButton.dataset.nextRole, operationId: operationId() });
-    if (activeButton) await updateStaffProfile({ uid: activeButton.dataset.staffActive, active: activeButton.dataset.nextActive === 'true', operationId: operationId() });
-    if (roleButton || activeButton) showToast('직원 정보를 변경했습니다.');
-  } catch (error) { showToast(friendlyError(error), 5000); }
-});
 
 qsa('[data-export]').forEach((button) => button.addEventListener('click', async () => {
   setBusy(button, true, '생성 중…');
