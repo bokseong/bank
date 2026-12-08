@@ -1,4 +1,3 @@
-import { FestivalDesk } from './FestivalDesk';
 import { Banknote, Building2, ClipboardCheck, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState } from "react";
 import { base, paymentRoles, isAdmin1, isDepositChecker } from "../app/shared";
@@ -58,7 +57,6 @@ export function HomeDashboard({ profile }) {
           </div>
         </div>
       </section>
-      <FestivalDesk key={profile.id + profile.role + (profile.workBooth || "")} profile={profile} />
       <section className="home-links" aria-label="주요 메뉴">
         {tiles.map(({ href, icon: Icon, title }) => (
           <a className="home-link-tile" href={`${base}${href}`} key={href}>
