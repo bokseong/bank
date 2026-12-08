@@ -136,7 +136,8 @@ const handlers = {
   registerNotificationDevice() { return {}; },
   getMemberSession() { return {profile:{...profile(),studentId:'2315',canReserve:ROLE!=='out'}}; },
   recentReservationHistory(_, state) { needAdmin(); return { rows: state.events.slice(0, 50) }; },
-  getStaffSession() { needStaff(); return { profile: profile() }; },
+  // 실제 서버(getProfile(request, "admin"))처럼 예약 운영실 세션은 1급 관리자만 연다. 2급 관리자는 은행 설정 화면의 현장 수령 처리만 한다.
+  getStaffSession() { needAdmin(); return { profile: profile() }; },
   staffAction({ reservationId, action }, state) {
     needAdmin();
     const item = state.reservations.find((r) => r.id === reservationId); if (!item) throw fail("not-found", "예약이 없습니다.");
