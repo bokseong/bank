@@ -122,7 +122,7 @@ export function UserSettings({ profile }) {
           <dd>{auth.currentUser?.email}</dd>
         </div>
         <div>
-          <dt>권한</dt>
+          <dt>등급</dt>
           <dd>{roles[profile.role]}</dd>
         </div>
         <div>
