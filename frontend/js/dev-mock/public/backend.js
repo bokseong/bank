@@ -25,8 +25,8 @@ const reservation = (n, studentId, name, items, status, extra = {}) => {
   };
 };
 const TTEOK = { menuId: "tteokbokki", name: "떡볶이", price: 3000 };
-const TEST1 = { menuId: "01", name: "test", price: 1500 };
-const TEST2 = { menuId: "02", name: "test2", price: 5000 };
+const TEST1 = { menuId: "odeng", name: "오뎅", price: 1000 };
+const TEST2 = { menuId: "takoyaki", name: "타코야끼", price: 3000 };
 
 function initialState() {
   return {
@@ -101,7 +101,7 @@ const handlers = {
     const s = state.settings;
     return { ...s, acceptingNow: s.acceptingReservations && !s.breakActive };
   },
-  createReservation({ items = [], studentId = "", studentName = "", customerToken, paymentMethod }, state) {
+  createReservation({ items = [], studentId = "20317", studentName = "김도영", customerToken, paymentMethod }, state) {
     if (!state.settings.acceptingReservations) throw fail("failed-precondition", "현재 새 예약 접수가 중지되었습니다.");
     state.seq += 1;
     const order = items.map((item) => { const menu = MENUS.find((m) => m.id === item.menuId) || {}; return { menuId: item.menuId, name: menu.name || item.menuId, price: Number(menu.price || 0), quantity: Number(item.quantity) }; });

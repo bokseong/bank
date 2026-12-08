@@ -324,7 +324,8 @@ export const createReservation = checkedCall(async (request) => {
   if (!studentId || !studentName) throw new HttpsError('failed-precondition','은행 계정 정보를 확인하세요.');
   const token = String(request.data?.customerToken || '');
   const paymentMethod = request.data?.paymentMethod ?? 'points';
-  if (!['points', 'onsite'].includes(paymentMethod)) throw new HttpsError('invalid-argument', '결제 방식을 확인해 주세요.');
+  // 현장(현금) 결제 예약은 받지 않는다. 현금은 축제은행 포인트 충전 때 내거나 부스에 직접 문의한다.
+  if (paymentMethod !== 'points') throw new HttpsError('invalid-argument', '포인트 결제만 할 수 있어요. 현금 결제는 부스에 직접 문의해 주세요.');
   let order;
   // Accept the former single-menu payload during the static-site deployment window.
   try { order = normalizeOrderItems(request.data?.items ?? [{ menuId: request.data?.menuId, quantity: 1 }]); }

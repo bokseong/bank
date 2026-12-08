@@ -2,7 +2,7 @@ import { auth as bankAuth } from './firebase-staff.js?v=20261117-1';
 await bankAuth.authStateReady();
 import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
-import { qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast, setBusy } from './shared.js';
+import { qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast } from './shared.js';
 import { availableMenuItems, findMenu, formatPrice } from './menu.js';
 
 const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
@@ -15,6 +15,7 @@ let selectedItems = new Map();
 let availableMenus = [];
 let currentStep = 1;
 let paymentInProgress = false;
+let member = null;
 
 const CONNECTION_WAIT_MESSAGE = '인터넷 연결중입니다. 잠시만 기다려 주세요.';
 
@@ -69,29 +70,26 @@ function showStep(step) {
     item.classList.toggle('active', itemStep === step);
     item.classList.toggle('complete', itemStep < step);
   });
-  qs('#step-back-label').textContent = ['예약 홈', '메뉴 선택', '학생 정보'][step - 1];
   // 공지는 첫 단계에서만 보여 단계마다 화면 위를 차지하지 않게 한다.
   show(qs('#reserve-notice'), step === 1 && Boolean(settings?.notice));
   updateSummary();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function paymentMethod() {
-  return qs('input[name="paymentMethod"]:checked')?.value || 'points';
-}
-
-// 화면 아래 고정 장바구니 바: 담은 개수·합계와 단계별 다음 버튼을 항상 보여 준다.
+// 화면 아래 고정 주문 버튼(배달 앱처럼): 담은 개수 배지와 '합계 + 다음 할 일'을 한 버튼에 보여 준다.
 function updateSummary() {
   const items = orderItems();
   const count = items.reduce((total, item) => total + item.quantity, 0);
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  qs('#cart-count').textContent = count ? `${count}개 담음` : '담은 메뉴 없음';
-  qs('#cart-total').textContent = formatPrice(total);
+  const badge = qs('#cart-count');
+  badge.textContent = String(count);
+  badge.hidden = count === 0;
   const next = qs('#step-next');
-  if (!settings?.acceptingNow && !settings?.backendUnavailable) { next.textContent = '지금은 예약을 받지 않아요'; next.disabled = true; return; }
-  if (currentStep === 1) { next.textContent = count ? '다음' : '메뉴를 담아 주세요'; next.disabled = count === 0; }
-  else if (currentStep === 2) { next.textContent = '다음'; next.disabled = false; }
-  else { next.textContent = paymentMethod() === 'onsite' ? '현장 결제로 예약하기' : `${formatPrice(total)} 포인트로 결제`; next.disabled = count === 0; }
+  const label = qs('#step-next-label');
+  if (!settings?.acceptingNow && !settings?.backendUnavailable) { label.textContent = '지금은 예약을 받지 않아요'; next.disabled = true; return; }
+  if (!count) { label.textContent = '메뉴를 담아 주세요'; next.disabled = true; return; }
+  label.textContent = currentStep === 1 ? `${formatPrice(total)} 주문하기` : `${formatPrice(total)} 포인트로 결제하기`;
+  next.disabled = false;
 }
 
 function orderItems() {
@@ -128,11 +126,8 @@ async function initialize() {
   try {
     const { data } = await httpsCallable(functions,'getMemberSession')();
     if (!data.profile.canReserve) throw new Error('현재 계정 또는 모드에서는 예약할 수 없습니다.');
-    for (const [selector, value] of [['#reserve-student-id', data.profile.studentId], ['#reserve-student-name', data.profile.name]]) {
-      const field = qs(selector);
-      field.value = value;
-      field.readOnly = true;
-    }
+    // 주문자는 로그인한 은행 계정으로 정해진다(서버도 계정의 학번·이름을 쓴다).
+    member = { studentId: String(data.profile.studentId || ''), name: String(data.profile.name || '') };
   } catch(error) {
     qs('#reserve-loading').textContent = bankAuth.currentUser ? friendlyError(error) : '은행에 로그인한 뒤 예약하세요.';
     return;
@@ -157,46 +152,44 @@ qs('#menu-options').addEventListener('click', (event) => {
   if (minus) changeQuantity(minus.dataset.minus, -1);
 });
 
-['#reserve-student-id', '#reserve-student-name'].forEach((selector) => qs(selector).addEventListener('input', updateSummary));
-document.querySelectorAll('input[name="paymentMethod"]').forEach((input) => input.addEventListener('change', updateSummary));
-// 아래 바 왼쪽 버튼 하나로 뒤로 간다: 1단계에서는 예약 첫 화면, 그 뒤로는 이전 단계
-qs('#step-back').addEventListener('click', () => { if (currentStep === 1) location.assign('./index.html'); else showStep(currentStep - 1); });
+// 아래 바 왼쪽 ← 버튼: 2단계에서는 메뉴 선택으로, 1단계에서는 들어온 화면으로 돌아간다.
+// 예약 첫 화면에서 왔으면 기록을 되돌려(history.back) 첫 화면의 ← 가 다시 이 화면으로 오지 않게 한다.
+qs('#step-back').addEventListener('click', () => {
+  if (currentStep > 1) { showStep(currentStep - 1); return; }
+  const from = document.referrer ? new URL(document.referrer) : null;
+  if (from && from.origin === location.origin && history.length > 1) history.back();
+  else location.assign('./index.html');
+});
 
 function goToConfirm() {
-  const studentId = qs('#reserve-student-id');
-  const studentName = qs('#reserve-student-name');
-  if (!studentId.reportValidity() || !studentName.reportValidity()) return;
   const items = orderItems();
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   qs('#confirm-items').innerHTML = items.map((item) => `<li><span>${escapeHtml(item.name)} <b>×${item.quantity}</b></span><span>${formatPrice(item.price * item.quantity)}</span></li>`).join('');
   qs('#confirm-total').textContent = formatPrice(total);
-  qs('#confirm-student').textContent = `${studentId.value.trim()} ${studentName.value.trim()}`;
-  showStep(3);
+  qs('#confirm-student').textContent = [member?.studentId, member?.name].filter(Boolean).join(' ') || '-';
+  showStep(2);
 }
 
 async function submitReservation() {
   if (paymentInProgress) return;
-  const method = paymentMethod();
   const items = orderItems().map((item) => ({ menuId: item.id, quantity: item.quantity }));
   if (!items.length) { showToast('메뉴를 먼저 선택해 주세요.'); showStep(1); return; }
-  const studentId = qs('#reserve-student-id').value.trim();
-  const studentName = qs('#reserve-student-name').value.trim();
   const token = customerToken();
   const button = qs('#step-next');
   paymentInProgress = true;
   qs('#step-back').disabled = true;
-  setBusy(button, true);
+  // setBusy는 버튼 안 내용을 통째로 바꿔 개수 배지가 사라지므로 글자만 바꾼다.
+  button.disabled = true;
+  qs('#step-next-label').textContent = '결제 준비 중…';
   try {
     if (settings?.backendUnavailable && !(await reconnectBackend())) return;
     if (!settings?.acceptingNow) { showToast('현재 새 예약 접수가 중지되었습니다.'); return; }
-    const response = await createReservation({ items, studentId, studentName, customerToken: token, paymentMethod: method, operationId: operationId() });
-    rememberReservation({ reservationId: response.data.reservation.id, token, recoveryCode: response.data.recoveryCode, reservationNo: response.data.reservation.reservationNo, menuName: response.data.reservation.menuName });
-    if (method === 'onsite') { location.assign('./index.html'); return; }
+    const response = await createReservation({ items, customerToken: token, paymentMethod: 'points', operationId: operationId() });
+    rememberReservation({ reservationId: response.data.reservation.id, token, reservationNo: response.data.reservation.reservationNo, menuName: response.data.reservation.menuName });
     const payment = await startReservationPayment({ reservationId: response.data.reservation.id, customerToken: token });
     location.assign(payment.data.paymentUrl);
   } catch (error) { showToast(isConnectionError(error) ? CONNECTION_WAIT_MESSAGE : friendlyError(error), 5000); }
   finally {
-    setBusy(button, false);
     qs('#step-back').disabled = false;
     paymentInProgress = false;
     updateSummary();
@@ -207,10 +200,8 @@ qs('#reserve-form').addEventListener('submit', (event) => {
   event.preventDefault();
   if (currentStep === 1) {
     if (!orderItems().length) { showToast('메뉴를 먼저 담아 주세요.'); return; }
-    showStep(2);
-    setTimeout(() => qs('#reserve-student-id').focus(), 250);
-  } else if (currentStep === 2) goToConfirm();
-  else submitReservation();
+    goToConfirm();
+  } else submitReservation();
 });
 
 initialize();

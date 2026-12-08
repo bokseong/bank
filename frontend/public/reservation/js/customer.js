@@ -108,21 +108,9 @@ function renderSettings() {
   show(breakNotice, Boolean(settings.breakActive));
 }
 
-function showForm() {
-  show(qs('#landing-view'), false);
-  show(qs('#form-view'), true);
-  show(qs('#reservation-view'), false);
-}
-
 function showLanding() {
   show(qs('#landing-view'), true);
-  show(qs('#form-view'), false);
   show(qs('#reservation-view'), false);
-}
-
-function formatRecoveryCode(value) {
-  const code = String(value || '').replace(/[\s-]/g, '').toUpperCase();
-  return code.match(/.{1,4}/g)?.join('-') || '';
 }
 
 function startTokenPolling() {
@@ -179,7 +167,6 @@ function renderReservation(reservation, recovered) {
     return;
   }
   show(qs('#landing-view'), false);
-  show(qs('#form-view'), false);
   show(qs('#reservation-view'), true);
   qs('#reservation-no').textContent = reservation.reservationNo;
   qs('#reservation-owner').textContent = `${reservation.studentIdNormalized} ${reservation.studentName} · ${reservation.menuName || settings?.serviceName || ''}`;
@@ -216,33 +203,10 @@ function renderReservation(reservation, recovered) {
   show(qs('#pay-button'), canPay);
   show(qs('#cancel-button'), canCancel && !reservation.paidWithPoints);
   show(qs('#bank-refund'), !recovered && reservation.paidWithPoints && ['waiting', 'called', 'held'].includes(status) && !reservation.cookingStartedAt);
-  show(qs('#readonly-hint'), recovered);
-  const recoveryCodeNote = qs('#recovery-code-note');
-  const recoveryCode = formatRecoveryCode(session?.recoveryCode);
-  qs('#reservation-recovery-code').textContent = recoveryCode;
-  show(recoveryCodeNote, Boolean(recoveryCode));
   if (!recovered && session?.token) saveSession({ ...session, reservationNo: reservation.reservationNo, menuName: reservation.menuName });
   renderSavedReservations();
   if (status === 'no_show') noShowTimer = setTimeout(() => renderReservation(reservation, recovered), 1000);
 }
-
-qs('#reservation-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const button = qs('#lookup-button');
-  const studentId = qs('#student-id').value.trim();
-  const studentName = qs('#student-name').value.trim();
-  const recoveryCode = qs('#recovery-code').value.trim();
-  setBusy(button, true);
-  try {
-    const response = await lookupReservation({ studentId, studentName, recoveryCode, operationId: operationId(), recordLookup: true });
-    recoveredReservations = (response.data.reservations || [response.data.reservation]).map((item) => ({ ...item, studentId, studentName }));
-    session = { reservationId: response.data.reservation.id, studentId, studentName, recoveryCode, recovered: true };
-    renderReservation(response.data.reservation, true);
-    startRecoveredPolling();
-    showToast('예약 정보를 불러왔어요.');
-  } catch (error) { showToast(friendlyError(error), 5000); }
-  finally { setBusy(button, false); }
-});
 
 qs('#cancel-button').addEventListener('click', () => qs('#cancel-dialog').showModal());
 qs('#pay-button').addEventListener('click', async () => {
@@ -271,22 +235,14 @@ qs('#saved-reservations').addEventListener('click', (event) => {
   if (button) selectSession(button.dataset.savedReservation);
 });
 
-qs('#show-lookup-button').addEventListener('click', () => {
-  showForm();
-  setTimeout(() => qs('#student-id')?.focus(), 100);
-});
-// 왼쪽 아래 ← 버튼 하나로 뒤로 간다: 조회 화면에서는 예약 첫 화면, 그 밖에는 은행 홈
+// 왼쪽 아래 ← 버튼: 예약 신청·결제 화면에서 돌아온 경우 기록을 되짚으면 그 화면으로 다시 가므로,
+// 다른 화면(은행 홈, 부스 지도 등)에서 들어왔을 때만 기록을 되돌리고 그 밖에는 은행 홈으로 간다.
 qs('.floating-back')?.addEventListener('click', (event) => {
-  if (qs('#form-view').classList.contains('hidden')) return;
   event.preventDefault();
-  showLanding();
-});
-
-qs('#copy-code-button').addEventListener('click', async () => {
-  const code = qs('#reservation-recovery-code').textContent.trim();
-  if (!code) return;
-  try { await navigator.clipboard.writeText(code); showToast('조회 코드를 복사했어요.'); }
-  catch { showToast('복사하지 못했어요. 화면을 캡처해 두세요.', 4000); }
+  const from = document.referrer ? new URL(document.referrer) : null;
+  const cameFromOutside = from && from.origin === location.origin && !from.pathname.includes('/reservation/') && !/payment|pay\.html/.test(from.pathname);
+  if (cameFromOutside && history.length > 1) history.back();
+  else location.assign('../index.html');
 });
 
 // 이 탭에서 운영실에 로그인한 1급·2급 관리자에게는 첫 화면에 '예약 운영실' 버튼을 보여 준다.
