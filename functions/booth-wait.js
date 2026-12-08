@@ -98,7 +98,8 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
     if (!states.includes(status)) return null;
     const booth=isCouncil ? null : doc.ref.parent.parent;
     const [count,place]=await Promise.all([
-      doc.ref.parent.where(isCouncil?'currentStatus':'status','in',states)
+      // 학생회 부스의 보류(held) 팀은 줄에서 빠져 있으므로 앞 팀 수에 넣지 않는다.
+      doc.ref.parent.where(isCouncil?'currentStatus':'status','in',isCouncil ? states.filter(state=>state!=='held') : states)
         .where(isCouncil?'queueOrder':'number','<',isCouncil?r.queueOrder:r.number).count().get(),
       booth?.get()
     ]);

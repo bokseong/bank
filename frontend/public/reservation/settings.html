@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4f7ff">
   <title>1급 관리자 설정 · 복성고 예약</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261209-queue">
+  <link rel="stylesheet" href="./css/app.css?v=20261209-switch">
 </head>
 <body class="admin-page">
   <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a><div class="app-bar-user" hidden><span id="app-user-name" class="app-bar-user__name"></span><button type="button" id="settings-logout" class="app-bar-logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>로그아웃</button></div></header>
@@ -21,13 +21,12 @@
 
     <section id="settings-view" class="hidden" hidden>
       <header class="staff-header"><div><span id="settings-role-label" class="eyebrow">1급 관리자</span><h1>시스템 설정</h1></div><div class="header-actions"><a class="button button--secondary" href="./admin.html">예약 운영실</a></div></header>
-      <nav class="tabs" aria-label="설정 메뉴"><button data-settings-tab="event" class="active">행사 설정</button><button data-settings-tab="break">휴식시간</button><button data-settings-tab="export">내보내기</button></nav>
+      <nav class="tabs" aria-label="설정 메뉴"><button data-settings-tab="event" class="active">행사 설정</button><button data-settings-tab="export">내보내기</button></nav>
 
       <section data-settings-panel="event">
-        <form id="event-settings-form" class="card settings-form"><h2>행사 및 예약 설정</h2><p>메뉴 이름과 가격은 <code>public/js/menu.js</code>에서 관리합니다.</p><div class="form-grid"><label>행사 이름<input name="eventName" required></label><label>서비스 이름<input name="serviceName" required></label><label>행사 운영 시작<input name="reservationStartAt" type="datetime-local" required></label><label>예약 접수 마감<input name="reservationEndAt" type="datetime-local" required></label><label class="span-2">고객 공지<input name="notice" maxlength="100"></label><label>미수령 수령 가능(초)<input name="noShowGraceSeconds" type="number" min="10" max="600"></label><label>미수령 목록 유지(초)<input name="noShowListSeconds" type="number" min="30" max="3600"></label><label>보류 최대 횟수<input name="maxHoldCount" type="number" min="0" max="10"></label><label class="toggle-label"><input name="acceptingReservations" type="checkbox"> 새 예약 받기</label></div><button class="button button--primary">설정 저장</button></form>
+        <form id="event-settings-form" class="card settings-form"><h2>행사 설정</h2><p>공지와 접수 중지는 <a href="./admin.html">예약 운영실</a>의 설정 탭에서 바꿉니다. 메뉴 이름과 가격은 <code>public/js/menu.js</code>에서 관리합니다.</p><div class="form-grid"><label>행사 이름<input name="eventName" required></label><label>서비스 이름<input name="serviceName" required></label><label>행사 운영 시작<input name="reservationStartAt" type="datetime-local" required></label><label>예약 접수 마감<input name="reservationEndAt" type="datetime-local" required></label><label>미수령 수령 가능(초)<input name="noShowGraceSeconds" type="number" min="10" max="600"></label><label>미수령 목록 유지(초)<input name="noShowListSeconds" type="number" min="30" max="3600"></label></div><button class="button button--primary">설정 저장</button></form>
       </section>
 
-      <section data-settings-panel="break" class="hidden"><section class="card"><h2>휴식시간 설정</h2><div id="settings-break-active" class="hidden"><p id="settings-break-text"></p><div class="button-row"><button id="settings-extend-break" class="button button--secondary">5분 연장</button><button id="settings-end-break" class="button button--danger-outline">지금 끝내기</button></div></div><form id="settings-break-form"><label>사유<input id="settings-break-reason" maxlength="30" placeholder="기기 오작동" required></label><div class="quick-reasons"><button type="button">기기 오작동</button><button type="button">직원 휴게 시간</button><button type="button">재료 준비 중</button></div><label>예정 시간 <output id="settings-break-output">10분</output><input id="settings-break-minutes" type="range" min="1" max="60" value="10"></label><button class="button button--primary">휴식시간 시작</button></form></section></section>
 
 
       <section data-settings-panel="export" class="hidden"><section class="card export-card"><h2>CSV 내보내기</h2><p>Firestore 기본 데이터와 Realtime Database 로그를 함께 추출할 수 있습니다.</p><div class="export-grid"><button data-settings-export="events" class="button button--secondary">이력 CSV</button><button data-settings-export="operations" class="button button--secondary">운영기록 CSV</button><button data-settings-export="summary" class="button button--primary">요약 CSV</button><button data-settings-export="all" class="button button--secondary">전체 데이터 CSV</button></div></section></section>
@@ -41,7 +40,7 @@
     <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
     <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
-  <script type="module" src="./js/settings.js?v=20261208-1"></script>
+  <script type="module" src="./js/settings.js?v=20261209-ops"></script>
 <a class="floating-back reservation-back" href="./admin.html" aria-label="뒤로가기" title="뒤로가기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></a>
 <script defer src="../page-back.js"></script>
 <script type="module" src="./js/app-bar.js?v=20261209-ui"></script>

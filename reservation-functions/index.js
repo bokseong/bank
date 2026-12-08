@@ -6,8 +6,8 @@ import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { setGlobalOptions } from 'firebase-functions/v2/options';
-import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvRows, koreaDate } from './lib.js';
-import { availableMenuItems, findMenu } from './menu.js';
+import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvRows, koreaDate, PAUSE_REASONS, pauseLabel, activePauses } from './lib.js';
+import { MENU_ITEMS, availableMenuItems, findMenu } from './menu.js';
 
 if (!getApps().length) {
   initializeApp(process.env.FIREBASE_CONFIG ? undefined : {
@@ -24,6 +24,10 @@ function checkedCall(options, handler) {
 const db = getFirestore('reservation');
 const QUEUED = ['waiting', 'called', 'held'];
 const ACTIVE = [...QUEUED, 'preparing', 'ready'];
+// 줄에 서 있는 상태. 보류(held)는 줄에서 빠져 따로 모아 두고 아무 때나 처리한다.
+const IN_LINE = ACTIVE.filter((status) => status !== 'held');
+// 직원은 줄 앞에서부터 이만큼의 팀 안에서는 순서와 상관없이 처리할 수 있다.
+const PROCESS_WINDOW = 10;
 const SETTINGS_REF = db.doc('settings/event');
 const BANK_CHECKOUT_URL = 'https://asia-northeast3-hs-bokseong.cloudfunctions.net/createReservationCheckout';
 const reservationPaymentSecret = defineSecret('RESERVATION_PAYMENT_SHARED_SECRET');
@@ -275,14 +279,14 @@ function snapshotState(data) {
 
 async function normalizeQueue(transaction, mutation = null) {
   const snapshot = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder'));
-  let queue = snapshot.docs.map((item) => ({ ref: item.ref, id: item.id, ...item.data() }));
+  let queue = snapshot.docs.map((item) => ({ ref: item.ref, id: item.id, ...item.data() })).filter((item) => item.currentStatus !== 'held');
   if (mutation?.removeId) queue = queue.filter((item) => item.id !== mutation.removeId);
   if (mutation?.moveToEndId) {
     const item = queue.find((entry) => entry.id === mutation.moveToEndId);
     queue = queue.filter((entry) => entry.id !== mutation.moveToEndId);
     if (item) queue.push({ ...item, queueOrder: mutation.queueOrder });
   }
-  if (mutation?.restore) {
+  if (mutation?.restore && mutation.restore.currentStatus !== 'held') {
     queue = queue.filter((item) => item.id !== mutation.restore.id);
     queue.push(mutation.restore);
     queue.sort((a, b) => Number(a.queueOrder || 0) - Number(b.queueOrder || 0));
@@ -301,20 +305,25 @@ export const getPublicSettings = checkedCall(async () => {
   const now = Date.now();
   const end = settings.reservationEndAt?.toMillis?.() || Number.MAX_SAFE_INTEGER;
   // 예약 첫 화면에 보여 줄 대기 팀 수(결제가 끝나 줄에 선 예약). 문서를 읽지 않고 개수만 센다.
-  const waiting = await db.collection('reservations').where('currentStatus', 'in', ACTIVE).count().get();
+  const waiting = await db.collection('reservations').where('currentStatus', 'in', IN_LINE).count().get();
+  const pauses = activePauses(settings.pauses, now);
+  const publicPause = (pause) => pause ? { reason: pause.reason, label: pauseLabel(pause), until: pause.until === null ? null : new Date(pause.until).toISOString() } : null;
+  const boothPause = pauses.all || null;
   return {
+    pause: publicPause(boothPause),
     waitingTeams: waiting.data().count,
     eventName: settings.eventName,
     serviceName: settings.serviceName,
-    menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji })),
+    menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: publicPause(pauses[id]) })),
     acceptingReservations: settings.acceptingReservations === true,
-    acceptingNow: settings.acceptingReservations === true && now >= eventTimeMillis(settings.reservationStartAt, Number.MAX_SAFE_INTEGER) && now <= end,
+    acceptingNow: settings.acceptingReservations === true && !boothPause && now >= eventTimeMillis(settings.reservationStartAt, Number.MAX_SAFE_INTEGER) && now <= end,
     reservationStartAt: settings.reservationStartAt?.toDate?.().toISOString(),
     reservationEndAt: settings.reservationEndAt?.toDate?.().toISOString(),
     notice: settings.notice || '',
-    breakActive: settings.breakActive === true,
-    breakReason: settings.breakReason || null,
-    breakPlannedEndAt: settings.breakPlannedEndAt?.toDate?.().toISOString() || null,
+    // 부스 전체 중지는 예전 쉬는 시간 칸으로도 알려 이전 화면에서도 안내가 보이게 한다.
+    breakActive: Boolean(boothPause) || settings.breakActive === true,
+    breakReason: boothPause ? pauseLabel(boothPause) : settings.breakReason || null,
+    breakPlannedEndAt: boothPause ? publicPause(boothPause).until : settings.breakPlannedEndAt?.toDate?.().toISOString() || null,
     noShowGraceSeconds: settings.noShowGraceSeconds ?? 60,
     noShowListSeconds: settings.noShowListSeconds ?? 180
   };
@@ -356,6 +365,10 @@ export const createReservation = checkedCall(async (request) => {
     if (settings.acceptingReservations !== true || now < eventTimeMillis(settings.reservationStartAt, Number.MAX_SAFE_INTEGER) || now > eventTimeMillis(settings.reservationEndAt, 0)) {
       throw new HttpsError('failed-precondition', '현재는 새 예약을 받고 있지 않습니다.');
     }
+    const pauses = activePauses(settings.pauses, now);
+    if (pauses.all) throw new HttpsError('failed-precondition', `지금은 예약을 잠시 받지 않아요 (${pauseLabel(pauses.all)}).`);
+    const pausedItem = order.items.find((item) => pauses[item.menuId]);
+    if (pausedItem) throw new HttpsError('failed-precondition', `${pausedItem.name}은(는) 지금 주문할 수 없어요 (${pauseLabel(pauses[pausedItem.menuId])}).`);
     const sameStudent = await transaction.get(db.collection('reservations').where('studentIdNormalized', '==', studentId));
     const pending = sameStudent.docs.filter((item) => {
       const data = item.data();
@@ -449,7 +462,7 @@ export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets
       const existingTransaction = await transaction.get(db.collection('reservations').where('paymentTransactionId', '==', transactionId).limit(1));
       if (!existingTransaction.empty) throw new HttpsError('already-exists', '이미 처리된 결제 거래입니다.');
       if (reservation.currentStatus !== 'payment_pending' || reservation.paymentCheckoutId !== checkoutId || Number(reservation.menuPrice) !== amount) throw new HttpsError('failed-precondition', '예약 결제 상태가 일치하지 않습니다.');
-      const active = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder'));
+      const active = await transaction.get(db.collection('reservations').where('currentStatus', 'in', IN_LINE).orderBy('queueOrder'));
       const queueOrder = Number(queueNo.split('-')[1]);
       const currentStatus = 'waiting';
       const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'payment_confirmed', actorType: 'system', actorUid: null, actorName: '축제은행', operationId: `bank-${transactionId}`, undoable: false });
@@ -578,7 +591,6 @@ export const staffAction = checkedCall(async (request) => {
   if (profile.role !== 'admin' && action !== 'pickup') throw new HttpsError('permission-denied', '현장 담당자는 수령 처리만 가능합니다.');
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
-  const queueNo = action === 'hold' ? await allocateNumber('queue', 'Q') : null;
   await db.runTransaction(async (transaction) => {
     const operationRef = db.doc(`operations/${operationId}`);
     if ((await transaction.get(operationRef)).exists) return;
@@ -589,32 +601,27 @@ export const staffAction = checkedCall(async (request) => {
     const settings = (await transaction.get(SETTINGS_REF)).data();
     if (action === 'cancel' && reservation.paymentStatus === 'paid') throw new HttpsError('failed-precondition', '결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.');
     const previousSnapshot = snapshotState(reservation);
-    const nextStatus = action === 'pickup' ? 'picked_up' : action === 'no_show' ? 'no_show' : action === 'cancel' ? 'cancelled' : 'waiting';
+    const nextStatus = action === 'pickup' ? 'picked_up' : action === 'no_show' ? 'no_show' : action === 'cancel' ? 'cancelled' : 'held';
     let lateSeconds = null;
     if (reservation.currentStatus === 'no_show' && action === 'pickup') {
       lateSeconds = Math.floor((Date.now() - reservation.missedAt.toMillis()) / 1000);
       if (lateSeconds > Number(settings.noShowGraceSeconds || 60)) throw new HttpsError('failed-precondition', '미수령 후 수령 가능 시간이 지났습니다.');
     } else if (!ACTIVE.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '현재 상태에서는 처리할 수 없습니다.');
-    if (['pickup', 'no_show'].includes(action) && ACTIVE.includes(reservation.currentStatus)) {
-      const front = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder').limit(1));
-      if (front.docs[0]?.id !== reservationId) throw new HttpsError('failed-precondition', '먼저 접수한 팀부터 처리하세요.');
+    // 줄에 선 팀은 앞 PROCESS_WINDOW팀 안에서만 순서 없이 처리한다. 보류 목록의 팀은 언제든 처리한다.
+    if (['pickup', 'no_show', 'hold'].includes(action) && IN_LINE.includes(reservation.currentStatus)) {
+      const front = await transaction.get(db.collection('reservations').where('currentStatus', 'in', IN_LINE).orderBy('queueOrder').limit(PROCESS_WINDOW));
+      if (!front.docs.some((item) => item.id === reservationId)) throw new HttpsError('failed-precondition', `앞 ${PROCESS_WINDOW}팀 안에 든 예약만 처리할 수 있습니다.`);
     }
-    if (action === 'hold' && !['waiting', 'preparing'].includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '대기 중인 예약만 보류할 수 있습니다.');
-    if (action === 'hold') {
-      if (reservation.holdCount >= Number(settings.maxHoldCount ?? 2)) throw new HttpsError('failed-precondition', '보류 최대 횟수를 넘었습니다.');
-      const active = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE));
-      if (active.size <= 1) throw new HttpsError('failed-precondition', '대기 팀이 1팀뿐이라 보류할 수 없습니다.');
-    }
+    if (action === 'hold' && !IN_LINE.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '대기 중인 예약만 보류할 수 있습니다.');
     const type = action === 'pickup' ? 'pickup' : action;
     const updates = { currentStatus: nextStatus, updatedAt: FieldValue.serverTimestamp() };
-    if (action !== 'hold') updates.teamsAhead = null;
+    updates.teamsAhead = null;
     if (action === 'pickup') updates.pickupAt = FieldValue.serverTimestamp();
     if (action === 'no_show') updates.missedAt = FieldValue.serverTimestamp();
     if (action === 'cancel') updates.cancelMemo = '직원 취소';
-    if (action === 'hold') {
-      updates.queueOrder = Number(queueNo.split('-')[1]); updates.holdCount = FieldValue.increment(1);
-      await normalizeQueue(transaction, { moveToEndId: reservationId, queueOrder: updates.queueOrder });
-    } else if (['pickup', 'no_show', 'cancel'].includes(action) && ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationId });
+    if (action === 'hold') updates.holdCount = FieldValue.increment(1);
+    // 보류·수령·미수령·취소 모두 줄에서 빠지므로 남은 팀의 '앞 N팀'을 다시 매긴다.
+    if (ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationId });
     const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type, actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, previousSnapshot, lateSeconds, memo: action === 'cancel' ? '직원 취소' : null, undoable: action !== 'pickup' });
     if (action === 'pickup') transaction.create(db.doc(`pickupArchives/${reservationId}`), { operationId });
     updates.lastEventId = added.id;
@@ -735,12 +742,15 @@ export const updateSettings = checkedCall(async (request) => {
   try { serviceName = normalizeName(data.serviceName); eventName = String(data.eventName || '').trim(); } catch (error) { throw new HttpsError('invalid-argument', error.message); }
   if (eventName.length < 2 || eventName.length > 50) throw new HttpsError('invalid-argument', '행사 이름은 2–50자로 입력해 주세요.');
   const updates = {
-    eventName, serviceName, notice: String(data.notice || '').trim().slice(0, 100),
-    reservationStartAt: Timestamp.fromDate(start), reservationEndAt: Timestamp.fromDate(end), acceptingReservations: data.acceptingReservations === true,
+    eventName, serviceName,
+    reservationStartAt: Timestamp.fromDate(start), reservationEndAt: Timestamp.fromDate(end),
     noShowGraceSeconds: Math.max(10, Math.min(600, Number.isFinite(Number(data.noShowGraceSeconds)) ? Number(data.noShowGraceSeconds) : 60)),
     noShowListSeconds: Math.max(30, Math.min(3600, Number.isFinite(Number(data.noShowListSeconds)) ? Number(data.noShowListSeconds) : 180)),
-    maxHoldCount: Math.max(0, Math.min(10, Number.isFinite(Number(data.maxHoldCount)) ? Number(data.maxHoldCount) : 2)), updatedAt: FieldValue.serverTimestamp()
+    updatedAt: FieldValue.serverTimestamp()
   };
+  // 공지와 예약 접수 여부는 운영실 설정 탭(manageBooth)에서 바꾼다. 예전 화면이 보낸 값만 그대로 반영한다.
+  if (typeof data.notice === 'string') updates.notice = data.notice.trim().slice(0, 100);
+  if (typeof data.acceptingReservations === 'boolean') updates.acceptingReservations = data.acceptingReservations;
   parseOperationId(data.operationId);
   await SETTINGS_REF.set({ ...updates, operationKind: 'settings', updatedBy: profile.uid }, { merge: true });
   return { ok: true };
@@ -766,6 +776,58 @@ export const manageBreak = checkedCall(async (request) => {
     update = { breakActive: false, breakEndedAt: now };
   } else throw new HttpsError('invalid-argument', '지원하지 않는 쉬는 시간 작업입니다.');
   await SETTINGS_REF.set({ ...update, operationKind: 'break_' + action, updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true };
+});
+
+// 운영실 설정 탭: 공지, 접수 중지(부스 전체 또는 메뉴별, 시간 지정 또는 영구)
+export const manageBooth = checkedCall(async (request) => {
+  const profile = await getProfile(request, 'admin');
+  const data = request.data || {};
+  parseOperationId(data.operationId);
+  const action = String(data.action || '');
+  const stamp = { updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() };
+  if (action === 'notice') {
+    await SETTINGS_REF.set({ notice: String(data.notice || '').trim().slice(0, 100), operationKind: 'notice', ...stamp }, { merge: true });
+    return { ok: true };
+  }
+  const validTarget = (target) => target === 'all' || MENU_ITEMS.some((menu) => menu.id === target);
+  await ensureSettings();
+  await db.runTransaction(async (transaction) => {
+    const current = (await transaction.get(SETTINGS_REF)).data() || {};
+    const nowMs = Date.now();
+    let reopen = false;
+    // 이미 끝난 중지는 정리하고, 남은 것만 다시 저장한다.
+    const pauses = Object.fromEntries(Object.entries(activePauses(current.pauses, nowMs)).map(([target, pause]) => [target, {
+      reason: pause.reason, note: pause.note, until: pause.until === null ? null : Timestamp.fromMillis(pause.until),
+      startedAt: current.pauses?.[target]?.startedAt || Timestamp.fromMillis(nowMs)
+    }]));
+    if (action === 'pause') {
+      const targets = [...new Set((Array.isArray(data.targets) ? data.targets : []).map(String))];
+      if (!targets.length || targets.length > MENU_ITEMS.length + 1 || !targets.every(validTarget)) throw new HttpsError('invalid-argument', '중지할 대상을 골라 주세요.');
+      const reason = String(data.reason || '');
+      if (!PAUSE_REASONS[reason]) throw new HttpsError('invalid-argument', '중지 사유를 골라 주세요.');
+      const note = reason === 'other' ? String(data.note || '').trim().slice(0, 30) : '';
+      if (reason === 'other' && !note) throw new HttpsError('invalid-argument', '기타 사유를 입력해 주세요.');
+      const minutes = data.minutes === null || data.minutes === undefined ? null : Number(data.minutes);
+      if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 600)) throw new HttpsError('invalid-argument', '중지 시간은 1–600분으로 정해 주세요.');
+      for (const target of targets) {
+        pauses[target] = { reason, note, startedAt: Timestamp.fromMillis(nowMs), until: minutes === null ? null : Timestamp.fromMillis(nowMs + minutes * 60000) };
+      }
+    } else if (action === 'resume' || action === 'extend') {
+      const target = String(data.target || '');
+      // 예전 '새 예약 받기'가 꺼져 있던 경우도 부스 전체 다시 열기로 켠다.
+      const legacyClosed = target === 'all' && current.acceptingReservations !== true;
+      if (!validTarget(target) || (!pauses[target] && !(action === 'resume' && legacyClosed))) throw new HttpsError('failed-precondition', '이미 다시 열렸거나 중지 중이 아닙니다.');
+      if (action === 'resume') { delete pauses[target]; if (target === 'all') reopen = true; }
+      else {
+        const minutes = Number(data.minutes ?? 5);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) throw new HttpsError('invalid-argument', '연장 시간을 확인해 주세요.');
+        if (pauses[target].until === null) throw new HttpsError('failed-precondition', '영구 중지는 연장할 수 없습니다.');
+        pauses[target].until = Timestamp.fromMillis(Math.max(nowMs, pauses[target].until.toMillis()) + minutes * 60000);
+      }
+    } else throw new HttpsError('invalid-argument', '지원하지 않는 작업입니다.');
+    transaction.update(SETTINGS_REF, { pauses, ...(reopen ? { acceptingReservations: true } : {}), operationKind: 'pause_' + action, ...stamp });
+  });
   return { ok: true };
 });
 

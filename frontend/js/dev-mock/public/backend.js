@@ -30,7 +30,7 @@ const TEST2 = { menuId: "takoyaki", name: "타코야끼", price: 3000 };
 
 function initialState() {
   return {
-    seq: 9, eventSeq: 4,
+    seq: 17, eventSeq: 4,
     settings: {
       eventName: "2026 복성고 학술문화제", serviceName: "학생회 부스", notice: "점심시간에는 대기가 길 수 있어요.",
       acceptingReservations: true, breakActive: false, breakReason: "", breakPlannedEndAt: null,
@@ -45,6 +45,15 @@ function initialState() {
       reservation(6, "20317", "김도영", [{ ...TEST1, quantity: 2 }], "waiting"),
       reservation(7, "30214", "윤지아", [{ ...TTEOK, quantity: 1 }], "held", { holdCount: 1 }),
       reservation(8, "10101", "한예준", [{ ...TEST1, quantity: 1 }], "no_show", { missedAt: ago(12) }),
+      // 대기열이 10팀을 넘을 때의 화면을 보려고 대기 팀을 더 둔다.
+      reservation(9, "10404", "오하은", [{ ...TTEOK, quantity: 1 }], "waiting"),
+      reservation(10, "20509", "서지호", [{ ...TEST1, quantity: 2 }], "waiting"),
+      reservation(11, "30302", "강유나", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
+      reservation(12, "10611", "임태윤", [{ ...TTEOK, quantity: 1 }], "waiting"),
+      reservation(13, "20720", "신채원", [{ ...TEST1, quantity: 2 }], "waiting"),
+      reservation(14, "30815", "조현우", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
+      reservation(15, "10918", "배수아", [{ ...TTEOK, quantity: 1 }], "waiting"),
+      reservation(16, "21002", "홍시우", [{ ...TEST1, quantity: 2 }], "waiting"),
     ],
     events: [
       { id: "e1", eventNo: "H-001", reservationNo: "A-001", type: "pickup", occurredAt: ago(30), actorNameSnapshot: "학생회 조리팀", undoable: false },
@@ -81,7 +90,8 @@ export function reset() { sessionStorage.removeItem(KEY); }
 
 const ACTIVE = ["waiting", "called", "held", "preparing", "ready"];
 const fail = (code, message) => Object.assign(new Error(message), { code: `functions/${code}` });
-const activeQueue = (state) => state.reservations.filter((item) => ACTIVE.includes(item.currentStatus)).sort((a, b) => a.queueOrder - b.queueOrder);
+// 보류(held) 팀은 줄에서 빠져 따로 모인다(실제 서버와 같음).
+const activeQueue = (state) => state.reservations.filter((item) => ACTIVE.includes(item.currentStatus) && item.currentStatus !== "held").sort((a, b) => a.queueOrder - b.queueOrder);
 function withTeamsAhead(state, item) {
   const index = activeQueue(state).findIndex((other) => other.id === item.id);
   const { customerToken, recoveryCode, ...rest } = item;
@@ -99,7 +109,11 @@ const needStaff = () => { if (!["admin", "staff"].includes(ROLE)) throw fail("pe
 const handlers = {
   getPublicSettings(_input, state) {
     const s = state.settings;
-    return { ...s, acceptingNow: s.acceptingReservations && !s.breakActive, waitingTeams: activeQueue(state).length };
+    const pauses = mockActivePauses(s.pauses);
+    const pub = (p) => p ? { reason: p.reason, label: p.reason === "other" ? p.note : PAUSE_LABELS[p.reason], until: p.until } : null;
+    return { ...s, acceptingNow: s.acceptingReservations && !s.breakActive && !pauses.all, waitingTeams: activeQueue(state).length,
+      pause: pub(pauses.all), breakActive: Boolean(pauses.all) || s.breakActive, breakReason: pauses.all ? pub(pauses.all).label : s.breakReason, breakPlannedEndAt: pauses.all ? pauses.all.until : s.breakPlannedEndAt,
+      menus: MENUS.filter((m) => m.available !== false).map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: pub(pauses[id]) })) };
   },
   createReservation({ items = [], studentId = "20317", studentName = "김도영", customerToken, paymentMethod }, state) {
     if (!state.settings.acceptingReservations) throw fail("failed-precondition", "현재 새 예약 접수가 중지되었습니다.");
@@ -142,11 +156,13 @@ const handlers = {
     needAdmin();
     const item = state.reservations.find((r) => r.id === reservationId); if (!item) throw fail("not-found", "예약이 없습니다.");
     const previousStatus = item.currentStatus;
+    const line = activeQueue(state);
+    if (["pickup", "no_show", "hold"].includes(action) && line.includes(item) && line.indexOf(item) >= 10) throw fail("failed-precondition", "앞 10팀 안에 든 예약만 처리할 수 있습니다.");
     if (action === "cancel" && item.paymentStatus === "paid") throw fail("failed-precondition", "결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.");
     if (action === "pickup") Object.assign(item, { currentStatus: "picked_up", pickupAt: new Date().toISOString() });
     else if (action === "no_show") Object.assign(item, { currentStatus: "no_show", missedAt: new Date().toISOString() });
     else if (action === "cancel") Object.assign(item, { currentStatus: "cancelled", cancelMemo: "관리자 취소" });
-    else if (action === "hold") { state.seq += 1; Object.assign(item, { currentStatus: "held", holdCount: (item.holdCount || 0) + 1, queueOrder: Math.max(...state.reservations.map((r) => r.queueOrder)) + 1 }); }
+    else if (action === "hold") Object.assign(item, { currentStatus: "held", holdCount: (item.holdCount || 0) + 1 });
     else throw fail("invalid-argument", "지원하지 않는 처리입니다.");
     addEvent(state, action, item, { undoable: true, reservationId: item.id, previousStatus });
     return {};
@@ -162,6 +178,21 @@ const handlers = {
     needAdmin();
     state.settings.acceptingReservations = mode === "reopen";
     if (mode === "cancel_waiting") state.reservations.filter((r) => ["waiting", "held"].includes(r.currentStatus)).forEach((r) => Object.assign(r, { currentStatus: "cancelled", cancelMemo: "재료 소진" }));
+    return {};
+  },
+  manageBooth({ action, notice, targets = [], reason, note = "", minutes = null, target }, state) {
+    needAdmin();
+    const s = state.settings;
+    if (action === "notice") { s.notice = String(notice || "").trim().slice(0, 100); return {}; }
+    const pauses = mockActivePauses(s.pauses);
+    if (action === "pause") {
+      if (!targets.length) throw fail("invalid-argument", "중지할 대상을 골라 주세요.");
+      if (reason === "other" && !String(note).trim()) throw fail("invalid-argument", "기타 사유를 입력해 주세요.");
+      targets.forEach((t) => { pauses[t] = { reason, note: reason === "other" ? String(note).trim() : "", until: minutes === null ? null : later(Number(minutes)) }; });
+    } else if (!pauses[target] && !(action === "resume" && target === "all" && !s.acceptingReservations)) throw fail("failed-precondition", "이미 다시 열렸거나 중지 중이 아닙니다.");
+    else if (action === "resume") { delete pauses[target]; if (target === "all") s.acceptingReservations = true; }
+    else if (action === "extend") pauses[target].until = new Date(Math.max(Date.now(), Date.parse(pauses[target].until)) + (Number(minutes) || 5) * 60000).toISOString();
+    s.pauses = pauses;
     return {};
   },
   manageBreak({ action, reason, minutes }, state) {
@@ -195,6 +226,10 @@ const handlers = {
 
 // 메뉴는 실제 화면과 같은 reservation/js/menu.js에서 읽는다(public 파일이라 빌드를 거치지 않고 브라우저가 직접 받는다).
 let MENUS = [];
+const PAUSE_LABELS = { sold_out: "재료 소진", break: "쉬는 시간", staff_change: "인원 교체", other: "기타" };
+function mockActivePauses(pauses) {
+  return Object.fromEntries(Object.entries(pauses || {}).filter(([, p]) => p && (p.until === null || Date.parse(p.until) > Date.now())));
+}
 const menuReady = import(/* @vite-ignore */ `${location.pathname.split("/reservation/")[0].split("/festival/")[0]}/reservation/js/menu.js`)
   .then((module) => { MENUS = module.MENU_ITEMS || []; }).catch(() => {});
 

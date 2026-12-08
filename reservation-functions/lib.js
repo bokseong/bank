@@ -43,3 +43,30 @@ export function koreaDate(timestamp) {
   return `${values.year}-${values.month}-${values.day} ${values.hour}:${values.minute}:${values.second}`;
 }
 
+
+// 접수 중지(부스 전체 'all' 또는 메뉴별). until이 null이면 다시 열 때까지 영구 중지.
+export const PAUSE_REASONS = Object.freeze({ sold_out: '재료 소진', break: '쉬는 시간', staff_change: '인원 교체', other: '기타' });
+
+export function pauseLabel(pause) {
+  if (!pause) return '';
+  return pause.reason === 'other' ? (String(pause.note || '').trim() || PAUSE_REASONS.other) : (PAUSE_REASONS[pause.reason] || '접수 중지');
+}
+
+function untilMillis(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  const parsed = typeof value === 'number' ? value : Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+// 아직 끝나지 않은 중지만 남긴다. { target: { reason, note, until(ms|null) } }
+export function activePauses(pauses, nowMs = Date.now()) {
+  const result = {};
+  for (const [target, pause] of Object.entries(pauses || {})) {
+    if (!pause || !PAUSE_REASONS[pause.reason]) continue;
+    const until = untilMillis(pause.until);
+    if (until !== null && until <= nowMs) continue;
+    result[target] = { reason: pause.reason, note: pause.note || '', until };
+  }
+  return result;
+}

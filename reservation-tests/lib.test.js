@@ -36,3 +36,20 @@ test('CSV 수식으로 해석될 수 있는 값은 텍스트로 내보낸다', (
   for (const value of ['=1+1', '+1', '-1', '@SUM(A1)', ' \t=1+1']) assert.ok(csvEscape(value).startsWith("'"));
 });
 
+
+test('접수 중지: 끝난 중지는 빼고, 영구 중지는 남긴다', async () => {
+  const { activePauses, pauseLabel } = await import('../reservation-functions/lib.js');
+  const now = 1_000_000;
+  const result = activePauses({
+    all: { reason: 'break', until: now + 60_000 },
+    tteokbokki: { reason: 'sold_out', until: null },
+    odeng: { reason: 'staff_change', until: now - 1 },
+    takoyaki: { reason: 'other', note: '기계 점검', until: { toMillis: () => now + 1 } },
+    broken: { reason: 'unknown', until: null }
+  }, now);
+  assert.deepEqual(Object.keys(result).sort(), ['all', 'takoyaki', 'tteokbokki']);
+  assert.equal(result.tteokbokki.until, null);
+  assert.equal(pauseLabel(result.takoyaki), '기계 점검');
+  assert.equal(pauseLabel(result.all), '쉬는 시간');
+  assert.equal(pauseLabel({ reason: 'other', note: ' ' }), '기타');
+});
