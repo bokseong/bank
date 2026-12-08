@@ -1,3 +1,4 @@
+import { joinBooth } from './booth-wait.js';
 import { hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
@@ -1369,6 +1370,12 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     if (config.systemOpen === false || config.paymentsEnabled === false || !Number.isSafeInteger(amount) || amount < Number(config.minPayment || 1) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!shopSnap.exists || shopSnap.data().status !== "active" || !["shop", "booth"].includes(shopSnap.data().role)) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
+    if (order.festivalBoothId) {
+      const boothRef = db.collection('festivalBooths').doc(order.festivalBoothId);
+      const booth = (await tx.get(boothRef)).data();
+      if (!booth || booth.merchantUid !== order.shopUid) throw new HttpsError('failed-precondition', '부스 결제 정보를 확인하세요.');
+      await joinBooth(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), 'payment-' + orderId, 'onsite');
+    }
     tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(shopSnap.ref, { balance: Number(shopSnap.data().balance || 0) + amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp() });
@@ -1544,3 +1551,5 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   return { ok: true };
 });
 export { festivalDesk } from './festival-desk.js';
+
+export { waitAlertSettings, classWaitChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush } from './wait-alerts.js';

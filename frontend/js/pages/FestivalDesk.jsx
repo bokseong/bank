@@ -44,6 +44,7 @@ export function FestivalDesk({profile}) {
     try { await desk('enter',{boothId}); location.reload(); } finally { setChallenge(''); }
   }
   async function queue() { setRows((await desk('queue',{boothId})).rows); }
+  const firstActive = rows.find(row=>advance[row.status]);
   async function catalog() { setProducts((await desk('products',{boothId})).products); }
   if (['shop','deposit_checker'].includes(role)) return null;
   return <section className="panel"><h2>{boothSession ? '부스 담당자 모드' : '부스 운영'}</h2><fieldset disabled={busy}>
@@ -52,10 +53,10 @@ export function FestivalDesk({profile}) {
     {role==='class_rep' && !boothSession && choice && <>
       {auth.currentUser?.providerData[0]?.providerId==='password' && <label>재인증 비밀번호<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
       <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 담당자 모드 전환'}</button></>}
-    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>예약 조회</a> <a href={base+'festival/'}>부스 정보 수정</a></>}
+    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>내 대기 현황</a> <a href={base+'festival/'}>부스 정보 수정</a></>}
     {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
     {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
-      {r.id && ['admin1','field_admin'].includes(role) && advance[r.status] && <button onClick={()=>run(async()=>{
+      {r.id && ['admin1','field_admin'].includes(role) && advance[r.status] && (boothId==='council' || r.id===firstActive?.id) && <button onClick={()=>run(async()=>{
         if(boothId==='council') await httpsCallable(functions,'staffAction')({reservationId:r.id,action:{preparing:'cooking_start',ready:'cooking_complete',picked_up:'pickup'}[advance[r.status]],operationId:crypto.randomUUID()});
         else await desk('advance',{boothId,rowId:r.id,next:advance[r.status]});
         await queue();

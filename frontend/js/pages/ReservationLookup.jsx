@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
+import { WaitAlerts, alertSettings } from '../components/WaitAlerts';
 import { functions } from '../firebase';
 
 const labels = {
@@ -12,10 +13,21 @@ export function ReservationLookup({ profile }) {
   const managerBooth = profile.boothSession?.boothId;
   const workBooth = profile.role === 'field_admin' && profile.workBooth;
   const [scope, setScope] = useState(managerBooth || '');
+  const [revision, setRevision] = useState(0);
+  const [alerts,setAlerts] = useState(null);
+  const [alertError,setAlertError] = useState(false);
+  const personal = !scope && !managerBooth;
+  useEffect(() => {
+    if (!personal) return;
+    let current = true;
+    alertSettings({action:'read'}).then(data=>{if(current){setAlerts(data);setAlertError(false);}})
+      .catch(()=>{if(current)setAlertError(true);});
+    return ()=>{current=false;};
+  },[personal, revision]);
+  const saveSettings = settings => setAlerts(current => ({...current,settings}));
   const [choices, setChoices] = useState([]);
   const [choiceError, setChoiceError] = useState('');
   const [result, setResult] = useState(null);
-  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (profile.role !== 'admin1') return;
@@ -29,17 +41,26 @@ export function ReservationLookup({ profile }) {
   useEffect(() => {
     let current = true;
     const request = scope ? { action: 'queue', boothId: scope } : { action: 'own' };
-    httpsCallable(functions, 'festivalDesk')(request).then(({ data }) => {
-      if (current) setResult({ scope, revision, rows: data.rows });
-    }).catch(() => {
-      if (current) setResult({ scope, revision, error: '예약을 조회하지 못했습니다. 권한과 연결 상태를 확인해 주세요.' });
-    });
-    return () => { current = false; };
+    let inFlight = false;
+    function refresh() {
+      if (inFlight) return;
+      inFlight = true;
+      httpsCallable(functions, 'festivalDesk')(request).then(({ data }) => {
+        if (current) setResult({ scope, revision, rows: data.rows });
+      }).catch(() => {
+        if (current) setResult({ scope, revision, error: '예약을 조회하지 못했습니다. 권한과 연결 상태를 확인해 주세요.' });
+      }).finally(()=>{inFlight=false;});
+    }
+    refresh();
+    const timer=setInterval(()=>{if (!document.hidden) refresh();},30000);
+    return () => { current = false; clearInterval(timer); };
   }, [scope, revision]);
 
   const current = result?.scope === scope && result.revision === revision ? result : null;
   return <section className="panel">
-    <h1>예약 조회</h1>
+    <h1>내 대기 현황</h1>
+    {personal && alerts && <WaitAlerts config={alerts} onSave={saveSettings}/>}
+    {personal && alertError && <p role="alert">알림 설정을 불러오지 못했습니다. 새로고침해 주세요.</p>}
     {(workBooth || profile.role === 'admin1') && <label>조회 대상
       <select value={scope} onChange={event => setScope(event.target.value)}>
         <option value="">내 예약</option>
@@ -50,13 +71,16 @@ export function ReservationLookup({ profile }) {
     </label>}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
     {choiceError && <p role="alert">{choiceError}</p>}
-    <h2>{scope ? '부스 예약 명단' : '내 예약'}</h2>
+    <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>
     {!current ? <p role="status">예약을 불러오는 중입니다.</p>
       : current.error ? <p role="alert">{current.error}</p>
-      : current.rows.length === 0 ? <p>조회할 예약이 없습니다.</p>
-      : <ul>{current.rows.map((row, index) => <li key={row.id || index}>
+      : current.rows.length === 0 ? <p>현재 대기 중인 팀이 없습니다.</p>
+      : <ul>{current.rows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
         <strong>{row.booth || row.name}</strong> · {row.number} · {labels[row.status] || row.status}
         {row.menu && <> · {row.menu}</>}
+        {personal && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
+        {personal && row.location && <p>{row.location}</p>}
+        {personal && alerts && <WaitAlerts boothId={row.boothId} config={alerts} onSave={saveSettings}/>}
       </li>)}</ul>}
   </section>;
 }
