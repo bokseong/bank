@@ -31,6 +31,19 @@ const canonicalRoom = (id, level) => level === 5 && id === 'math2' ? 'math1' : i
 const roomName = booth => rooms.find(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor)?.name || booth.roomId;
 function detail(b) {
   $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.floor)}층 · ${esc(roomName(b))}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<p>${b.breakActive ? '휴식 중' : '운영 정보 확인'}</p><button disabled>부스별 예약 준비 중</button>`;
+  if (b.shortcutUrl) {
+    const url = URL.canParse(b.shortcutUrl) ? new URL(b.shortcutUrl) : null;
+    if (url?.protocol === 'https:' && !url.username && !url.password) {
+      const link = document.createElement('a');
+      link.href = url.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = '부스 바로가기 ↗';
+      const paragraph = document.createElement('p');
+      paragraph.append(link);
+      $('#detail-body').append(paragraph);
+    }
+  }
   $('#detail').showModal();
 }
 $('#close').onclick = () => $('#detail').close();
@@ -89,7 +102,7 @@ $('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.tar
 function setCategories(select, categories, includeAll = false) {
   const previous = select.value;
   const options = [new Option('미분류', ''), ...categories.map(name => new Option(name, name))];
-  if (includeAll) options.unshift(new Option('전체', 'all'));
+  if (includeAll) options.unshift(new Option('전체', 'all', true));
   select.replaceChildren(...options);
   if (options.some(option => option.value === previous)) select.value = previous;
 }
@@ -105,7 +118,7 @@ function updateRoomFilter() {
     }
   }
   const sorted = [...locations].sort((a, b) => a[1].localeCompare(b[1], 'ko', { numeric: true }));
-  select.replaceChildren(new Option('전체 장소', ''), ...sorted.map(([key, label]) => new Option(label, key)));
+  select.replaceChildren(new Option('전체 장소', '', true), ...sorted.map(([key, label]) => new Option(label, key)));
   if (locations.has(previous)) select.value = previous;
 }
 function renderList() {
@@ -120,6 +133,7 @@ function renderList() {
     (!room || locationKey(b) === room) &&
     (!rest || Boolean(b.breakActive) === (rest === 'break'))
   );
+  $('#filter-status').textContent = '전체 ' + booths.length + '개 중 ' + shown.length + '개 부스';
   $('#list').innerHTML = shown.length ? `<table><thead><tr><th>부스</th><th>카테고리</th><th>위치</th><th>상태</th><th></th></tr></thead><tbody>${shown.map(b => `<tr><td><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</td><td>${esc(b.category || '미분류')}</td><td>${b.floor}층 ${esc(roomName(b))}</td><td>${b.breakActive?'휴식 중':'운영 정보 확인'}</td><td><button data-id="${esc(b.id)}">자세히</button></td></tr>`).join('')}</tbody></table>` : '<p>표시할 부스가 없습니다.</p>';
 }
 $('#list').onclick = e => { const booth = booths.find(b => b.id === e.target.dataset.id); if (booth) detail(booth); };
@@ -127,13 +141,12 @@ $('#list-filters').onchange = event => {
   if (event.target.id === 'list-floor') updateRoomFilter();
   renderList();
 };
-$('#clear-filters').onclick = () => {
-  $('#category-filter').value = 'all';
-  $('#list-floor').value = '';
-  $('#list-break').value = '';
-  $('#list-room').value = '';
-  updateRoomFilter();
-  renderList();
+$('#list-filters').onreset = () => {
+  // reset 이벤트 이후 브라우저가 각 선택 상자의 기본값을 복원한다.
+  requestAnimationFrame(() => {
+    updateRoomFilter();
+    renderList();
+  });
 };
 for (const [id, showMap] of [['#map-tab',true],['#list-tab',false]]) $(id).onclick = () => { $('#map-view').hidden = !showMap; $('#list-view').hidden = showMap; $('#map-tab').setAttribute('aria-pressed',showMap); $('#list-tab').setAttribute('aria-pressed',!showMap); };
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
@@ -150,6 +163,7 @@ async function reload() {
 }
 function editBooth(b = {}) {
   const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
+  form.elements.shortcutUrl.value = b.shortcutUrl || '';
   form.elements.category.value = b.category || '';
   form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
   form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible;
@@ -177,7 +191,7 @@ $('#booth-form').onsubmit = async e => {
   e.preventDefault(); const f = e.currentTarget, [selectedFloor,roomId] = f.elements.room.value.split(':');
   $('#form-message').textContent = '저장 중입니다…';
   const products = f.elements.products.value.split('\n').map(s => s.trim()).filter(Boolean).map(line => { const [name,price,description=''] = line.split('|').map(x=>x.trim()); return {name,price:Number(price),description}; });
-  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, category:f.elements.category.value, description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
+  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, category:f.elements.category.value, shortcutUrl:f.elements.shortcutUrl.value.trim(), description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
   catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
 };
 let authRevision = 0;
