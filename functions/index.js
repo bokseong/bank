@@ -1482,14 +1482,23 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
   const auditRef = db.collection('auditLogs').doc();
   return db.runTransaction(async tx => {
     const [booth, user] = await Promise.all([tx.get(boothRef), tx.get(userRef)]);
-    if (!booth.exists) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
+    const classroom = /^class-([1-3])-([1-8])$/.exec(boothId);
+    const createClassBooth = request.data?.createClassBooth === true && assigned && classroom;
+    if (!booth.exists && !createClassBooth) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
     if (assigned && (!user.exists || user.data().status !== 'active' || user.data().role !== 'class_rep')) {
       throw new HttpsError('failed-precondition', '활성 상태의 반 대표 계정만 부스 담당자로 지정할 수 있습니다.');
     }
-    const before = Array.isArray(booth.data().managerUids) ? booth.data().managerUids : [];
+    const before = Array.isArray(booth.data()?.managerUids) ? booth.data().managerUids : [];
     const after = assigned ? [...new Set([...before, uid])] : before.filter(id => id !== uid);
     if (after.length > 20) throw new HttpsError('failed-precondition', '부스 담당자는 최대 20명입니다.');
-    tx.update(boothRef, { managerUids: after, updatedAt: FieldValue.serverTimestamp() });
+    const assignment = { managerUids: after, updatedAt: FieldValue.serverTimestamp() };
+    if (booth.exists) {
+      if (createClassBooth && booth.data().roomId !== `c${classroom[1]}-${classroom[2]}`) throw new HttpsError('already-exists', '이 ID는 다른 위치의 부스에서 사용 중입니다.');
+      tx.update(boothRef, assignment);
+    } else {
+      const [, grade, number] = classroom;
+      tx.create(boothRef, { ...assignment, roomId: `c${grade}-${number}`, floor: Number(grade) + 1, name: `${grade}학년 ${number}반 부스`, visible: false, description: '', products: [], breakActive: false });
+    }
     tx.create(auditRef, { type: 'festival_booth_manager_changed', actorUid: request.auth.uid, boothId, targetUid: uid, assigned, createdAt: FieldValue.serverTimestamp() });
     return { ok: true, managerUids: after };
   });
