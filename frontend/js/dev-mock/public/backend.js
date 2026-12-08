@@ -91,6 +91,7 @@ function addEvent(state, type, item, extra = {}) {
   state.eventSeq += 1;
   state.events.unshift({ id: `e${state.eventSeq}`, eventNo: `H-${String(state.eventSeq).padStart(3, "0")}`, reservationNo: item?.reservationNo || "", type, occurredAt: new Date().toISOString(), actorNameSnapshot: ROLE === "admin" ? "학생회장" : "학생회 조리팀", undoable: false, ...extra });
 }
+const festivalCategories = ['먹거리', '체험', '게임', '공연', '전시', '판매', '기타'];
 const profile = () => ({ uid: `mock-${ROLE}`, name: ROLE === "admin" ? "학생회장" : ROLE === "staff" ? "학생회 조리팀" : "부스 담당자", email: `${ROLE}@example.com`, role: ROLE, active: true, absoluteAdmin: false });
 const needAdmin = () => { if (ROLE !== "admin") throw fail("permission-denied", "1급 관리자만 할 수 있습니다."); };
 const needStaff = () => { if (!["admin", "staff"].includes(ROLE)) throw fail("permission-denied", "직원 계정이 아닙니다."); };
@@ -181,10 +182,10 @@ const handlers = {
     const rows = [["예약번호", "학번", "이름", "주문", "상태"], ...state.reservations.map((r) => [r.reservationNo, r.studentIdNormalized, r.studentName, r.menuName, r.currentStatus])];
     return { filename: `mock-${type || "all"}.csv`, content: rows.map((row) => row.join(",")).join("\n") };
   },
-  listFestivalBooths(_input, state) { return { festivalName: "복성고 축제은행", booths: state.booths.filter((b) => b.visible) }; },
+  listFestivalBooths(_input, state) { return { festivalName: "복성고 축제은행", categories: festivalCategories, booths: state.booths.filter((b) => b.visible) }; },
   listManagedFestivalBooths(_input, state) {
     if (ROLE === "out") throw fail("unauthenticated", "로그인이 필요합니다.");
-    return ROLE === "admin" ? { admin: true, booths: state.booths } : { admin: false, booths: state.booths.filter((b) => b.managerUids.includes("mock-member")) };
+    return ROLE === "admin" ? { admin: true, categories: festivalCategories, booths: state.booths } : { admin: false, categories: festivalCategories, booths: state.booths.filter((b) => b.managerUids.includes("mock-member")) };
   },
   saveFestivalBooth(input, state) {
     if (ROLE === "out") throw fail("unauthenticated", "로그인이 필요합니다.");

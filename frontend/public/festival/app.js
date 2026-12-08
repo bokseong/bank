@@ -86,12 +86,21 @@ async function renderMap() {
   $('#floors').innerHTML = [1,2,3,4,5].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
 }
 $('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.target.dataset.floor); renderMap().catch(showError); } };
+function setCategories(select, categories, includeAll = false) {
+  const previous = select.value;
+  const options = [new Option('미분류', ''), ...categories.map(name => new Option(name, name))];
+  if (includeAll) options.unshift(new Option('전체', 'all'));
+  select.replaceChildren(...options);
+  if (options.some(option => option.value === previous)) select.value = previous;
+}
 function renderList() {
-  const numbers = boothNumbers(); const term = $('#search').value.trim().toLowerCase(); const shown = booths.filter(b => `${b.name} ${roomName(b)} ${b.floor}`.toLowerCase().includes(term));
-  $('#list').innerHTML = shown.length ? `<table><thead><tr><th>부스</th><th>위치</th><th>상태</th><th></th></tr></thead><tbody>${shown.map(b => `<tr><td><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</td><td>${b.floor}층 ${esc(roomName(b))}</td><td>${b.breakActive?'휴식 중':'운영 정보 확인'}</td><td><button data-id="${esc(b.id)}">자세히</button></td></tr>`).join('')}</tbody></table>` : '<p>표시할 부스가 없습니다.</p>';
+  const numbers = boothNumbers();
+  const category = $('#category-filter').value;
+  const shown = booths.filter(b => category === 'all' || (b.category || '') === category);
+  $('#list').innerHTML = shown.length ? `<table><thead><tr><th>부스</th><th>카테고리</th><th>위치</th><th>상태</th><th></th></tr></thead><tbody>${shown.map(b => `<tr><td><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</td><td>${esc(b.category || '미분류')}</td><td>${b.floor}층 ${esc(roomName(b))}</td><td>${b.breakActive?'휴식 중':'운영 정보 확인'}</td><td><button data-id="${esc(b.id)}">자세히</button></td></tr>`).join('')}</tbody></table>` : '<p>표시할 부스가 없습니다.</p>';
 }
 $('#list').onclick = e => { const booth = booths.find(b => b.id === e.target.dataset.id); if (booth) detail(booth); };
-$('#search').oninput = renderList;
+$('#category-filter').onchange = renderList;
 for (const [id, showMap] of [['#map-tab',true],['#list-tab',false]]) $(id).onclick = () => { $('#map-view').hidden = !showMap; $('#list-view').hidden = showMap; $('#map-tab').setAttribute('aria-pressed',showMap); $('#list-tab').setAttribute('aria-pressed',!showMap); };
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
 async function reload() {
@@ -100,11 +109,13 @@ async function reload() {
   const name = typeof data.festivalName === 'string' && data.festivalName.trim() ? data.festivalName.trim() : '복성고 축제은행';
   $('#site-name').textContent = name;
   document.title = `부스 지도 · ${name}`;
+  setCategories($('#category-filter'), data.categories || [], true);
   booths = data.booths || [];
   await renderMap(); renderList();
 }
 function editBooth(b = {}) {
   const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
+  form.elements.category.value = b.category || '';
   form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
   form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible;
   if (b.roomId && b.floor) form.elements.room.value = `${b.floor}:${canonicalRoom(b.roomId, b.floor)}`;
@@ -119,6 +130,7 @@ $('#manage').onclick = async () => {
   try {
     await ensureAppCheck(); const data = (await listManaged()).data;
     if (auth.currentUser !== user || $('#management').hidden) return;
+    setCategories($('#booth-form').elements.category, data.categories || []);
     isAdmin = data.admin; managed = data.booths || [];
     $('#manager-message').textContent = isAdmin ? '부스를 등록하고 관리할 수 있습니다.' : '배정된 부스만 관리할 수 있습니다.';
     $('#admin-fields').hidden = !isAdmin;
@@ -130,7 +142,7 @@ $('#booth-form').onsubmit = async e => {
   e.preventDefault(); const f = e.currentTarget, [selectedFloor,roomId] = f.elements.room.value.split(':');
   $('#form-message').textContent = '저장 중입니다…';
   const products = f.elements.products.value.split('\n').map(s => s.trim()).filter(Boolean).map(line => { const [name,price,description=''] = line.split('|').map(x=>x.trim()); return {name,price:Number(price),description}; });
-  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
+  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, category:f.elements.category.value, description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
   catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
 };
 let authRevision = 0;
