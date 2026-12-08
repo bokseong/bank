@@ -214,14 +214,6 @@ export function Admin({ config, profile }) {
     } catch { setCounts(null); }
   }
   useEffect(() => { if (canManage && section === "general") void loadCounts(); }, [canManage, section]);
-  const [workBooths,setWorkBooths] = useState([]);
-  useEffect(() => {
-    if (canManage && section === 'roles') httpsCallable(functions,'festivalDesk')({action:'choices'}).then(r=>setWorkBooths(r.data.booths)).catch(e=>setMsg(friendlyError(e)));
-  }, [canManage,section]);
-  async function assignWork(uid,boothId) {
-    try { await httpsCallable(functions,'festivalDesk')({action:'assign',uid,boothId}); await refreshUser(uid); }
-    catch(e) { setMsg(friendlyError(e)); }
-  }
   async function changeRole(u, role) {
     const current = normalizeRole(u.role);
     if (role === current) return;
@@ -340,7 +332,7 @@ export function Admin({ config, profile }) {
                 <tr key={u.id}>
                   <td>{u.name || "-"}</td>
                   <td>{u.studentId || "-"}</td>
-                  <td>{roles[normalizeRole(u.role)] || u.role}{u.role==='field_admin' && <label>현재 근무 부스<select value={u.workBooth || ''} onChange={e=>assignWork(u.id,e.target.value)}><option value="">근무 종료</option><option value="council">학생회 부스</option>{workBooths.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}</td>
+                  <td>{roles[normalizeRole(u.role)] || u.role}</td>
                   <td>{won(u.balance)}</td>
                   <td><select disabled={isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="booth_rep">부스 대표</option>{u.role === "shop" || u.role === "booth" ? <option value="shop">기존 상점</option> : null}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
                   <td><span className={`account-status ${u.status === "suspended" ? "suspended" : "active"}`}>{u.status === "suspended" ? "정지" : "활성"}</span></td>
