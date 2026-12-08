@@ -10,7 +10,7 @@ const saveBooth = httpsCallable(functions, 'saveFestivalBooth', { limitedUseAppC
 let rooms = [], booths = [], managed = [], isAdmin = false, floor = 1;
 // 부스 번호: 층 → rooms.json의 장소 순서 → 이름 순으로 1번부터 매긴다. 지도 배지와 표에서 같은 번호를 쓴다.
 const boothNumbers = () => {
-  const order = booth => rooms.findIndex(r => r.id === booth.roomId && r.floor === booth.floor);
+  const order = booth => rooms.findIndex(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor);
   const sorted = [...booths].sort((a, b) => a.floor - b.floor || order(a) - order(b) || String(a.name).localeCompare(String(b.name), 'ko'));
   return new Map(sorted.map((b, i) => [b.id, i + 1]));
 };
@@ -26,7 +26,9 @@ function addBoothBadge(node, number) {
   const text = document.createElementNS(SVG_NS, 'text'); text.setAttribute('x', x + 5.5); text.setAttribute('y', y + 5.6); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central'); text.setAttribute('transform', `rotate(-90 ${x + 5.5} ${y + 5.6})`); text.textContent = number;
   badge.append(circle, text); node.append(badge);
 }
-const roomName = booth => rooms.find(r => r.id === booth.roomId && r.floor === booth.floor)?.name || booth.roomId;
+// Existing math2 bookings remain associated with the merged math room.
+const canonicalRoom = (id, level) => level === 5 && id === 'math2' ? 'math1' : id;
+const roomName = booth => rooms.find(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor)?.name || booth.roomId;
 function detail(b) {
   $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.floor)}층 · ${esc(roomName(b))}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<p>${b.breakActive ? '휴식 중' : '운영 정보 확인'}</p><button disabled>부스별 예약 준비 중</button>`;
   $('#detail').showModal();
@@ -50,8 +52,18 @@ async function renderMap() {
   svg.append(rotated);
   svg.setAttribute('viewBox', `0 0 ${height} ${width}`);
   $('#map').replaceChildren(document.importNode(svg, true));
+  // Text is counter-rotated; its available horizontal width is the room's original height.
+  for (const node of $('#map').querySelectorAll('.room, .facility')) {
+    const rect = node.querySelector('rect'), text = node.querySelector('text');
+    if (!rect || !text || typeof text.getComputedTextLength !== 'function') continue;
+    const available = Math.max(1, Number(rect.getAttribute('height')) - 2);
+    if (text.getComputedTextLength() > available) {
+      text.setAttribute('textLength', available);
+      text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+    }
+  }
   const byRoom = new Map(), numbers = boothNumbers();
-  for (const b of booths.filter(item => item.floor === floor)) byRoom.set(b.roomId, [...(byRoom.get(b.roomId) || []), b]);
+  for (const b of booths.filter(item => item.floor === floor)) { const id = canonicalRoom(b.roomId, b.floor); byRoom.set(id, [...(byRoom.get(id) || []), b]); }
   for (const node of $('#map').querySelectorAll('[data-room]')) {
     const choices = byRoom.get(node.getAttribute('data-room')) || [];
     if (choices.length) { node.dataset.booth = choices[0].id; addBoothBadge(node, choices.map(b => numbers.get(b.id)).join('·')); }
@@ -89,7 +101,7 @@ function editBooth(b = {}) {
   const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
   form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
   form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible; form.elements.managers.value = (b.managerUids || []).join(', ');
-  if (b.roomId && b.floor) form.elements.room.value = `${b.floor}:${b.roomId}`;
+  if (b.roomId && b.floor) form.elements.room.value = `${b.floor}:${canonicalRoom(b.roomId, b.floor)}`;
   else form.elements.room.selectedIndex = 0;
   $('#form-message').textContent = '';
   form.scrollIntoView({behavior:'smooth'});
