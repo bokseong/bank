@@ -46,14 +46,13 @@ export function FestivalDesk({profile}) {
   async function queue() { setRows((await desk('queue',{boothId})).rows); }
   async function catalog() { setProducts((await desk('products',{boothId})).products); }
   if (['shop','deposit_checker'].includes(role)) return null;
-  return <section className="panel"><h2>{boothSession ? '부스 담당자 모드' : '부스 예약'}</h2><fieldset disabled={busy}>
-    {!boothSession && <button onClick={()=>run(async()=>setRows((await desk('own')).rows))}>내 예약 조회</button>}
+  return <section className="panel"><h2>{boothSession ? '부스 담당자 모드' : '부스 운영'}</h2><fieldset disabled={busy}>
     {['class_rep','admin1'].includes(role) && !boothSession && <label>담당 부스<select value={choice} onChange={e=>{setChoice(e.target.value);setChallenge('');setRows([]);setProducts([]);setSales(null);setQr('');}}>
       {choices.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
     {role==='class_rep' && !boothSession && choice && <>
       {auth.currentUser?.providerData[0]?.providerId==='password' && <label>재인증 비밀번호<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
       <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 담당자 모드 전환'}</button></>}
-    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'festival/'}>부스 정보 수정</a></>}
+    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>예약 조회</a> <a href={base+'festival/'}>부스 정보 수정</a></>}
     {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
     {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
       {r.id && ['admin1','field_admin'].includes(role) && advance[r.status] && <button onClick={()=>run(async()=>{

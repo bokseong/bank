@@ -1,3 +1,4 @@
+import { ReservationLookup } from '../pages/ReservationLookup';
 import { FestivalDesk } from '../pages/FestivalDesk';
 import { signOut } from "firebase/auth";
 import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, QrCode, Settings, ShieldCheck, Utensils } from "lucide-react";
@@ -87,12 +88,17 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main>
     );
-  if (profile.role === 'class_rep' && profile.boothSession) return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
+  if (profile.role === 'class_rep' && profile.boothSession && page !== 'reservations.html') return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
   let content;
   if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
+  else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
+    ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")
     content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={["member", "class_rep", "shop"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
-  else if (page === "settings.html") content = <UserSettings profile={profile} />;
+  else if (page === "settings.html") content = <>
+    <UserSettings profile={profile} />
+    {["admin1", "class_rep", "field_admin"].includes(profile.role) && <FestivalDesk key={profile.id + profile.role + (profile.workBooth || "")} profile={profile} />}
+  </>;
   else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;

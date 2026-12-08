@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 const root=fileURLToPath(new URL('..',import.meta.url));
-const pages=['index','wallet','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
+const pages=['index','wallet','reservations','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
 const appBase='/bank/';
 const pwaHead={
   name:'pwa-head',
