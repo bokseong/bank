@@ -7,7 +7,7 @@ import { functions } from "../firebase";
 export function DepositReview() {
   const [orders, setOrders] = useState([]), [reviews, setReviews] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const load = async () => {
-    setBusy(true); setMsg("");
+    setBusy(true);
     try {
       const call = httpsCallable(functions, "listPendingTopUpOrdersV2", { limitedUseAppCheckTokens: true });
       const result = await call();
@@ -23,7 +23,7 @@ export function DepositReview() {
     try {
       const call = httpsCallable(functions, "confirmTopUpOrderV2", { limitedUseAppCheckTokens: true });
       const result = await call({ orderId: order.id, confirmedAmount: order.transferAmount });
-      setMsg(result.data?.state === "already_confirmed" ? "이미 처리된 충전 요청입니다." : `${order.name} 계정에 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P를 지급했습니다.`);
+      setMsg(result.data?.state === "expired_unpaid" ? "처리됨 · 기한 만료 (미지급)" : result.data?.state === "already_confirmed" ? "이미 처리된 충전 요청입니다." : `${order.name} 계정에 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P를 지급했습니다.`);
       await load();
     } catch (error) { setMsg(friendlyError(error)); setBusy(false); }
   }

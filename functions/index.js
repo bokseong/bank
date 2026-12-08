@@ -1,4 +1,4 @@
-import { joinBooth, reconcileBoothRefund } from './booth-wait.js';
+import { classStates, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
@@ -287,24 +287,57 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   const userRef = db.doc(`users/${request.auth.uid}`);
-  const result = await db.runTransaction(async (tx) => {
-    const [userSnap, pendingOrders, pendingReversals] = await Promise.all([
-      tx.get(userRef),
-      tx.get(db.collection("topUpOrders").where("uid", "==", request.auth.uid).where("status", "==", "pending").limit(1)),
-      tx.get(db.collection("cancellationRequests").where("participantUids", "array-contains", request.auth.uid).where("status", "in", ["awaiting_consent", "processing"]).limit(1)),
-    ]);
-    if (!userSnap.exists) return { state: "already_deleted" };
-    if (userSnap.data().status !== "active" || Number(userSnap.data().balance || 0) !== 0 || !pendingOrders.empty || !pendingReversals.empty) {
-      throw new HttpsError("failed-precondition", "잔액이 있거나 처리 대기 중인 거래·충전 요청 또는 정지 상태의 계정은 탈퇴할 수 없습니다.");
-    }
-    const studentId = String(userSnap.data().studentId || "");
-    const studentIdRef = /^\d{1,10}$/.test(studentId) ? db.doc(`studentIds/${studentId}`) : null;
-    const idSnap = studentIdRef ? await tx.get(studentIdRef) : null;
-    tx.delete(userRef);
-    if (studentIdRef && idSnap?.exists && idSnap.data().uid === request.auth.uid) tx.delete(studentIdRef);
-    return { state: "deleted" };
+  const uid = request.auth.uid;
+  const attempt = await db.runTransaction(async tx => {
+    const user = (await tx.get(userRef)).data();
+    if (!user) return null;
+    if (user.status !== 'active' || user.balance !== 0) throw new HttpsError('failed-precondition','활성 계정의 잔액이 0일 때 탈퇴할 수 있습니다.');
+    const id = user.withdrawalId || crypto.randomUUID();
+    if (!user.withdrawalId) tx.update(userRef,{withdrawalId:id});
+    return {id, studentId:user.studentId, name:user.name};
   });
-  return result;
+  if (!attempt) return {state:'already_deleted'};
+  try {
+    const council = getFirestore('reservation');
+    await council.runTransaction(async tx => {
+      // New council bookings read this same fence before rechecking the bank profile.
+      const fence = council.doc('bankAccess/'+uid);
+      await tx.get(fence);
+      const bookings = council.collection('reservations');
+      const owned = await tx.get(bookings.where('customerUid','==',uid));
+      const legacy = attempt.studentId ? await tx.get(bookings.where('studentIdNormalized','==',String(attempt.studentId))) : null;
+      const rows = [...owned.docs,...(legacy?.docs || []).filter(d=>!d.get('customerUid') && d.get('studentName')===attempt.name)];
+      if (rows.some(d=>['payment_pending','waiting','called','held','preparing','ready'].includes(d.get('currentStatus')))) {
+        throw new HttpsError('failed-precondition','학생회 예약을 먼저 완료하거나 취소해 주세요. 미결제 예약은 결제 기한을 확인해 주세요.');
+      }
+      tx.set(fence,{withdrawalCheck:attempt.id},{merge:true});
+    });
+    return await db.runTransaction(async tx => {
+      const [profile,orders,reversals,bookings,devices] = await Promise.all([
+        tx.get(userRef),
+        tx.get(db.collection('topUpOrders').where('uid','==',uid).where('status','==','pending').limit(1)),
+        tx.get(db.collection('cancellationRequests').where('participantUids','array-contains',uid).where('status','in',['awaiting_consent','processing']).limit(1)),
+        tx.get(db.collectionGroup('classReservations').where('uid','==',uid)),
+        tx.get(db.collection('waitPushDevices').where('uid','==',uid))
+      ]);
+      if (!profile.exists) return {state:'already_deleted'};
+      if (profile.get('withdrawalId') !== attempt.id || profile.get('status') !== 'active' ||
+          profile.get('balance') !== 0 || !orders.empty || !reversals.empty) throw new HttpsError('failed-precondition','잔액과 처리 중인 거래·충전 요청을 확인해 주세요.');
+      if (bookings.docs.some(d=>classStates.includes(d.get('status')))) throw new HttpsError('failed-precondition','부스 대기표를 먼저 완료하거나 취소해 주세요.');
+      const studentId = String(profile.get('studentId') || '');
+      const registry = /^\d{1,10}$/.test(studentId) ? await tx.get(db.doc('studentIds/'+studentId)) : null;
+      if (registry?.get('uid') === uid) tx.delete(registry.ref);
+      for (const device of devices.docs) tx.delete(device.ref);
+      tx.delete(db.doc('waitAlertSettings/'+uid));
+      tx.delete(userRef);
+      return {state:'deleted'};
+    });
+  } catch (error) {
+    await db.runTransaction(async tx=>{
+      if ((await tx.get(userRef)).get('withdrawalId') === attempt.id) tx.update(userRef,{withdrawalId:FieldValue.delete()});
+    });
+    throw error;
+  }
 });
 
 // 사용자는 요청만 만들 수 있고, 실제 이름·학번 변경은 1급 관리자의 승인 트랜잭션에서만 수행한다.
@@ -1198,6 +1231,10 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     if (eventSnap.exists) return { state: "already_confirmed", transactionId: eventSnap.data().transactionId || null };
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
+    if (order.status === "expired" || (order.status === "pending" && order.expiresAt?.toMillis() <= Date.now())) {
+      if (order.status === "pending") tx.update(orderRef,{status:"expired",expiredAt:FieldValue.serverTimestamp()});
+      return {state:"expired_unpaid"};
+    }
     if (order.status !== "pending") return { state: "already_confirmed", transactionId: order.transactionId || null };
     if (Number(order.transferAmount) !== confirmedAmount || order.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "입금 기한이 지났거나 은행 거래내역의 금액이 다릅니다.");
     const userRef = db.doc(`users/${order.uid}`), userSnap = await tx.get(userRef);
@@ -1374,6 +1411,10 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
       const boothRef = db.collection('festivalBooths').doc(order.festivalBoothId);
       const booth = (await tx.get(boothRef)).data();
       if (!booth || booth.merchantUid !== order.shopUid) throw new HttpsError('failed-precondition', '부스 결제 정보를 확인하세요.');
+      const product = booth.products?.find(item => item.name === order.productName && item.price === order.amount && !item.soldOut);
+      if (booth.acceptIssuedQr === false && (booth.breakActive || booth.breakUntil > Date.now() || !product)) {
+        throw new HttpsError("failed-precondition","휴식 또는 품절로 기존 QR 결제가 마감되었습니다.");
+      }
       ({rowId:waitRowId} = await joinBooth(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), 'payment-' + orderId, 'onsite'));
     }
     tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
@@ -1401,7 +1442,9 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
   requireSignedIn(request);
   const uid = String(request.data?.uid || "").trim(), amount = positiveInteger(request.data?.amount, "충전 금액"), memo = String(request.data?.memo || "").trim().slice(0, 80);
   if (!uid) throw new HttpsError("invalid-argument", "충전 대상을 선택해 주세요.");
-  const targetRef = db.doc(`users/${uid}`), transactionRef = db.collection("transactions").doc();
+  const operationId = request.data?.operationId;
+  if (typeof operationId !== "string" || !/^[a-f0-9-]{36}$/i.test(operationId)) throw new HttpsError("invalid-argument","충전 화면을 새로고침하세요.");
+  const targetRef = db.doc(`users/${uid}`), transactionRef = db.collection("transactions").doc("adjust-"+sha256(request.auth.uid+"/"+operationId));
   return db.runTransaction(async (tx) => {
     const [actorSnap, targetSnap, configSnap] = await Promise.all([
       tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(targetRef), tx.get(db.doc("settings/config")),
@@ -1409,6 +1452,12 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     const actor = actorSnap.data();
     if (actor?.status !== "active" || !creditOperatorRoles.includes(normalizeRole(actor.role))) {
       throw new HttpsError("permission-denied", "충전 권한이 없습니다.");
+    }
+    const prior = await tx.get(transactionRef);
+    if (prior.exists) {
+      const saved = prior.data();
+      if (saved.uid !== uid || saved.amount !== amount || saved.memo !== memo) throw new HttpsError("failed-precondition","이 요청은 다른 충전에 사용되었습니다.");
+      return {ok:true, transactionId:transactionRef.id};
     }
     if (!targetSnap.exists || targetSnap.data().status !== "active") throw new HttpsError("not-found", "충전할 수 없는 계정입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
@@ -1543,6 +1592,10 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       const roomId = String(input.roomId || '').trim(), floor = Number(input.floor);
       if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
       settings = { roomId, floor, visible: input.visible === true };
+    }
+    if (input.acceptIssuedQr !== undefined) {
+      if (typeof input.acceptIssuedQr !== 'boolean') throw new HttpsError('invalid-argument','기존 QR 접수 여부를 선택하세요.');
+      settings.acceptIssuedQr = input.acceptIssuedQr;
     }
     if (shortcutUrl !== undefined) settings.shortcutUrl = shortcutUrl;
     if (input.batchSize !== undefined) settings.batchSize = input.batchSize;

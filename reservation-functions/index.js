@@ -342,6 +342,9 @@ export const createReservation = checkedCall(async (request) => {
       if (operationSnapshot.data().customerUid !== user.uid || operationSnapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 요청 정보가 일치하지 않습니다.');
       return operationSnapshot.data().result;
     }
+    await transaction.get(db.doc('bankAccess/'+user.uid));
+    const latest = await customerIdentity(request);
+    if (latest.withdrawalId) throw new HttpsError('failed-precondition','탈퇴 처리 중에는 예약할 수 없습니다.');
     const settingsSnapshot = await transaction.get(SETTINGS_REF);
     if (!settingsSnapshot.exists) throw new HttpsError('failed-precondition', '행사 설정이 아직 준비되지 않았습니다.');
     const settings = settingsSnapshot.data();
