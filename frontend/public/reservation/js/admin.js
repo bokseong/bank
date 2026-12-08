@@ -35,7 +35,7 @@ function loadAdmin(verifiedProfile) {
   profile = verifiedProfile;
   const isAdmin1 = profile.role === 'admin';
   qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자 · 1급' : '1급 관리자') : '2급 관리자';
-  qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '전체 예약을 조회할 수 있습니다. 상태 변경은 1급 관리자만 할 수 있습니다.';
+  qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '배정된 부스의 운영 화면을 이용하세요.';
   show(qs('#settings-link'), isAdmin1);
   qsa('.admin-only-control').forEach((element) => show(element, isAdmin1));
   qsa('[data-admin-action]').forEach((button) => show(button, isAdmin1));

@@ -134,6 +134,7 @@ const handlers = {
     return {};
   },
   registerNotificationDevice() { return {}; },
+  getMemberSession() { return {profile:{...profile(),studentId:'2315',canReserve:ROLE!=='out'}}; },
   getStaffSession() { needStaff(); return { profile: profile() }; },
   staffAction({ reservationId, action }, state) {
     needAdmin();

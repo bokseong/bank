@@ -85,3 +85,5 @@
 #list-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); align-items: end; gap: 12px; margin-bottom: 16px; }
 #list-filters label { margin: 0; min-width: 0; }
 #list { overflow-x: auto; }
+
+.festival-shortcuts a[hidden] { display: none; }

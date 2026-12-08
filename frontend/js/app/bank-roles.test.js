@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, normalizeRole, paymentRoles } from "../../../functions/bank-roles.js";
+
+describe("축제은행 등급별 권한", () => {
+  it("이전 등급 명칭도 같은 결제·자동 충전 정책을 적용한다", () => {
+    for (const [old, current] of [["student", "member"], ["booth", "shop"], ["admin", "admin1"]]) {
+      expect(normalizeRole(old)).toBe(current);
+      expect(paymentRoles.includes(normalizeRole(old))).toBe(paymentRoles.includes(current));
+    }
+    expect(autoTopupRoles.includes(normalizeRole("student"))).toBe(true);
+    for (const invalid of [null, undefined, "", "unknown"]) {
+      expect(paymentRoles.includes(normalizeRole(invalid))).toBe(false);
+    }
+  });
+  it("수동 충전은 담당 관리자 등급과 대상 등급을 함께 확인한다", () => {
+    const roles = ["member", "class_rep", "shop", "field_admin", "admin3", "admin1", "deposit_checker"];
+    for (const actor of roles) {
+      const targets = roles.filter(recipient => canCreditRole(actor, recipient));
+      expect(targets).toEqual(actor === "admin1" ? roles.slice(0, 6) : ["field_admin","admin3"].includes(actor) ? roles.slice(0, 2) : []);
+    }
+    expect(canCreditRole("admin", "student")).toBe(true);
+    expect(normalizeRole("admin2")).toBe("admin3");
+    expect(canCreditRole("admin2", "booth")).toBe(false);
+  });
+});
+
+describe('근무 부스와 재인증', () => {
+  const auth = {uid:'rep', token:{auth_time:102}};
+  const booth = {managerUids:['rep']};
+  const scope = (changes, room='class-1-2') => boothStaffScope({status:'active', ...changes},auth,booth,room);
+  it('2급은 배정된 부스만 운영하고 3급과 이전 2급은 운영할 수 없다', () => {
+    for (const room of ['class-1-2','council']) {
+      expect(scope({role:'field_admin',workBooth:room},room)).toBe('worker');
+      for (const role of ['admin3','admin2','member','deposit_checker']) {
+        expect(scope({role,workBooth:room},room)).toBeNull();
+      }
+    }
+    expect(scope({role:'field_admin',workBooth:'council'})).toBeNull();
+    expect(scope({role:'admin1',status:'suspended'})).toBeNull();
+  });
+  it('반 대표는 현재 인증 세션과 배정 부스가 모두 일치해야 한다', () => {
+    const rep = {role:'class_rep',boothSession:{authTime:102,boothId:'class-1-2'}};
+    expect(scope(rep)).toBe('manager');
+    expect(scope(rep,'class-2-1')).toBeNull();
+    expect(scope({role:'class_rep'})).toBeNull();
+    expect(scope({...rep,boothSession:{...rep.boothSession,authTime:101}})).toBeNull();
+    expect(boothStaffScope({...rep,status:'active'},auth,{managerUids:[]},'class-1-2')).toBeNull();
+  });
+  it('재인증은 요청한 부스에서 발급 후 5분 안에 새로운 인증으로 완료해야 한다', () => {
+    const c = {previous:99, since:100500, boothId:'a'};
+    expect(passedBoothChallenge(c,'a',101,102000)).toBe(true);
+    expect(passedBoothChallenge(c,'b',101,102000)).toBe(false);
+    expect(passedBoothChallenge(c,'a',100,102000)).toBe(false);
+    expect(passedBoothChallenge(c,'a',101,400501)).toBe(false);
+    expect(passedBoothChallenge(null,'a',101,102000)).toBe(false);
+  });
+});

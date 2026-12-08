@@ -7,18 +7,19 @@ export const roles = {
     class_rep: "반 대표",
     shop: "상점",
     admin1: "1급 관리자",
-    admin2: "2급 관리자",
+    field_admin: "2급 관리자",
+    admin3: "3급 관리자",
     deposit_checker: "입금 확인 담당자",
   },
-  types = { payment: "결제", reservation_payment: "예약 결제", external_payment: "외부 사이트 결제", topup: "충전", refund: "환불", cancellation: "결제 취소", adjustment: "포인트 조절" },
-  legacyRoles = { student: "member", booth: "shop", admin: "admin1" };
+  types = { payment: "결제", reservation_payment: "예약 결제", external_payment: "외부 사이트 결제", topup: "충전", refund: "환불", cancellation: "결제 취소", adjustment: "포인트 조절" };
 
 export const base = import.meta.env.BASE_URL;
 
 export const googleProvider = new GoogleAuthProvider(),
   githubProvider = new GithubAuthProvider();
 
-export const ROOT_ADMIN_EMAIL = "github.jwastro09@gmail.com";
+import { ROOT_ADMIN_EMAIL } from "../../../functions/bank-roles.js";
+export { ROOT_ADMIN_EMAIL };
 
 export const AUTO_TOPUP_PACKAGES = [1000, 5000, 10000, 15000, 20000];
 
@@ -46,7 +47,7 @@ export function applyTextScale(value) {
 export const isRootAdmin = (user) =>
   user?.emailVerified && user.email?.toLowerCase() === ROOT_ADMIN_EMAIL;
 
-export const normalizeRole = (role) => legacyRoles[role] || role || "member";
+export { normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank-roles.js";
 
 export const isAdmin1 = (profile) => profile?.role === "admin1";
 
