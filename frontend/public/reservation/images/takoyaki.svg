@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><title>타코야끼</title>
+<rect width="120" height="120" fill="#fff6e0"/>
+<path d="M14 66h92l-8 28a6 6 0 0 1-6 4H28a6 6 0 0 1-6-4z" fill="#c98a4b"/>
+<path d="M14 66h92" stroke="#a56c34" stroke-width="4" stroke-linecap="round"/>
+<g fill="#c9772e" stroke="#9c5620" stroke-width="2">
+<circle cx="34" cy="58" r="14"/><circle cx="60" cy="56" r="14"/><circle cx="86" cy="58" r="14"/>
+<circle cx="47" cy="42" r="14"/><circle cx="73" cy="42" r="14"/>
+</g>
+<g fill="none" stroke="#5b2e12" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M24 54l8-6 8 6 8-6 8 6 8-6 8 6 8-6 8 6 8-6"/><path d="M36 40l8-6 8 6 8-6 8 6 8-6 8 6"/></g>
+<g fill="none" stroke="#fff3c4" stroke-width="2.5" stroke-linecap="round"><path d="M26 60q6 3 12-1t12 1"/><path d="M54 58q6 3 12-1t12 1"/><path d="M40 44q6 3 12-1t12 1"/><path d="M66 44q6 3 12-1"/></g>
+<g fill="#5aa13a"><circle cx="40" cy="62" r="1.4"/><circle cx="62" cy="60" r="1.4"/><circle cx="90" cy="62" r="1.4"/><circle cx="50" cy="38" r="1.4"/><circle cx="76" cy="38" r="1.4"/></g>
+<g fill="#f2d7b0"><path d="M30 50l4-3 2 4z"/><path d="M64 48l5-2 0 5z"/><path d="M82 52l4-3 1 4z"/><path d="M70 34l4-2 0 4z"/></g>
+</svg>

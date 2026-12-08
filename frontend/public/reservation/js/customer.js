@@ -94,6 +94,7 @@ async function loadSettings() {
 
 function renderSettings() {
   if (!settings) return;
+  renderQueue();
   const notice = qs('#global-notice');
   notice.textContent = settings.notice || '';
   show(notice, Boolean(settings.notice));
@@ -101,28 +102,35 @@ function renderSettings() {
   if (settings.breakActive) {
     const end = new Date(settings.breakPlannedEndAt);
     const overdue = end.getTime() <= Date.now();
-    breakNotice.textContent = overdue
+    breakNotice.textContent = !settings.breakPlannedEndAt
+      ? `예약을 잠시 받지 않아요 · ${settings.breakReason} · 다시 열면 받을게요.`
+      : overdue
       ? `부스가 잠시 쉬는 중이에요 · ${settings.breakReason} · 곧 다시 열어요.`
       : `부스가 잠시 쉬는 중이에요 · ${settings.breakReason} · 예정 ${end.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`;
   }
   show(breakNotice, Boolean(settings.breakActive));
 }
 
-function showForm() {
-  show(qs('#landing-view'), false);
-  show(qs('#form-view'), true);
-  show(qs('#reservation-view'), false);
+// 예약 첫 화면의 '지금 대기 N팀'. 서버가 개수를 주지 않으면(이전 버전) 칸을 숨긴다.
+function renderQueue() {
+  const count = Number(settings?.waitingTeams);
+  const known = Number.isInteger(count) && count >= 0;
+  show(qs('#queue-status'), known);
+  if (!known) return;
+  qs('#queue-count').textContent = count ? `${count}팀` : '없음';
+  const time = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  qs('#queue-help').textContent = `${count ? `지금 주문하면 앞에 ${count}팀이 있어요` : '지금 주문하면 바로 준비해요'} · ${time} 기준`;
 }
+
+// 첫 화면을 보고 있는 동안 30초마다 대기 팀 수를 새로 받는다(화면이 숨겨져 있으면 건너뜀).
+setInterval(() => {
+  if (document.hidden || qs('#landing-view').classList.contains('hidden') || !settings) return;
+  loadSettings().catch(() => {});
+}, 30000);
 
 function showLanding() {
   show(qs('#landing-view'), true);
-  show(qs('#form-view'), false);
   show(qs('#reservation-view'), false);
-}
-
-function formatRecoveryCode(value) {
-  const code = String(value || '').replace(/[\s-]/g, '').toUpperCase();
-  return code.match(/.{1,4}/g)?.join('-') || '';
 }
 
 function startTokenPolling() {
@@ -179,7 +187,6 @@ function renderReservation(reservation, recovered) {
     return;
   }
   show(qs('#landing-view'), false);
-  show(qs('#form-view'), false);
   show(qs('#reservation-view'), true);
   qs('#reservation-no').textContent = reservation.reservationNo;
   qs('#reservation-owner').textContent = `${reservation.studentIdNormalized} ${reservation.studentName} · ${reservation.menuName || settings?.serviceName || ''}`;
@@ -194,7 +201,10 @@ function renderReservation(reservation, recovered) {
 
   if (status === 'payment_pending') {
     label.textContent = '결제 확인 중'; value.textContent = '대기열 등록 전'; help.textContent = '축제은행 결제 확인 후 자동으로 예약 대기열에 등록됩니다.';
-  } else if (['called','preparing','ready','waiting','held'].includes(status)) {
+  } else if (status === 'held') {
+    // 직원이 보류한 예약: 줄에서 빠져 따로 기다린다. 부스에 오면 바로 받을 수 있다.
+    label.textContent = '보류 중'; value.textContent = '부스로 와 주세요'; help.textContent = '직원에게 예약번호를 말하면 바로 받을 수 있어요.';
+  } else if (['called','preparing','ready','waiting'].includes(status)) {
     const ahead = Number(reservation.teamsAhead ?? 0);
     label.textContent = '수령 대기';
     value.textContent = ahead ? `앞에 ${ahead}팀` : '내 차례';
@@ -216,33 +226,10 @@ function renderReservation(reservation, recovered) {
   show(qs('#pay-button'), canPay);
   show(qs('#cancel-button'), canCancel && !reservation.paidWithPoints);
   show(qs('#bank-refund'), !recovered && reservation.paidWithPoints && ['waiting', 'called', 'held'].includes(status) && !reservation.cookingStartedAt);
-  show(qs('#readonly-hint'), recovered);
-  const recoveryCodeNote = qs('#recovery-code-note');
-  const recoveryCode = formatRecoveryCode(session?.recoveryCode);
-  qs('#reservation-recovery-code').textContent = recoveryCode;
-  show(recoveryCodeNote, Boolean(recoveryCode));
   if (!recovered && session?.token) saveSession({ ...session, reservationNo: reservation.reservationNo, menuName: reservation.menuName });
   renderSavedReservations();
   if (status === 'no_show') noShowTimer = setTimeout(() => renderReservation(reservation, recovered), 1000);
 }
-
-qs('#reservation-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const button = qs('#lookup-button');
-  const studentId = qs('#student-id').value.trim();
-  const studentName = qs('#student-name').value.trim();
-  const recoveryCode = qs('#recovery-code').value.trim();
-  setBusy(button, true);
-  try {
-    const response = await lookupReservation({ studentId, studentName, recoveryCode, operationId: operationId(), recordLookup: true });
-    recoveredReservations = (response.data.reservations || [response.data.reservation]).map((item) => ({ ...item, studentId, studentName }));
-    session = { reservationId: response.data.reservation.id, studentId, studentName, recoveryCode, recovered: true };
-    renderReservation(response.data.reservation, true);
-    startRecoveredPolling();
-    showToast('예약 정보를 불러왔어요.');
-  } catch (error) { showToast(friendlyError(error), 5000); }
-  finally { setBusy(button, false); }
-});
 
 qs('#cancel-button').addEventListener('click', () => qs('#cancel-dialog').showModal());
 qs('#pay-button').addEventListener('click', async () => {
@@ -271,22 +258,14 @@ qs('#saved-reservations').addEventListener('click', (event) => {
   if (button) selectSession(button.dataset.savedReservation);
 });
 
-qs('#show-lookup-button').addEventListener('click', () => {
-  showForm();
-  setTimeout(() => qs('#student-id')?.focus(), 100);
-});
-// 왼쪽 아래 ← 버튼 하나로 뒤로 간다: 조회 화면에서는 예약 첫 화면, 그 밖에는 은행 홈
+// 왼쪽 아래 ← 버튼: 예약 신청·결제 화면에서 돌아온 경우 기록을 되짚으면 그 화면으로 다시 가므로,
+// 다른 화면(은행 홈, 부스 지도 등)에서 들어왔을 때만 기록을 되돌리고 그 밖에는 은행 홈으로 간다.
 qs('.floating-back')?.addEventListener('click', (event) => {
-  if (qs('#form-view').classList.contains('hidden')) return;
   event.preventDefault();
-  showLanding();
-});
-
-qs('#copy-code-button').addEventListener('click', async () => {
-  const code = qs('#reservation-recovery-code').textContent.trim();
-  if (!code) return;
-  try { await navigator.clipboard.writeText(code); showToast('조회 코드를 복사했어요.'); }
-  catch { showToast('복사하지 못했어요. 화면을 캡처해 두세요.', 4000); }
+  const from = document.referrer ? new URL(document.referrer) : null;
+  const cameFromOutside = from && from.origin === location.origin && !from.pathname.includes('/reservation/') && !/payment|pay\.html/.test(from.pathname);
+  if (cameFromOutside && history.length > 1) history.back();
+  else location.assign('../index.html');
 });
 
 // 이 탭에서 운영실에 로그인한 1급·2급 관리자에게는 첫 화면에 '예약 운영실' 버튼을 보여 준다.

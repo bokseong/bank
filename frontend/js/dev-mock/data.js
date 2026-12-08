@@ -20,12 +20,14 @@ export const DB = {
   [`users/${ME}`]: {
     name: ROLE === "shop" ? "2학년 3반 떡볶이" : "김도영", studentId: "20317",
     role: ROLE, status: "active", balance: 12500, createdAt: ago(9000),
+    // 2급 관리자는 학생회 부스 현장 담당으로 배정된 상태로 보여 준다.
+    ...(ROLE === "field_admin" ? { workBooth: "council" } : {}),
   },
 };
 
 const people = [
-  ["김민준", "member"], ["이서연", "member"], ["박도윤", "shop"], ["최지우", "member"], ["정하준", "admin2"], ["강서아", "member"],
-  ["1학년 1반 슬러시", "shop"], ["윤지호", "deposit_checker"], ["장예린", "member"], ["임시우", "member"], ["한유나", "member"], ["오태윤", "member"],
+  ["김민준", "member"], ["이서연", "member"], ["박도윤", "shop"], ["최지우", "member"], ["정하준", "field_admin"], ["강서아", "member"],
+  ["1학년 1반 슬러시", "shop"], ["윤지호", "deposit_checker"], ["장예린", "member"], ["임시우", "member"], ["한유나", "member"], ["오태윤", "booth_rep"], ["서지안", "admin3"],
 ];
 people.forEach(([name, role], i) => {
   DB[`users/u${i}`] = { name, studentId: String(10101 + i * 7), role, status: i === 9 ? "suspended" : "active", balance: (i * 3700) % 20000, createdAt: ago(8000 - i * 300) };
@@ -55,7 +57,11 @@ const pending = [order("o1", "이서연", "10108", 10000, 27, 1), order("o2", "�
 
 export const CALLS = {
   waitAlertSettings: {settings:{enabled:false,extra:[],booths:{}}},
-  festivalDesk: ({ action }) => action === "choices" ? { booths: [] } : { rows: [] },
+  // 부스 대표·1급 관리자는 배정된 부스를 고를 수 있다(부스 대표는 2학년 3반 떡볶이 하나).
+  festivalDesk: ({ action }) => action === "choices"
+    ? { booths: ROLE === "admin1" ? [{ id: "tteok-23", name: "2학년 3반 떡볶이" }, { id: "cafe-11", name: "1학년 1반 카페" }] : ROLE === "booth_rep" ? [{ id: "tteok-23", name: "2학년 3반 떡볶이" }] : [] }
+    : action === "products" ? { products: [{ name: "떡볶이", price: 3000, description: "1인분" }, { name: "어묵", price: 1000, description: "2꼬치" }] }
+    : { rows: [] },
   listPendingTopUpOrdersV2: {
     orders: pending,
     reviews: [{ id: "r1", orderId: "o2", amount: 4981, senderName: "최지우", sourcePackage: "com.kakaobank.channel", reason: "late_notification", receivedAt: now - 20000, order: pending[1] }],
