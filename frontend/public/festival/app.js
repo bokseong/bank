@@ -1,5 +1,6 @@
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261117-1';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261117-1';
+import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 const $ = selector => document.querySelector(selector);
@@ -195,14 +196,30 @@ $('#booth-form').onsubmit = async e => {
   catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
 };
 let authRevision = 0;
+let stopBankProfile;
+function updateBankShortcuts(profile) {
+  const active = profile?.status === 'active';
+  const role = profile?.role;
+  const payment = $('#bank-payment');
+  const topup = $('#bank-topup');
+  payment.hidden = !active || !['member', 'student', 'class_rep', 'admin1', 'admin', 'admin2'].includes(role);
+  topup.hidden = payment.hidden;
+  topup.href = ['admin1', 'admin', 'admin2'].includes(role) ? '../points.html' : '../topup.html';
+}
+
 onAuthStateChanged(auth, async user => {
   const revision = ++authRevision;
+  stopBankProfile?.();
+  updateBankShortcuts(null);
   $('#manage').hidden = true;
   $('#management').hidden = true;
   $('#booth-form').hidden = true;
   $('#managed-list').replaceChildren();
   isAdmin = false; managed = [];
   if (!user) return;
+  stopBankProfile = onSnapshot(doc(getFirestore(), 'users', user.uid), { includeMetadataChanges: true }, snapshot => {
+    if (revision === authRevision && !snapshot.metadata.fromCache) updateBankShortcuts(snapshot.data());
+  }, () => { if (revision === authRevision) updateBankShortcuts(null); });
   try {
     await ensureAppCheck();
     const data = (await listManaged()).data;

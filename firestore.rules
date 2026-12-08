@@ -7,7 +7,7 @@ service cloud.firestore {
     function config(){ return get(/databases/$(database)/documents/settings/config).data; }
     function rootAdmin(){ return signedIn() && request.auth.token.email == 'github.jwastro09@gmail.com' && request.auth.token.email_verified == true; }
     function roleIs(values){ return signedIn() && me().data.status == 'active' && me().data.role in values; }
-    function admin1(){ return rootAdmin() || roleIs(['admin1', 'admin']); }
+    function admin1(){ return roleIs(['admin1', 'admin']); }
     function depositChecker(){ return roleIs(['deposit_checker', 'admin1', 'admin']); }
     function shop(){ return roleIs(['shop', 'booth']); }
     function active(){ return signedIn() && me().data.status == 'active' && config().systemOpen == true; }
