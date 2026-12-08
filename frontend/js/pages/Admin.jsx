@@ -140,6 +140,40 @@ export function ProfileChangeRequestAdmin() {
   </section>;
 }
 
+function FestivalBoothManagers({ users }) {
+  const [booths, setBooths] = useState([]), [selection, setSelection] = useState({}), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
+  async function load() {
+    setBusy(true);
+    try { setBooths((await httpsCallable(functions, "listManagedFestivalBooths")()).data.booths || []); }
+    catch (error) { setMessage(friendlyError(error)); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { void load(); }, []);
+  async function change(booth, uid, assigned) {
+    if (!uid) return;
+    setBusy(true); setMessage("");
+    try {
+      const result = await httpsCallable(functions, "setFestivalBoothManager", { limitedUseAppCheckTokens: true })({ boothId: booth.id, uid, assigned });
+      setBooths(items => items.map(item => item.id === booth.id ? { ...item, managerUids: result.data.managerUids } : item));
+      setSelection(items => ({ ...items, [booth.id]: "" }));
+      setMessage(assigned ? "부스 담당자를 지정했습니다." : "부스 담당자를 해제했습니다.");
+    } catch (error) { setMessage(friendlyError(error)); }
+    finally { setBusy(false); }
+  }
+  const eligible = users.filter(user => user.status === "active" && ["member", "student", "shop", "booth"].includes(user.role));
+  return <section className="panel">
+    <div className="section-heading"><div><h2>반 부스 담당자 지정</h2><p className="hint">담당자는 지정된 부스만 관리할 수 있습니다. 계정 등급은 변경되지 않습니다.</p></div><button type="button" className="secondary" disabled={busy} onClick={load}>새로고침</button></div>
+    {!booths.length && !busy && <p className="empty">등록된 부스가 없습니다. 먼저 부스 지도에서 부스를 등록하세요.</p>}
+    {booths.map(booth => <article className="external-merchant-row" key={booth.id}>
+      <div><b>{booth.name}</b><small>{booth.floor}층 · {booth.id}</small>
+        {(booth.managerUids || []).map(uid => { const user = users.find(item => item.id === uid); return <div key={uid}><span>{user ? `${user.name || "이름 없음"} (${user.studentId || "학번 없음"})` : uid}</span> <button type="button" className="secondary" disabled={busy} onClick={() => change(booth, uid, false)}>해제</button></div>; })}
+      </div>
+      <div><select aria-label={`${booth.name} 담당자 선택`} value={selection[booth.id] || ""} onChange={event => setSelection(items => ({ ...items, [booth.id]: event.target.value }))}><option value="">담당자 선택</option>{eligible.filter(user => !(booth.managerUids || []).includes(user.id)).map(user => <option key={user.id} value={user.id}>{user.name || "이름 없음"} · {user.studentId || user.id}</option>)}</select><button type="button" disabled={busy || !selection[booth.id]} onClick={() => change(booth, selection[booth.id], true)}>지정</button></div>
+    </article>)}
+    {message && <p role="status">{message}</p>}
+  </section>;
+}
+
 export function Admin({ config, profile }) {
   const [form, setForm] = useState(config),
     [msg, setMsg] = useState(""),
@@ -286,6 +320,7 @@ export function Admin({ config, profile }) {
           </table>
         </div>
       </section>
+      <FestivalBoothManagers users={users} />
       <section className="panel"><h2>정산 안내</h2><p>포인트는 현금으로 환급하거나 출금하지 않습니다. 축제 종료 후 남은 포인트는 지역 불우이웃 돕기 센터에 기부할 예정입니다. 결제 건 환불·결제 취소는 거래 내역에서 상대방 동의로 즉시 처리됩니다.</p></section>
       <ProfileChangeRequestAdmin />
       <HistoryList admin />

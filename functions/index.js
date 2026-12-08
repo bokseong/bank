@@ -1461,16 +1461,43 @@ export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true
   }) };
 });
 export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  const profile = await requireActiveRole(request, ['admin1', 'admin', 'member', 'student', 'shop', 'booth']);
-  const admin = ['admin1', 'admin'].includes(profile.role);
+  const profile = await requireActiveRole(request, ['admin1', 'member', 'student', 'shop', 'booth']);
+  const admin = profile.role === 'admin1';
   const query = admin ? db.collection('festivalBooths') : db.collection('festivalBooths').where('managerUids', 'array-contains', request.auth.uid);
   const snapshot = await query.limit(300).get();
+  if (!admin && snapshot.empty) throw new HttpsError('permission-denied', '배정된 부스가 없습니다.');
   return { admin, booths: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data(), updatedAt: undefined })) };
+});
+export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+  rejectReplayedAppCheck(request);
+  await requireActiveRole(request, ['admin1']);
+  const boothId = String(request.data?.boothId || '').trim();
+  const uid = String(request.data?.uid || '').trim();
+  const assigned = request.data?.assigned;
+  if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(boothId) || !uid || uid.length > 128 || uid.includes('/') || typeof assigned !== 'boolean') {
+    throw new HttpsError('invalid-argument', '부스와 담당자 정보를 확인하세요.');
+  }
+  const boothRef = db.collection('festivalBooths').doc(boothId);
+  const userRef = db.collection('users').doc(uid);
+  const auditRef = db.collection('auditLogs').doc();
+  return db.runTransaction(async tx => {
+    const [booth, user] = await Promise.all([tx.get(boothRef), tx.get(userRef)]);
+    if (!booth.exists) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
+    if (assigned && (!user.exists || user.data().status !== 'active' || !['member', 'student', 'shop', 'booth'].includes(user.data().role))) {
+      throw new HttpsError('failed-precondition', '활성 상태의 일반회원 또는 상점 계정만 부스 담당자로 지정할 수 있습니다.');
+    }
+    const before = Array.isArray(booth.data().managerUids) ? booth.data().managerUids : [];
+    const after = assigned ? [...new Set([...before, uid])] : before.filter(id => id !== uid);
+    if (after.length > 20) throw new HttpsError('failed-precondition', '부스 담당자는 최대 20명입니다.');
+    tx.update(boothRef, { managerUids: after, updatedAt: FieldValue.serverTimestamp() });
+    tx.create(auditRef, { type: 'festival_booth_manager_changed', actorUid: request.auth.uid, boothId, targetUid: uid, assigned, createdAt: FieldValue.serverTimestamp() });
+    return { ok: true, managerUids: after };
+  });
 });
 export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
-  const profile = await requireActiveRole(request, ['admin1', 'admin', 'member', 'student', 'shop', 'booth']);
-  const admin = ['admin1', 'admin'].includes(profile.role);
+  const profile = await requireActiveRole(request, ['admin1', 'member', 'student', 'shop', 'booth']);
+  const admin = profile.role === 'admin1';
   const input = request.data || {}, id = String(input.id || '').trim();
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
   const name = String(input.name || '').trim(), description = String(input.description || '').trim();
