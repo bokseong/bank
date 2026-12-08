@@ -84,7 +84,7 @@ export const festivalDesk = onCall(options, async request => {
       if (!next || next !== input.next) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
       const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(1));
       if (front.docs[0]?.id !== row.id) throw new HttpsError('failed-precondition','먼저 접수한 팀부터 진행하세요.');
-      tx.update(row,{status:next}); return {};
+      tx.update(row,{status:next,handledBy:auth.uid}); return {};
     }
     if (scope === 'worker') deny();
     if (action === 'products') return { products:booth.products || [] };

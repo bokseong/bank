@@ -21,12 +21,12 @@ service cloud.firestore {
     }
 
     match /reservationEvents/{eventId} {
-      allow read: if isAdmin();
+      allow read: if false;
       allow write: if false;
     }
 
     match /operationEvents/{eventId} {
-      allow read: if isAdmin();
+      allow read: if false;
       allow write: if false;
     }
 

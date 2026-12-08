@@ -438,7 +438,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
   if (!["member", "class_rep", "shop", "field_admin", "admin3", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
-  const userRef = db.doc(`users/${uid}`), auditRef = db.collection("auditLogs").doc();
+  const userRef = db.doc(`users/${uid}`);
   await db.runTransaction(async (tx) => {
     const target = await tx.get(userRef);
     if (!target.exists || isProtectedAccount(request.auth.uid, uid, target.data())) {
@@ -454,8 +454,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
         tx.update(booth.ref, { managerUids: FieldValue.arrayRemove(uid), updatedAt: FieldValue.serverTimestamp() });
       }
     }
-    tx.update(userRef, { role, status, ...(before.role !== role || status !== "active" ? { workBooth: FieldValue.delete(), boothSession: FieldValue.delete() } : {}), updatedAt: FieldValue.serverTimestamp() });
-    tx.create(auditRef, { type: "user_access_changed", actorUid: request.auth.uid, targetUid: uid, before, after: { role, status }, createdAt: FieldValue.serverTimestamp() });
+    tx.update(userRef, { role, status, adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, ...(before.role !== role || status !== "active" ? { workBooth: FieldValue.delete(), boothSession: FieldValue.delete() } : {}), updatedAt: FieldValue.serverTimestamp() });
   });
   await syncReservationAccess(uid);
   return { ok: true, uid, role, status };
@@ -487,20 +486,13 @@ function normalizeOperationalConfig(input) {
     refundEnabled: source.refundEnabled === true, forcePaymentPassword: source.forcePaymentPassword === true,
   };
 }
-function operationalAuditView(config) {
-  const { bankAccountNumber, ...safeConfig } = config || {};
-  return safeConfig;
-}
-
 export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
   const next = normalizeOperationalConfig(request.data?.config);
-  const configRef = db.doc("settings/config"), auditRef = db.collection("auditLogs").doc();
+  const configRef = db.doc("settings/config");
   await db.runTransaction(async (tx) => {
-    const current = await tx.get(configRef);
     tx.set(configRef, { ...next, updatedAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid }, { merge: true });
-    tx.create(auditRef, { type: "operational_config_changed", actorUid: request.auth.uid, before: current.exists ? operationalAuditView(current.data()) : null, after: operationalAuditView(next), createdAt: FieldValue.serverTimestamp() });
   });
   return { ok: true };
 });
@@ -634,16 +626,17 @@ export const retryExternalCallbacks = onSchedule({ region: REGION, schedule: "ev
 // The suffix is credited too, so the real deposit and in-app balance always agree.
 export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin", "admin1"]);
-  let query = rtdb.ref("paymentLogs").orderByKey();
   const before = request.data?.before;
-  if (before != null) {
-    if (typeof before !== "string" || !/^[\w-]{1,160}$/.test(before)) throw new HttpsError("invalid-argument", "잘못된 조회 위치입니다.");
-    query = query.endBefore(before);
+  if (before != null && (typeof before !== "string" || !/^[\w-]{1,160}$/.test(before))) throw new HttpsError("invalid-argument","잘못된 조회 위치입니다.");
+  const merged = new Map();
+  for (const path of ['paymentLogs','audit/transactions/payments']) {
+    let query=rtdb.ref(path).orderByKey();
+    if (before) query=query.endBefore(before);
+    const snapshot=await query.limitToLast(51).get();
+    snapshot.forEach(child=>{merged.set(child.key,child.val());});
   }
-  const snapshot = await query.limitToLast(51).get();
-  const rows = [];
-  snapshot.forEach(child => { rows.push(child.val()); });
-  rows.reverse();
+  const rows=[...merged.keys()].sort().reverse().map(key=>merged.get(key));
+  await recordAuditRead(request.auth.uid,'payments');
   return { rows: rows.slice(0, 50), more: rows.length > 50 };
 });
 
@@ -657,7 +650,11 @@ export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tru
   ]);
   const rows = (snap, kind) => snap.docs.map(doc => ({ id: doc.id, kind, at: doc.data().createdAt?.toMillis?.() || 0, error: String(doc.data().callbackError || "").slice(0, 300) }));
   const eligible = recent.docs.filter(doc => ["payment", "external_payment", "reservation_payment", "refund", "cancellation"].includes(doc.data().type));
-  const checks = await Promise.all(eligible.map(doc => rtdb.ref(`paymentLogs/${doc.id}`).get()));
+  const checks = await Promise.all(eligible.map(async doc => {
+    const snap=await rtdb.ref('audit/transactions/payments/'+doc.id).get();
+    return snap.exists() ? snap : rtdb.ref('paymentLogs/'+doc.id).get();
+  }));
+  await recordAuditRead(request.auth.uid,'payment_recovery');
   const missingLogs = eligible.filter((_, index) => !checks[index].exists()).map(doc => ({ id: doc.id, kind: "audit", at: doc.data().createdAt?.toMillis?.() || 0, error: "" }));
   return { rows: [...rows(refunds, "refund").filter(row => refunds.docs.find(doc => doc.id === row.id)?.data().channel === "reservation"), ...rows(reservationCallbacks, "reservation"), ...rows(externalCallbacks, "external"), ...missingLogs] };
 });
@@ -774,7 +771,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
     tx.create(requestRef, { transactionId, kind, requesterUid: request.auth.uid, shopUid: payment.boothUid, shopName: String(payment.boothName || "상점"), payerUid: payment.payerUid, amount: Number(payment.amount), memo: String(payment.memo || "").slice(0, 120), participantUids: [payment.payerUid, payment.boothUid], payerConsent: isPayer, shopConsent: isShop, status: "awaiting_consent", createdAt: FieldValue.serverTimestamp() });
     return { status: "awaiting_consent", kind };
   });
-  await safeRtdbLog(`operationalLogs/reversals/${transactionId}`, { event: "requested", uid: request.auth.uid, kind, at: Date.now() });
+  await safeRtdbLog(`audit/transactions/reversals/${transactionId}`, { event: "requested", uid: request.auth.uid, kind, at: Date.now() });
   return result;
 });
 
@@ -806,7 +803,7 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
     tx.create(reversalTxRef, { type: "cancellation", payerUid: reversal.payerUid, boothUid: reversal.shopUid, boothName: String(reversal.shopName || "상점"), amount, memo: `${reversal.kind === "refund" ? "환불" : "결제 취소"}: ${String(reversal.memo || "")}`.slice(0, 120), participantUids: [reversal.payerUid, reversal.shopUid], processedBy: "mutual_consent", cancellationRequestId: transactionId, originalTransactionId: transactionId, createdAt: FieldValue.serverTimestamp() });
     return { status: "approved", transactionId: reversalTxRef.id };
   });
-  await safeRtdbUpdate(`operationalLogs/reversals/${transactionId}`, { event: result.status, respondedBy: request.auth.uid, at: Date.now() });
+  await safeRtdbUpdate(`audit/transactions/reversals/${transactionId}`, { event: result.status, respondedBy: request.auth.uid, at: Date.now() });
   return result;
 });
 
@@ -849,7 +846,7 @@ export const submitExternalMerchantIntegration = onCall({ region: REGION, enforc
     updatedAt: FieldValue.serverTimestamp(),
     });
   });
-  await safeRtdbLog(`operationalLogs/externalMerchants/${request.auth.uid}`, { event: "requested", by: request.auth.uid, at: Date.now() });
+  await safeRtdbLog(`audit/operations/externalMerchants/${request.auth.uid}`, { event: "requested", by: request.auth.uid, at: Date.now() });
   return { status: "pending" };
 });
 
@@ -1025,7 +1022,7 @@ async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
       return true;
     });
     if (assigned) {
-      await safeRtdbLog(`collectorLogs/orders/${orderRef.id}`, { event: queueRef ? "order_assigned_from_queue_v2" : "order_created_v2", uid, requestedPoints: cart.total, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), at: Date.now() });
+      await safeRtdbLog(`audit/transactions/collector/orders/${orderRef.id}`, { event: queueRef ? "order_assigned_from_queue_v2" : "order_created_v2", uid, requestedPoints: cart.total, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), at: Date.now() });
       return { orderId: orderRef.id, requestedPoints: cart.total, packageQuantities: cart.quantities, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), bankAccountLabel: String(config.bankAccountLabel || "학생회 운영 계좌"), bankAccountNumber: String(config.bankAccountNumber || "") };
     }
   }
@@ -1065,7 +1062,7 @@ export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
     tx.set(userLockRef, { state: "queued", itemId: queueRef.id, reuseAfter: Timestamp.fromMillis(Date.now() + TOPUP_QUEUE_TTL_MS), updatedAt: FieldValue.serverTimestamp() });
     return sequence;
   });
-  await safeRtdbLog(`collectorLogs/queues/${queueRef.id}`, { event: "queued", uid: request.auth.uid, requestedPoints: cart.total, sequence: queued, at: Date.now() });
+  await safeRtdbLog(`audit/transactions/collector/queues/${queueRef.id}`, { event: "queued", uid: request.auth.uid, requestedPoints: cart.total, sequence: queued, at: Date.now() });
   return { queued: true, queueId: queueRef.id, requestedPoints: cart.total, sequence: queued };
 });
 
@@ -1155,7 +1152,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     tx.create(eventRef, { ...event, orderId: orderRef.id, transactionId: transactionRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", orderId: orderRef.id, transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: amount };
   });
-  await safeRtdbLog(`collectorLogs/deposits/${eventId}`, { ...result, amount, deviceId, receivedAt, at: Date.now() });
+  await safeRtdbLog(`audit/transactions/collector/deposits/${eventId}`, { ...result, amount, deviceId, receivedAt, at: Date.now() });
   return { eventId, ...result };
 });
 
@@ -1212,7 +1209,7 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     tx.create(eventRef, { state: "manual_paid", orderId, transactionId: transactionRef.id, amount: confirmedAmount, confirmedBy: request.auth.uid, checkerName: String(checker.name || "").slice(0, 40), createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", transactionId: transactionRef.id, uid: order.uid, requestedPoints, transferAmount: confirmedAmount };
   });
-  await safeRtdbLog(`collectorLogs/manualConfirmations/${orderId}`, { ...result, checkerUid: request.auth.uid, amount: confirmedAmount, at: Date.now() });
+  await safeRtdbLog(`audit/transactions/collector/manualConfirmations/${orderId}`, { ...result, checkerUid: request.auth.uid, amount: confirmedAmount, at: Date.now() });
   return result;
 });
 
@@ -1248,7 +1245,7 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     tx.create(transactionRef, { type: "topup", uid: order.uid, amount: Number(order.requestedPoints), cashAmount: Number(event.amount), subsidyAmount: Number(order.subsidyAmount || 0), memo: "지연 입금 알림 관리자 대조", participantUids: [order.uid], processedBy: request.auth.uid, topUpOrderId: orderRef.id, depositEventId: eventId, createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: Number(event.amount) };
   });
-  await safeRtdbLog(`collectorLogs/reviewConfirmations/${eventId}`, { ...result, checkerUid: request.auth.uid, at: Date.now() });
+  await safeRtdbLog(`audit/transactions/collector/reviewConfirmations/${eventId}`, { ...result, checkerUid: request.auth.uid, at: Date.now() });
   return result;
 });
 
@@ -1465,7 +1462,6 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
   }
   const boothRef = db.collection('festivalBooths').doc(boothId);
   const userRef = db.collection('users').doc(uid);
-  const auditRef = db.collection('auditLogs').doc();
   return db.runTransaction(async tx => {
     const [booth, user] = await Promise.all([tx.get(boothRef), tx.get(userRef)]);
     const classroom = /^class-([1-3])-([1-8])$/.exec(boothId);
@@ -1492,14 +1488,13 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     const before = Array.isArray(booth.data()?.managerUids) ? booth.data().managerUids : [];
     const after = assigned ? [...new Set([...before, uid])] : before.filter(id => id !== uid);
     if (after.length > 20) throw new HttpsError('failed-precondition', '부스 담당자는 최대 20명입니다.');
-    const assignment = { managerUids: after, updatedAt: FieldValue.serverTimestamp() };
+    const assignment = { managerUids: after, adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, updatedAt: FieldValue.serverTimestamp() };
     if (booth.exists) {
       if (newRoom && (booth.data().roomId !== newRoom.roomId || booth.data().floor !== newRoom.floor)) throw new HttpsError('already-exists', '이 ID는 다른 위치의 부스에서 사용 중입니다.');
       tx.update(boothRef, assignment);
     } else {
       tx.create(boothRef, { ...assignment, ...newRoom, visible: false, description: '', products: [], breakActive: false });
     }
-    tx.create(auditRef, { type: 'festival_booth_manager_changed', actorUid: request.auth.uid, boothId, targetUid: uid, assigned, createdAt: FieldValue.serverTimestamp() });
     return { ok: true, managerUids: after };
   });
 });
@@ -1553,3 +1548,21 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
 export { festivalDesk } from './festival-desk.js';
 
 export { waitAlertSettings, classWaitChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush } from './wait-alerts.js';
+
+export {auditBankWrites,auditReservationWrites} from './activity-audit.js';
+
+export const listActivityLogs = onCall({region:REGION,enforceAppCheck:true},async request=>{
+  await requireActiveRole(request,['admin1']);
+  const category=request.data?.category;
+  if (!['operations','transactions','reservations'].includes(category)) throw new HttpsError('invalid-argument','로그 종류를 선택하세요.');
+  const result=await rtdb.ref('audit/'+category+'/entries').orderByKey().limitToLast(50).get();
+  await recordAuditRead(request.auth.uid,category);
+  const rows=[];
+  result.forEach(child=>{rows.push({id:child.key,...child.val()});});
+  return {rows:rows.reverse()};
+});
+
+async function recordAuditRead(uid,collection) {
+  const at=Date.now();
+  await rtdb.ref('audit/operations/entries/'+at+'-'+crypto.randomUUID()).set({at,action:'audit_read',actorUid:uid,collection});
+}

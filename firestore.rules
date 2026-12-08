@@ -60,7 +60,7 @@ service cloud.firestore {
     match /topupAmountLocks/{id} { allow read, write: if false; }
     match /depositEvents/{id} { allow read: if depositChecker(); allow write: if false; }
     match /collectorDevices/{id} { allow read: if admin1(); allow write: if false; }
-    match /auditLogs/{id} { allow read: if admin1(); allow write: if false; }
+    match /auditLogs/{id} { allow read, write: if false; }
     // 현금 환급·출금 기능은 운영하지 않는다. 기존 정산 요청도 클라이언트에서 접근할 수 없다.
     match /refundRequests/{id} { allow read, write: if false; }
     match /cancellationRequests/{id} {

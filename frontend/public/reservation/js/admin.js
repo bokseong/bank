@@ -2,7 +2,7 @@ import { watchStaffAccess } from './staff-access.js';
 import { functions } from './firebase.js?v=20261117-1';
 import { auth, db } from './firebase-staff.js?v=20261117-1';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
-import { collection, doc, onSnapshot, orderBy, query, where, limit } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
+import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, toDateTimeLocal, seoulDateTimeToIso, setBusy } from './shared.js';
 import { availableMenuItems } from './menu.js';
@@ -20,7 +20,14 @@ let settings = {};
 let profile = null;
 let reservations = [];
 let staff = [];
-let events = [];
+async function readHistory() {
+  const uid = auth.currentUser?.uid;
+  if (!uid || profile?.role !== 'admin') return null;
+  try {
+    const result = await httpsCallable(functions, 'recentReservationHistory')();
+    return auth.currentUser?.uid === uid && profile?.role === 'admin' ? result.data.rows : null;
+  } catch (error) { showToast(friendlyError(error), 5000); return null; }
+}
 let unsubscribers = [];
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -50,7 +57,6 @@ function subscribeData() {
     subscribeReservations()
   ];
   if (profile?.role === 'admin') {
-    unsubscribers.push(onSnapshot(query(collection(db, 'reservationEvents'), orderBy('occurredAt', 'desc'), limit(50)), (snapshot) => { events = snapshot.docs.map((item) => ({ id: item.id, ...item.data() })); renderOperations(); }));
     unsubscribers.push(onSnapshot(query(collection(db, 'staffProfiles'), orderBy('name')), (snapshot) => { staff = snapshot.docs.map((item) => ({ id: item.id, ...item.data() })); renderStaff(); }));
   }
 }
@@ -90,7 +96,7 @@ function renderOperations() {
   qs('#open-reservations').disabled = accepting;
   qs('#close-reservations').disabled = !accepting;
   qs('#admin-queue-count').textContent = queue.length;
-  qs('#admin-no-show-count').textContent = events.filter((item) => item.type === 'no_show').length;
+  qs('#admin-no-show-count').textContent = reservations.filter((item) => item.currentStatus === 'no_show').length;
 
   const breakNotice = qs('#admin-break-notice');
   breakNotice.textContent = settings.breakActive ? `쉬는 중 · ${settings.breakReason || ''} · 예정 종료 ${formatDateTime(settings.breakPlannedEndAt)}` : '';
@@ -193,7 +199,9 @@ qs('#close-reservations').addEventListener('click', async () => {
   catch (error) { showToast(friendlyError(error), 5000); }
 });
 
-qs('#admin-history-button').addEventListener('click', () => {
+qs('#admin-history-button').addEventListener('click', async () => {
+  const events = await readHistory();
+  if (!events) return;
   qs('#admin-dialog-title').textContent = '최근 처리 기록';
   qs('#admin-dialog-content').innerHTML = events.length ? events.map((item) => `
     <div class="data-row"><div><strong>${escapeHtml(item.eventNo)} · ${escapeHtml(item.reservationNo)} · ${statusText(item.type)}</strong><span>${formatDateTime(item.occurredAt)} · ${escapeHtml(item.actorNameSnapshot || '')}</span></div>
@@ -201,7 +209,9 @@ qs('#admin-history-button').addEventListener('click', () => {
   qs('#admin-list-dialog').showModal();
 });
 
-qs('#admin-no-show-button').addEventListener('click', () => {
+qs('#admin-no-show-button').addEventListener('click', async () => {
+  const events = await readHistory();
+  if (!events) return;
   const recent = events.filter((item) => item.type === 'no_show');
   qs('#admin-dialog-title').textContent = '미수령 목록';
   qs('#admin-dialog-content').innerHTML = recent.length ? recent.map((item) => {
