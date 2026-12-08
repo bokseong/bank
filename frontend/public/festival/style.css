@@ -85,3 +85,17 @@
 #list-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); align-items: end; gap: 12px; margin-bottom: 16px; }
 #list-filters label { margin: 0; min-width: 0; }
 #list { overflow-x: auto; }
+
+/* 눌린 탭은 손가락이 닿은 뒤(hover가 남아 있어도) 진한 파랑을 유지한다. */
+button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-strong);color:var(--color-surface)}
+
+/* 부스 목록: 휴대폰 폭에서 글자가 세로로 꺾이지 않게 표 대신 한 줄 카드로 보여 준다. */
+#list { overflow-x: visible; }
+.booth-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.booth-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 64px; padding: 12px 14px; text-align: left; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border-soft); border-radius: 14px; }
+.booth-row:hover:not(:disabled) { background: var(--color-primary-soft); }
+.booth-row__main { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.booth-row__name { font-weight: 800; word-break: keep-all; overflow-wrap: anywhere; }
+.booth-row__meta { color: var(--color-text-muted); font-size: .85rem; font-weight: 500; word-break: keep-all; }
+.booth-row__break { flex: none; padding: 3px 8px; border-radius: 99px; background: var(--color-accent-soft); color: var(--color-accent-text); font-size: .78rem; font-weight: 800; }
+.booth-row__more { flex: none; color: var(--color-primary-text); font-size: 1.4rem; line-height: 1; }
