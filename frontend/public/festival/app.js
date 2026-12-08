@@ -26,7 +26,7 @@ function addBoothBadge(node, number) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   const badge = document.createElementNS(SVG_NS, 'g'); badge.setAttribute('class', 'booth-badge'); badge.setAttribute('aria-hidden', 'true');
   const circle = document.createElementNS(SVG_NS, 'circle'); circle.setAttribute('cx', x + 7); circle.setAttribute('cy', y + 7); circle.setAttribute('r', 6);
-  const text = document.createElementNS(SVG_NS, 'text'); text.setAttribute('x', x + 7); text.setAttribute('y', y + 7.2); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central'); text.setAttribute('transform', `rotate(-90 ${x + 7} ${y + 7.2})`); text.textContent = number;
+  const text = document.createElementNS(SVG_NS, 'text'); text.setAttribute('x', x + 7); text.setAttribute('y', y + 7.2); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central'); text.textContent = number;
   badge.append(circle, text); node.append(badge);
 }
 // Existing math2 bookings remain associated with the merged math room.
@@ -64,30 +64,19 @@ async function renderMap() {
   const svg = new DOMParser().parseFromString(await response.text(), 'image/svg+xml').documentElement;
   const [minX, minY, width, height] = svg.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);
   if (![minX, minY, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw Error('지도 좌표를 읽지 못했습니다.');
-  // Rotate the original drawing as one group; rotate labels back around their anchors.
-  for (const text of svg.querySelectorAll('text[x][y]')) {
-    const x = text.getAttribute('x'), y = text.getAttribute('y');
-    text.setAttribute('transform', `rotate(-90 ${x} ${y})`);
-  }
-  const rotated = svg.ownerDocument.createElementNS(SVG_NS, 'g');
-  rotated.setAttribute('transform', `translate(${minY + height} ${-minX}) rotate(90)`);
-  for (const child of [...svg.children]) if (child.localName !== 'title') rotated.append(child);
-  svg.append(rotated);
-  svg.setAttribute('viewBox', `0 0 ${height} ${width}`);
+  // 원본 가로 도면을 그대로 쓴다(세로로 돌리면 화면이 너무 길어진다). 지도 칸에 높이를 맞춰 보여 주고 옆으로 끌어서 본다.
   $('#map').replaceChildren(document.importNode(svg, true));
-  setupZoom($('#map').querySelector('svg'));
-  // Text is counter-rotated; its available horizontal width is the room's original height.
+  // 방 이름이 칸 너비를 넘지 않게 글자 크기를 줄인다.
   for (const node of $('#map').querySelectorAll('.room, .facility')) {
     const rect = node.querySelector('rect'), text = node.querySelector('text');
     if (!rect || !text || typeof text.getComputedTextLength !== 'function') continue;
-    const x = Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2;
-    const y = Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2;
+    const w = Number(rect.getAttribute('width')), h = Number(rect.getAttribute('height'));
+    const x = Number(rect.getAttribute('x')) + w / 2, y = Number(rect.getAttribute('y')) + h / 2;
     text.setAttribute('x', x); text.setAttribute('y', y);
     text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central');
-    text.setAttribute('transform', `rotate(-90 ${x} ${y})`);
-    const available = Math.max(1, Number(rect.getAttribute('height')) - 3);
+    const available = Math.max(1, w - 3);
     const size = parseFloat(getComputedStyle(text).fontSize);
-    const maxSize = Math.min(Number(rect.getAttribute('width')) - 3, available / Math.max(1, [...text.textContent.trim()].length));
+    const maxSize = Math.min(h - 3, available / Math.max(1, [...text.textContent.trim()].length));
     if (Number.isFinite(size) && maxSize > 0 && size > maxSize) text.setAttribute('font-size', maxSize);
     if (text.getComputedTextLength() > available) {
       text.setAttribute('textLength', available);
@@ -109,6 +98,7 @@ async function renderMap() {
     };
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
+  setupZoom($('#map').querySelector('svg'));
   renderFloorBooths(numbers);
   $('#floors').innerHTML = [1,2,3,4,5].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
 }
@@ -181,9 +171,23 @@ function setupZoom(svg) {
   svgEl = svg;
   const [x, y, w, h] = svg.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);
   view.base = { x, y, w, h };
-  Object.assign(view, { x, y, w, h });
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-  updateZoomButtons();
+  fitHeight();
+}
+// 처음 보여 줄 때: 도면 높이를 지도 칸 높이에 맞춘다(가로로 긴 층은 왼쪽 끝부터, 옆으로 끌어서 이어 본다).
+function heightZoom() {
+  const b = view.base, box = $('#map').getBoundingClientRect();
+  if (!box.width || !box.height) return 1;
+  return Math.min(MAX_ZOOM, Math.max(1, (b.w / b.h) / (box.width / box.height)));
+}
+// 처음 보여 줄 때: 도면 높이를 지도 칸 높이에 맞추고, 그 층 부스가 모인 곳을 가운데에 둔다.
+function fitHeight() {
+  const b = view.base, zoom = heightZoom();
+  view.w = b.w / zoom; view.h = b.h / zoom;
+  const centers = [...$('#map').querySelectorAll('.room[data-booth] rect')].map(rect => Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2).filter(Number.isFinite);
+  const cx = centers.length ? (Math.min(...centers) + Math.max(...centers)) / 2 : b.x + b.w / 2;
+  view.x = cx - view.w / 2; view.y = b.y + (b.h - view.h) / 2;
+  clampView(); applyView();
 }
 function clampView() {
   const b = view.base;
@@ -276,7 +280,7 @@ function focusNode(node) {
   const cx = (a.x + c.x) / 2, cy = (a.y + c.y) / 2;
   const size = Math.max(Math.abs(c.x - a.x), Math.abs(c.y - a.y));
   const b = view.base;
-  const zoom = Math.min(4, Math.max(2.5, b.w / (size * 2.5)));
+  const zoom = Math.max(heightZoom(), Math.min(4, b.w / (size * 4)));
   view.w = b.w / zoom; view.h = view.w * b.h / b.w;
   view.x = cx - view.w / 2; view.y = cy - view.h / 2;
   clampView(); applyView();
