@@ -102,7 +102,9 @@ function renderSettings() {
   if (settings.breakActive) {
     const end = new Date(settings.breakPlannedEndAt);
     const overdue = end.getTime() <= Date.now();
-    breakNotice.textContent = overdue
+    breakNotice.textContent = !settings.breakPlannedEndAt
+      ? `예약을 잠시 받지 않아요 · ${settings.breakReason} · 다시 열면 받을게요.`
+      : overdue
       ? `부스가 잠시 쉬는 중이에요 · ${settings.breakReason} · 곧 다시 열어요.`
       : `부스가 잠시 쉬는 중이에요 · ${settings.breakReason} · 예정 ${end.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`;
   }

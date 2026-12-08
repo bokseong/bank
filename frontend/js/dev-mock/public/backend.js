@@ -109,7 +109,11 @@ const needStaff = () => { if (!["admin", "staff"].includes(ROLE)) throw fail("pe
 const handlers = {
   getPublicSettings(_input, state) {
     const s = state.settings;
-    return { ...s, acceptingNow: s.acceptingReservations && !s.breakActive, waitingTeams: activeQueue(state).length };
+    const pauses = mockActivePauses(s.pauses);
+    const pub = (p) => p ? { reason: p.reason, label: p.reason === "other" ? p.note : PAUSE_LABELS[p.reason], until: p.until } : null;
+    return { ...s, acceptingNow: s.acceptingReservations && !s.breakActive && !pauses.all, waitingTeams: activeQueue(state).length,
+      pause: pub(pauses.all), breakActive: Boolean(pauses.all) || s.breakActive, breakReason: pauses.all ? pub(pauses.all).label : s.breakReason, breakPlannedEndAt: pauses.all ? pauses.all.until : s.breakPlannedEndAt,
+      menus: MENUS.filter((m) => m.available !== false).map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: pub(pauses[id]) })) };
   },
   createReservation({ items = [], studentId = "20317", studentName = "김도영", customerToken, paymentMethod }, state) {
     if (!state.settings.acceptingReservations) throw fail("failed-precondition", "현재 새 예약 접수가 중지되었습니다.");
@@ -176,6 +180,21 @@ const handlers = {
     if (mode === "cancel_waiting") state.reservations.filter((r) => ["waiting", "held"].includes(r.currentStatus)).forEach((r) => Object.assign(r, { currentStatus: "cancelled", cancelMemo: "재료 소진" }));
     return {};
   },
+  manageBooth({ action, notice, targets = [], reason, note = "", minutes = null, target }, state) {
+    needAdmin();
+    const s = state.settings;
+    if (action === "notice") { s.notice = String(notice || "").trim().slice(0, 100); return {}; }
+    const pauses = mockActivePauses(s.pauses);
+    if (action === "pause") {
+      if (!targets.length) throw fail("invalid-argument", "중지할 대상을 골라 주세요.");
+      if (reason === "other" && !String(note).trim()) throw fail("invalid-argument", "기타 사유를 입력해 주세요.");
+      targets.forEach((t) => { pauses[t] = { reason, note: reason === "other" ? String(note).trim() : "", until: minutes === null ? null : later(Number(minutes)) }; });
+    } else if (!pauses[target]) throw fail("failed-precondition", "이미 다시 열렸거나 중지 중이 아닙니다.");
+    else if (action === "resume") delete pauses[target];
+    else if (action === "extend") pauses[target].until = new Date(Math.max(Date.now(), Date.parse(pauses[target].until)) + (Number(minutes) || 5) * 60000).toISOString();
+    s.pauses = pauses;
+    return {};
+  },
   manageBreak({ action, reason, minutes }, state) {
     needAdmin();
     const s = state.settings;
@@ -207,6 +226,10 @@ const handlers = {
 
 // 메뉴는 실제 화면과 같은 reservation/js/menu.js에서 읽는다(public 파일이라 빌드를 거치지 않고 브라우저가 직접 받는다).
 let MENUS = [];
+const PAUSE_LABELS = { sold_out: "재료 소진", break: "쉬는 시간", staff_change: "인원 교체", other: "기타" };
+function mockActivePauses(pauses) {
+  return Object.fromEntries(Object.entries(pauses || {}).filter(([, p]) => p && (p.until === null || Date.parse(p.until) > Date.now())));
+}
 const menuReady = import(/* @vite-ignore */ `${location.pathname.split("/reservation/")[0].split("/festival/")[0]}/reservation/js/menu.js`)
   .then((module) => { MENUS = module.MENU_ITEMS || []; }).catch(() => {});
 

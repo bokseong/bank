@@ -6,8 +6,8 @@ import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { setGlobalOptions } from 'firebase-functions/v2/options';
-import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvRows, koreaDate } from './lib.js';
-import { availableMenuItems, findMenu } from './menu.js';
+import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvRows, koreaDate, PAUSE_REASONS, pauseLabel, activePauses } from './lib.js';
+import { MENU_ITEMS, availableMenuItems, findMenu } from './menu.js';
 
 if (!getApps().length) {
   initializeApp(process.env.FIREBASE_CONFIG ? undefined : {
@@ -306,19 +306,24 @@ export const getPublicSettings = checkedCall(async () => {
   const end = settings.reservationEndAt?.toMillis?.() || Number.MAX_SAFE_INTEGER;
   // 예약 첫 화면에 보여 줄 대기 팀 수(결제가 끝나 줄에 선 예약). 문서를 읽지 않고 개수만 센다.
   const waiting = await db.collection('reservations').where('currentStatus', 'in', IN_LINE).count().get();
+  const pauses = activePauses(settings.pauses, now);
+  const publicPause = (pause) => pause ? { reason: pause.reason, label: pauseLabel(pause), until: pause.until === null ? null : new Date(pause.until).toISOString() } : null;
+  const boothPause = pauses.all || null;
   return {
+    pause: publicPause(boothPause),
     waitingTeams: waiting.data().count,
     eventName: settings.eventName,
     serviceName: settings.serviceName,
-    menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji })),
+    menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: publicPause(pauses[id]) })),
     acceptingReservations: settings.acceptingReservations === true,
-    acceptingNow: settings.acceptingReservations === true && now >= eventTimeMillis(settings.reservationStartAt, Number.MAX_SAFE_INTEGER) && now <= end,
+    acceptingNow: settings.acceptingReservations === true && !boothPause && now >= eventTimeMillis(settings.reservationStartAt, Number.MAX_SAFE_INTEGER) && now <= end,
     reservationStartAt: settings.reservationStartAt?.toDate?.().toISOString(),
     reservationEndAt: settings.reservationEndAt?.toDate?.().toISOString(),
     notice: settings.notice || '',
-    breakActive: settings.breakActive === true,
-    breakReason: settings.breakReason || null,
-    breakPlannedEndAt: settings.breakPlannedEndAt?.toDate?.().toISOString() || null,
+    // 부스 전체 중지는 예전 쉬는 시간 칸으로도 알려 이전 화면에서도 안내가 보이게 한다.
+    breakActive: Boolean(boothPause) || settings.breakActive === true,
+    breakReason: boothPause ? pauseLabel(boothPause) : settings.breakReason || null,
+    breakPlannedEndAt: boothPause ? publicPause(boothPause).until : settings.breakPlannedEndAt?.toDate?.().toISOString() || null,
     noShowGraceSeconds: settings.noShowGraceSeconds ?? 60,
     noShowListSeconds: settings.noShowListSeconds ?? 180
   };
@@ -360,6 +365,10 @@ export const createReservation = checkedCall(async (request) => {
     if (settings.acceptingReservations !== true || now < eventTimeMillis(settings.reservationStartAt, Number.MAX_SAFE_INTEGER) || now > eventTimeMillis(settings.reservationEndAt, 0)) {
       throw new HttpsError('failed-precondition', '현재는 새 예약을 받고 있지 않습니다.');
     }
+    const pauses = activePauses(settings.pauses, now);
+    if (pauses.all) throw new HttpsError('failed-precondition', `지금은 예약을 잠시 받지 않아요 (${pauseLabel(pauses.all)}).`);
+    const pausedItem = order.items.find((item) => pauses[item.menuId]);
+    if (pausedItem) throw new HttpsError('failed-precondition', `${pausedItem.name}은(는) 지금 주문할 수 없어요 (${pauseLabel(pauses[pausedItem.menuId])}).`);
     const sameStudent = await transaction.get(db.collection('reservations').where('studentIdNormalized', '==', studentId));
     const pending = sameStudent.docs.filter((item) => {
       const data = item.data();
@@ -764,6 +773,55 @@ export const manageBreak = checkedCall(async (request) => {
     update = { breakActive: false, breakEndedAt: now };
   } else throw new HttpsError('invalid-argument', '지원하지 않는 쉬는 시간 작업입니다.');
   await SETTINGS_REF.set({ ...update, operationKind: 'break_' + action, updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true };
+});
+
+// 운영실 설정 탭: 공지, 접수 중지(부스 전체 또는 메뉴별, 시간 지정 또는 영구)
+export const manageBooth = checkedCall(async (request) => {
+  const profile = await getProfile(request, 'admin');
+  const data = request.data || {};
+  parseOperationId(data.operationId);
+  const action = String(data.action || '');
+  const stamp = { updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() };
+  if (action === 'notice') {
+    await SETTINGS_REF.set({ notice: String(data.notice || '').trim().slice(0, 100), operationKind: 'notice', ...stamp }, { merge: true });
+    return { ok: true };
+  }
+  const validTarget = (target) => target === 'all' || MENU_ITEMS.some((menu) => menu.id === target);
+  await ensureSettings();
+  await db.runTransaction(async (transaction) => {
+    const current = (await transaction.get(SETTINGS_REF)).data() || {};
+    const nowMs = Date.now();
+    // 이미 끝난 중지는 정리하고, 남은 것만 다시 저장한다.
+    const pauses = Object.fromEntries(Object.entries(activePauses(current.pauses, nowMs)).map(([target, pause]) => [target, {
+      reason: pause.reason, note: pause.note, until: pause.until === null ? null : Timestamp.fromMillis(pause.until),
+      startedAt: current.pauses?.[target]?.startedAt || Timestamp.fromMillis(nowMs)
+    }]));
+    if (action === 'pause') {
+      const targets = [...new Set((Array.isArray(data.targets) ? data.targets : []).map(String))];
+      if (!targets.length || targets.length > MENU_ITEMS.length + 1 || !targets.every(validTarget)) throw new HttpsError('invalid-argument', '중지할 대상을 골라 주세요.');
+      const reason = String(data.reason || '');
+      if (!PAUSE_REASONS[reason]) throw new HttpsError('invalid-argument', '중지 사유를 골라 주세요.');
+      const note = reason === 'other' ? String(data.note || '').trim().slice(0, 30) : '';
+      if (reason === 'other' && !note) throw new HttpsError('invalid-argument', '기타 사유를 입력해 주세요.');
+      const minutes = data.minutes === null || data.minutes === undefined ? null : Number(data.minutes);
+      if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 600)) throw new HttpsError('invalid-argument', '중지 시간은 1–600분으로 정해 주세요.');
+      for (const target of targets) {
+        pauses[target] = { reason, note, startedAt: Timestamp.fromMillis(nowMs), until: minutes === null ? null : Timestamp.fromMillis(nowMs + minutes * 60000) };
+      }
+    } else if (action === 'resume' || action === 'extend') {
+      const target = String(data.target || '');
+      if (!validTarget(target) || !pauses[target]) throw new HttpsError('failed-precondition', '이미 다시 열렸거나 중지 중이 아닙니다.');
+      if (action === 'resume') delete pauses[target];
+      else {
+        const minutes = Number(data.minutes ?? 5);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) throw new HttpsError('invalid-argument', '연장 시간을 확인해 주세요.');
+        if (pauses[target].until === null) throw new HttpsError('failed-precondition', '영구 중지는 연장할 수 없습니다.');
+        pauses[target].until = Timestamp.fromMillis(Math.max(nowMs, pauses[target].until.toMillis()) + minutes * 60000);
+      }
+    } else throw new HttpsError('invalid-argument', '지원하지 않는 작업입니다.');
+    transaction.update(SETTINGS_REF, { pauses, operationKind: 'pause_' + action, ...stamp });
+  });
   return { ok: true };
 });
 

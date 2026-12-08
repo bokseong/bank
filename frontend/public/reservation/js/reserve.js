@@ -28,13 +28,15 @@ function isConnectionError(error) {
 function renderReservationScreen() {
   const menus = Array.isArray(settings?.menus) && settings.menus.length ? settings.menus : availableMenuItems();
   availableMenus = menus;
+  // 직원이 멈춘 메뉴는 담은 것에서도 뺀다.
+  menus.filter((menu) => menu.paused).forEach((menu) => selectedItems.delete(menu.id));
   renderMenus();
   const notice = qs('#reserve-notice');
   notice.textContent = settings?.notice || '';
   show(notice, Boolean(settings?.notice));
   qs('#reserve-state').textContent = settings?.backendUnavailable
     ? '메뉴를 미리 선택할 수 있습니다. 예약을 완료하려면 인터넷 연결이 필요합니다.'
-    : settings?.acceptingNow ? '' : '현재 새 예약 접수가 중지되었습니다. 기존 예약은 조회할 수 있습니다.';
+    : settings?.acceptingNow ? '' : settings?.pause ? `지금은 예약을 잠시 받지 않아요 · ${settings.pause.label} · ${pauseUntilText(settings.pause.until)}` : '현재 새 예약 접수가 중지되었습니다. 기존 예약은 조회할 수 있습니다.';
   show(qs('#reserve-state'), Boolean(settings?.backendUnavailable) || !settings?.acceptingNow);
   show(qs('#reserve-card'), true);
   updateSummary();
@@ -51,6 +53,11 @@ async function reconnectBackend() {
     showToast(CONNECTION_WAIT_MESSAGE, 5000);
     return false;
   }
+}
+
+function pauseUntilText(until) {
+  if (!until) return '다시 열면 알려 드릴게요';
+  return `${new Date(until).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}쯤 다시 열어요`;
 }
 
 function rememberReservation(value) {
@@ -106,14 +113,17 @@ function renderMenus() {
     const id = escapeHtml(menu.id);
     const image = findMenu(menu.id)?.image;
     const visual = image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy">` : escapeHtml(menu.emoji || '🍴');
-    const stepper = quantity
+    const stepper = menu.paused
+      ? `<span class="menu-row__paused">${escapeHtml(menu.paused.label)}<small>${menu.paused.until ? escapeHtml(pauseUntilText(menu.paused.until)) : '잠시 멈춤'}</small></span>`
+      : quantity
       ? `<button type="button" class="stepper__button" data-minus="${id}" aria-label="${name} 하나 빼기">−</button><output class="stepper__count" aria-label="${name} ${quantity}개">${quantity}</output><button type="button" class="stepper__button" data-plus="${id}" aria-label="${name} 하나 더 담기">+</button>`
       : `<button type="button" class="stepper__add" data-plus="${id}" aria-label="${name} 담기">+ 담기</button>`;
-    return `<li class="menu-row${quantity ? ' selected' : ''}"><span class="menu-row__visual" aria-hidden="true">${visual}</span><span class="menu-row__text"><strong>${name}</strong>${menu.description ? `<small>${escapeHtml(menu.description)}</small>` : ''}<b>${formatPrice(menu.price)}</b></span><span class="stepper">${stepper}</span></li>`;
+    return `<li class="menu-row${quantity ? ' selected' : ''}${menu.paused ? ' is-paused' : ''}"><span class="menu-row__visual" aria-hidden="true">${visual}</span><span class="menu-row__text"><strong>${name}</strong>${menu.description ? `<small>${escapeHtml(menu.description)}</small>` : ''}<b>${formatPrice(menu.price)}</b></span><span class="stepper">${stepper}</span></li>`;
   }).join('');
 }
 
 function changeQuantity(menuId, delta) {
+  if (availableMenus.find((menu) => menu.id === menuId)?.paused) return;
   const current = selectedItems.get(menuId) || 0;
   const next = Math.max(0, Math.min(10, current + delta));
   if (next === 0) selectedItems.delete(menuId);
