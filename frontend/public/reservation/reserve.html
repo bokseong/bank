@@ -6,16 +6,12 @@
   <meta name="theme-color" content="#f4f7ff">
   <meta name="description" content="복성고 학술문화제 학생회 부스 예약 신청">
   <title>예약 신청 · 복성고 학생회 부스</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261208-nav2">
+  <link rel="stylesheet" href="./css/app.css?v=20261209-ui">
 </head>
 <body class="customer-page kiosk-page">
-  <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a></header>
+  <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a><div class="app-bar-user" hidden><span id="app-user-name" class="app-bar-user__name"></span><button type="button" id="app-logout" class="app-bar-logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>로그아웃</button></div></header>
+  <div id="reserve-notice" class="announcement hidden" data-label="공지" role="status"></div>
   <main class="shell kiosk-shell">
-    <header class="page-head">
-      <h1>학생회 부스 예약</h1><p id="reserve-subtitle">메뉴를 고르고 예약하세요.</p>
-    </header>
-
-    <div id="reserve-notice" class="notice hidden" role="status"></div>
     <section id="reserve-loading" class="card centered"><div class="spinner" aria-label="불러오는 중"></div><p>예약 메뉴를 불러오고 있어요.</p></section>
 
     <section id="reserve-card" class="hidden">
@@ -27,7 +23,7 @@
 
       <form id="reserve-form" novalidate>
         <section data-kiosk-step="1" class="kiosk-step">
-          <div class="kiosk-title"><h2>메뉴를 골라 주세요</h2><p>+ 를 눌러 담고, − 로 뺄 수 있어요.</p></div>
+          <div class="kiosk-title"><h1 class="page-title">메뉴를 골라 주세요</h1><p>+ 를 눌러 담고, − 로 뺄 수 있어요.</p></div>
           <ul id="menu-options" class="menu-list" aria-label="메뉴 목록"></ul>
         </section>
 
@@ -66,12 +62,15 @@
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
   <footer class="site-footer">
-    <p>이 사이트는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">서비스 약관</a>이 적용됩니다.</p>
-    <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
-    <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
+    <p>&copy; 2026. <a class="site-footer__staff" href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All rights reserved.</p>
+    <p>Designed by <a href="https://github.com/jw-astro09/" target="_blank" rel="noreferrer">jw-astro09</a>, &nbsp;<a href="https://github.com/kimdduramy" target="_blank" rel="noreferrer">kimdduramy</a></p>
+    <div class="recaptcha-protection" aria-label="reCAPTCHA 및 Google Cloud Fraud Defense 보호 사용 중"><img src="https://www.gstatic.com/recaptcha/api2/logo_48.png" alt="reCAPTCHA" width="34" height="34"><span><b>reCAPTCHA</b><small>Google Cloud Fraud Defense로 보호됩니다</small></span></div>
+    <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
+    <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
   <script type="module" src="./js/reserve.js?v=20261208-nav2"></script>
   <script type="module" src="./js/site-name.js"></script>
+  <script type="module" src="./js/app-bar.js?v=20261209-ui"></script>
 <script defer src="../page-back.js"></script>
 </body>
 </html>

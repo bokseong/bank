@@ -21,7 +21,7 @@ const sortValue = (value) => (typeof value === "string" && /At$/.test(value) ? v
 function snapshotOf(ref, state) {
   if (ref.kind === "doc") {
     let data = ref.path === "settings/event" ? state.settings : null;
-    if (ref.path === 'users/mock-' + ROLE) data = { status: 'active', role: { admin: 'admin1', staff: 'field_admin', member: 'booth_rep' }[ROLE], ...(ROLE === 'staff' ? { workBooth: 'council' } : {}) };
+    if (ref.path === 'users/mock-' + ROLE) data = { status: 'active', name: '김도영', role: { admin: 'admin1', staff: 'field_admin', member: 'booth_rep' }[ROLE], ...(ROLE === 'staff' ? { workBooth: 'council' } : {}) };
     return { metadata: { fromCache: false }, exists: () => Boolean(data), data: () => (data ? withTimestamps(data) : undefined), id: ref.path.split("/").pop() };
   }
   let rows = [...(COLLECTIONS[ref.name]?.(state) || [])];
