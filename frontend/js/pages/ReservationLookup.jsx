@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'react';
+import { httpsCallable } from 'firebase/functions';
+import { functions } from '../firebase';
+
+const labels = {
+  waiting: '대기', called: '호출', preparing: '조리 중', ready: '준비 완료',
+  picked_up: '수령 완료', payment_pending: '결제 대기', cancelled: '취소',
+  held: '보류', expired: '만료', no_show: '미수령',
+};
+
+export function ReservationLookup({ profile }) {
+  const managerBooth = profile.boothSession?.boothId;
+  const workBooth = profile.role === 'field_admin' && profile.workBooth;
+  const [scope, setScope] = useState(managerBooth || '');
+  const [choices, setChoices] = useState([]);
+  const [choiceError, setChoiceError] = useState('');
+  const [result, setResult] = useState(null);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    if (profile.role !== 'admin1') return;
+    let current = true;
+    httpsCallable(functions, 'festivalDesk')({ action: 'choices' }).then(({ data }) => {
+      if (current) { setChoices(data.booths); setChoiceError(''); }
+    }).catch(() => { if (current) setChoiceError('부스 목록을 불러오지 못했습니다. 새로고침해 주세요.'); });
+    return () => { current = false; };
+  }, [profile.role, revision]);
+
+  useEffect(() => {
+    let current = true;
+    const request = scope ? { action: 'queue', boothId: scope } : { action: 'own' };
+    httpsCallable(functions, 'festivalDesk')(request).then(({ data }) => {
+      if (current) setResult({ scope, revision, rows: data.rows });
+    }).catch(() => {
+      if (current) setResult({ scope, revision, error: '예약을 조회하지 못했습니다. 권한과 연결 상태를 확인해 주세요.' });
+    });
+    return () => { current = false; };
+  }, [scope, revision]);
+
+  const current = result?.scope === scope && result.revision === revision ? result : null;
+  return <section className="panel">
+    <h1>예약 조회</h1>
+    {(workBooth || profile.role === 'admin1') && <label>조회 대상
+      <select value={scope} onChange={event => setScope(event.target.value)}>
+        <option value="">내 예약</option>
+        {workBooth && <option value={workBooth}>현재 근무 부스</option>}
+        {profile.role === 'admin1' && <option value="council">학생회 부스</option>}
+        {choices.map(booth => <option key={booth.id} value={booth.id}>{booth.name}</option>)}
+      </select>
+    </label>}
+    <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
+    {choiceError && <p role="alert">{choiceError}</p>}
+    <h2>{scope ? '부스 예약 명단' : '내 예약'}</h2>
+    {!current ? <p role="status">예약을 불러오는 중입니다.</p>
+      : current.error ? <p role="alert">{current.error}</p>
+      : current.rows.length === 0 ? <p>조회할 예약이 없습니다.</p>
+      : <ul>{current.rows.map((row, index) => <li key={row.id || index}>
+        <strong>{row.booth || row.name}</strong> · {row.number} · {labels[row.status] || row.status}
+        {row.menu && <> · {row.menu}</>}
+      </li>)}</ul>}
+  </section>;
+}

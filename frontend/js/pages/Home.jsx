@@ -1,4 +1,4 @@
-import { Banknote, Building2, ClipboardCheck, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { Banknote, Building2, ClipboardCheck, CalendarDays, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState } from "react";
 import { base, paymentRoles, isAdmin1, isDepositChecker } from "../app/shared";
 import { detectInstallEnvironment } from "../install";
@@ -9,6 +9,7 @@ import { won } from "../domain";
 
 // 메뉴 타일 색: 진한 배경(흰 아이콘) 또는 연한 배경(soft-*, 색 아이콘)
 const tileColors = {
+  "reservations.html": "soft-blue",
   "festival/": "blue",
   "reservation/": "red",
   "topup.html": "green",
@@ -42,6 +43,7 @@ export function HomeDashboard({ profile }) {
     { href: "festival/", icon: Building2, title: "부스 지도" },
     ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스" }] : []),
     ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:ClipboardCheck, title:"학생회 예약 운영실"}] : []),
+    ...(canPay ? [{ href: "reservations.html", icon: CalendarDays, title: "예약 조회" }] : []),
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),
   ];
