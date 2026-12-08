@@ -300,7 +300,10 @@ export const getPublicSettings = checkedCall(async () => {
   const settings = await ensureSettings();
   const now = Date.now();
   const end = settings.reservationEndAt?.toMillis?.() || Number.MAX_SAFE_INTEGER;
+  // 예약 첫 화면에 보여 줄 대기 팀 수(결제가 끝나 줄에 선 예약). 문서를 읽지 않고 개수만 센다.
+  const waiting = await db.collection('reservations').where('currentStatus', 'in', ACTIVE).count().get();
   return {
+    waitingTeams: waiting.data().count,
     eventName: settings.eventName,
     serviceName: settings.serviceName,
     menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji })),

@@ -95,6 +95,11 @@ small { color: var(--muted); font-weight: 500; }
 .apply-state { margin: -5px 0 0; color: var(--point-text); font-size: 12px; text-align: center; }
 .apply-page-link { width: 100%; }
 .landing-actions { display: grid; gap: 12px; }
+/* 예약 첫 화면: 지금 대기 중인 팀 수 */
+.queue-status { display: grid; justify-items: center; gap: 2px; margin: -6px 0 20px; padding: 16px; border-radius: var(--radius-button); background: var(--accent-soft); text-align: center; }
+.queue-status__label { color: var(--accent-text); font-size: 14px; font-weight: 800; }
+.queue-status__count { color: var(--text); font-size: 34px; font-weight: 800; line-height: 1.2; }
+.queue-status__help { color: var(--muted); font-size: 13px; }
 .form-divider { display: flex; align-items: center; gap: 12px; margin: 22px 0; color: var(--muted); font-size: 12px; }
 .form-divider::before, .form-divider::after { content: ''; height: 1px; flex: 1; background: var(--line); }
 .menu-options { display: grid; gap: 10px; }

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f4f7ff">
   <meta name="description" content="복성고 학술문화제 학생회 부스 예약">
   <title>복성고 학생회 부스</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261209-confirm">
+  <link rel="stylesheet" href="./css/app.css?v=20261209-queue">
 </head>
 <body class="customer-page">
   <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a><div class="app-bar-user" hidden><span id="app-user-name" class="app-bar-user__name"></span><button type="button" id="app-logout" class="app-bar-logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>로그아웃</button></div></header>
@@ -15,6 +15,7 @@
   <main class="shell shell--narrow">
     <section id="landing-view" class="card">
       <div class="section-heading"><div><h1 class="page-title">학생회 부스 예약</h1><p>메뉴를 미리 주문하고 차례가 되면 부스에서 받아 가세요.</p></div></div>
+      <div id="queue-status" class="queue-status hidden" role="status" aria-live="polite"><span class="queue-status__label">지금 대기</span><strong id="queue-count" class="queue-status__count">0팀</strong><span id="queue-help" class="queue-status__help"></span></div>
       <div class="landing-actions"><a class="button button--primary button--large" href="./reserve.html">새 예약하기</a><a class="button button--secondary button--large" href="../reservations.html">내 예약 보기</a></div>
       <div id="staff-entry" class="staff-entry hidden"><span id="staff-entry-label">관리자로 로그인됨</span><a class="button button--primary" href="./admin.html">예약 운영실</a></div>
       <a id="staff-login-link" class="staff-login-link" href="./admin.html">운영진 로그인</a>
@@ -35,7 +36,7 @@
     <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
     <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
-  <script type="module" src="./js/customer.js?v=20261209-order"></script>
+  <script type="module" src="./js/customer.js?v=20261209-queue"></script>
   <script type="module" src="./js/site-name.js"></script>
   <script type="module" src="./js/app-bar.js?v=20261209-ui"></script>
 <script defer src="../page-back.js"></script>

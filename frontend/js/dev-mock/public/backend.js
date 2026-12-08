@@ -99,7 +99,7 @@ const needStaff = () => { if (!["admin", "staff"].includes(ROLE)) throw fail("pe
 const handlers = {
   getPublicSettings(_input, state) {
     const s = state.settings;
-    return { ...s, acceptingNow: s.acceptingReservations && !s.breakActive };
+    return { ...s, acceptingNow: s.acceptingReservations && !s.breakActive, waitingTeams: activeQueue(state).length };
   },
   createReservation({ items = [], studentId = "20317", studentName = "김도영", customerToken, paymentMethod }, state) {
     if (!state.settings.acceptingReservations) throw fail("failed-precondition", "현재 새 예약 접수가 중지되었습니다.");

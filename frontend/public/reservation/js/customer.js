@@ -94,6 +94,7 @@ async function loadSettings() {
 
 function renderSettings() {
   if (!settings) return;
+  renderQueue();
   const notice = qs('#global-notice');
   notice.textContent = settings.notice || '';
   show(notice, Boolean(settings.notice));
@@ -107,6 +108,23 @@ function renderSettings() {
   }
   show(breakNotice, Boolean(settings.breakActive));
 }
+
+// 예약 첫 화면의 '지금 대기 N팀'. 서버가 개수를 주지 않으면(이전 버전) 칸을 숨긴다.
+function renderQueue() {
+  const count = Number(settings?.waitingTeams);
+  const known = Number.isInteger(count) && count >= 0;
+  show(qs('#queue-status'), known);
+  if (!known) return;
+  qs('#queue-count').textContent = count ? `${count}팀` : '없음';
+  const time = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  qs('#queue-help').textContent = `${count ? `지금 주문하면 앞에 ${count}팀이 있어요` : '지금 주문하면 바로 준비해요'} · ${time} 기준`;
+}
+
+// 첫 화면을 보고 있는 동안 30초마다 대기 팀 수를 새로 받는다(화면이 숨겨져 있으면 건너뜀).
+setInterval(() => {
+  if (document.hidden || qs('#landing-view').classList.contains('hidden') || !settings) return;
+  loadSettings().catch(() => {});
+}, 30000);
 
 function showLanding() {
   show(qs('#landing-view'), true);
