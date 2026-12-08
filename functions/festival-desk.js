@@ -5,7 +5,7 @@ import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBo
 
 const options = { region: 'asia-northeast3', enforceAppCheck: true };
 const processingWindow = 10;
-const nextStatus = {waiting:'preparing', preparing:'ready', ready:'picked_up'};
+const nextStatus = {waiting:'ready', preparing:'ready', ready:'picked_up'};
 const deny = () => { throw new HttpsError('permission-denied', '이 작업을 할 권한이 없습니다.'); };
 function id(value) {
   if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value)) throw new HttpsError('invalid-argument', '대상을 선택하세요.');
@@ -28,7 +28,7 @@ export const festivalDesk = onCall(options, async request => {
     }
     if (action === 'own') {
       if (session || !paymentRoles.includes(role)) deny();
-      const rows = await ownWaits(db, getFirestore('reservation'), auth.uid);
+      const rows = await ownWaits(db, getFirestore('reservation'), auth.uid, true);
       return {rows};
     }
     if (action === 'assign') {
@@ -80,7 +80,7 @@ export const festivalDesk = onCall(options, async request => {
       return {rows: rows.docs.map(doc => {
         const {name, number, status} = doc.data();
         const eligible = classStates.includes(status) && ++activeCount <= processingWindow;
-        return {id:doc.id, name, number, status, next:eligible ? nextStatus[status] : null};
+        return {id:doc.id, name, number, status:status === 'waiting' ? 'preparing' : status, next:eligible ? nextStatus[status] : null};
       })};
     }
     if (action === 'advance') {

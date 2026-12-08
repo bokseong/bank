@@ -13,14 +13,15 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener('push', event => {
   if (!event.data) return;
-  const {uid, booth, ahead, tag, batchReminder} = event.data.json();
-  if (!Number.isSafeInteger(ahead) || ahead < 0) return;
+  const {uid, booth, ahead, tag, batchReminder, status, number} = event.data.json();
+  const statusBody = {preparing:'예약이 접수되어 준비 중입니다.', ready:'준비가 완료되었습니다. 부스에서 수령해 주세요.', picked_up:'수령이 완료되었습니다.'}[status];
+  if (!statusBody && (!Number.isSafeInteger(ahead) || ahead < 0)) return;
   event.waitUntil((async()=>{
     const cache=await caches.open('festival-wait-owner');
     const account=await cache.match(new URL('wait-notification-account',self.registration.scope));
     if (!uid || (await account?.text())!==uid) return;
     await self.registration.showNotification(String(booth), {
-    body: ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.' + (batchReminder ? ' 입장을 준비해 주세요.' : ''),
+    body: statusBody ? number+'번 · '+statusBody : ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.' + (batchReminder ? ' 입장을 준비해 주세요.' : ''),
     tag, data: {wait:true}
     });
   })());

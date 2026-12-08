@@ -20,10 +20,10 @@ export async function joinBooth(tx, ref, booth, uid, name, rowId, source) {
     }
   }
   const number = (booth.lastNumber || 0) + 1;
-  tx.create(row, {uid, name, boothName:booth.name, number, status:'waiting', source, createdAt:FieldValue.serverTimestamp()});
+  tx.create(row, {uid, name, boothName:booth.name, number, status:'preparing', source, createdAt:FieldValue.serverTimestamp()});
   tx.set(ticket, {rowId});
   tx.update(ref, {lastNumber:number});
-  return {number, status:'waiting'};
+  return {number, status:'preparing'};
 }
 
 export async function activeLine(db, boothId) {
@@ -42,7 +42,7 @@ export async function activeLine(db, boothId) {
   }).sort((a,b)=>a.order-b.order || a.id.localeCompare(b.id)).map((row,ahead)=>({...row,ahead}));
 }
 
-export async function ownWaits(db, councilDb, uid) {
+export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
   const [classes, council] = await Promise.all([
     db.collectionGroup('classReservations').where('uid','==',uid).get(),
     councilDb.collection('reservations').where('customerUid','==',uid).get()
@@ -51,6 +51,9 @@ export async function ownWaits(db, councilDb, uid) {
     const r=doc.data(), isCouncil=doc.ref.parent.id==='reservations';
     const states=isCouncil ? councilStates : classStates;
     const status=isCouncil ? r.currentStatus : r.status;
+    if (includeCompleted && !isCouncil && status === 'picked_up') {
+      return {id:doc.id, uid, boothId:doc.ref.parent.parent.id, booth:r.boothName, number:r.number, status};
+    }
     if (!states.includes(status)) return null;
     const booth=isCouncil ? null : doc.ref.parent.parent;
     const [count,place]=await Promise.all([
@@ -59,9 +62,9 @@ export async function ownWaits(db, councilDb, uid) {
       booth?.get()
     ]);
     return {id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
-      number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status,
+      number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status:!isCouncil && status === 'waiting' ? 'preparing' : status,
       batchSize:isCouncil ? null : place?.get('batchSize') ?? 1,
       observed:count.readTime.toMillis(), location:place?.get('floor') ? place.get('floor')+'층' : ''};
   }));
-  return rows.filter(Boolean).sort((a,b)=>a.ahead-b.ahead || a.booth.localeCompare(b.booth));
+  return rows.filter(Boolean).sort((a,b)=>(a.ahead ?? Infinity)-(b.ahead ?? Infinity) || a.booth.localeCompare(b.booth));
 }

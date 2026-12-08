@@ -89,6 +89,18 @@ async function evaluate(row, observed) {
 }
 async function queueChanged(event,boothId) {
   const prev=event.data.before.data(),next=event.data.after.data();
+  if (boothId !== 'council' && next?.uid && next.status !== prev?.status &&
+      ['preparing','ready','picked_up'].includes(next.status)) {
+    const db = getFirestore();
+    const ticket = digest(JSON.stringify([boothId,event.params.id]));
+    const delivery = db.doc(`waitAlertProgress/${ticket}/waitDeliveries/status-${next.status}`);
+    await db.runTransaction(async tx => {
+      const [settings, existing] = await tx.getAll(db.doc('waitAlertSettings/'+next.uid), delivery);
+      if (!existing.exists && preference(settings.data() || {},boothId).enabled) {
+        tx.create(delivery,{uid:next.uid,boothId,rowId:event.params.id,status:next.status});
+      }
+    });
+  }
   const orderKey=boothId==='council'?'queueOrder':'number';
   const statusKey=boothId==='council'?'currentStatus':'status';
   const active = boothId === 'council' ? councilStates : classStates;
@@ -112,21 +124,30 @@ export const waitPreferencesChanged=onDocumentWritten({region,retry:true,documen
 });
 export const sendWaitPush=onDocumentCreated({region,retry:true,document:'waitAlertProgress/{ticket}/waitDeliveries/{id}'},async e=>{
   const ref=e.data.ref, job=e.data.data(), db=getFirestore();
-  const [settings,user,devices,line] = await Promise.all([
+  const [settings,user,devices,source] = await Promise.all([
     db.doc('waitAlertSettings/'+job.uid).get(),db.doc('users/'+job.uid).get(),
-    db.collection('waitPushDevices').where('uid','==',job.uid).get(),activeLine(queueDb(job.boothId),job.boothId)
+    db.collection('waitPushDevices').where('uid','==',job.uid).get(),
+    job.status ? db.doc(`festivalBooths/${job.boothId}/classReservations/${job.rowId}`).get() : activeLine(queueDb(job.boothId),job.boothId)
   ]);
   const pref=preference(settings.data() || {},job.boothId);
-  const row=line.find(r=>r.id===job.rowId && r.uid===job.uid);
-  const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;
-  const stillTimely = row && (row.ahead === job.ahead || (batchReminder && row.ahead > 1 && row.ahead < job.ahead));
-  if (!stillTimely || !pref.enabled || !alertThresholds(pref.extra,row.batchSize).includes(job.threshold) ||
-      user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
+  if (!pref.enabled || user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
+  let message;
+  if (job.status) {
+    const reservation = source.data();
+    if (reservation?.uid !== job.uid || reservation.status !== job.status) return;
+    message = {booth:reservation.boothName,status:job.status,number:reservation.number};
+  } else {
+    const row=source.find(r=>r.id===job.rowId && r.uid===job.uid);
+    const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;
+    const stillTimely = row && (row.ahead === job.ahead || (batchReminder && row.ahead > 1 && row.ahead < job.ahead));
+    if (!stillTimely || !alertThresholds(pref.extra,row.batchSize).includes(job.threshold)) return;
+    message = {booth:row.booth,ahead:row.ahead,batchReminder};
+  }
   const pair=await keys();
   for(const device of devices.docs) {
     const done=ref.collection('devices').doc(device.id);
     if ((await done.get()).exists) continue;
-    const payload=JSON.stringify({uid:job.uid,booth:row.booth,ahead:row.ahead,batchReminder,tag:'wait-'+e.params.ticket+'-'+e.params.id});
+    const payload=JSON.stringify({uid:job.uid,...message,tag:'wait-'+e.params.ticket+'-'+e.params.id});
     try {
       await webpush.sendNotification(device.get('subscription'),payload,{TTL:120,urgency:'high',vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}});
     } catch(err) {
