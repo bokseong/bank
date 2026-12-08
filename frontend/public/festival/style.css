@@ -40,28 +40,30 @@
 .floating-back{position:fixed;z-index:50;left:16px;bottom:calc(24px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:var(--color-surface);color:var(--color-primary-dark);border:1px solid var(--color-border);box-shadow:0 8px 22px #18284a1f}
 .floating-back:active{transform:scale(.94)}
 
-/* 축제 지도의 방 색상과 표식을 부드러운 안내 지도처럼 표시한다. */
-#map-view { background: #fffdfa; border-color: #f2e7d7; }
+/* 흰색과 푸른색으로 공간을 구분하고 원본 벽·복도 선을 선명하게 표시한다. */
+#map-view { background: #ffffff; border-color: #d9e8f8; }
 .map-caption { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding: 15px 4px 17px; }
-.map-eyebrow { color: #d07043; font-size: .7rem; font-weight: 800; letter-spacing: .16em; }
-.map-caption h2 { margin: 6px 0; color: #273d52; font-size: 1.35rem; letter-spacing: -.04em; }
-.map-caption p { margin: 0; color: #7e8b94; font-size: .88rem; }
-.map-legend { display: flex; flex-wrap: wrap; gap: 14px; color: #687b85; font-size: .78rem; font-weight: 700; }
+.map-eyebrow { color: #3977b8; font-size: .7rem; font-weight: 800; letter-spacing: .16em; }
+.map-caption h2 { margin: 6px 0; color: #163b62; font-size: 1.35rem; letter-spacing: -.04em; }
+.map-caption p { margin: 0; color: #647e97; font-size: .88rem; }
+.map-legend { display: flex; flex-wrap: wrap; gap: 14px; color: #54718e; font-size: .78rem; font-weight: 700; }
 .map-legend span { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .map-legend i { width: 10px; height: 10px; border-radius: 50%; }
-.legend-booth { background: #eb8765; } .legend-room { background: #a9c8bc; }
-.map { background: #fcf7ee; border: 1px solid #f3e8d7; border-radius: 20px; padding: 20px 12px; }
-.map svg { max-width: 480px; filter: drop-shadow(0 8px 14px #8569480c); }
-.map svg > g > rect:first-child { fill: #fcf7ee; }
-.map #walls { display: none; }
-.map #stairs { opacity: .45; }
-.map .facility rect { fill: #e5e7dd; stroke: #d1d9cf; }
-.map .facility text { fill: #768985; }
-.map .room:not([data-booth]) rect, .map .room:not([data-booth]) polygon, .map .room:not([data-booth]) path { fill: #e3efe8; stroke: #aac9b8; stroke-width: .65; }
-.map .room:not([data-booth]) text { fill: #496b5d; font-weight: 600; }
-.map .room[data-booth] rect, .map .room[data-booth] polygon, .map .room[data-booth] path { fill: #ffdfc6; stroke: #e88a62; stroke-width: 1; }
-.map .room[data-booth] > text { fill: #874f3f; }
-.map .room[data-booth]:hover rect, .map .room[data-booth]:focus rect { fill: #ffc59f; stroke: #d46e49; }
-.map .booth-badge circle { fill: #d96847; stroke: #fffdfa; }
+.legend-booth { background: #287bc2; } .legend-room { background: #b8d5ee; }
+.map { background: #ffffff; border: 1px solid #dbeafb; border-radius: 20px; padding: 20px 12px; }
+.map svg { max-width: 480px; filter: drop-shadow(0 8px 14px #174b7d0d); }
+.map svg > g > rect:first-child { fill: #ffffff; }
+.map #walls { display: inline; stroke: #365c80; stroke-width: 1.25; pointer-events: none; }
+.map #stairs { opacity: 1; pointer-events: none; }
+.map #stairs rect { fill: #ffffff; stroke: #6790b6; }
+.map #stairs line { stroke: #6790b6; }
+.map .facility rect { fill: #f0f7fd; stroke: #a9c8e3; }
+.map .facility text { fill: #567b9f; }
+.map .room:not([data-booth]) rect, .map .room:not([data-booth]) polygon, .map .room:not([data-booth]) path { fill: #edf6ff; stroke: #a9cbe8; stroke-width: .65; }
+.map .room:not([data-booth]) text { fill: #365b80; font-weight: 600; }
+.map .room[data-booth] rect, .map .room[data-booth] polygon, .map .room[data-booth] path { fill: #b9defb; stroke: #438ac4; stroke-width: 1; }
+.map .room[data-booth] > text { fill: #174d7f; }
+.map .room[data-booth]:hover rect, .map .room[data-booth]:focus rect { fill: #8cc9f5; stroke: #1d68a6; }
+.map .booth-badge circle { fill: #1765a6; stroke: #ffffff; }
 .map .booth-badge text { fill: white; }
 @media(max-width:600px) { .map-caption { align-items: flex-start; flex-direction: column; } .map { padding: 14px 8px; } }
