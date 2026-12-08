@@ -81,18 +81,18 @@ export function AuthenticatedApp() {
   let content;
   if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
   else if (page === "history.html")
-    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin2(profile)} canPay={profile.role !== "shop" && !isDepositChecker(profile)} canCancel={["member", "shop"].includes(profile.role)} />{isAdmin2(profile) && <PaymentAuditList />}</React.Fragment>;
+    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin2(profile)} canPay={profile.role !== "shop" && !isDepositChecker(profile)} canCancel={["member", "class_rep", "shop"].includes(profile.role)} />{isAdmin2(profile) && <PaymentAuditList />}</React.Fragment>;
   else if (page === "settings.html") content = <UserSettings profile={profile} />;
   else if (page === "admin.html") content = isAdmin2(profile) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = isAdmin2(profile) ? <PointControl profile={profile} config={config} /> : <AccessDenied />;
-  else if (page === "topup.html") content = profile.role === "member" ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;
+  else if (page === "topup.html") content = ["member", "class_rep"].includes(profile.role) ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview /> : <AccessDenied />;
   else if (page === "booth.html") content = profile.role === "shop" ? <Shop profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "payment.html" && profile.role !== "shop" && !isDepositChecker(profile))
     content = <Pay profile={profile} config={config} />;
   else content = <AccessDenied />;
   const tabs =
-    profile.role === "member"
+    ["member", "class_rep"].includes(profile.role)
       ? [
           ["index.html", Building2, "홈"],
           ["reservation/", Utensils, "학생회 부스"],

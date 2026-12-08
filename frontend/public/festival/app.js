@@ -106,7 +106,7 @@ async function reload() {
 function editBooth(b = {}) {
   const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
   form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
-  form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible; form.elements.managers.value = (b.managerUids || []).join(', ');
+  form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible;
   if (b.roomId && b.floor) form.elements.room.value = `${b.floor}:${canonicalRoom(b.roomId, b.floor)}`;
   else form.elements.room.selectedIndex = 0;
   $('#form-message').textContent = '';
@@ -120,7 +120,7 @@ $('#manage').onclick = async () => {
     await ensureAppCheck(); const data = (await listManaged()).data;
     if (auth.currentUser !== user || $('#management').hidden) return;
     isAdmin = data.admin; managed = data.booths || [];
-    $('#manager-message').textContent = isAdmin ? '부스를 등록하고 담당자 UID를 배정할 수 있습니다.' : '배정된 부스만 관리할 수 있습니다.';
+    $('#manager-message').textContent = isAdmin ? '부스를 등록하고 관리할 수 있습니다.' : '배정된 부스만 관리할 수 있습니다.';
     $('#admin-fields').hidden = !isAdmin;
     $('#managed-list').innerHTML = (isAdmin ? '<button id="new-booth">새 부스 등록</button>' : '') + managed.map(b => `<p>${esc(b.name)} <button data-id="${esc(b.id)}">수정</button></p>`).join('');
     $('#managed-list').onclick = e => { if (e.target.id === 'new-booth') editBooth(); else { const b = managed.find(x => x.id === e.target.dataset.id); if (b) editBooth(b); } };
@@ -130,7 +130,7 @@ $('#booth-form').onsubmit = async e => {
   e.preventDefault(); const f = e.currentTarget, [selectedFloor,roomId] = f.elements.room.value.split(':');
   $('#form-message').textContent = '저장 중입니다…';
   const products = f.elements.products.value.split('\n').map(s => s.trim()).filter(Boolean).map(line => { const [name,price,description=''] = line.split('|').map(x=>x.trim()); return {name,price:Number(price),description}; });
-  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked, managerUids:f.elements.managers.value.split(',').map(x=>x.trim()).filter(Boolean) }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
+  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
   catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
 };
 let authRevision = 0;

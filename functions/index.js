@@ -411,7 +411,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
   const role = String(request.data?.role || "").trim();
   const status = String(request.data?.status || "").trim();
   if (!uid || uid.length > 160 || uid === request.auth.uid) throw new HttpsError("invalid-argument", "다른 사용자 계정만 변경할 수 있습니다.");
-  if (!["member", "shop", "admin2", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
+  if (!["member", "class_rep", "shop", "admin2", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
   const userRef = db.doc(`users/${uid}`), auditRef = db.collection("auditLogs").doc();
@@ -532,7 +532,7 @@ export const createReservationCheckout = onRequest({ region: REGION, secrets: [r
 });
 
 export const getReservationCheckout = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, ["member", "student", "admin1", "admin2"]);
+  await requireActiveRole(request, ["member", "class_rep", "student", "admin1", "admin2"]);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "결제 요청을 찾을 수 없습니다.");
   const snapshot = await db.doc(`reservationCheckouts/${checkoutId}`).get();
@@ -544,7 +544,7 @@ export const getReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
 
 export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "student", "admin1", "admin2"]);
+  await requireActiveRole(request, ["member", "class_rep", "student", "admin1", "admin2"]);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "결제 요청을 찾을 수 없습니다.");
   const checkoutRef = db.doc(`reservationCheckouts/${checkoutId}`), transactionRef = db.collection("transactions").doc();
@@ -658,7 +658,7 @@ export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tr
 
 export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async request => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "student", "admin", "admin1", "admin2"]);
+  await requireActiveRole(request, ["member", "class_rep", "student", "admin", "admin1", "admin2"]);
   const id = request.data?.transactionId;
   if (typeof id !== "string" || !/^[\w-]{8,160}$/.test(id)) throw new HttpsError("invalid-argument", "결제 코드를 확인해 주세요.");
   const job = db.collection("cancellationRequests").doc(id);
@@ -724,7 +724,7 @@ async function finishReservationRefund(job) {
 
 export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "student", "shop", "booth"]);
+  await requireActiveRole(request, ["member", "class_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim();
   const kind = request.data?.kind === "refund" ? "refund" : "cancellation";
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
@@ -745,7 +745,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
 
 export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "student", "shop", "booth"]);
+  await requireActiveRole(request, ["member", "class_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim(), approve = request.data?.approve === true;
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "환불·취소 요청을 찾을 수 없습니다.");
   const requestRef = db.doc(`cancellationRequests/${transactionId}`), reversalTxRef = db.collection("transactions").doc(), configRef = db.doc("settings/config");
@@ -936,7 +936,7 @@ export const createExternalCheckout = onRequest({ region: REGION, secrets: [rese
 });
 
 export const getExternalCheckout = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, ["member", "student", "admin1", "admin", "admin2"]);
+  await requireActiveRole(request, ["member", "class_rep", "student", "admin1", "admin", "admin2"]);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[a-f0-9]{64}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "외부 결제 요청을 찾을 수 없습니다.");
   const snapshot = await db.doc(`externalCheckouts/${checkoutId}`).get();
@@ -948,7 +948,7 @@ export const getExternalCheckout = onCall({ region: REGION, enforceAppCheck: tru
 
 export const payExternalCheckout = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "student", "admin1", "admin", "admin2"]);
+  await requireActiveRole(request, ["member", "class_rep", "student", "admin1", "admin", "admin2"]);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[a-f0-9]{64}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "외부 결제 요청을 찾을 수 없습니다.");
   const checkoutRef = db.doc(`externalCheckouts/${checkoutId}`), transactionRef = db.collection("transactions").doc();
@@ -1065,7 +1065,7 @@ export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
   if (Object.prototype.hasOwnProperty.call(request.data || {}, "uid")) throw new HttpsError("invalid-argument", "일반회원 충전은 본인 계정에만 신청할 수 있습니다.");
   const cart = normalizeTopUpCart(request.data?.packageQuantities);
   const [userSnap, configSnap] = await Promise.all([db.doc(`users/${request.auth.uid}`).get(), db.doc("settings/config").get()]);
-  if (!userSnap.exists || userSnap.data().status !== "active" || userSnap.data().role !== "member") throw new HttpsError("permission-denied", "일반회원 계정만 자동 충전을 신청할 수 있습니다.");
+  if (!userSnap.exists || userSnap.data().status !== "active" || !["member", "class_rep"].includes(userSnap.data().role)) throw new HttpsError("permission-denied", "일반회원 계정만 자동 충전을 신청할 수 있습니다.");
   const config = configSnap.exists ? configSnap.data() : {};
   if (config.systemOpen === false || config.topupEnabled === false || config.autoTopupEnabled !== true) throw new HttpsError("failed-precondition", "자동 계좌 충전이 현재 중지되어 있습니다.");
   const now = Date.now();
@@ -1103,7 +1103,7 @@ export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck:
   if (!queueId || queueId.length > 160) throw new HttpsError("invalid-argument", "대기 요청을 찾을 수 없습니다.");
   const queueRef = db.doc(`topUpOrderQueues/${queueId}`);
   const [profileSnap, configSnap, queueSnap] = await Promise.all([db.doc(`users/${request.auth.uid}`).get(), db.doc("settings/config").get(), queueRef.get()]);
-  if (!profileSnap.exists || profileSnap.data().status !== "active" || profileSnap.data().role !== "member") throw new HttpsError("permission-denied", "일반회원 계정만 자동 충전을 신청할 수 있습니다.");
+  if (!profileSnap.exists || profileSnap.data().status !== "active" || !["member", "class_rep"].includes(profileSnap.data().role)) throw new HttpsError("permission-denied", "일반회원 계정만 자동 충전을 신청할 수 있습니다.");
   if (!queueSnap.exists || queueSnap.data().uid !== request.auth.uid) throw new HttpsError("permission-denied", "대기 요청을 확인할 수 없습니다.");
   if (queueSnap.data().status === "assigned") return { queued: false, orderId: queueSnap.data().orderId, assigned: true };
   if (queueSnap.data().status !== "waiting") throw new HttpsError("failed-precondition", "사용할 수 없는 대기 요청입니다.");
@@ -1173,7 +1173,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     }
     const userRef = db.doc(`users/${order.uid}`);
     const userSnap = await tx.get(userRef);
-    if (!userSnap.exists || userSnap.data().status !== "active" || userSnap.data().role !== "member") throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
+    if (!userSnap.exists || userSnap.data().status !== "active" || !["member", "class_rep"].includes(userSnap.data().role)) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, senderName: event.senderName });
     tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: Timestamp.fromMillis(Date.now() + PAID_NOTIFICATION_HOLD_MS), updatedAt: FieldValue.serverTimestamp() });
@@ -1229,7 +1229,7 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     if (order.status !== "pending") return { state: "already_confirmed", transactionId: order.transactionId || null };
     if (Number(order.transferAmount) !== confirmedAmount || order.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "입금 기한이 지났거나 은행 거래내역의 금액이 다릅니다.");
     const userRef = db.doc(`users/${order.uid}`), userSnap = await tx.get(userRef);
-    if (!userSnap.exists || userSnap.data().status !== "active" || userSnap.data().role !== "member") throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
+    if (!userSnap.exists || userSnap.data().status !== "active" || !["member", "class_rep"].includes(userSnap.data().role)) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
     const lockRef = db.doc(`topupAmountLocks/${confirmedAmount}`), requestedPoints = Number(order.requestedPoints);
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + requestedPoints, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventRef.id, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "manual" });
@@ -1266,7 +1266,7 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt - NOTIFICATION_CLOCK_SKEW_MS || receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
     const userRef = db.doc(`users/${order.uid}`), lockRef = db.doc(`topupAmountLocks/${Number(event.amount)}`), userLockRef = db.doc(`topUpUserLocks/${order.uid}`);
     const [userSnap, lockSnap, userLockSnap] = await Promise.all([tx.get(userRef), tx.get(lockRef), tx.get(userLockRef)]);
-    if (!userSnap.exists || userSnap.data().status !== "active" || userSnap.data().role !== "member") throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
+    if (!userSnap.exists || userSnap.data().status !== "active" || !["member", "class_rep"].includes(userSnap.data().role)) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "late_notification_review" });
     tx.update(eventRef, { state: "paid", transactionId: transactionRef.id, reviewedBy: request.auth.uid, reviewerName: String(checker.name || "").slice(0, 40), reviewedAt: FieldValue.serverTimestamp() });
@@ -1373,7 +1373,7 @@ export const getKioskOrder = onCall({ region: REGION, enforceAppCheck: true }, a
 // QR 결제와 관리자 충전은 클라이언트 쓰기 규칙이 아니라 이 트랜잭션만 사용한다.
 export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "admin1", "admin2"]);
+  await requireActiveRole(request, ["member", "class_rep", "admin1", "admin2"]);
   const orderId = String(request.data?.orderId || "").trim();
   if (!/^[A-Za-z0-9_-]{10,}$/.test(orderId)) throw new HttpsError("invalid-argument", "주문 QR 정보를 확인할 수 없습니다.");
   const orderRef = db.doc(`orders/${orderId}`), transactionRef = db.collection("transactions").doc();
@@ -1416,7 +1416,7 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     const config = configSnap.exists ? configSnap.data() : {};
     if (config.topupEnabled === false || amount > Number(config.maxTopupAmount || 50000)) throw new HttpsError("failed-precondition", "현재 허용되지 않는 충전 금액입니다.");
     const targetRole = targetSnap.data().role;
-    const allowed = actor.role === "admin1" ? ["member", "shop", "admin2", "admin1"] : ["member", "shop"];
+    const allowed = actor.role === "admin1" ? ["member", "class_rep", "shop", "admin2", "admin1"] : ["member", "class_rep", "shop"];
     if (!allowed.includes(targetRole)) throw new HttpsError("permission-denied", "이 등급의 계정에는 충전할 수 없습니다.");
     tx.update(targetRef, { balance: Number(targetSnap.data().balance || 0) + amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.create(transactionRef, { type: "adjustment", uid, amount, memo, participantUids: [uid], processedBy: request.auth.uid, createdAt: FieldValue.serverTimestamp() });
@@ -1461,7 +1461,7 @@ export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true
   }) };
 });
 export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  const profile = await requireActiveRole(request, ['admin1', 'member', 'student', 'shop', 'booth']);
+  const profile = await requireActiveRole(request, ['admin1', 'class_rep']);
   const admin = profile.role === 'admin1';
   const query = admin ? db.collection('festivalBooths') : db.collection('festivalBooths').where('managerUids', 'array-contains', request.auth.uid);
   const snapshot = await query.limit(300).get();
@@ -1483,8 +1483,8 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
   return db.runTransaction(async tx => {
     const [booth, user] = await Promise.all([tx.get(boothRef), tx.get(userRef)]);
     if (!booth.exists) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
-    if (assigned && (!user.exists || user.data().status !== 'active' || !['member', 'student', 'shop', 'booth'].includes(user.data().role))) {
-      throw new HttpsError('failed-precondition', '활성 상태의 일반회원 또는 상점 계정만 부스 담당자로 지정할 수 있습니다.');
+    if (assigned && (!user.exists || user.data().status !== 'active' || user.data().role !== 'class_rep')) {
+      throw new HttpsError('failed-precondition', '활성 상태의 반 대표 계정만 부스 담당자로 지정할 수 있습니다.');
     }
     const before = Array.isArray(booth.data().managerUids) ? booth.data().managerUids : [];
     const after = assigned ? [...new Set([...before, uid])] : before.filter(id => id !== uid);
@@ -1496,7 +1496,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
 });
 export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
-  const profile = await requireActiveRole(request, ['admin1', 'member', 'student', 'shop', 'booth']);
+  const profile = await requireActiveRole(request, ['admin1', 'class_rep']);
   const admin = profile.role === 'admin1';
   const input = request.data || {}, id = String(input.id || '').trim();
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
@@ -1513,9 +1513,9 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     if (!admin && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
     let settings = {};
     if (admin) {
-      const roomId = String(input.roomId || '').trim(), floor = Number(input.floor), managerUids = input.managerUids;
-      if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5 || !Array.isArray(managerUids) || managerUids.length > 20 || managerUids.some(uid => typeof uid !== 'string' || !uid.trim() || uid.length > 128)) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
-      settings = { roomId, floor, managerUids: [...new Set(managerUids.map(uid => uid.trim()))], visible: input.visible === true };
+      const roomId = String(input.roomId || '').trim(), floor = Number(input.floor);
+      if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
+      settings = { roomId, floor, visible: input.visible === true };
     }
     tx.set(ref, { ...settings, name, description, products, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   });

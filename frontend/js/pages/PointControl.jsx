@@ -25,7 +25,7 @@ export function PointControl({ profile, config }) {
       setMsg("포인트 조절을 기록했습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
   }
-  const allowedRoles = isAdmin1(profile) ? ["member", "shop", "admin2", "admin1"] : ["member", "shop"];
+  const allowedRoles = isAdmin1(profile) ? ["member", "class_rep", "shop", "admin2", "admin1"] : ["member", "class_rep", "shop"];
   const visibleUsers = users.filter((u) => u.status === "active" && allowedRoles.includes(normalizeRole(u.role)) && `${u.name || ""} ${u.studentId || ""}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <><section className="panel point-control"><h2>포인트 충전</h2><p>{isAdmin1(profile) ? "1급 관리자는 모든 등급의 계정에 충전할 수 있습니다." : "2급 관리자는 일반회원과 상점 계정에만 충전할 수 있습니다."} 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
     <button type="button" className="secondary" onClick={() => void reload()} disabled={loading}><RefreshCw /> {loading ? "불러오는 중…" : "계정 목록 새로고침"}</button>

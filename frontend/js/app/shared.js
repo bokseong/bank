@@ -4,6 +4,7 @@ import { auth, getRtdb } from "../firebase";
 
 export const roles = {
     member: "일반회원",
+    class_rep: "반 대표",
     shop: "상점",
     admin1: "1급 관리자",
     admin2: "2급 관리자",
