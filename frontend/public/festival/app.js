@@ -111,7 +111,8 @@ async function renderMap() {
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
   renderFloorBooths(numbers);
-  $('#floors').innerHTML = [1,2,3,4,5].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
+  // 건물처럼 위에서부터 5층 → 1층으로 쌓는다.
+  $('#floors').innerHTML = [5,4,3,2,1].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
 }
 // 지도 아래에 이 층 부스를 번호 순으로 보여 준다. 지도의 번호 배지와 같은 번호다.
 function renderFloorBooths(numbers) {
@@ -211,6 +212,7 @@ function setMode(next) {
   $('#management').hidden = next !== 'manage';
   closeFab(); closeSheet();
   if (next !== 'map') window.scrollTo(0, 0);
+  else if (!view.padded) fitBase(); // 목록에서 처음 열었을 때는 지도 크기를 몰라 여기서 맞춘다.
 }
 function openMode(next) {
   if (next === mode) return;
@@ -235,14 +237,25 @@ window.addEventListener('popstate', e => {
 const MAX_ZOOM = 6;
 const view = { base: null, x: 0, y: 0, w: 0, h: 0 };
 let svgEl = null;
+let drawing = null;
 function setupZoom(svg) {
   svgEl = svg;
   const [x, y, w, h] = svg.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);
-  view.base = { x, y, w, h };
-  Object.assign(view, { x, y, w, h });
+  drawing = { x, y, w, h };
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-  updateZoomButtons();
+  fitBase();
 }
+// 지도는 화면 전체에 깔고 검색창·층 버튼은 그 위에 띄운다.
+// '전체' 보기에서는 도면 위쪽이 버튼에 가리지 않게, 버튼 높이만큼 도면 위에 빈 여백을 더한다.
+function fitBase() {
+  if (!svgEl || !drawing) return;
+  const box = svgEl.getBoundingClientRect(), top = $('.map-top').getBoundingClientRect().bottom - box.top + 8;
+  const pad = box.height > top + 100 ? drawing.h * top / (box.height - top) : 0;
+  view.base = { ...drawing, y: drawing.y - pad, h: drawing.h + pad };
+  view.padded = box.height > 0;
+  resetView();
+}
+window.addEventListener('resize', () => { if (mode === 'map') fitBase(); });
 function clampView() {
   const b = view.base;
   view.w = Math.min(b.w, Math.max(b.w / MAX_ZOOM, view.w));
@@ -429,12 +442,12 @@ const fabItems = $('#map-fab-items'), fabToggle = $('#map-fab-toggle');
 function openFab() {
   fabItems.hidden = false; fabItems.inert = false;
   requestAnimationFrame(() => $('#map-fab').classList.add('is-open'));
-  fabToggle.setAttribute('aria-expanded', 'true'); fabToggle.setAttribute('aria-label', '부스 메뉴 닫기');
+  fabToggle.setAttribute('aria-expanded', 'true'); $('.map-fab__text').textContent = '닫기';
 }
 function closeFab() {
   if (!$('#map-fab').classList.contains('is-open')) return;
   $('#map-fab').classList.remove('is-open'); fabItems.inert = true;
-  fabToggle.setAttribute('aria-expanded', 'false'); fabToggle.setAttribute('aria-label', '부스 메뉴 열기');
+  fabToggle.setAttribute('aria-expanded', 'false'); $('.map-fab__text').textContent = '메뉴';
 }
 fabToggle.onclick = () => $('#map-fab').classList.contains('is-open') ? closeFab() : openFab();
 fabItems.onclick = e => {
