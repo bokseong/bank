@@ -13,6 +13,7 @@ service cloud.firestore {
     function isStaff() {
       return signedIn()
         && exists(/databases/$(database)/documents/staffProfiles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/bankAccess/$(request.auth.uid)).data.allowed == true
         && profile().data.active == true
         && profile().data.role in ['staff', 'admin'];
     }

@@ -109,12 +109,34 @@ async function ensureMemberProfile(request) {
   return { user, snapshot, email, absoluteAdmin };
 }
 
-async function getProfile(request, role = 'staff') {
+async function requireBankStaffAccess(uid, openSession) {
+  const bankRef = getFirestore().doc(`users/${uid}`);
+  if (openSession) {
+    // Serialize session grants with suspension updates in the reservation database.
+    const ref = db.doc(`bankAccess/${uid}`);
+    const allowed = await db.runTransaction(async tx => {
+      const previous = await tx.get(ref);
+      const bank = await bankRef.get();
+      // Existing reservation-only staff may sign in until a linked bank account is suspended or removed.
+      const active = bank.exists ? bank.get('status') === 'active' : previous.data()?.allowed !== false;
+      if (previous.data()?.allowed !== active) tx.set(ref, { allowed: active });
+      return active;
+    });
+    if (allowed) return;
+  } else {
+    const [bank, access] = await Promise.all([bankRef.get(), db.doc(`bankAccess/${uid}`).get()]);
+    if (bank.exists ? bank.get('status') === 'active' : access.data()?.allowed !== false) return;
+  }
+  throw new HttpsError('permission-denied', '은행 계정의 예약 운영 권한이 중지되었습니다.');
+}
+
+async function getProfile(request, role = 'staff', openSession = false) {
   const { user, snapshot, email, absoluteAdmin } = await ensureMemberProfile(request);
   if (!snapshot.exists || snapshot.data().active !== true) throw new HttpsError('permission-denied', '활성화된 직원 계정이 아닙니다.');
   const profile = snapshot.data();
   if (!['staff', 'admin'].includes(profile.role)) throw new HttpsError('permission-denied', '직원 권한이 없습니다.');
   if (role === 'admin' && profile.role !== 'admin') throw new HttpsError('permission-denied', '1급 관리자만 사용할 수 있습니다.');
+  await requireBankStaffAccess(user.uid, openSession);
   return { uid: user.uid, email, ...profile, absoluteAdmin };
 }
 
@@ -593,7 +615,7 @@ export const cancelOwnReservation = checkedCall(async (request) => {
 });
 
 export const getStaffSession = checkedCall(async (request) => {
-  const profile = await getProfile(request);
+  const profile = await getProfile(request, 'staff', true);
   await ensureSettings();
   return { profile: { uid: profile.uid, name: profile.name, email: profile.email, role: profile.role, active: profile.active, absoluteAdmin: profile.absoluteAdmin === true } };
 });
@@ -605,6 +627,7 @@ export const getMemberSession = checkedCall(async (request) => {
   const { snapshot, email, absoluteAdmin, user } = await ensureMemberProfile(request);
   const profile = snapshot.data();
   if (profile.active !== true) throw new HttpsError('permission-denied', '비활성화된 계정입니다.');
+  if (['staff', 'admin'].includes(profile.role)) await requireBankStaffAccess(user.uid, false);
   return { profile: { uid: user.uid, name: profile.name, email, role: profile.role, active: true, absoluteAdmin } };
 });
 

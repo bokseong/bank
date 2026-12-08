@@ -8,17 +8,16 @@ service cloud.firestore {
     function rootAdmin(){ return signedIn() && request.auth.token.email == 'github.jwastro09@gmail.com' && request.auth.token.email_verified == true; }
     function roleIs(values){ return signedIn() && me().data.status == 'active' && me().data.role in values; }
     function admin1(){ return rootAdmin() || roleIs(['admin1', 'admin']); }
-    function admin2(){ return admin1() || roleIs(['admin2']); }
     function depositChecker(){ return roleIs(['deposit_checker', 'admin1', 'admin']); }
     function shop(){ return roleIs(['shop', 'booth']); }
     function active(){ return signedIn() && me().data.status == 'active' && config().systemOpen == true; }
     match /users/{uid} {
       // 일반 회원 생성·탈퇴는 Callable Function에서 학번 레지스트리와 함께 처리한다.
       allow create: if rootAdmin() && uid == request.auth.uid && request.resource.data.role == 'admin1' && request.resource.data.status == 'active' && request.resource.data.balance == 0;
-      allow get: if signedIn() && (uid == request.auth.uid || admin2());
+      allow get: if signedIn() && (uid == request.auth.uid || admin1());
       // 잔액 변경은 Callable Function의 Admin SDK 트랜잭션에서만 수행한다.
       // 관리자 권한·상태 변경도 Callable Function과 감사 로그를 통해서만 수행한다.
-      allow list: if admin2();
+      allow list: if admin1();
       allow update: if false;
       allow delete: if false;
     }
@@ -26,7 +25,7 @@ service cloud.firestore {
     match /profileChangeRequests/{id} { allow read, write: if false; }
     match /transactions/{id} {
       allow create: if false;
-      allow read: if admin2() || (signedIn() && request.auth.uid in resource.data.participantUids);
+      allow read: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
       allow update,delete: if false;
     }
     match /shops/{shopId}/products/{productId} {
@@ -65,8 +64,8 @@ service cloud.firestore {
     // 현금 환급·출금 기능은 운영하지 않는다. 기존 정산 요청도 클라이언트에서 접근할 수 없다.
     match /refundRequests/{id} { allow read, write: if false; }
     match /cancellationRequests/{id} {
-      allow get: if signedIn() && (request.auth.uid in resource.data.participantUids || admin2());
-      allow list: if admin2() || (signedIn() && request.auth.uid in resource.data.participantUids);
+      allow get: if signedIn() && (request.auth.uid in resource.data.participantUids || admin1());
+      allow list: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
       // 요청 생성·동의·잔액 되돌리기는 App Check를 강제한 Callable Function만 수행한다.
       allow create, update, delete: if false;
     }
