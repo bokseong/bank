@@ -1,5 +1,7 @@
-import { Banknote, Building2, ClipboardCheck, CalendarDays, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
-import { useState } from "react";
+import { httpsCallable } from 'firebase/functions';
+import { functions } from '../firebase';
+import { Store, Banknote, Building2, ClipboardCheck, CalendarDays, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { useState, useEffect } from "react";
 import { base, paymentRoles, isAdmin1, isDepositChecker } from "../app/shared";
 import { detectInstallEnvironment } from "../install";
 import { posters } from "../app/posters";
@@ -23,6 +25,16 @@ const tileColors = {
 };
 
 export function HomeDashboard({ profile }) {
+  const [assignedUid, setAssignedUid] = useState(null);
+  useEffect(() => {
+    let current = true;
+    if (profile.role === 'class_rep') {
+      httpsCallable(functions,'festivalDesk')({action:'choices'}).then(({data}) => {
+        if (current) setAssignedUid(data.booths.length ? profile.id : null);
+      }).catch(() => { if (current) setAssignedUid(null); });
+    }
+    return () => { current = false; };
+  }, [profile.id, profile.role]);
   const canPay = paymentRoles.includes(profile.role);
   // 카메라는 사용자가 명시적으로 시작 버튼을 누른 뒤에만 권한을 요청한다.
   const [scanning, setScanning] = useState(false);
@@ -40,6 +52,8 @@ export function HomeDashboard({ profile }) {
             { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." },
           ];
   const tiles = [
+    ...(isAdmin1(profile) || (profile.role === 'class_rep' && assignedUid === profile.id)
+      ? [{href:"booth-management.html", icon:Store, title:"부스 관리"}] : []),
     { href: "festival/", icon: Building2, title: "부스 지도" },
     ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스" }] : []),
     ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:ClipboardCheck, title:"학생회 예약 운영실"}] : []),

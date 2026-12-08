@@ -1,3 +1,4 @@
+import {createBoothForm, fillBoothForm, boothValues} from './booth-editor.js';
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261117-1';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261117-1';
 import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
@@ -5,6 +6,7 @@ import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/fi
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+createBoothForm($('#booth-editor'));
 const listBooths = httpsCallable(functions, 'listFestivalBooths');
 const listManaged = httpsCallable(functions, 'listManagedFestivalBooths');
 const saveBooth = httpsCallable(functions, 'saveFestivalBooth', { limitedUseAppCheckTokens: true });
@@ -172,15 +174,8 @@ async function reload() {
   await renderMap(); renderList();
 }
 function editBooth(b = {}) {
-  const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
-  form.elements.shortcutUrl.value = b.shortcutUrl || '';
-  form.elements.batchSize.value = b.batchSize ?? 1;
-  form.elements.category.value = b.category || '';
-  form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
-  form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible;
-  if (b.roomId && b.floor) form.elements.room.value = `${b.floor}:${canonicalRoom(b.roomId, b.floor)}`;
-  else form.elements.room.selectedIndex = 0;
-  $('#form-message').textContent = '';
+  const form = $('#booth-form');
+  fillBoothForm(form, b, isAdmin);
   form.scrollIntoView({behavior:'smooth'});
 }
 $('#manage').onclick = async () => {
@@ -199,10 +194,9 @@ $('#manage').onclick = async () => {
   } catch (error) { $('#manager-message').textContent = error.message || '관리 권한이 없습니다.'; }
 };
 $('#booth-form').onsubmit = async e => {
-  e.preventDefault(); const f = e.currentTarget, [selectedFloor,roomId] = f.elements.room.value.split(':');
+  e.preventDefault(); const f = e.currentTarget;
   $('#form-message').textContent = '저장 중입니다…';
-  const products = f.elements.products.value.split('\n').map(s => s.trim()).filter(Boolean).map(line => { const [name,price,description=''] = line.split('|').map(x=>x.trim()); return {name,price:Number(price),description}; });
-  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, category:f.elements.category.value, shortcutUrl:f.elements.shortcutUrl.value.trim(), description:f.elements.description.value, products, batchSize:f.elements.batchSize.valueAsNumber, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
+  try { await ensureAppCheck(); await saveBooth(boothValues(f)); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
   catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
 };
 let authRevision = 0;

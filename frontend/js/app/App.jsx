@@ -88,9 +88,11 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main>
     );
-  if (profile.role === 'class_rep' && profile.boothSession && page !== 'reservations.html') return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
+  if (profile.role === 'class_rep' && profile.boothSession && !['reservations.html','booth-management.html'].includes(page)) return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
   let content;
   if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
+  else if (page === "booth-management.html") content = ['admin1','class_rep'].includes(profile.role)
+    ? <FestivalDesk key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId])} profile={profile} managementPage/> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")

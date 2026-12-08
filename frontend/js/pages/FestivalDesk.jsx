@@ -1,3 +1,4 @@
+import { BoothEditor } from '../components/BoothEditor';
 import { useEffect, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
@@ -10,9 +11,9 @@ const desk = async (action, data = {}) => (await httpsCallable(functions, 'festi
 const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'조리 중', ready:'준비 완료', picked_up:'수령 완료'};
 const advance = {waiting:'preparing', called:'preparing', held:'preparing', preparing:'ready', ready:'picked_up'};
 
-export function FestivalDesk({profile}) {
+export function FestivalDesk({profile, managementPage = false}) {
   const {role, boothSession} = profile;
-  const [choices,setChoices] = useState([]), [choice,setChoice] = useState('');
+  const [choices,setChoices] = useState(null), [choice,setChoice] = useState('');
   const [rows,setRows] = useState([]), [products,setProducts] = useState([]), [sales,setSales] = useState(null);
   const [message,setMessage] = useState(''), [busy,setBusy] = useState(false), [qr,setQr] = useState('');
   const [challenge,setChallenge] = useState('');
@@ -47,13 +48,14 @@ export function FestivalDesk({profile}) {
   const firstActive = rows.find(row=>advance[row.status]);
   async function catalog() { setProducts((await desk('products',{boothId})).products); }
   if (['shop','deposit_checker'].includes(role)) return null;
-  return <section className="panel"><h2>{boothSession ? '부스 담당자 모드' : '부스 운영'}</h2><fieldset disabled={busy}>
+  return <section className={managementPage ? "panel booth-management" : "panel"}>{managementPage ? <h1>부스 관리</h1> : <h2>{boothSession ? '부스 담당자 모드' : '부스 운영'}</h2>}<fieldset disabled={busy}>
     {['class_rep','admin1'].includes(role) && !boothSession && <label>담당 부스<select value={choice} onChange={e=>{setChoice(e.target.value);setChallenge('');setRows([]);setProducts([]);setSales(null);setQr('');}}>
-      {choices.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+      {choices?.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+    {managementPage && choices?.length === 0 && <p>관리할 부스가 없습니다.</p>}
     {role==='class_rep' && !boothSession && choice && <>
       {auth.currentUser?.providerData[0]?.providerId==='password' && <label>재인증 비밀번호<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
       <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 담당자 모드 전환'}</button></>}
-    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>내 대기 현황</a> <a href={base+'festival/'}>부스 정보 수정</a></>}
+    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>내 대기 현황</a> {!managementPage && <a href={base+'booth-management.html'}>부스 관리</a>}</>}
     {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
     {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
       {r.id && ['admin1','field_admin'].includes(role) && advance[r.status] && (boothId==='council' || r.id===firstActive?.id) && <button onClick={()=>run(async()=>{
@@ -75,5 +77,7 @@ export function FestivalDesk({profile}) {
         await desk('refund',{boothId,saleId:r.id});setSales(await desk('sales',{boothId}));
       })}>환불</button>}</p>)}</>}
     </>}
-  </fieldset><p role="status">{message}</p></section>;
+  </fieldset><p role="status">{message}</p>
+    {managementPage && isManager && boothId && <BoothEditor key={boothId} boothId={boothId}/>}
+  </section>;
 }
