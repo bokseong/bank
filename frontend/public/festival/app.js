@@ -115,8 +115,11 @@ function editBooth(b = {}) {
 $('#manage').onclick = async () => {
   $('#management').hidden = !$('#management').hidden; if ($('#management').hidden) return;
   if (!auth.currentUser) { $('#manager-message').textContent = '은행에서 로그인한 뒤 이용하세요.'; return; }
+  const user = auth.currentUser;
   try {
-    await ensureAppCheck(); const data = (await listManaged()).data; isAdmin = data.admin; managed = data.booths || [];
+    await ensureAppCheck(); const data = (await listManaged()).data;
+    if (auth.currentUser !== user || $('#management').hidden) return;
+    isAdmin = data.admin; managed = data.booths || [];
     $('#manager-message').textContent = isAdmin ? '부스를 등록하고 담당자 UID를 배정할 수 있습니다.' : '배정된 부스만 관리할 수 있습니다.';
     $('#admin-fields').hidden = !isAdmin;
     $('#managed-list').innerHTML = (isAdmin ? '<button id="new-booth">새 부스 등록</button>' : '') + managed.map(b => `<p>${esc(b.name)} <button data-id="${esc(b.id)}">수정</button></p>`).join('');
@@ -130,5 +133,23 @@ $('#booth-form').onsubmit = async e => {
   try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked, managerUids:f.elements.managers.value.split(',').map(x=>x.trim()).filter(Boolean) }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
   catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
 };
-onAuthStateChanged(auth, () => {});
+let authRevision = 0;
+onAuthStateChanged(auth, async user => {
+  const revision = ++authRevision;
+  $('#manage').hidden = true;
+  $('#management').hidden = true;
+  $('#booth-form').hidden = true;
+  $('#managed-list').replaceChildren();
+  isAdmin = false; managed = [];
+  if (!user) return;
+  try {
+    await ensureAppCheck();
+    const data = (await listManaged()).data;
+    if (revision !== authRevision || auth.currentUser?.uid !== user.uid) return;
+    $('#manage').hidden = !(data.admin || data.booths?.length);
+  } catch (error) {
+    if (revision !== authRevision) return;
+    if (error.code !== 'functions/permission-denied') showError(error);
+  }
+});
 try { rooms = await (await fetch('./maps/rooms.json')).json(); $('#booth-form').elements.room.innerHTML = rooms.map(r=>`<option value="${r.floor}:${esc(r.id)}">${r.floor}층 ${esc(r.name)}</option>`).join(''); await reload(); } catch(error) { showError(error); }
