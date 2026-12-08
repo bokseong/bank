@@ -31,7 +31,7 @@ function addBoothBadge(node, number) {
 const canonicalRoom = (id, level) => level === 5 && id === 'math2' ? 'math1' : id;
 const roomName = booth => rooms.find(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor)?.name || booth.roomId;
 function detail(b) {
-  $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.floor)}층 · ${esc(roomName(b))}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<p>${b.breakActive ? '휴식 중' : '운영 정보 확인'}</p><button disabled>부스별 예약 준비 중</button>`;
+  $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.floor)}층 · ${esc(roomName(b))}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)}${p.soldOut ? " (재료 소진)" : ""} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<p>${b.breakActive ? '휴식 중' : '운영 정보 확인'}</p><button id="class-reserve" ${canReserve ? "" : "hidden"} ${b.breakActive ? "disabled" : ""}>이 부스 예약하기</button><p id="class-result" role="status"></p>`;
   if (b.shortcutUrl) {
     const url = URL.canParse(b.shortcutUrl) ? new URL(b.shortcutUrl) : null;
     if (url?.protocol === 'https:' && !url.username && !url.password) {
@@ -45,6 +45,15 @@ function detail(b) {
       $('#detail-body').append(paragraph);
     }
   }
+  const bookingId = crypto.randomUUID();
+  $('#class-reserve').onclick = async event => {
+    const button = event.currentTarget, result = $('#class-result');
+    button.disabled = true;
+    try {
+      const response = await httpsCallable(functions,'festivalDesk')({action:'reserve',boothId:b.id,operationId:bookingId});
+      result.textContent = '예약 번호 ' + response.data.number + '번';
+    } catch(error) { result.textContent = error.message; button.disabled = false; }
+  };
   $('#detail').showModal();
 }
 $('#close').onclick = () => $('#detail').close();
@@ -197,14 +206,18 @@ $('#booth-form').onsubmit = async e => {
 };
 let authRevision = 0;
 let stopBankProfile;
-function updateBankShortcuts(profile) {
+let canReserve = false;
+function updateBankShortcuts(profile, authTime) {
   const active = profile?.status === 'active';
   const role = profile?.role;
   const payment = $('#bank-payment');
   const topup = $('#bank-topup');
-  payment.hidden = !active || !['member', 'student', 'class_rep', 'admin1', 'admin', 'admin2'].includes(role);
+  payment.hidden = !active || (profile?.boothSession && profile.boothSession.authTime === authTime) || !['member', 'student', 'class_rep', 'admin1', 'admin', 'admin2', 'admin3', 'field_admin'].includes(role);
+  canReserve = !payment.hidden;
+  const booking = $('#class-reserve');
+  if (booking) booking.hidden = !canReserve;
   topup.hidden = payment.hidden;
-  topup.href = ['admin1', 'admin', 'admin2'].includes(role) ? '../points.html' : '../topup.html';
+  topup.href = ['admin1', 'admin', 'admin2', 'admin3', 'field_admin'].includes(role) ? '../points.html' : '../topup.html';
 }
 
 onAuthStateChanged(auth, async user => {
@@ -217,8 +230,10 @@ onAuthStateChanged(auth, async user => {
   $('#managed-list').replaceChildren();
   isAdmin = false; managed = [];
   if (!user) return;
+  const token = await user.getIdTokenResult();
+  if (revision !== authRevision) return;
   stopBankProfile = onSnapshot(doc(getFirestore(), 'users', user.uid), { includeMetadataChanges: true }, snapshot => {
-    if (revision === authRevision && !snapshot.metadata.fromCache) updateBankShortcuts(snapshot.data());
+    if (revision === authRevision && !snapshot.metadata.fromCache) updateBankShortcuts(snapshot.data(), token.claims.auth_time);
   }, () => { if (revision === authRevision) updateBankShortcuts(null); });
   try {
     await ensureAppCheck();

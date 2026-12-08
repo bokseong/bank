@@ -178,11 +178,19 @@ export function Admin({ config, profile }) {
     } catch { setCounts(null); }
   }
   useEffect(() => { if (canManage && section === "general") void loadCounts(); }, [canManage, section]);
+  const [workBooths,setWorkBooths] = useState([]);
+  useEffect(() => {
+    if (canManage && section === 'roles') httpsCallable(functions,'festivalDesk')({action:'choices'}).then(r=>setWorkBooths(r.data.booths)).catch(e=>setMsg(friendlyError(e)));
+  }, [canManage,section]);
+  async function assignWork(uid,boothId) {
+    try { await httpsCallable(functions,'festivalDesk')({action:'assign',uid,boothId}); await refreshUser(uid); }
+    catch(e) { setMsg(friendlyError(e)); }
+  }
   async function changeRole(u, role) {
     const current = normalizeRole(u.role);
     if (role === current) return;
     // 휴대폰에서 표를 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
-    const warning = role === "admin2" ? "\n2급 관리자는 일반회원·반 대표·상점에 포인트를 충전할 수 있습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
+    const warning = ["field_admin", "admin3"].includes(role) ? "\n2·3급 관리자는 일반회원·반 대표에게 포인트를 충전할 수 있습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
     if (!window.confirm(`${u.name || "이 계정"}의 권한을 ${roles[current] || current}에서 ${roles[role]}(으)로 변경합니까?${warning}`)) return;
     try {
       await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role, status: u.status === "suspended" ? "suspended" : "active" });
@@ -220,7 +228,7 @@ export function Admin({ config, profile }) {
           <button type="button" className={section === "general" ? "active" : "secondary"} onClick={() => setSection("general")}>일반 관리</button>
           {canManage && <button type="button" className={section === "roles" ? "active" : "secondary"} onClick={() => setSection("roles")}>권한 관리</button>}
         </div>
-        {!canManage && <p className="hint">2급 관리자는 시스템 이름과 기능 허용 상태만 조회할 수 있습니다.</p>}
+        {!canManage && <p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p>}
       </section>
       {msg && <p className="notice">{msg}</p>}
       {section === "general" && canManage && <>
@@ -294,9 +302,9 @@ export function Admin({ config, profile }) {
                 <tr key={u.id}>
                   <td>{u.name || "-"}</td>
                   <td>{u.studentId || "-"}</td>
-                  <td>{roles[normalizeRole(u.role)] || u.role}</td>
+                  <td>{roles[normalizeRole(u.role)] || u.role}{u.role==='field_admin' && <label>현재 근무 부스<select value={u.workBooth || ''} onChange={e=>assignWork(u.id,e.target.value)}><option value="">근무 종료</option><option value="council">학생회 부스</option>{workBooths.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}</td>
                   <td>{won(u.balance)}</td>
-                  <td><select disabled={isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="class_rep">반 대표</option><option value="shop">상점</option><option value="admin2">2급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
+                  <td><select disabled={isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="class_rep">반 대표</option>{u.role === "shop" || u.role === "booth" ? <option value="shop">기존 상점</option> : null}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
                   <td><span className={`account-status ${u.status === "suspended" ? "suspended" : "active"}`}>{u.status === "suspended" ? "정지" : "활성"}</span></td>
                   <td><button className={u.status === "suspended" ? "secondary" : "danger"} disabled={isProtectedAccount(profile.id, u.id, u)} onClick={() => changeStatus(u)}>{u.status === "suspended" ? "정지 해제" : "계정 정지"}</button></td>
                 </tr>

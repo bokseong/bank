@@ -1,3 +1,4 @@
+import { FestivalDesk } from '../pages/FestivalDesk';
 import { signOut } from "firebase/auth";
 import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, QrCode, Settings, ShieldCheck, Utensils } from "lucide-react";
 import React, { useEffect } from "react";
@@ -86,12 +87,13 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main>
     );
+  if (profile.role === 'class_rep' && profile.boothSession) return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
   let content;
   if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
   else if (page === "history.html")
     content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={["member", "class_rep", "shop"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
   else if (page === "settings.html") content = <UserSettings profile={profile} />;
-  else if (page === "admin.html") content = isAdmin1(profile) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
+  else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview /> : <AccessDenied />;
@@ -115,9 +117,10 @@ export function AuthenticatedApp() {
             ["history.html", History, "거래"],
             ["settings.html", Settings, "설정"],
           ]
-        : profile.role === "admin2"
+        : ["field_admin", "admin3"].includes(profile.role)
           ? [
             ["index.html", Building2, "홈"],
+            ["admin.html", ShieldCheck, "관리"],
             ["points.html", Banknote, "충전"],
             ["history.html", History, "거래"],
             ["settings.html", Settings, "내 정보"],

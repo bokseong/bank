@@ -1,10 +1,12 @@
+import { auth as bankAuth } from './firebase-staff.js?v=20261117-1';
+await bankAuth.authStateReady();
 import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast, setBusy } from './shared.js';
 import { availableMenuItems, findMenu, formatPrice } from './menu.js';
 
-const STORAGE_KEY = 'bokseong-reservation-sessions-v2';
-const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1';
+const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
+const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1:' + bankAuth.currentUser?.uid;
 const getPublicSettings = httpsCallable(functions, 'getPublicSettings');
 const createReservation = httpsCallable(functions, 'createReservation');
 const startReservationPayment = httpsCallable(functions, 'startReservationPayment');
@@ -123,6 +125,18 @@ function changeQuantity(menuId, delta) {
 }
 
 async function initialize() {
+  try {
+    const { data } = await httpsCallable(functions,'getMemberSession')();
+    if (!data.profile.canReserve) throw new Error('현재 계정 또는 모드에서는 예약할 수 없습니다.');
+    for (const [selector, value] of [['#reserve-student-id', data.profile.studentId], ['#reserve-student-name', data.profile.name]]) {
+      const field = qs(selector);
+      field.value = value;
+      field.readOnly = true;
+    }
+  } catch(error) {
+    qs('#reserve-loading').textContent = bankAuth.currentUser ? friendlyError(error) : '은행에 로그인한 뒤 예약하세요.';
+    return;
+  }
   try {
     await ensureAppCheck();
     const response = await getPublicSettings();

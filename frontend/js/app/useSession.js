@@ -32,7 +32,7 @@ export function useSession() {
           const configRef = doc(db, "settings", "config");
           // 로그인 직후 로컬 Firestore 캐시가 이전 이름·운영 설정을 먼저 돌려주는
           // 경우가 있다. 첫 화면은 서버에서 확인된 값으로만 구성해 표시 깜빡임을 막는다.
-          let [p, configSnapshot] = await Promise.all([getDocFromServer(ref), getDocFromServer(configRef)]);
+          let [p, configSnapshot, token] = await Promise.all([getDocFromServer(ref), getDocFromServer(configRef), user.getIdTokenResult()]);
           if (auth.currentUser?.uid !== user.uid) return;
           if (!p.exists() && isRootAdmin(user)) {
             await setDoc(ref, {
@@ -88,6 +88,7 @@ export function useSession() {
             loading: false,
             user,
             error: "",
+            authTime: token.claims.auth_time,
             config: configSnapshot.exists()
               ? { ...defaultConfig, ...configSnapshot.data() }
               : defaultConfig,
@@ -151,5 +152,8 @@ export function useSession() {
       b();
     };
   }, [s.user]);
+  if (s.profile?.boothSession && s.profile.boothSession.authTime !== s.authTime) {
+    return { ...s, profile: { ...s.profile, boothSession: null } };
+  }
   return s;
 }

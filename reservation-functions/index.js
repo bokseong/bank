@@ -1,6 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { initializeApp, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getDatabase } from 'firebase-admin/database';
@@ -20,10 +19,8 @@ function checkedCall(options, handler) {
 }
 
 const db = getFirestore('reservation');
-const auth = getAuth();
 const QUEUED = ['waiting', 'called', 'held'];
 const ACTIVE = [...QUEUED, 'preparing', 'ready'];
-const BOOTSTRAP_ADMINS = new Set(['github.jwastro09@gmail.com']);
 const SETTINGS_REF = db.doc('settings/event');
 const CUSTOMER_PAGE_URL = 'https://bokseong.github.io/bank/reservation/';
 const BANK_CHECKOUT_URL = 'https://asia-northeast3-hs-bokseong.cloudfunctions.net/createReservationCheckout';
@@ -81,64 +78,41 @@ async function ensureSettings() {
   return (await SETTINGS_REF.get()).data();
 }
 
-async function ensureMemberProfile(request) {
+async function bankIdentity(request) {
   const user = requireAuth(request);
-  const ref = db.doc(`staffProfiles/${user.uid}`);
-  let snapshot = await ref.get();
-  const email = String(user.token.email || '').toLowerCase();
-  // The bootstrap identity must prove ownership of its email. This keeps both
-  // verified Google and verified email/password sign-in compatible.
-  const absoluteAdmin = BOOTSTRAP_ADMINS.has(email) && user.token.email_verified === true;
-  if (absoluteAdmin && (!snapshot.exists || snapshot.data().role !== 'admin' || snapshot.data().active !== true)) {
-    await ref.set({ name: user.token.name || snapshot.data()?.name || '총괄 관리자', email, role: 'admin', active: true, createdAt: snapshot.data()?.createdAt || FieldValue.serverTimestamp(), bootstrap: true, absoluteAdmin: true }, { merge: true });
-    snapshot = await ref.get();
+  const data = (await getFirestore().doc('users/' + user.uid).get()).data();
+  if (data?.status !== 'active') throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
+  return { ...data, uid: user.uid };
+}
+async function customerIdentity(request) {
+  const bank = await bankIdentity(request);
+  if (!['member','student','class_rep','admin1','admin','admin2','admin3','field_admin'].includes(bank.role) ||
+      (bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time)) {
+    throw new HttpsError('permission-denied', '고객 예약을 이용할 수 없는 계정 또는 모드입니다.');
   }
-  if (!snapshot.exists) {
-    // Any newly authenticated person starts as a regular member.  Privileges
-    // can only be granted later by an existing first-grade administrator.
-    await ref.set({
-      name: String(user.token.name || '').trim().slice(0, 30) || '일반 회원',
-      email: email || null,
-      role: 'member',
-      active: true,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp()
+  return bank;
+}
+function ownedBy(row, user) {
+  return row.customerUid ? row.customerUid === user.uid :
+    row.studentIdNormalized === String(user.studentId) && row.studentName === user.name;
+}
+async function getProfile(request, role = 'admin', openSession = false) {
+  const bank = await bankIdentity(request);
+  const admin = ['admin1','admin'].includes(bank.role);
+  const councilWorker = bank.role === 'field_admin' && bank.workBooth === 'council';
+  if (!admin && !(role === 'field' && councilWorker)) throw new HttpsError('permission-denied', '예약 운영 권한이 없습니다.');
+  if (openSession && admin) {
+    await db.runTransaction(async tx => {
+      const ref = db.doc('bankAccess/' + bank.uid);
+      await tx.get(ref);
+      const latest = await bankIdentity(request);
+      if (!['admin1','admin'].includes(latest.role)) throw new HttpsError('permission-denied','1급 권한이 필요합니다.');
+      tx.set(ref,{unifiedAdmin:true},{merge:true});
     });
-    snapshot = await ref.get();
   }
-  return { user, snapshot, email, absoluteAdmin };
+  return { uid: bank.uid, name: bank.name, role: admin ? 'admin' : 'staff', active: true };
 }
 
-async function requireBankStaffAccess(uid, openSession) {
-  const bankRef = getFirestore().doc(`users/${uid}`);
-  if (openSession) {
-    // Serialize session grants with suspension updates in the reservation database.
-    const ref = db.doc(`bankAccess/${uid}`);
-    const allowed = await db.runTransaction(async tx => {
-      const previous = await tx.get(ref);
-      const bank = await bankRef.get();
-      // Existing reservation-only staff may sign in until a linked bank account is suspended or removed.
-      const active = bank.exists ? bank.get('status') === 'active' : previous.data()?.allowed !== false;
-      if (previous.data()?.allowed !== active) tx.set(ref, { allowed: active });
-      return active;
-    });
-    if (allowed) return;
-  } else {
-    const [bank, access] = await Promise.all([bankRef.get(), db.doc(`bankAccess/${uid}`).get()]);
-    if (bank.exists ? bank.get('status') === 'active' : access.data()?.allowed !== false) return;
-  }
-  throw new HttpsError('permission-denied', '은행 계정의 예약 운영 권한이 중지되었습니다.');
-}
-
-async function getProfile(request, role = 'staff', openSession = false) {
-  const { user, snapshot, email, absoluteAdmin } = await ensureMemberProfile(request);
-  if (!snapshot.exists || snapshot.data().active !== true) throw new HttpsError('permission-denied', '활성화된 직원 계정이 아닙니다.');
-  const profile = snapshot.data();
-  if (!['staff', 'admin'].includes(profile.role)) throw new HttpsError('permission-denied', '직원 권한이 없습니다.');
-  if (role === 'admin' && profile.role !== 'admin') throw new HttpsError('permission-denied', '1급 관리자만 사용할 수 있습니다.');
-  await requireBankStaffAccess(user.uid, openSession);
-  return { uid: user.uid, email, ...profile, absoluteAdmin };
-}
 
 function parseOperationId(value) {
   const id = String(value || '');
@@ -354,10 +328,10 @@ export const getPublicSettings = checkedCall(async () => {
 });
 
 export const createReservation = checkedCall(async (request) => {
-  let studentId;
-  let studentName;
-  try { studentId = normalizeStudentId(request.data?.studentId); studentName = normalizeName(request.data?.studentName); }
-  catch (error) { throw new HttpsError('invalid-argument', error.message); }
+  const user = await customerIdentity(request);
+  const studentId = String(user.studentId || '');
+  const studentName = String(user.name || '');
+  if (!studentId || !studentName) throw new HttpsError('failed-precondition','은행 계정 정보를 확인하세요.');
   const token = String(request.data?.customerToken || '');
   const paymentMethod = request.data?.paymentMethod ?? 'points';
   if (!['points', 'onsite'].includes(paymentMethod)) throw new HttpsError('invalid-argument', '결제 방식을 확인해 주세요.');
@@ -375,7 +349,7 @@ export const createReservation = checkedCall(async (request) => {
     const operationRef = db.doc(`operations/${operationId}`);
     const operationSnapshot = await transaction.get(operationRef);
     if (operationSnapshot.exists) {
-      if (operationSnapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 요청 정보가 일치하지 않습니다.');
+      if (operationSnapshot.data().customerUid !== user.uid || operationSnapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 요청 정보가 일치하지 않습니다.');
       return operationSnapshot.data().result;
     }
     const settingsSnapshot = await transaction.get(SETTINGS_REF);
@@ -403,17 +377,17 @@ export const createReservation = checkedCall(async (request) => {
       createdAt: FieldValue.serverTimestamp(), queueIndexAtCreation: active?.size ?? null,
       estimatedWaitMinutes: null, test: false,
       currentStatus: active ? 'waiting' : 'payment_pending', queueOrder: queueNo ? Number(queueNo.split('-')[1]) : null, teamsAhead: active?.size ?? null,
-      holdCount: 0, customerUid: null, customerTokenHash: hashToken(token), recoveryCodeHash: hashToken(recoveryCode),
+      holdCount: 0, customerUid: user.uid, customerTokenHash: hashToken(token), recoveryCodeHash: hashToken(recoveryCode),
       pickupAt: null, missedAt: null, cancelMemo: null, lastEventId: null,
       requiredCookUids: [], completedCookUids: [], paymentMethod, paymentStatus: paymentMethod === 'onsite' ? 'onsite_unpaid' : 'pending', paymentCheckoutId: null, paymentTransactionId: null,
       cookingStartedAt: null
     };
-    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'apply', actorType: 'customer', actorUid: null, actorName: '본인', operationId, undoable: false });
+    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'apply', actorType: 'customer', actorUid: request.auth.uid, actorName: '본인', operationId, undoable: false });
     reservation.lastEventId = added.eventRef.id;
     transaction.set(ref, reservation);
     const publicData = { ...publicReservation(ref.id, { ...reservation, createdAt: Timestamp.now() }) };
     const operationResult = { created: true, reservation: publicData };
-    transaction.set(operationRef, { result: operationResult, customerTokenHash: hashToken(token), createdAt: FieldValue.serverTimestamp() });
+    transaction.set(operationRef, { result: operationResult, customerUid: user.uid, customerTokenHash: hashToken(token), createdAt: FieldValue.serverTimestamp() });
     return operationResult;
   });
   await writeRtdbLogSafely('reservations', { action: 'apply', reservationNo, studentIdNormalized: studentId, studentName, items: order.items, itemCount: order.itemCount, menuName: order.menuName, menuPrice: order.totalPrice, paymentMethod });
@@ -421,6 +395,7 @@ export const createReservation = checkedCall(async (request) => {
 });
 
 export const startReservationPayment = checkedCall({ secrets: [reservationPaymentSecret] }, async (request) => {
+  const user = await customerIdentity(request);
   const reservationId = String(request.data?.reservationId || '').trim();
   const token = String(request.data?.customerToken || '');
   if (!reservationId || !/^[0-9a-f]{64}$/i.test(token)) throw new HttpsError('invalid-argument', '예약 결제 정보가 올바르지 않습니다.');
@@ -430,7 +405,7 @@ export const startReservationPayment = checkedCall({ secrets: [reservationPaymen
   if (!snapshot.exists) throw new HttpsError('not-found', '예약을 찾을 수 없습니다.');
   const reservation = snapshot.data();
   if (reservation.paymentMethod === 'onsite') throw new HttpsError('failed-precondition', '현장 결제 예약입니다.');
-  if (reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 결제를 시작할 수 있습니다.');
+  if (!ownedBy(reservation, user) || reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 결제를 시작할 수 있습니다.');
   if (reservation.currentStatus !== 'payment_pending') throw new HttpsError('failed-precondition', '결제를 시작할 수 있는 예약 상태가 아닙니다.');
   const settings = await ensureSettings();
   const now = Date.now();
@@ -531,6 +506,7 @@ export const authorizeBankRefund = onRequest({ region: 'asia-northeast3', secret
 });
 
 export const lookupReservation = checkedCall(async (request) => {
+  const user = await customerIdentity(request);
   let studentId;
   let studentName;
   let recoveryCode;
@@ -542,7 +518,7 @@ export const lookupReservation = checkedCall(async (request) => {
   catch (error) { throw new HttpsError('invalid-argument', error.message); }
   const snapshot = await db.collection('reservations').where('studentIdNormalized', '==', studentId).get();
   const documents = snapshot.docs
-    .filter((item) => item.data().studentName === studentName && item.data().recoveryCodeHash === hashToken(recoveryCode))
+    .filter((item) => ownedBy(item.data(), user) && item.data().studentName === studentName && item.data().recoveryCodeHash === hashToken(recoveryCode))
     .sort((left, right) => (right.data().createdAt?.toMillis?.() || 0) - (left.data().createdAt?.toMillis?.() || 0));
   if (!documents.length) throw new HttpsError('not-found', '학번과 이름이 일치하는 예약이 없습니다.');
   const document = documents[0];
@@ -560,16 +536,18 @@ export const lookupReservation = checkedCall(async (request) => {
 });
 
 export const getCustomerReservation = checkedCall(async (request) => {
+  const user = await customerIdentity(request);
   const reservationId = String(request.data?.reservationId || '');
   const token = String(request.data?.customerToken || '');
   if (!reservationId || !/^[0-9a-f]{64}$/i.test(token)) throw new HttpsError('invalid-argument', '예약 token이 올바르지 않습니다.');
   const snapshot = await db.doc(`reservations/${reservationId}`).get();
   if (!snapshot.exists) throw new HttpsError('not-found', '예약이 없습니다.');
-  if (snapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 token이 일치하지 않습니다.');
+  if (!ownedBy(snapshot.data(), user) || snapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 token이 일치하지 않습니다.');
   return { reservation: publicReservation(snapshot.id, snapshot.data()) };
 });
 
 export const registerNotificationDevice = checkedCall(async (request) => {
+  const user = await customerIdentity(request);
   const reservationId = String(request.data?.reservationId || '');
   const customerToken = String(request.data?.customerToken || '');
   const deviceKey = String(request.data?.deviceKey || '');
@@ -581,7 +559,7 @@ export const registerNotificationDevice = checkedCall(async (request) => {
   const deviceRef = reservationRef.collection('notificationTokens').doc(hashToken(fcmToken));
   await db.runTransaction(async (transaction) => {
     const [reservation, devices] = await Promise.all([transaction.get(reservationRef), transaction.get(reservationRef.collection('notificationTokens'))]);
-    if (!reservation.exists || reservation.data().customerTokenHash !== hashToken(customerToken)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 알림을 연결할 수 있습니다.');
+    if (!reservation.exists || !ownedBy(reservation.data(), user) || reservation.data().customerTokenHash !== hashToken(customerToken)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 알림을 연결할 수 있습니다.');
     const deviceKeyHash = hashToken(deviceKey);
     if (reservation.data().currentStatus === 'picked_up') throw new HttpsError('failed-precondition', '수령 완료된 예약입니다.');
     if (reservation.data().notificationDeviceKeyHash && reservation.data().notificationDeviceKeyHash !== deviceKeyHash) throw new HttpsError('permission-denied', '알림은 최초 예약 기기에서만 받을 수 있습니다.');
@@ -593,6 +571,7 @@ export const registerNotificationDevice = checkedCall(async (request) => {
 });
 
 export const cancelOwnReservation = checkedCall(async (request) => {
+  const user = await customerIdentity(request);
   const id = String(request.data?.reservationId || '');
   const token = String(request.data?.customerToken || '');
   const operationId = parseOperationId(request.data?.operationId);
@@ -602,12 +581,12 @@ export const cancelOwnReservation = checkedCall(async (request) => {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists) throw new HttpsError('not-found', '예약이 없습니다.');
     const reservation = snapshot.data();
-    if (reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 취소할 수 있습니다.');
+    if (!ownedBy(reservation, user) || reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 취소할 수 있습니다.');
     if (reservation.paymentStatus === 'paid') throw new HttpsError('failed-precondition', '결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.');
     if (!QUEUED.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '조리가 시작되기 전 예약만 취소할 수 있습니다.');
     const previousSnapshot = snapshotState(reservation);
     await normalizeQueue(transaction, { removeId: id });
-    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'cancel', actorType: 'customer', actorUid: null, actorName: '본인', operationId, previousSnapshot, undoable: false });
+    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'cancel', actorType: 'customer', actorUid: request.auth.uid, actorName: '본인', operationId, previousSnapshot, undoable: false });
     transaction.update(ref, { currentStatus: 'cancelled', teamsAhead: null, cancelMemo: '본인 취소', lastEventId: added.eventRef.id, updatedAt: FieldValue.serverTimestamp() });
   });
   await writeRtdbLogSafely('reservations', { action: 'cancel', reservationId: id, actorType: 'customer' });
@@ -615,28 +594,28 @@ export const cancelOwnReservation = checkedCall(async (request) => {
 });
 
 export const getStaffSession = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'staff', true);
+  const profile = await getProfile(request, 'admin', true);
   await ensureSettings();
-  return { profile: { uid: profile.uid, name: profile.name, email: profile.email, role: profile.role, active: profile.active, absoluteAdmin: profile.absoluteAdmin === true } };
+  return { profile: { uid: profile.uid, name: profile.name, role: profile.role, active: profile.active, absoluteAdmin: profile.absoluteAdmin === true } };
 });
 
 // Used by future customer login screens as well as allowing a newly logged-in
 // person to be recorded before any privilege check.  This intentionally never
 // returns other members' data or grants staff access.
 export const getMemberSession = checkedCall(async (request) => {
-  const { snapshot, email, absoluteAdmin, user } = await ensureMemberProfile(request);
-  const profile = snapshot.data();
-  if (profile.active !== true) throw new HttpsError('permission-denied', '비활성화된 계정입니다.');
-  if (['staff', 'admin'].includes(profile.role)) await requireBankStaffAccess(user.uid, false);
-  return { profile: { uid: user.uid, name: profile.name, email, role: profile.role, active: true, absoluteAdmin } };
+  const bank = await bankIdentity(request);
+  const canReserve = ['admin','admin1','field_admin','admin2','admin3','class_rep','student','member'].includes(bank.role) &&
+    !(bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time);
+  return { profile: { uid: bank.uid, name:bank.name, studentId:bank.studentId || '', active:true, canReserve,
+    role:['admin','admin1'].includes(bank.role) ? 'admin' : 'member' } };
 });
 
 export const staffAction = checkedCall(async (request) => {
-  const profile = await getProfile(request);
+  const profile = await getProfile(request, 'field');
   const reservationId = String(request.data?.reservationId || '');
   const action = String(request.data?.action || '');
   if (!['cooking_start', 'cooking_complete', 'pickup', 'no_show', 'hold', 'cancel'].includes(action)) throw new HttpsError('invalid-argument', '지원하지 않는 처리입니다.');
-  if (profile.role !== 'admin') throw new HttpsError('permission-denied', '2급 관리자는 예약 조회만 할 수 있습니다.');
+  if (profile.role !== 'admin' && !['cooking_start','cooking_complete','pickup'].includes(action)) throw new HttpsError('permission-denied', '현장 담당자는 조리 시작·완료 및 수령 처리만 가능합니다.');
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
   const queueNo = action === 'hold' ? await allocateNumber('queue', 'Q') : null;
@@ -851,44 +830,12 @@ export const manageBreak = checkedCall(async (request) => {
   return { ok: true };
 });
 
-export const createStaffUser = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin');
-  const email = String(request.data?.email || '').trim().toLowerCase();
-  const password = String(request.data?.password || '');
-  const name = String(request.data?.name || '').trim().slice(0, 30);
-  const role = request.data?.role === 'admin' ? 'admin' : 'staff';
-  if (!email.includes('@') || password.length < 8 || name.length < 2) throw new HttpsError('invalid-argument', '직원 이름, 이메일, 8자 이상 임시 비밀번호를 확인해 주세요.');
-  const user = await auth.createUser({ email, password, displayName: name, disabled: false });
-  await db.doc(`staffProfiles/${user.uid}`).set({ name, email, role, active: true, createdAt: FieldValue.serverTimestamp(), createdBy: profile.uid });
-  await writeOperationEvent({ type: '직원 계정 추가', actorUid: profile.uid, actorNameSnapshot: profile.name, content: `${name} · ${role}`, operationId: parseOperationId(request.data?.operationId) });
-  return { uid: user.uid };
-});
-
-export const updateStaffProfile = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin');
-  const uid = String(request.data?.uid || '');
-  if (!uid) throw new HttpsError('invalid-argument', '직원 UID가 필요합니다.');
-  const target = await db.doc(`staffProfiles/${uid}`).get();
-  if (!target.exists) throw new HttpsError('not-found', '대상 관리자 계정을 찾을 수 없습니다.');
-  const targetEmail = String(target.data()?.email || '').toLowerCase();
-  if (BOOTSTRAP_ADMINS.has(targetEmail) && (request.data.role != null || request.data.active != null)) throw new HttpsError('failed-precondition', '절대 관리자 계정은 변경할 수 없습니다.');
-  const updates = { updatedAt: FieldValue.serverTimestamp() };
-  if (request.data.role != null) {
-    if (!['member', 'admin', 'staff'].includes(request.data.role)) throw new HttpsError('invalid-argument', '권한 등급이 올바르지 않습니다.');
-    if (uid === profile.uid && request.data.role !== 'admin') throw new HttpsError('failed-precondition', '자기 계정의 1급 관리자 권한은 해제할 수 없습니다.');
-    updates.role = request.data.role;
-  }
-  if (request.data.active != null) {
-    if (typeof request.data.active !== 'boolean') throw new HttpsError('invalid-argument', '계정 활성 상태가 올바르지 않습니다.');
-    if (uid === profile.uid && request.data.active === false) throw new HttpsError('failed-precondition', '자기 계정은 비활성화할 수 없습니다.');
-    updates.active = request.data.active;
-  }
-  if (Object.keys(updates).length === 1) throw new HttpsError('invalid-argument', '변경할 관리자 정보가 없습니다.');
-  await db.doc(`staffProfiles/${uid}`).set(updates, { merge: true });
-  if (request.data.active != null) await auth.updateUser(uid, { disabled: request.data.active !== true });
-  await writeOperationEvent({ type: request.data.active === false ? '직원 계정 비활성화' : '직원 정보 변경', actorUid: profile.uid, actorNameSnapshot: profile.name, content: uid, operationId: parseOperationId(request.data?.operationId) });
-  return { ok: true };
-});
+// Older reservation clients must use the bank's audited role management.
+function bankRoleManagementOnly() {
+  throw new HttpsError('failed-precondition', '은행 관리자 페이지의 권한 관리를 이용하세요.');
+}
+export const createStaffUser = checkedCall(bankRoleManagementOnly);
+export const updateStaffProfile = checkedCall(bankRoleManagementOnly);
 
 export const exportCsv = checkedCall({ timeoutSeconds: 120, memory: '512MiB' }, async (request) => {
   await getProfile(request, 'admin');
