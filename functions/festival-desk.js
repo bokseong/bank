@@ -4,6 +4,8 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
 
 const options = { region: 'asia-northeast3', enforceAppCheck: true };
+const processingWindow = 10;
+const nextStatus = {waiting:'preparing', preparing:'ready', ready:'picked_up'};
 const deny = () => { throw new HttpsError('permission-denied', '이 작업을 할 권한이 없습니다.'); };
 function id(value) {
   if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value)) throw new HttpsError('invalid-argument', '대상을 선택하세요.');
@@ -74,16 +76,20 @@ export const festivalDesk = onCall(options, async request => {
     if (!scope) deny();
     if (action === 'queue') {
       const rows = await tx.get(reservations.orderBy('number'));
-      return {rows:rows.docs.map(d=>({id:d.id, name:d.data().name, number:d.data().number, status:d.data().status}))};
+      let activeCount = 0;
+      return {rows: rows.docs.map(doc => {
+        const {name, number, status} = doc.data();
+        const eligible = classStates.includes(status) && ++activeCount <= processingWindow;
+        return {id:doc.id, name, number, status, next:eligible ? nextStatus[status] : null};
+      })};
     }
     if (action === 'advance') {
-      if (scope === 'manager') deny();
       const row = reservations.doc(id(input.rowId));
       const old = (await tx.get(row)).data();
-      const next = {waiting:'preparing', preparing:'ready', ready:'picked_up'}[old?.status];
+      const next = nextStatus[old?.status];
       if (!next || next !== input.next) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
-      const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(1));
-      if (front.docs[0]?.id !== row.id) throw new HttpsError('failed-precondition','먼저 접수한 팀부터 진행하세요.');
+      const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(processingWindow));
+      if (!front.docs.some(doc => doc.id === row.id)) throw new HttpsError('failed-precondition','현재 대기열의 앞 10팀까지 상태를 변경할 수 있습니다.');
       tx.update(row,{status:next,handledBy:auth.uid}); return {};
     }
     if (scope === 'worker') deny();

@@ -8,7 +8,7 @@ import { base, googleProvider, githubProvider } from '../app/shared';
 import { makeOrderQr } from '../qr';
 
 const desk = async (action, data = {}) => (await httpsCallable(functions, 'festivalDesk')({action, ...data})).data;
-const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'조리 중', ready:'준비 완료', picked_up:'수령 완료'};
+const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'준비 중', ready:'준비 완료', picked_up:'수령 완료'};
 const advance = {waiting:'preparing', called:'preparing', held:'preparing', preparing:'ready', ready:'picked_up'};
 
 export function FestivalDesk({profile, managementPage = false}) {
@@ -45,7 +45,8 @@ export function FestivalDesk({profile, managementPage = false}) {
     try { await desk('enter',{boothId}); location.reload(); } finally { setChallenge(''); }
   }
   async function queue() { setRows((await desk('queue',{boothId})).rows); }
-  const firstActive = rows.find(row=>advance[row.status]);
+  const council = boothId === 'council';
+  const firstCouncilRow = council && rows.find(row => advance[row.status]);
   async function catalog() { setProducts((await desk('products',{boothId})).products); }
   if (['shop','deposit_checker'].includes(role)) return null;
   return <section className={managementPage ? "panel booth-management" : "panel"}>{managementPage ? <h1>부스 관리</h1> : <h2>{boothSession ? '부스 담당자 모드' : '부스 운영'}</h2>}<fieldset disabled={busy}>
@@ -57,12 +58,13 @@ export function FestivalDesk({profile, managementPage = false}) {
       <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 담당자 모드 전환'}</button></>}
     {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>내 대기 현황</a> {!managementPage && <a href={base+'booth-management.html'}>부스 관리</a>}</>}
     {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
+    {!council && rows.some(row => row.next) && <p>앞 10팀 중에서 준비하거나 수령 처리할 팀을 선택하세요.</p>}
     {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
-      {r.id && ['admin1','field_admin'].includes(role) && advance[r.status] && r.id===firstActive?.id && <button onClick={()=>run(async()=>{
+      {r.id && (council ? ['admin1','field_admin'].includes(role) && r.id===firstCouncilRow?.id : (isManager || role==='field_admin') && r.next) && <button onClick={()=>run(async()=>{
         if(boothId==='council') await httpsCallable(functions,'staffAction')({reservationId:r.id,action:'pickup',operationId:crypto.randomUUID()});
-        else await desk('advance',{boothId,rowId:r.id,next:advance[r.status]});
+        else await desk('advance',{boothId,rowId:r.id,next:r.next});
         await queue();
-      })}>{boothId==='council' ? '수령 완료' : statusText[advance[r.status]]}</button>}</p>)}
+      })}>{boothId==='council' ? '수령 완료' : statusText[r.next]}</button>}</p>)}
     {isManager && boothId && <>
       <button onClick={()=>run(catalog)}>판매 상품 조회</button>
       {products.map((p,index)=><p key={index}>{p.name} · {p.price}원
