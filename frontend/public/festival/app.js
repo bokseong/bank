@@ -115,11 +115,16 @@ async function renderMap() {
 // 지도 아래에 이 층 부스를 번호 순으로 보여 준다. 지도의 번호 배지와 같은 번호다.
 function renderFloorBooths(numbers) {
   const list = booths.filter(b => b.floor === floor).sort((a, b) => numbers.get(a.id) - numbers.get(b.id));
-  $('#floor-booths').innerHTML = `<h3>${floor}층 부스 <span>${list.length}곳</span></h3>` + (list.length
+  $('#booth-sheet-title').innerHTML = `${floor}층 부스 <span>${list.length}곳</span>`;
+  $('#floor-booths').innerHTML = list.length
     ? `<ul class="booth-list">${list.map(b => `<li><button type="button" class="booth-row" data-id="${esc(b.id)}"><span class="booth-row__main"><span class="booth-row__name"><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</span><span class="booth-row__meta">${esc(roomName(b))}${b.category ? ' · ' + esc(b.category) : ''}</span></span>${b.breakActive ? '<span class="booth-row__break">휴식 중</span>' : ''}<span class="booth-row__more" aria-hidden="true">›</span></button></li>`).join('')}</ul>`
-    : '<p class="floor-booths__empty">이 층에는 공개된 부스가 없습니다.</p>');
+    : '<p class="floor-booths__empty">이 층에는 공개된 부스가 없습니다.</p>';
 }
-$('#floor-booths').onclick = e => { const id = e.target.closest?.('[data-id]')?.dataset.id; const booth = id && booths.find(b => b.id === id); if (booth) detail(booth); };
+// 목록에서 부스를 고르면 목록을 닫고 지도에서 그 위치를 보여 준다.
+$('#floor-booths').onclick = e => {
+  const id = e.target.closest?.('[data-id]')?.dataset.id; const booth = id && booths.find(b => b.id === id);
+  if (booth) { closeSheet(); showOnMap({ type: 'booth', booth, floor: booth.floor, label: booth.name }).catch(showError); }
+};
 $('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.target.dataset.floor); hidePick(); renderMap().catch(showError); } };
 function setCategories(select, categories, includeAll = false) {
   const previous = select.value;
@@ -170,7 +175,21 @@ $('#list-filters').onreset = () => {
     renderList();
   });
 };
-for (const [id, showMap] of [['#map-tab',true],['#list-tab',false]]) $(id).onclick = () => { $('#map-view').hidden = !showMap; $('#list-view').hidden = showMap; $('#map-tab').setAttribute('aria-pressed',showMap); $('#list-tab').setAttribute('aria-pressed',!showMap); };
+// 보기 전환: 지도(화면 전체) · 전체 목록 · 부스 관리. 지도일 때만 화면 전체를 지도로 쓴다.
+let mode = 'map';
+function setMode(next) {
+  mode = next;
+  document.body.classList.toggle('map-mode', next === 'map');
+  $('#map-view').hidden = next !== 'map';
+  $('#list-view').hidden = next !== 'list';
+  $('#management').hidden = next !== 'manage';
+  $('#map-tab').setAttribute('aria-pressed', String(next === 'map'));
+  $('#list-tab').setAttribute('aria-pressed', String(next === 'list'));
+  closeFab(); closeSheet();
+  if (next !== 'map') window.scrollTo(0, 0);
+}
+$('#map-tab').onclick = () => setMode('map');
+$('#list-tab').onclick = () => setMode('list');
 
 // ── 지도 확대·이동 ──
 // SVG의 viewBox를 바꿔 확대·이동한다. 한 손가락은 끌어서 이동, 두 손가락은 벌려서 확대, 마우스는 휠로 확대.
@@ -276,7 +295,7 @@ function focusNode(node) {
   const cx = (a.x + c.x) / 2, cy = (a.y + c.y) / 2;
   const size = Math.max(Math.abs(c.x - a.x), Math.abs(c.y - a.y));
   const b = view.base;
-  const zoom = Math.min(4, Math.max(2.5, b.w / (size * 2.5)));
+  const zoom = Math.min(3, Math.max(2, b.w / (size * 3)));
   view.w = b.w / zoom; view.h = view.w * b.h / b.w;
   view.x = cx - view.w / 2; view.y = cy - view.h / 2;
   clampView(); applyView();
@@ -324,10 +343,13 @@ async function chooseHit(hit) {
   $('#map-search').setAttribute('aria-expanded', 'false');
   $('#map-search').value = hit.label;
   $('#map-search').blur();
+  await showOnMap(hit);
+}
+async function showOnMap(hit) {
+  if (mode !== 'map') setMode('map');
   if (floor !== hit.floor) { floor = hit.floor; await renderMap(); }
   const roomId = hit.type === 'booth' ? canonicalRoom(hit.booth.roomId, hit.booth.floor) : hit.room.id;
   const node = $('#map').querySelector(`[data-room="${CSS.escape(roomId)}"]`);
-  $('#map-view').querySelector('.map-stage').scrollIntoView({ block: 'center', behavior: 'smooth' });
   if (node) focusNode(node);
   showPick(hit);
 }
@@ -356,6 +378,36 @@ document.addEventListener('click', e => {
   if (!e.target.closest?.('.map-search')) { $('#map-search-results').hidden = true; $('#map-search').setAttribute('aria-expanded', 'false'); }
 });
 
+// ── 오른쪽 아래 동그라미 메뉴 ──
+// 누르면 버튼 둘레로 하위 버튼(이 층 부스·전체 목록·부스 관리)이 펼쳐진다.
+const fabItems = $('#map-fab-items'), fabToggle = $('#map-fab-toggle');
+function openFab() {
+  fabItems.hidden = false; fabItems.inert = false;
+  requestAnimationFrame(() => $('#map-fab').classList.add('is-open'));
+  fabToggle.setAttribute('aria-expanded', 'true'); fabToggle.setAttribute('aria-label', '부스 메뉴 닫기');
+}
+function closeFab() {
+  if (!$('#map-fab').classList.contains('is-open')) return;
+  $('#map-fab').classList.remove('is-open'); fabItems.inert = true;
+  fabToggle.setAttribute('aria-expanded', 'false'); fabToggle.setAttribute('aria-label', '부스 메뉴 열기');
+}
+fabToggle.onclick = () => $('#map-fab').classList.contains('is-open') ? closeFab() : openFab();
+fabItems.onclick = e => {
+  const action = e.target.closest?.('[data-fab]')?.dataset.fab;
+  if (!action) return;
+  closeFab();
+  if (action === 'floor') openSheet();
+  else if (action === 'list') setMode('list');
+  else if (action === 'manage') $('#manage').click();
+};
+function syncManageItem() { $('[data-fab="manage"]').hidden = $('#manage').hidden; }
+// ── 이 층 부스 목록(아래에서 올라오는 시트) ──
+function openSheet() { hidePick(); $('#booth-sheet').hidden = false; $('#booth-sheet-close').focus(); }
+function closeSheet() { $('#booth-sheet').hidden = true; }
+$('#booth-sheet-close').onclick = closeSheet;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeFab(); closeSheet(); } });
+document.addEventListener('click', e => { if (!e.target.closest?.('#map-fab')) closeFab(); });
+
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
 async function reload() {
   await renderMap(); renderList(); await ensureAppCheck();
@@ -374,7 +426,8 @@ function editBooth(b = {}) {
   form.scrollIntoView({behavior:'smooth'});
 }
 $('#manage').onclick = async () => {
-  $('#management').hidden = !$('#management').hidden; if ($('#management').hidden) return;
+  if (mode === 'manage') { setMode('map'); return; }
+  setMode('manage');
   if (!auth.currentUser) { $('#manager-message').textContent = '은행에서 로그인한 뒤 이용하세요.'; return; }
   const user = auth.currentUser;
   try {
@@ -415,6 +468,7 @@ onAuthStateChanged(auth, async user => {
   stopBankProfile?.();
   updateBankShortcuts(null);
   $('#manage').hidden = true;
+  syncManageItem();
   $('#management').hidden = true;
   $('#booth-form').hidden = true;
   $('#managed-list').replaceChildren();
@@ -430,6 +484,7 @@ onAuthStateChanged(auth, async user => {
     const data = (await listManaged()).data;
     if (revision !== authRevision || auth.currentUser?.uid !== user.uid) return;
     $('#manage').hidden = !(data.admin || data.booths?.length);
+    syncManageItem();
   } catch (error) {
     if (revision !== authRevision) return;
     if (error.code !== 'functions/permission-denied') showError(error);

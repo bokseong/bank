@@ -140,7 +140,6 @@ button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-st
 .place-dot { flex: none; width: 22px; height: 22px; margin-right: 6px; border-radius: 6px; background: var(--map-room); box-shadow: inset 0 0 0 1.5px var(--map-room-stroke); }
 
 /* 지도 확대·이동: 지도 칸 안에서만 손가락 제스처를 받고, 페이지는 지도 밖에서 스크롤한다. */
-.map-stage { position: relative; }
 .map { position: relative; height: min(66vh, 620px); padding: 0 !important; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .map:active { cursor: grabbing; }
 .map svg { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; max-width: none; }
@@ -161,3 +160,60 @@ button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-st
 .map-pick #pick-detail { flex: none; background: var(--color-primary); color: var(--color-surface); }
 .map-pick #pick-detail:hover:not(:disabled) { background: var(--color-primary-strong); }
 .map-pick__close { flex: none; width: 44px; padding: 0; background: none; color: var(--color-text-muted); }
+
+/* ── 화면 전체 지도 ──
+   지도 보기일 때는 상단 바와 하단 바로가기 사이를 지도로 채우고, 검색·층·확대·메뉴 버튼을 지도 위에 고정해 띄운다. */
+:root { --app-bar-h: 64px; --shortcuts-h: 57px; --map-overlay-top: 118px; --map-scrim: #18284a33; }
+body.map-mode { overflow: hidden; overscroll-behavior: none; }
+.map-mode main { padding: 0; max-width: none; }
+.map-mode .page-head, .map-mode main > .toolbar { display: none; }
+.map-mode #message:not(:empty) { position: fixed; z-index: 45; top: calc(var(--app-bar-h) + 8px); left: 12px; right: 12px; margin: 0; padding: 10px 14px; background: var(--color-surface); border-radius: 12px; box-shadow: 0 6px 18px var(--map-shadow); }
+.map-mode #map-view { position: fixed; z-index: 10; top: var(--app-bar-h); left: 0; right: 0; bottom: calc(var(--shortcuts-h) + env(safe-area-inset-bottom)); padding: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--color-surface); overflow: hidden; }
+.map-mode .map { position: absolute; inset: 0; height: auto; border: 0; border-radius: 0; padding: 0 !important; background: var(--color-surface); }
+/* 도면은 위쪽 검색·층 버튼 아래부터 그린다(버튼에 가려지지 않게). */
+.map-mode .map svg { top: var(--map-overlay-top); bottom: auto; height: calc(100% - var(--map-overlay-top) - 8px); }
+.map-mode .map-legend { display: none; }
+
+.map-top { position: absolute; z-index: 20; top: 10px; left: 12px; right: 12px; display: grid; gap: 8px; }
+.map-mode .map-search { margin: 0; }
+.map-mode .map-search input[type=search] { box-shadow: 0 6px 18px var(--map-shadow); }
+.map-floors { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; }
+.map-floors::-webkit-scrollbar { display: none; }
+.map-floors button { flex: none; min-width: 56px; min-height: 44px; padding: .5rem .9rem; border-radius: 99px; background: var(--color-surface); border: 1px solid var(--color-border); box-shadow: 0 4px 12px var(--map-shadow); }
+.map-floors button[aria-pressed=true], .map-floors button[aria-pressed=true]:hover:not(:disabled) { background: var(--color-primary); color: var(--color-surface); border-color: var(--color-primary); }
+
+.map-mode .map-controls { position: absolute; z-index: 15; top: calc(var(--map-overlay-top) + 4px); right: 12px; }
+
+/* 찾은 부스 카드: 아래쪽 버튼들 위에 띄운다. */
+.map-mode .map-pick { position: absolute; z-index: 18; left: 12px; right: 12px; bottom: 92px; }
+
+/* 오른쪽 아래 동그라미 메뉴: 누르면 버튼 둘레(위·왼쪽 위·왼쪽)로 하위 버튼이 펼쳐진다. */
+.map-fab { position: absolute; z-index: 25; right: 16px; bottom: 16px; width: 60px; height: 60px; }
+.map-fab__toggle { position: relative; z-index: 2; width: 60px; height: 60px; min-height: 60px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--color-primary); color: var(--color-surface); box-shadow: 0 10px 24px var(--map-shadow); transition: transform .2s, background .15s; }
+.map-fab__toggle:hover:not(:disabled) { background: var(--color-primary-strong); }
+.map-fab.is-open .map-fab__toggle { background: var(--color-primary-dark); }
+.map-fab__toggle .icon-close, .map-fab.is-open .map-fab__toggle .icon-open { display: none; }
+.map-fab.is-open .map-fab__toggle .icon-close { display: block; }
+.map-fab__items { position: absolute; inset: 0; pointer-events: none; }
+.map-fab.is-open .map-fab__items { pointer-events: auto; }
+.map-fab__item { position: absolute; left: 4px; top: 4px; width: 52px; min-height: 52px; height: 52px; padding: 0; border-radius: 50%; background: none; opacity: 0; transform: translate(0, 0) scale(.4); transition: transform .22s cubic-bezier(.2,.8,.3,1.2), opacity .15s; transition-delay: calc(var(--i) * 30ms); }
+.map-fab__item[hidden] { display: none; }
+.map-fab__item:hover:not(:disabled) { background: none; }
+.map-fab.is-open .map-fab__item { opacity: 1; }
+.map-fab.is-open .map-fab__item[data-fab=floor] { transform: translate(0, -112px); }
+.map-fab.is-open .map-fab__item[data-fab=list] { transform: translate(-80px, -80px); }
+.map-fab.is-open .map-fab__item[data-fab=manage] { transform: translate(-112px, 0); }
+.map-fab__icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--color-surface); color: var(--color-primary-text); border: 1px solid var(--color-border); box-shadow: 0 6px 16px var(--map-shadow); }
+.map-fab__label { position: absolute; left: 50%; top: calc(100% + 3px); transform: translateX(-50%); white-space: nowrap; padding: 2px 8px; border-radius: 99px; background: var(--color-text); color: var(--color-surface); font-size: .72rem; font-weight: 800; }
+@media (prefers-reduced-motion: reduce) { .map-fab__item, .map-fab__toggle { transition: none; } }
+
+/* 이 층 부스 목록: 아래에서 올라오는 시트 */
+.booth-sheet { position: absolute; z-index: 30; left: 0; right: 0; bottom: 0; max-height: 62%; overflow-y: auto; padding: 0 16px 80px; background: var(--color-surface); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px var(--map-shadow); }
+.booth-sheet[hidden] { display: none; }
+.booth-sheet__head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 0 10px; background: var(--color-surface); }
+.booth-sheet__head::before { content: ""; position: absolute; top: 6px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 99px; background: var(--color-border); }
+.booth-sheet__head h2 { margin: 0; font-size: 1.1rem; }
+.booth-sheet__head h2 span { color: var(--color-text-muted); font-size: .85rem; font-weight: 700; }
+.booth-sheet__close { width: 44px; padding: 0; background: none; color: var(--color-text-muted); }
+.booth-sheet .floor-booths { margin: 0; }
+#floors.map-floors { flex-wrap: nowrap; }
