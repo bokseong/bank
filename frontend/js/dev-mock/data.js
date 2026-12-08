@@ -61,6 +61,7 @@ export const CALLS = {
     reviews: [{ id: "r1", orderId: "o2", amount: 4981, senderName: "최지우", sourcePackage: "com.kakaobank.channel", reason: "late_notification", receivedAt: now - 20000, order: pending[1] }],
   },
   getStudentCouncilSummary: { merchantReady: true, reservationPaymentCount: 42, reservationPaymentTotal: 168000, studentCouncilBalance: 168000 },
+  listActivityLogs: { rows: [] },
   listPaymentRecovery: { rows: [] },
   listPaymentAudit: { rows: [] },
   listProfileChangeRequests: { requests: [{ id: "u3", currentName: "최지우", currentStudentId: "10122", requestedName: "최지유", requestedStudentId: "10122", createdAt: now - 3600000 }] },

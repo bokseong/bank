@@ -8,6 +8,42 @@ import { HistoryList } from "../components/HistoryList";
 import { friendlyError, validAmount, won } from "../domain";
 import { db, functions } from "../firebase";
 
+const auditCategories = { operations: "운영 설정", transactions: "거래", reservations: "예약" };
+const auditActions = { create: "생성", update: "변경", delete: "삭제", audit_read: "관리자 로그 열람" };
+
+function ActivityLogPanel() {
+  const [category, setCategory] = useState("operations");
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function load() {
+    setBusy(true);
+    setError("");
+    setRows(null);
+    try {
+      const result = await httpsCallable(functions, "listActivityLogs")({ category });
+      setRows(result.data.rows);
+    } catch (e) { setError(friendlyError(e)); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel">
+    <h2>감사 로그</h2>
+    <label>기록 종류<select value={category} disabled={busy} onChange={e => {
+      setCategory(e.target.value); setRows(null); setError("");
+    }}>{Object.entries(auditCategories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+    <button type="button" disabled={busy} onClick={load}>{busy ? "조회 중…" : "최근 50건 조회"}</button>
+    {error && <p role="alert">{error}</p>}
+    {rows?.length === 0 && <p>해당 기록이 없습니다.</p>}
+    {rows?.map(row => <details key={row.id}>
+      <summary>{new Date(row.at).toLocaleString("ko-KR")} · {auditActions[row.action] || row.action} · {auditCategories[row.collection] || row.collection}</summary>
+      {row.actorUid && <p>처리자 UID · {row.actorUid}</p>}
+      {row.fields?.length > 0 && <p>변경 항목 · {row.fields.join(", ")}</p>}
+      {Object.keys({...row.before, ...row.after}).map(field =>
+        <div key={field}>{field} · {String(row.before?.[field] ?? "—")} → {String(row.after?.[field] ?? "—")}</div>)}
+    </details>)}
+  </section>;
+}
+
 export function StudentCouncilSummary() {
   const [summary, setSummary] = useState(null), [error, setError] = useState(""), [loading, setLoading] = useState(true);
   const load = async () => {
@@ -226,11 +262,13 @@ export function Admin({ config, profile }) {
         <h2>관리자 메뉴</h2>
         <div className="admin-menu-buttons">
           <button type="button" className={section === "general" ? "active" : "secondary"} onClick={() => setSection("general")}>일반 관리</button>
+          {canManage && <button type="button" className={section === "audit" ? "active" : "secondary"} onClick={() => setSection("audit")}>감사 로그</button>}
           {canManage && <button type="button" className={section === "roles" ? "active" : "secondary"} onClick={() => setSection("roles")}>권한 관리</button>}
         </div>
         {!canManage && <p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p>}
       </section>
       {msg && <p className="notice">{msg}</p>}
+      {canManage && section === "audit" && <ActivityLogPanel />}
       {section === "general" && canManage && <>
       <section className="stats">
         <article>

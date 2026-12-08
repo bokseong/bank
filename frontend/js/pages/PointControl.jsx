@@ -1,7 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
-import { isAdmin1, canCreditRole, normalizeRole, roles, writeOperationalLog } from "../app/shared";
+import { isAdmin1, canCreditRole, normalizeRole, roles } from "../app/shared";
 import { useUserList } from "../app/useUserList";
 import { friendlyError, validAmount, won } from "../domain";
 import { functions } from "../firebase";
@@ -38,7 +38,6 @@ export function PointControl({ profile, config }) {
       if (!window.confirm(`${visibleUsers.find((u) => u.id === form.uid)?.name || "선택한 사용자"}에게 ${won(amount)}을 충전합니까?`)) return;
       if (!profile || !config?.topupEnabled) throw new Error("현재 포인트 충전이 중지되어 있습니다.");
       await httpsCallable(functions, "adjustUserBalance", { limitedUseAppCheckTokens: true })({ uid: form.uid, amount, memo: form.memo.trim().slice(0, 80) });
-      void writeOperationalLog("points_adjusted", `${form.uid}:${amount}`);
       if (fullAccess) void refreshUser(form.uid);
       setForm({ uid: "", amount: "", memo: "" });
       setMsg("포인트 조절을 기록했습니다.");

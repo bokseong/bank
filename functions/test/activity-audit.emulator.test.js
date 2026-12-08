@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {getDatabase} from 'firebase-admin/database';
+import {getFirestore} from 'firebase-admin/firestore';
+import {auditBankWrites, auditReservationWrites, listActivityLogs} from '../index.js';
+
+test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열람', async t => {
+  assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+  const db = getDatabase();
+  t.after(() => db.goOffline());
+  async function deliver(handler, path, old, next) {
+    const snapshot = value => ({exists: value !== null, ref: {path}, data: () => value});
+    await handler.run({id:path, source:'demo', time:'2026-01-01T00:00:00Z',
+      data:{before:snapshot(old),after:snapshot(next)}});
+  }
+  const payment = {amount:1000,type:'payment',payerUid:'payer'};
+  await deliver(auditBankWrites, 'transactions/test', null, payment);
+  await deliver(auditBankWrites, 'transactions/test', null, payment);
+  const reservation = {currentAction:'apply',lastEventId:'H-0001',actionVersion:1,reservationNo:'R-0001',
+    currentStatus:'waiting',customerTokenHash:'sensitive-example',customerUid:'student',handledBy:'student'};
+  await deliver(auditReservationWrites, 'reservations/item', null, reservation);
+  await deliver(auditReservationWrites, 'reservations/item', reservation, {...reservation,relookupCount:1});
+  await deliver(auditReservationWrites, 'settings/event', {}, {updatedAt:1,updatedBy:'admin',operationKind:'settings'});
+  const logs = (await db.ref('audit').get()).val();
+  assert.equal(Object.keys(logs.transactions.entries).length,1);
+  assert.equal(Object.keys(logs.reservations.entries).length,1);
+  assert.equal(logs.reservations.history['H-0001'].type,'apply');
+  assert.equal(Object.values(logs.operations.history)[0].actorUid,'admin');
+  assert.ok(!JSON.stringify(logs).includes('sensitive-example'));
+
+  const accounts = getFirestore().collection('users');
+  await accounts.doc('member').set({role:'member',status:'active'});
+  await accounts.doc('admin').set({role:'admin1',status:'active'});
+  const request = uid => ({auth:{uid},data:{category:'transactions'}});
+  await assert.rejects(listActivityLogs.run(request('member')), {code:'permission-denied'});
+  const {rows} = await listActivityLogs.run(request('admin'));
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].after.amount,1000);
+  const operations = (await db.ref('audit/operations/entries').get()).val();
+  assert.equal(Object.values(operations).filter(row=>row.action==='audit_read' && row.actorUid==='admin').length,1);
+});

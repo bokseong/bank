@@ -3,7 +3,6 @@ import { QrCode } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 import { App } from "../app/App";
-import { writeOperationalLog } from "../app/shared";
 import { HistoryList } from "../components/HistoryList";
 import { friendlyError, validAmount, won } from "../domain";
 import { db } from "../firebase";
@@ -56,7 +55,6 @@ export function Shop({ profile, config }) {
       const orderRef = doc(collection(db, "orders"));
       const seconds = Math.min(Math.max(Number(config.qrExpirySeconds || 180), 60), 300);
       await setDoc(orderRef, { shopUid: profile.id, shopName: profile.name, productId: selected.id, productName: selected.name, quantity, amount: total, status: "pending", createdAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + seconds * 1000) });
-      void writeOperationalLog("order_qr_created", `${orderRef.id}:${total}`);
       setOrder({ id: orderRef.id, amount: total });
       setMsg(`주문 QR을 만들었습니다. ${seconds}초 동안 한 번만 결제할 수 있습니다.`);
     } catch (e) {

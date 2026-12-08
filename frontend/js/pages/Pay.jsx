@@ -2,7 +2,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { Camera, QrCode } from "lucide-react";
 import { useEffect, useState } from "react";
-import { base, writeOperationalLog } from "../app/shared";
+import { base } from "../app/shared";
 import { Scanner } from "../components/Scanner";
 import { friendlyError, won } from "../domain";
 import { db, functions } from "../firebase";
@@ -85,7 +85,6 @@ export function Pay({ profile, config }) {
         return;
       }
       await httpsCallable(functions, "processOrderPayment", { limitedUseAppCheckTokens: true })({ orderId: invoice.id });
-      void writeOperationalLog("payment_completed", `${invoice.id}:${invoice.amount}`);
       setInvoice(null);
       setMsg("결제가 완료되었습니다.");
     } catch (e) {

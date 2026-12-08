@@ -1,6 +1,6 @@
 import { GithubAuthProvider, GoogleAuthProvider } from "firebase/auth";
 import { serverTimestamp } from "firebase/firestore";
-import { auth, getRtdb } from "../firebase";
+import { auth } from "../firebase";
 
 export const roles = {
     member: "일반회원",
@@ -94,16 +94,6 @@ export function navigateBackWithAnimation(fallback = `${base}index.html`) {
     root.classList.remove("page-leaving");
   }, { once: true });
   window.setTimeout(navigate, 180);
-}
-
-export async function writeOperationalLog(event, detail = "") {
-  const uid = auth.currentUser?.uid;
-  if (!uid) return;
-  try {
-    // Realtime Database SDK는 로그를 쓸 때만 불러와 첫 화면 번들에서 제외한다.
-    const [{ push, ref, serverTimestamp }, rtdb] = await Promise.all([import("firebase/database"), getRtdb()]);
-    await push(ref(rtdb, `operationalLogs/${uid}`), { event: String(event).slice(0, 40), detail: String(detail).slice(0, 160), at: serverTimestamp() });
-  } catch { /* 로그 실패는 결제 흐름을 중단하지 않습니다. */ }
 }
 
 export function requestProfileDetails(initialName = "", showIntro = true) {

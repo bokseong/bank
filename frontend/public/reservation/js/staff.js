@@ -1,7 +1,7 @@
 import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
 import { auth, db } from './firebase-staff.js?v=20261117-1';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
-import { collection, doc, onSnapshot, orderBy, query, where, limit } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
+import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, setBusy } from './shared.js';
 
@@ -13,7 +13,14 @@ const setSoldOut = httpsCallable(functions, 'setSoldOut');
 let profile = null;
 let settings = null;
 let reservations = [];
-let events = [];
+async function readHistory() {
+  const uid = auth.currentUser?.uid;
+  if (!uid || profile?.role !== 'admin') return null;
+  try {
+    const result = await httpsCallable(functions, 'recentReservationHistory')();
+    return auth.currentUser?.uid === uid && profile?.role === 'admin' ? result.data.rows : null;
+  } catch (error) { showToast(friendlyError(error), 5000); return null; }
+}
 let unsubscribers = [];
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -54,10 +61,7 @@ function subscribeData() {
     reservations = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
     renderQueue();
   }, (error) => showToast(friendlyError(error), 6000)));
-  const recentEvents = query(collection(db, 'reservationEvents'), orderBy('occurredAt', 'desc'), limit(50));
-  unsubscribers.push(onSnapshot(recentEvents, (snapshot) => {
-    events = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-  }));
+
 }
 
 function renderSettings() {
@@ -99,7 +103,7 @@ function renderQueue() {
 }
 
 function renderNoShows() {
-  const noShowEvents = events.filter((event) => event.type === 'no_show');
+  const noShowEvents = reservations.filter((item) => item.currentStatus === 'no_show');
   qs('#no-show-count').textContent = noShowEvents.length;
 }
 
@@ -115,7 +119,9 @@ qsa('[data-action]').forEach((button) => button.addEventListener('click', async 
   finally { setBusy(button, false); }
 }));
 
-qs('#history-button').addEventListener('click', () => {
+qs('#history-button').addEventListener('click', async () => {
+  const events = await readHistory();
+  if (!events) return;
   qs('#dialog-title').textContent = '최근 기록';
   qs('#dialog-content').innerHTML = events.length ? events.map((event) => `
     <div class="data-row"><div><strong>${escapeHtml(event.eventNo)} · ${escapeHtml(event.reservationNo)} · ${statusText(event.type)}</strong><span>${formatDateTime(event.occurredAt)} · ${escapeHtml(event.actorNameSnapshot || '')}</span></div>
@@ -123,7 +129,9 @@ qs('#history-button').addEventListener('click', () => {
   qs('#list-dialog').showModal();
 });
 
-qs('#no-show-button').addEventListener('click', () => {
+qs('#no-show-button').addEventListener('click', async () => {
+  const events = await readHistory();
+  if (!events) return;
   const recent = events.filter((event) => event.type === 'no_show');
   qs('#dialog-title').textContent = '미수령';
   qs('#dialog-content').innerHTML = recent.length ? recent.map((event) => {

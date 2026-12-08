@@ -47,5 +47,5 @@ export async function recordPaymentAudit(snapshot, db, rtdb) {
   }
   // Re-delivery writes the same committed data at the same key. Propagate
   // failures to Eventarc so its retry policy applies.
-  await rtdb.ref(`paymentLogs/${snapshot.id}`).set(log);
+  await rtdb.ref(`audit/transactions/payments/${snapshot.id}`).set(log);
 }

@@ -19,7 +19,7 @@ for (const [type, channel, ids] of [
         const snap = { id, data: () => entry };
         await recordPaymentAudit(snap, db, rtdb);
         await recordPaymentAudit(snap, db, rtdb);
-        const row = log.get("paymentLogs/" + id);
+        const row = log.get("audit/transactions/payments/" + id);
         assert.deepEqual(row, { transactionId: id, paymentCode: "sale", channel,
           event: id === "sale" ? type : kind, amount: 500, payerUid: "student",
           boothUid: sale.boothUid, boothName: "부스", at: 100, ...ids,
