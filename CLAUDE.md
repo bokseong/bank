@@ -38,7 +38,7 @@
 
 ## 미리보기 모드
 
-- `npm run dev:mock`: 로그인 없이 가짜 데이터로 은행 화면을 띄운다. 주소 끝 `?role=member|shop|admin1|admin2|deposit_checker`로 등급을 고른다. 자세한 내용은 `frontend/js/dev-mock/README.md`.
+- `npm run dev:mock`: 로그인 없이 가짜 데이터로 은행 화면을 띄운다. 주소 끝 `?role=member|booth_rep|shop|admin1|field_admin|admin3|deposit_checker`로 등급을 고른다. 자세한 내용은 `frontend/js/dev-mock/README.md`.
 - GitHub Codespaces에서 열면 `.devcontainer` 설정으로 미리보기가 자동 실행된다(태블릿 브라우저에서 수정·확인 가능).
 - 디자인을 바꿀 때는 이 모드로 수정 전후 화면을 휴대폰 폭(390px)으로 캡처해 사용자에게 함께 보여 준다.
 - 가짜 데이터는 실제 서버 응답 모양을 흉내 낼 뿐이다. 서버와 주고받는 동작은 실제 환경에서 따로 확인한다.
