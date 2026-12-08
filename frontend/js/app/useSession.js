@@ -1,3 +1,4 @@
+import { storeWaitNotificationOwner } from './waitNotificationOwner';
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDocFromServer, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -18,6 +19,9 @@ export function useSession() {
   useEffect(
     () =>
       onAuthStateChanged(auth, async (user) => {
+        if ('caches' in window) {
+          storeWaitNotificationOwner(user?.uid).catch(()=>{});
+        }
         try {
           if (!user)
             return setS((x) => ({

@@ -1,3 +1,4 @@
+import { classStates, joinBooth, ownWaits } from './booth-wait.js';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
@@ -25,14 +26,8 @@ export const festivalDesk = onCall(options, async request => {
     }
     if (action === 'own') {
       if (session || !paymentRoles.includes(role)) deny();
-      const [classes, council] = await Promise.all([
-        tx.get(db.collectionGroup('classReservations').where('uid','==',auth.uid)),
-        getFirestore('reservation').collection('reservations').where('customerUid','==',auth.uid).get()
-      ]);
-      return {rows:[
-        ...classes.docs.map(d=>({booth:d.data().boothName,number:d.data().number,status:d.data().status})),
-        ...council.docs.map(d=>({booth:'학생회 부스',number:d.data().reservationNo,status:d.data().currentStatus}))
-      ]};
+      const rows = await ownWaits(db, getFirestore('reservation'), auth.uid);
+      return {rows};
     }
     if (action === 'assign') {
       if (role !== 'admin1') deny();
@@ -73,22 +68,7 @@ export const festivalDesk = onCall(options, async request => {
     if (action === 'reserve') {
       if (session || !paymentRoles.includes(role) || !booth.visible) deny();
       if (booth.breakActive || booth.breakUntil > Date.now()) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
-      const row = reservations.doc(id(input.operationId));
-      const ticket = ref.collection('customerTickets').doc(auth.uid);
-      const [prior, current] = await tx.getAll(row,ticket);
-      if (prior.exists) {
-        if (prior.data().uid !== auth.uid) deny();
-        return {number:prior.data().number,status:prior.data().status};
-      }
-      if (current.exists) {
-        const old = (await tx.get(reservations.doc(current.data().rowId))).data();
-        if (old && old.status !== 'picked_up') return {number:old.number,status:old.status};
-      }
-      const number = (booth.lastNumber || 0) + 1;
-      tx.set(row,{uid:auth.uid, name:user.name, boothName:booth.name, number, status:'waiting', createdAt:FieldValue.serverTimestamp()});
-      tx.set(ticket,{rowId:row.id});
-      tx.update(ref,{lastNumber:number});
-      return {number,status:'waiting'};
+      return joinBooth(tx, ref, booth, auth.uid, user.name, id(input.operationId), 'reservation');
     }
     const scope = boothStaffScope(user, auth, booth, boothId);
     if (!scope) deny();
@@ -102,6 +82,8 @@ export const festivalDesk = onCall(options, async request => {
       const old = (await tx.get(row)).data();
       const next = {waiting:'preparing', preparing:'ready', ready:'picked_up'}[old?.status];
       if (!next || next !== input.next) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
+      const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(1));
+      if (front.docs[0]?.id !== row.id) throw new HttpsError('failed-precondition','먼저 접수한 팀부터 진행하세요.');
       tx.update(row,{status:next}); return {};
     }
     if (scope === 'worker') deny();
