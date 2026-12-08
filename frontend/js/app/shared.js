@@ -88,6 +88,10 @@ export function navigateBackWithAnimation(fallback = `${base}index.html`) {
   }
   root.dataset.backNavigationPending = "true";
   root.classList.add("page-leaving");
+  window.addEventListener("pageshow", () => {
+    delete root.dataset.backNavigationPending;
+    root.classList.remove("page-leaving");
+  }, { once: true });
   window.setTimeout(navigate, 180);
 }
 
