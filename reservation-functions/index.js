@@ -1,7 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { getMessaging } from 'firebase-admin/messaging';
 import { getDatabase } from 'firebase-admin/database';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
@@ -26,7 +25,6 @@ const db = getFirestore('reservation');
 const QUEUED = ['waiting', 'called', 'held'];
 const ACTIVE = [...QUEUED, 'preparing', 'ready'];
 const SETTINGS_REF = db.doc('settings/event');
-const CUSTOMER_PAGE_URL = 'https://bokseong.github.io/bank/reservation/';
 const BANK_CHECKOUT_URL = 'https://asia-northeast3-hs-bokseong.cloudfunctions.net/createReservationCheckout';
 const reservationPaymentSecret = defineSecret('RESERVATION_PAYMENT_SHARED_SECRET');
 const rtdb = getDatabase();
@@ -149,27 +147,6 @@ function requireBankPaymentUrl(value) {
   return url.toString();
 }
 
-async function sendReadyNotification(reservationId, reservation) {
-  const devices = await db.collection(`reservations/${reservationId}/notificationTokens`).get();
-  const tokens = devices.docs.map((item) => ({ ref: item.ref, token: String(item.data().fcmToken || '') })).filter((item) => item.token);
-  if (!tokens.length) return { sent: 0 };
-
-  const response = await getMessaging().sendEachForMulticast({
-    tokens: tokens.map((item) => item.token),
-    notification: {
-      title: '복성고 학생회 부스 · 조리 완료',
-      body: `${reservation.reservationNo} ${reservation.menuName}이(가) 준비됐어요. 지금 받아 주세요.`
-    },
-    data: { reservationId, link: CUSTOMER_PAGE_URL },
-    webpush: { fcmOptions: { link: CUSTOMER_PAGE_URL } }
-  });
-  const stale = response.responses
-    .map((result, index) => ({ result, ref: tokens[index].ref }))
-    .filter(({ result }) => ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(result.error?.code));
-  await Promise.all(stale.map(({ ref }) => ref.delete()));
-  return { sent: response.successCount };
-}
-
 function publicReservation(id, data) {
   return {
     id,
@@ -241,7 +218,6 @@ function addReservationEvent(transaction, ref, reservation, input) {
     currentAction: input.type, handledBy: input.actorUid || null, actionVersion: FieldValue.increment(1),
     undoState: input.undoable ? input.previousSnapshot : null
   };
-  if (input.type === 'cooking_start' || input.type === 'cooking_complete') checkpoint.everCooked = true;
   transaction.set(ref, checkpoint, {mergeFields:Object.keys(checkpoint)});
   return {id:input.eventNo};
 }
@@ -548,30 +524,6 @@ export const getCustomerReservation = checkedCall(async (request) => {
   return { reservation: publicReservation(snapshot.id, snapshot.data()) };
 });
 
-export const registerNotificationDevice = checkedCall(async (request) => {
-  const user = await customerIdentity(request);
-  const reservationId = String(request.data?.reservationId || '');
-  const customerToken = String(request.data?.customerToken || '');
-  const deviceKey = String(request.data?.deviceKey || '');
-  const fcmToken = String(request.data?.fcmToken || '');
-  if (!reservationId || !/^[0-9a-f]{64}$/i.test(customerToken)) throw new HttpsError('invalid-argument', '예약 token이 올바르지 않습니다.');
-  if (!/^[0-9a-f]{64}$/i.test(deviceKey)) throw new HttpsError('invalid-argument', '기기 식별키가 올바르지 않습니다.');
-  if (fcmToken.length < 100 || fcmToken.length > 4096) throw new HttpsError('invalid-argument', '푸시 알림 token이 올바르지 않습니다.');
-  const reservationRef = db.doc(`reservations/${reservationId}`);
-  const deviceRef = reservationRef.collection('notificationTokens').doc(hashToken(fcmToken));
-  await db.runTransaction(async (transaction) => {
-    const [reservation, devices] = await Promise.all([transaction.get(reservationRef), transaction.get(reservationRef.collection('notificationTokens'))]);
-    if (!reservation.exists || !ownedBy(reservation.data(), user) || reservation.data().customerTokenHash !== hashToken(customerToken)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 알림을 연결할 수 있습니다.');
-    const deviceKeyHash = hashToken(deviceKey);
-    if (reservation.data().currentStatus === 'picked_up') throw new HttpsError('failed-precondition', '수령 완료된 예약입니다.');
-    if (reservation.data().notificationDeviceKeyHash && reservation.data().notificationDeviceKeyHash !== deviceKeyHash) throw new HttpsError('permission-denied', '알림은 최초 예약 기기에서만 받을 수 있습니다.');
-    for (const document of devices.docs) if (document.id !== deviceRef.id) transaction.delete(document.ref);
-    transaction.set(reservationRef, { notificationDeviceKeyHash: deviceKeyHash, notificationDeviceRegisteredAt: FieldValue.serverTimestamp() }, { merge: true });
-    transaction.set(deviceRef, { fcmToken, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  });
-  return { ok: true };
-});
-
 export const cancelOwnReservation = checkedCall(async (request) => {
   const user = await customerIdentity(request);
   const id = String(request.data?.reservationId || '');
@@ -615,13 +567,11 @@ export const staffAction = checkedCall(async (request) => {
   const profile = await getProfile(request, 'field');
   const reservationId = String(request.data?.reservationId || '');
   const action = String(request.data?.action || '');
-  if (!['cooking_start', 'cooking_complete', 'pickup', 'no_show', 'hold', 'cancel'].includes(action)) throw new HttpsError('invalid-argument', '지원하지 않는 처리입니다.');
-  if (profile.role !== 'admin' && !['cooking_start','cooking_complete','pickup'].includes(action)) throw new HttpsError('permission-denied', '현장 담당자는 조리 시작·완료 및 수령 처리만 가능합니다.');
+  if (!['pickup', 'no_show', 'hold', 'cancel'].includes(action)) throw new HttpsError('invalid-argument', '지원하지 않는 처리입니다.');
+  if (profile.role !== 'admin' && action !== 'pickup') throw new HttpsError('permission-denied', '현장 담당자는 수령 처리만 가능합니다.');
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
   const queueNo = action === 'hold' ? await allocateNumber('queue', 'Q') : null;
-  let completedReservation = null;
-  let completionResult = { allCompleted: false, remainingCount: 0 };
   await db.runTransaction(async (transaction) => {
     const operationRef = db.doc(`operations/${operationId}`);
     if ((await transaction.get(operationRef)).exists) return;
@@ -632,18 +582,16 @@ export const staffAction = checkedCall(async (request) => {
     const settings = (await transaction.get(SETTINGS_REF)).data();
     if (action === 'cancel' && reservation.paymentStatus === 'paid') throw new HttpsError('failed-precondition', '결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.');
     const previousSnapshot = snapshotState(reservation);
-    let nextStatus = action === 'cooking_start' ? 'preparing' : action === 'cooking_complete' ? 'preparing' : action === 'pickup' ? 'picked_up' : action === 'no_show' ? 'no_show' : action === 'cancel' ? 'cancelled' : 'waiting';
+    const nextStatus = action === 'pickup' ? 'picked_up' : action === 'no_show' ? 'no_show' : action === 'cancel' ? 'cancelled' : 'waiting';
     let lateSeconds = null;
-    if (action === 'cooking_start' && reservation.currentStatus !== 'waiting') {
-      throw new HttpsError('failed-precondition', '대기 중인 예약만 조리 시작 처리할 수 있습니다.');
-    } else if (action === 'cooking_complete' && reservation.currentStatus !== 'preparing') {
-      throw new HttpsError('failed-precondition', '조리 중인 예약만 조리 완료할 수 있습니다.');
-    } else if (reservation.currentStatus === 'no_show' && action === 'pickup') {
+    if (reservation.currentStatus === 'no_show' && action === 'pickup') {
       lateSeconds = Math.floor((Date.now() - reservation.missedAt.toMillis()) / 1000);
       if (lateSeconds > Number(settings.noShowGraceSeconds || 60)) throw new HttpsError('failed-precondition', '미수령 후 수령 가능 시간이 지났습니다.');
     } else if (!ACTIVE.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '현재 상태에서는 처리할 수 없습니다.');
-    if (action === 'pickup' && !['ready', 'no_show'].includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '조리 완료된 예약만 수령 처리할 수 있습니다.');
-    if (action === 'no_show' && reservation.currentStatus !== 'ready') throw new HttpsError('failed-precondition', '조리 완료된 예약만 미수령 처리할 수 있습니다.');
+    if (['pickup', 'no_show'].includes(action) && ACTIVE.includes(reservation.currentStatus)) {
+      const front = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder').limit(1));
+      if (front.docs[0]?.id !== reservationId) throw new HttpsError('failed-precondition', '먼저 접수한 팀부터 처리하세요.');
+    }
     if (action === 'hold' && !['waiting', 'preparing'].includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '대기 중인 예약만 보류할 수 있습니다.');
     if (action === 'hold') {
       if (reservation.holdCount >= Number(settings.maxHoldCount ?? 2)) throw new HttpsError('failed-precondition', '보류 최대 횟수를 넘었습니다.');
@@ -655,19 +603,6 @@ export const staffAction = checkedCall(async (request) => {
     if (action !== 'hold') updates.teamsAhead = null;
     if (action === 'pickup') updates.pickupAt = FieldValue.serverTimestamp();
     if (action === 'no_show') updates.missedAt = FieldValue.serverTimestamp();
-    if (action === 'cooking_start') {
-      updates.cookingStartedAt = FieldValue.serverTimestamp();
-      updates.requiredCookUids = [];
-      updates.completedCookUids = [];
-    }
-    if (action === 'cooking_complete') {
-      updates.requiredCookUids = [];
-      updates.completedCookUids = [profile.uid];
-      completionResult = { allCompleted: true, remainingCount: 0 };
-      updates.currentStatus = 'ready';
-      updates.cookingCompletedAt = FieldValue.serverTimestamp();
-      completedReservation = { reservationNo: reservation.reservationNo, menuName: reservation.menuName };
-    }
     if (action === 'cancel') updates.cancelMemo = '직원 취소';
     if (action === 'hold') {
       updates.queueOrder = Number(queueNo.split('-')[1]); updates.holdCount = FieldValue.increment(1);
@@ -679,12 +614,7 @@ export const staffAction = checkedCall(async (request) => {
     transaction.update(ref, updates);
     transaction.set(operationRef, { reservationId, result: { ok: true }, createdAt: FieldValue.serverTimestamp() });
   });
-  if (action === 'pickup') return { ok: true };
-  if (completedReservation) {
-    try { await sendReadyNotification(reservationId, completedReservation); }
-    catch (error) { console.error('Ready notification delivery failed', { reservationId, message: error.message }); }
-  }
-  return { ok: true, ...completionResult };
+  return { ok: true };
 });
 
 // A durable job is committed with pickup. A failed RTDB write leaves the

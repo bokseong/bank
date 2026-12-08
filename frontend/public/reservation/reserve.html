@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f4f7ff">
   <meta name="description" content="복성고 학술문화제 학생회 부스 예약 신청">
   <title>예약 신청 · 복성고 학생회 부스</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261208-back2">
+  <link rel="stylesheet" href="./css/app.css?v=20261208-nav2">
 </head>
 <body class="customer-page kiosk-page">
   <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a></header>
@@ -41,7 +41,7 @@
         </section>
 
         <section data-kiosk-step="3" class="kiosk-step hidden">
-          <div class="kiosk-title"><h2>예약 내용을 확인하세요</h2><p>확정 후에는 조리 시작 전까지만 취소할 수 있습니다.</p></div>
+          <div class="kiosk-title"><h2>예약 내용을 확인하세요</h2><p>선택한 메뉴와 결제 방식을 확인해 주세요.</p></div>
           <div class="receipt card">
             <ul id="confirm-items" class="receipt__items"></ul>
             <div class="receipt__total"><span>합계</span><strong id="confirm-total">0원</strong></div>
@@ -57,7 +57,7 @@
         <p id="reserve-state" class="apply-state hidden" role="status"></p>
 
         <div class="cart-bar">
-          <button id="step-back" class="button button--secondary cart-bar__back reservation-back" type="button" aria-label="예약 첫 화면으로"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+          <button id="step-back" class="button button--secondary cart-bar__back reservation-back" type="button"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg><span id="step-back-label">예약 홈</span></button>
           <div class="cart-bar__sum" aria-live="polite"><span id="cart-count">0개</span><strong id="cart-total">0원</strong></div>
           <button id="step-next" class="button button--primary cart-bar__next" type="submit" disabled>메뉴를 담아 주세요</button>
         </div>
@@ -70,7 +70,7 @@
     <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
     <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
   </footer>
-  <script type="module" src="./js/reserve.js?v=20261208-back"></script>
+  <script type="module" src="./js/reserve.js?v=20261208-nav2"></script>
   <script type="module" src="./js/site-name.js"></script>
 <script defer src="../page-back.js"></script>
 </body>

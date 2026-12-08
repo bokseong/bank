@@ -58,11 +58,11 @@ export function FestivalDesk({profile, managementPage = false}) {
     {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>내 대기 현황</a> {!managementPage && <a href={base+'booth-management.html'}>부스 관리</a>}</>}
     {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
     {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
-      {r.id && ['admin1','field_admin'].includes(role) && advance[r.status] && (boothId==='council' || r.id===firstActive?.id) && <button onClick={()=>run(async()=>{
-        if(boothId==='council') await httpsCallable(functions,'staffAction')({reservationId:r.id,action:{preparing:'cooking_start',ready:'cooking_complete',picked_up:'pickup'}[advance[r.status]],operationId:crypto.randomUUID()});
+      {r.id && ['admin1','field_admin'].includes(role) && advance[r.status] && r.id===firstActive?.id && <button onClick={()=>run(async()=>{
+        if(boothId==='council') await httpsCallable(functions,'staffAction')({reservationId:r.id,action:'pickup',operationId:crypto.randomUUID()});
         else await desk('advance',{boothId,rowId:r.id,next:advance[r.status]});
         await queue();
-      })}>{statusText[advance[r.status]]}</button>}</p>)}
+      })}>{boothId==='council' ? '수령 완료' : statusText[advance[r.status]]}</button>}</p>)}
     {isManager && boothId && <>
       <button onClick={()=>run(catalog)}>판매 상품 조회</button>
       {products.map((p,index)=><p key={index}>{p.name} · {p.price}원

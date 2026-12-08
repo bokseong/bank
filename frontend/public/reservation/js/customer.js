@@ -1,36 +1,23 @@
 import { auth as bankAuth } from './firebase-staff.js?v=20261117-1';
 await bankAuth.authStateReady();
-import { app, functions, ensureAppCheck, webPushCertificateKey } from './firebase.js?v=20261117-1';
+import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { qs, show, escapeHtml, operationId, friendlyError, showToast, setBusy } from './shared.js';
 
 const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
 const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1:' + bankAuth.currentUser?.uid;
-const DEVICE_KEY_STORAGE = 'bokseong-reservation-device-key-v1';
 const lookupReservation = httpsCallable(functions, 'lookupReservation');
 const getCustomerReservation = httpsCallable(functions, 'getCustomerReservation');
 const cancelReservation = httpsCallable(functions, 'cancelOwnReservation');
 const getPublicSettings = httpsCallable(functions, 'getPublicSettings');
-const registerNotificationDevice = httpsCallable(functions, 'registerNotificationDevice');
 const startReservationPayment = httpsCallable(functions, 'startReservationPayment');
 
 let sessions = readSessions();
 let session = sessions.find((item) => item?.token) || sessions[0] || null;
 let settings = null;
 let recoveredTimer = null;
-let messaging = null;
-let foregroundMessageListener = false;
 let recoveredReservations = [];
 let noShowTimer = null;
-
-function deviceKey() {
-  let value = localStorage.getItem(DEVICE_KEY_STORAGE);
-  if (!/^[0-9a-f]{64}$/i.test(value || '')) {
-    value = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem(DEVICE_KEY_STORAGE, value);
-  }
-  return value;
-}
 
 function readSessions() {
   try {
@@ -96,35 +83,6 @@ async function initialize() {
     showToast(friendlyError(error), 6000);
   } finally {
     show(qs('#loading-view'), false);
-  }
-  if (session?.reservationId && session?.token && 'Notification' in window && Notification.permission === 'granted') registerPushDevice().catch(() => {});
-}
-
-async function registerPushDevice(requestPermission = false) {
-  if (!session?.reservationId || !session?.token) throw new Error('최초 예약 기기에서만 알림을 연결할 수 있습니다.');
-  if (!('Notification' in window) || !('serviceWorker' in navigator)) throw new Error('이 브라우저는 푸시 알림을 지원하지 않습니다.');
-  const messagingSdk = await import('https://www.gstatic.com/firebasejs/13.2.0/firebase-messaging.js');
-  if (!(await messagingSdk.isSupported())) throw new Error('이 브라우저는 푸시 알림을 지원하지 않습니다.');
-  let permission = Notification.permission;
-  if (permission !== 'granted' && requestPermission) permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw new Error('브라우저 알림 권한이 필요합니다.');
-
-  if (!webPushCertificateKey) throw new Error('알림 설정이 아직 준비되지 않았습니다.');
-  const registration = await navigator.serviceWorker.register('./firebase-messaging-sw.js', { scope: './' });
-  messaging ||= messagingSdk.getMessaging(app);
-  const fcmToken = await messagingSdk.getToken(messaging, { vapidKey: webPushCertificateKey, serviceWorkerRegistration: registration });
-  if (!fcmToken) throw new Error('푸시 알림 기기를 등록하지 못했습니다.');
-  await registerNotificationDevice({ reservationId: session.reservationId, customerToken: session.token, deviceKey: deviceKey(), fcmToken, operationId: operationId() });
-  saveSession({ ...session, notificationEnabled: true });
-
-  if (!foregroundMessageListener) {
-    messagingSdk.onMessage(messaging, (payload) => {
-      const title = payload.notification?.title || `${settings?.serviceName || '학생회 부스'} 조리 완료`;
-      const body = payload.notification?.body || '음식이 준비됐어요. 지금 받아 주세요.';
-      showToast(body, 6000);
-      if (Notification.permission === 'granted') new Notification(title, { body });
-    });
-    foregroundMessageListener = true;
   }
 }
 
@@ -236,15 +194,11 @@ function renderReservation(reservation, recovered) {
 
   if (status === 'payment_pending') {
     label.textContent = '결제 확인 중'; value.textContent = '대기열 등록 전'; help.textContent = '축제은행 결제 확인 후 자동으로 예약 대기열에 등록됩니다.';
-  } else if (status === 'called' || status === 'preparing') {
-    // `called` is retained for legacy records, but customer-facing status uses the new cooking-first flow.
+  } else if (['called','preparing','ready','waiting','held'].includes(status)) {
     const ahead = Number(reservation.teamsAhead ?? 0);
-    label.textContent = '조리 시작'; value.textContent = `앞에 ${ahead}팀`; help.textContent = '음식을 조리하고 있어요. 조리가 끝나면 이 화면에서 바로 알려드려요.';
-  } else if (status === 'ready') {
-    label.textContent = '조리 완료'; value.textContent = '음식이 준비됐어요'; help.textContent = '지금 부스로 와서 받아 주세요.'; panel.dataset.tone = 'success';
-  } else if (status === 'waiting' || status === 'held') {
-    const ahead = Number(reservation.teamsAhead ?? 0);
-    label.textContent = status === 'held' ? '보류 후 대기 중' : '조리 준비 중'; value.textContent = `앞에 ${ahead}팀`; help.textContent = '조리 순서를 기다리고 있어요. 화면은 자동으로 갱신됩니다.';
+    label.textContent = '수령 대기';
+    value.textContent = ahead ? `앞에 ${ahead}팀` : '내 차례';
+    help.textContent = ahead ? '차례가 되면 부스로 와 주세요.' : '지금 부스로 와 주세요.';
   } else if (status === 'no_show') {
     const missedAt = new Date(reservation.missedAt);
     const grace = Number(settings?.noShowGraceSeconds || 60);
@@ -262,12 +216,6 @@ function renderReservation(reservation, recovered) {
   show(qs('#pay-button'), canPay);
   show(qs('#cancel-button'), canCancel && !reservation.paidWithPoints);
   show(qs('#bank-refund'), !recovered && reservation.paidWithPoints && ['waiting', 'called', 'held'].includes(status) && !reservation.cookingStartedAt);
-  const canNotify = Boolean(session?.token) && 'Notification' in window && ['waiting', 'called', 'held', 'preparing', 'ready'].includes(status);
-  show(qs('#notify-button'), canNotify);
-  if (canNotify) {
-    qs('#notify-button').textContent = session.notificationEnabled ? '조리 완료 푸시 알림 켜짐' : '조리 완료 푸시 알림 켜기';
-    qs('#notify-button').disabled = session.notificationEnabled;
-  }
   show(qs('#readonly-hint'), recovered);
   const recoveryCodeNote = qs('#recovery-code-note');
   const recoveryCode = formatRecoveryCode(session?.recoveryCode);
@@ -305,16 +253,7 @@ qs('#pay-button').addEventListener('click', async () => {
   } catch (error) { showToast(friendlyError(error), 5000); }
   finally { setBusy(qs('#pay-button'), false); }
 });
-qs('#notify-button').addEventListener('click', async () => {
-  try {
-    setBusy(qs('#notify-button'), true, '알림 연결 중…');
-    await registerPushDevice(true);
-    qs('#notify-button').textContent = '조리 완료 푸시 알림 켜짐';
-    qs('#notify-button').disabled = true;
-    showToast('이 기기에 조리 완료 푸시 알림을 연결했습니다.');
-  } catch (error) { showToast(error.message || '푸시 알림을 연결하지 못했습니다.', 5000); }
-  finally { if (!session?.notificationEnabled) setBusy(qs('#notify-button'), false); }
-});
+
 qs('#cancel-dialog').addEventListener('close', async () => {
   if (qs('#cancel-dialog').returnValue !== 'confirm') return;
   try {

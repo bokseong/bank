@@ -102,7 +102,7 @@ function renderOperations() {
   breakNotice.textContent = settings.breakActive ? `쉬는 중 · ${settings.breakReason || ''} · 예정 종료 ${formatDateTime(settings.breakPlannedEndAt)}` : '';
   show(breakNotice, Boolean(settings.breakActive));
 
-  const currentLabels = { preparing: '조리 중', ready: '조리 완료 · 수령 대기', called: '지금 차례', waiting: '조리 준비 중', held: '보류 후 차례' };
+  const currentLabels = { preparing: '조리 중', ready: '조리 완료 · 수령 대기', called: '지금 차례', waiting: '수령 차례', held: '보류 후 차례' };
   qs('#admin-current-label').textContent = current ? (currentLabels[current.currentStatus] || statusText(current.currentStatus)) : '지금 차례';
   qs('#admin-current-reservation').textContent = current?.reservationNo || '대기 팀 없음';
   qs('#admin-current-student').textContent = current ? `${current.studentIdNormalized} ${current.studentName} · ${orderText(current)}${current.paymentMethod === 'onsite' ? ' · 현장 결제' : ''}` : '';
@@ -112,10 +112,7 @@ function renderOperations() {
     const action = button.dataset.adminAction;
     const status = current?.currentStatus;
     const enabled = Boolean(current) && (
-       (action === 'cooking_start' && status === 'waiting') ||
-      (action === 'cooking_complete' && status === 'preparing' && !(current.completedCookUids || []).includes(profile?.uid)) ||
-       (action === 'pickup' && ['ready', 'no_show'].includes(status)) ||
-       (action === 'no_show' && status === 'ready') ||
+      action === 'pickup' || action === 'no_show' ||
        (action === 'hold' && ['waiting', 'preparing'].includes(status)) ||
       action === 'cancel'
     ) && !(action === 'hold' && (queue.length <= 1 || Number(current?.holdCount ?? 0) >= Number(settings.maxHoldCount ?? 2)));
@@ -179,7 +176,7 @@ qs('#reservation-menu-filter').addEventListener('change', renderReservations);
 
 qsa('[data-admin-action]').forEach((button) => button.addEventListener('click', async () => {
   if (!button.dataset.reservationId) return;
-  const labels = { cooking_start: '조리 시작', cooking_complete: '조리 완료', pickup: '수령 완료', no_show: '미수령', hold: '보류', cancel: '취소' };
+  const labels = { pickup: '수령 완료', no_show: '미수령', hold: '보류', cancel: '취소' };
   if (!confirm(`${labels[button.dataset.adminAction]} 처리할까요?`)) return;
   setBusy(button, true);
   try {

@@ -59,7 +59,7 @@ export async function ownWaits(db, councilDb, uid) {
       booth?.get()
     ]);
     return {id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
-      number:isCouncil?r.reservationNo:r.number, ahead:count.data().count, status,
+      number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status,
       batchSize:isCouncil ? null : place?.get('batchSize') ?? 1,
       observed:count.readTime.toMillis(), location:place?.get('floor') ? place.get('floor')+'층' : ''};
   }));

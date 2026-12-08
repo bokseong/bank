@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
-import { Store, Banknote, Building2, ClipboardCheck, CalendarDays, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { Banknote, Map, ClipboardCheck, ListOrdered, CookingPot, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState, useEffect } from "react";
 import { base, paymentRoles, isAdmin1, isDepositChecker } from "../app/shared";
 import { detectInstallEnvironment } from "../install";
@@ -39,25 +39,25 @@ export function HomeDashboard({ profile }) {
   // 카메라는 사용자가 명시적으로 시작 버튼을 누른 뒤에만 권한을 요청한다.
   const [scanning, setScanning] = useState(false);
   const destinations = isAdmin1(profile)
-    ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 입금 알림과 충전 요청을 확인합니다." }, { href: "history.html", icon: History, title: "결제 페이지", description: "전체 결제 기록을 조회합니다." }, { href: "admin.html", icon: ShieldCheck, title: "관리자 페이지", description: "계정 권한, 가입 승인과 운영 설정을 관리합니다." }, { href: "points.html", icon: Banknote, title: "포인트 충전", description: "대상 계정을 선택해 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
+    ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 입금 알림과 충전 요청을 확인합니다." }, { href: "history.html", icon: History, title: "거래 내역", description: "전체 결제 기록을 조회합니다." }, { href: "admin.html", icon: ShieldCheck, title: "관리자 페이지", description: "계정 권한, 가입 승인과 운영 설정을 관리합니다." }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "대상 계정을 선택해 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
     : ["field_admin", "admin3"].includes(profile.role)
-      ? [{ href: "history.html", icon: History, title: "거래 내역", description: "본인이 참여한 거래를 조회합니다." }, { href: "points.html", icon: Banknote, title: "포인트 충전", description: "일반회원·부스 대표에게 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
+      ? [{ href: "history.html", icon: History, title: "거래 내역", description: "본인이 참여한 거래를 조회합니다." }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "일반회원·부스 대표에게 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
       : isDepositChecker(profile)
         ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 거래내역을 대조하여 보류 충전을 확정합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
       : profile.role === "shop"
-        ? [{ href: "booth.html", icon: QrCode, title: "상점 관리", description: "상품·가격을 등록하고 주문 QR을 만듭니다." }, { href: "history.html", icon: History, title: "결제 페이지", description: "상점 거래 기록을 조회합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
+        ? [{ href: "booth.html", icon: Store, title: "상점 관리", description: "상품·가격을 등록하고 주문 QR을 만듭니다." }, { href: "history.html", icon: History, title: "거래 내역", description: "상점 거래 기록을 조회합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
         : [
-            { href: "history.html", icon: History, title: "결제 페이지", description: "내 결제 기록을 조회합니다." },
+            { href: "history.html", icon: History, title: "거래 내역", description: "내 결제 기록을 조회합니다." },
             { href: "topup.html", icon: Banknote, title: "포인트 충전", description: "고유 입금 금액을 발급받아 본인 계정에 충전합니다." },
             { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." },
           ];
   const tiles = [
     ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id)
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리"}] : []),
-    { href: "festival/", icon: Building2, title: "부스 지도" },
-    ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스" }] : []),
-    ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:ClipboardCheck, title:"학생회 예약 운영실"}] : []),
-    ...(canPay ? [{ href: "reservations.html", icon: CalendarDays, title: "내 대기 현황" }] : []),
+    { href: "festival/", icon: Map, title: "부스 지도" },
+    ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스 예약" }] : []),
+    ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:CookingPot, title:"학생회 예약 운영실"}] : []),
+    ...(canPay ? [{ href: "reservations.html", icon: ListOrdered, title: "내 대기 현황" }] : []),
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),
   ];
@@ -76,7 +76,7 @@ export function HomeDashboard({ profile }) {
       <section className="home-links" aria-label="주요 메뉴">
         {tiles.map(({ href, icon: Icon, title }) => (
           <a className="home-link-tile" href={`${base}${href}`} key={href}>
-            <span className={`home-tile-icon tile-${tileColors[href] || "soft"}`}><Icon /></span>
+            <span className={`home-tile-icon tile-${tileColors[href] || "soft"}`}><Icon aria-hidden="true" /></span>
             <strong>{title}</strong>
           </a>
         ))}

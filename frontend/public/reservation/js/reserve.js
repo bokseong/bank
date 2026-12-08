@@ -69,7 +69,7 @@ function showStep(step) {
     item.classList.toggle('active', itemStep === step);
     item.classList.toggle('complete', itemStep < step);
   });
-  qs('#step-back').setAttribute('aria-label', step > 1 ? '이전 단계로' : '예약 첫 화면으로');
+  qs('#step-back-label').textContent = ['예약 홈', '메뉴 선택', '학생 정보'][step - 1];
   // 공지는 첫 단계에서만 보여 단계마다 화면 위를 차지하지 않게 한다.
   show(qs('#reserve-notice'), step === 1 && Boolean(settings?.notice));
   updateSummary();

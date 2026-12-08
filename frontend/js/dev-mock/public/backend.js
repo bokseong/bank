@@ -142,9 +142,7 @@ const handlers = {
     const item = state.reservations.find((r) => r.id === reservationId); if (!item) throw fail("not-found", "예약이 없습니다.");
     const previousStatus = item.currentStatus;
     if (action === "cancel" && item.paymentStatus === "paid") throw fail("failed-precondition", "결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.");
-    if (action === "cooking_start") Object.assign(item, { currentStatus: "preparing", cookingStartedAt: new Date().toISOString() });
-    else if (action === "cooking_complete") Object.assign(item, { currentStatus: "ready", cookingCompletedAt: new Date().toISOString() });
-    else if (action === "pickup") Object.assign(item, { currentStatus: "picked_up", pickupAt: new Date().toISOString() });
+    if (action === "pickup") Object.assign(item, { currentStatus: "picked_up", pickupAt: new Date().toISOString() });
     else if (action === "no_show") Object.assign(item, { currentStatus: "no_show", missedAt: new Date().toISOString() });
     else if (action === "cancel") Object.assign(item, { currentStatus: "cancelled", cancelMemo: "관리자 취소" });
     else if (action === "hold") { state.seq += 1; Object.assign(item, { currentStatus: "held", holdCount: (item.holdCount || 0) + 1, queueOrder: Math.max(...state.reservations.map((r) => r.queueOrder)) + 1 }); }
