@@ -300,7 +300,10 @@ export const getPublicSettings = checkedCall(async () => {
   const settings = await ensureSettings();
   const now = Date.now();
   const end = settings.reservationEndAt?.toMillis?.() || Number.MAX_SAFE_INTEGER;
+  // 예약 첫 화면에 보여 줄 대기 팀 수(결제가 끝나 줄에 선 예약). 문서를 읽지 않고 개수만 센다.
+  const waiting = await db.collection('reservations').where('currentStatus', 'in', ACTIVE).count().get();
   return {
+    waitingTeams: waiting.data().count,
     eventName: settings.eventName,
     serviceName: settings.serviceName,
     menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji })),
@@ -324,7 +327,8 @@ export const createReservation = checkedCall(async (request) => {
   if (!studentId || !studentName) throw new HttpsError('failed-precondition','은행 계정 정보를 확인하세요.');
   const token = String(request.data?.customerToken || '');
   const paymentMethod = request.data?.paymentMethod ?? 'points';
-  if (!['points', 'onsite'].includes(paymentMethod)) throw new HttpsError('invalid-argument', '결제 방식을 확인해 주세요.');
+  // 현장(현금) 결제 예약은 받지 않는다. 현금은 축제은행 포인트 충전 때 내거나 부스에 직접 문의한다.
+  if (paymentMethod !== 'points') throw new HttpsError('invalid-argument', '포인트 결제만 할 수 있어요. 현금 결제는 부스에 직접 문의해 주세요.');
   let order;
   // Accept the former single-menu payload during the static-site deployment window.
   try { order = normalizeOrderItems(request.data?.items ?? [{ menuId: request.data?.menuId, quantity: 1 }]); }

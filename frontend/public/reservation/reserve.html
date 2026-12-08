@@ -6,72 +6,58 @@
   <meta name="theme-color" content="#f4f7ff">
   <meta name="description" content="복성고 학술문화제 학생회 부스 예약 신청">
   <title>예약 신청 · 복성고 학생회 부스</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261208-nav2">
+  <link rel="stylesheet" href="./css/app.css?v=20261209-queue">
 </head>
 <body class="customer-page kiosk-page">
-  <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a></header>
+  <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a><div class="app-bar-user" hidden><span id="app-user-name" class="app-bar-user__name"></span><button type="button" id="app-logout" class="app-bar-logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>로그아웃</button></div></header>
+  <div id="reserve-notice" class="announcement hidden" data-label="공지" role="status"></div>
   <main class="shell kiosk-shell">
-    <header class="page-head">
-      <h1>학생회 부스 예약</h1><p id="reserve-subtitle">메뉴를 고르고 예약하세요.</p>
-    </header>
-
-    <div id="reserve-notice" class="notice hidden" role="status"></div>
     <section id="reserve-loading" class="card centered"><div class="spinner" aria-label="불러오는 중"></div><p>예약 메뉴를 불러오고 있어요.</p></section>
 
     <section id="reserve-card" class="hidden">
       <ol class="kiosk-progress" aria-label="예약 단계">
         <li data-progress="1" class="active"><b>1</b><span>메뉴 선택</span></li>
-        <li data-progress="2"><b>2</b><span>정보 입력</span></li>
-        <li data-progress="3"><b>3</b><span>예약 확인</span></li>
+        <li data-progress="2"><b>2</b><span>주문 확인</span></li>
       </ol>
 
       <form id="reserve-form" novalidate>
         <section data-kiosk-step="1" class="kiosk-step">
-          <div class="kiosk-title"><h2>메뉴를 골라 주세요</h2><p>+ 를 눌러 담고, − 로 뺄 수 있어요.</p></div>
+          <div class="kiosk-title"><h1 class="page-title">메뉴를 골라 주세요</h1><p>+ 를 눌러 담고, − 로 뺄 수 있어요.</p></div>
           <ul id="menu-options" class="menu-list" aria-label="메뉴 목록"></ul>
         </section>
 
-        <section data-kiosk-step="2" class="kiosk-step card hidden">
-          <div class="kiosk-title"><h2>주문하는 학생 정보</h2><p>여러 명 몫을 한 번에 주문해도 대표 한 명만 적으면 돼요. 나중에 예약을 찾을 때 이 학번과 이름을 써요.</p></div>
-          <div class="kiosk-inputs">
-            <label>학번<input id="reserve-student-id" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>예: 2학년 3반 15번 → 2315 (20315로 적어도 돼요)</small></label>
-            <label>이름<input id="reserve-student-name" autocomplete="name" maxlength="20" placeholder="예: 김복성" required></label>
-          </div>
-          <div class="privacy-note"><strong>입력 정보</strong><span>선택한 메뉴, 학번, 이름은 예약 운영과 행사 후 분석에 사용합니다.</span></div>
-        </section>
-
-        <section data-kiosk-step="3" class="kiosk-step hidden">
-          <div class="kiosk-title"><h2>예약 내용을 확인하세요</h2><p>선택한 메뉴와 결제 방식을 확인해 주세요.</p></div>
+        <section data-kiosk-step="2" class="kiosk-step hidden">
+          <div class="kiosk-title"><h2>주문 내용을 확인하세요</h2><p>결제하면 대기 순서에 올라가요.</p></div>
           <div class="receipt card">
             <ul id="confirm-items" class="receipt__items"></ul>
             <div class="receipt__total"><span>합계</span><strong id="confirm-total">0원</strong></div>
-            <div class="receipt__row"><span>주문한 학생</span><strong id="confirm-student">-</strong></div>
+            <div class="receipt__row"><span>주문한 사람</span><strong id="confirm-student">-</strong></div>
+            <div class="receipt__row"><span>결제</span><strong>축제은행 포인트</strong></div>
           </div>
-          <fieldset class="pay-methods card">
-            <legend>결제 방식</legend>
-            <label class="pay-method"><input type="radio" name="paymentMethod" value="points" checked><span><strong>포인트 결제</strong><small>축제은행 포인트로 지금 결제해요. 결제가 확인되면 대기 순서에 올라가요.</small></span></label>
-            <label class="pay-method"><input type="radio" name="paymentMethod" value="onsite"><span><strong>현장 결제</strong><small>예약은 바로 접수되고, 음식을 받을 때 부스에서 결제해요.</small></span></label>
-          </fieldset>
+          <p class="cash-note">현금으로 결제하고 싶다면 학생회 부스에 직접 문의해 주세요.</p>
         </section>
 
         <p id="reserve-state" class="apply-state hidden" role="status"></p>
 
         <div class="cart-bar">
-          <button id="step-back" class="button button--secondary cart-bar__back reservation-back" type="button"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg><span id="step-back-label">예약 홈</span></button>
-          <div class="cart-bar__sum" aria-live="polite"><span id="cart-count">0개</span><strong id="cart-total">0원</strong></div>
-          <button id="step-next" class="button button--primary cart-bar__next" type="submit" disabled>메뉴를 담아 주세요</button>
+          <button id="step-back" class="cart-bar__back" type="button" aria-label="뒤로가기" title="뒤로가기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+          <button id="step-next" class="cart-bar__next" type="submit" disabled><span id="cart-count" class="cart-bar__count" hidden>0</span><span id="step-next-label">메뉴를 담아 주세요</span></button>
         </div>
       </form>
     </section>
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
+  <dialog id="order-dialog" class="modal" aria-labelledby="order-dialog-title"><form method="dialog"><span class="modal__icon modal__icon--order" aria-hidden="true">?</span><h2 id="order-dialog-title">주문하시겠습니까?</h2><p id="order-dialog-text">축제은행 포인트로 결제해요.</p><div class="modal__actions"><button value="back" class="button button--secondary">취소</button><button value="confirm" class="button button--primary">주문하기</button></div></form></dialog>
   <footer class="site-footer">
-    <p>이 사이트는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">서비스 약관</a>이 적용됩니다.</p>
-    <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
-    <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
+    <p>&copy; 2026. <a class="site-footer__staff" href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All rights reserved.</p>
+    <p>Designed by <a href="https://github.com/jw-astro09/" target="_blank" rel="noreferrer">jw-astro09</a>, &nbsp;<a href="https://github.com/kimdduramy" target="_blank" rel="noreferrer">kimdduramy</a></p>
+    <div class="recaptcha-protection" aria-label="reCAPTCHA 및 Google Cloud Fraud Defense 보호 사용 중"><img src="https://www.gstatic.com/recaptcha/api2/logo_48.png" alt="reCAPTCHA" width="34" height="34"><span><b>reCAPTCHA</b><small>Google Cloud Fraud Defense로 보호됩니다</small></span></div>
+    <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
+    <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
-  <script type="module" src="./js/reserve.js?v=20261208-nav2"></script>
+  <script type="module" src="./js/reserve.js?v=20261209-confirm"></script>
   <script type="module" src="./js/site-name.js"></script>
+  <script type="module" src="./js/app-bar.js?v=20261209-ui"></script>
 <script defer src="../page-back.js"></script>
 </body>
 </html>

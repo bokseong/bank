@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4f7ff">
   <title>1급 관리자 설정 · 복성고 예약</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261207-5">
+  <link rel="stylesheet" href="./css/app.css?v=20261209-queue">
 </head>
 <body class="admin-page">
+  <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a><div class="app-bar-user" hidden><span id="app-user-name" class="app-bar-user__name"></span><button type="button" id="settings-logout" class="app-bar-logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>로그아웃</button></div></header>
   <main class="shell shell--wide">
     <p id="access-pending" role="status">로그인 상태와 권한을 확인하고 있습니다…</p>
     <section id="settings-login" class="auth-card card hidden" hidden>
@@ -19,7 +20,7 @@
     </section>
 
     <section id="settings-view" class="hidden" hidden>
-      <header class="staff-header"><div><span id="settings-role-label" class="eyebrow">1급 관리자</span><h1>시스템 설정</h1></div><div class="header-actions"><a class="button button--secondary" href="./admin.html">예약 운영실</a><button id="settings-logout" class="button button--text">로그아웃</button></div></header>
+      <header class="staff-header"><div><span id="settings-role-label" class="eyebrow">1급 관리자</span><h1>시스템 설정</h1></div><div class="header-actions"><a class="button button--secondary" href="./admin.html">예약 운영실</a></div></header>
       <nav class="tabs" aria-label="설정 메뉴"><button data-settings-tab="event" class="active">행사 설정</button><button data-settings-tab="break">휴식시간</button><button data-settings-tab="export">내보내기</button></nav>
 
       <section data-settings-panel="event">
@@ -34,12 +35,15 @@
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
   <footer class="site-footer">
-    <p>이 사이트는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">서비스 약관</a>이 적용됩니다.</p>
-    <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
-    <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
+    <p>&copy; 2026. <a class="site-footer__staff" href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All rights reserved.</p>
+    <p>Designed by <a href="https://github.com/jw-astro09/" target="_blank" rel="noreferrer">jw-astro09</a>, &nbsp;<a href="https://github.com/kimdduramy" target="_blank" rel="noreferrer">kimdduramy</a></p>
+    <div class="recaptcha-protection" aria-label="reCAPTCHA 및 Google Cloud Fraud Defense 보호 사용 중"><img src="https://www.gstatic.com/recaptcha/api2/logo_48.png" alt="reCAPTCHA" width="34" height="34"><span><b>reCAPTCHA</b><small>Google Cloud Fraud Defense로 보호됩니다</small></span></div>
+    <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
+    <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
   <script type="module" src="./js/settings.js?v=20261208-1"></script>
 <a class="floating-back reservation-back" href="./admin.html" aria-label="뒤로가기" title="뒤로가기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></a>
 <script defer src="../page-back.js"></script>
+<script type="module" src="./js/app-bar.js?v=20261209-ui"></script>
 </body>
 </html>

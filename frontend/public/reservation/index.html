@@ -6,44 +6,39 @@
   <meta name="theme-color" content="#f4f7ff">
   <meta name="description" content="복성고 학술문화제 학생회 부스 예약">
   <title>복성고 학생회 부스</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261208-back2">
+  <link rel="stylesheet" href="./css/app.css?v=20261209-queue">
 </head>
 <body class="customer-page">
-  <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a></header>
+  <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a><div class="app-bar-user" hidden><span id="app-user-name" class="app-bar-user__name"></span><button type="button" id="app-logout" class="app-bar-logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>로그아웃</button></div></header>
+  <div id="global-notice" class="announcement hidden" data-label="공지" role="status"></div>
+  <div id="break-notice" class="announcement hidden" data-label="휴식" role="status"></div>
   <main class="shell shell--narrow">
-    <header class="page-head">
-      <h1 id="service-title">학생회 부스</h1><p id="service-subtitle">2026 복성고 학술문화제 · 줄 서지 말고 차례만 확인하세요.</p>
-    </header>
-    <div id="global-notice" class="notice hidden" role="status"></div>
-    <div id="break-notice" class="notice notice--break hidden" role="status"></div>
     <section id="landing-view" class="card">
-      <div class="section-heading"><div><h2>학생회 부스 예약</h2><p>새 예약을 신청하거나 이미 신청한 예약의 상태를 확인하세요.</p></div></div>
-      <div class="landing-actions"><a class="button button--primary button--large" href="./reserve.html">새 예약하기</a><button id="show-lookup-button" class="button button--secondary button--large" type="button">예약 조회하기</button></div>
+      <div class="section-heading"><div><h1 class="page-title">학생회 부스 예약</h1><p>메뉴를 미리 주문하고 차례가 되면 부스에서 받아 가세요.</p></div></div>
+      <div id="queue-status" class="queue-status hidden" role="status" aria-live="polite"><span class="queue-status__label">지금 대기</span><strong id="queue-count" class="queue-status__count">0팀</strong><span id="queue-help" class="queue-status__help"></span></div>
+      <div class="landing-actions"><a class="button button--primary button--large" href="./reserve.html">새 예약하기</a><a class="button button--secondary button--large" href="../reservations.html">내 예약 보기</a></div>
       <div id="staff-entry" class="staff-entry hidden"><span id="staff-entry-label">관리자로 로그인됨</span><a class="button button--primary" href="./admin.html">예약 운영실</a></div>
       <a id="staff-login-link" class="staff-login-link" href="./admin.html">운영진 로그인</a>
     </section>
 
-    <section id="form-view" class="card hidden">
-      <div class="section-heading"><div><h2>예약 상태 조회</h2><p>학번, 이름, 예약 조회 코드를 입력해 자신의 예약을 확인하세요.</p></div></div>
-      <form id="reservation-form" novalidate><label>학번<input id="student-id" name="studentId" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="예: 2315" required><small>예: 2학년 3반 15번 → 2315 (20315로 적어도 돼요)</small></label><label>이름<input id="student-name" name="studentName" autocomplete="name" maxlength="20" placeholder="예: 김복성" required></label><label>예약 조회 코드<input id="recovery-code" name="recoveryCode" autocomplete="one-time-code" autocapitalize="characters" maxlength="19" placeholder="예: ABCD-EF12-3456-7890" required><small>예약 후 이 기기에 표시되는 16자리 코드</small></label><button class="button button--primary button--large" type="submit" id="lookup-button">예약 상태 조회</button></form>
-      <div class="privacy-note"><strong>입력 정보</strong><span>학번, 이름, 예약 조회 코드는 본인 예약 확인 및 행사 운영에 사용합니다.</span></div>
-    </section>
-
     <section id="reservation-view" class="hidden" aria-label="내 예약 상태">
       <div id="saved-reservations" class="data-list saved-reservations hidden" aria-label="이 기기에 저장된 예약"></div>
-      <article class="ticket card"><div class="ticket__top"><span class="eyebrow">내 예약 상태</span><strong id="reservation-no">R-0000</strong></div><p id="reservation-owner" class="muted"></p><div id="status-panel" class="status-panel"><span id="status-label" class="status-panel__label">대기 중</span><strong id="status-value" class="status-panel__value">앞에 0팀</strong><p id="status-help" class="status-panel__help"></p></div><a class="button button--secondary" href="../reservations.html">내 대기 현황 · 알림 설정</a><div id="recovery-code-note" class="privacy-note hidden"><strong>예약 조회 코드</strong><div class="code-row"><code id="reservation-recovery-code"></code><button id="copy-code-button" class="button button--secondary code-row__copy" type="button">복사</button></div><span>다른 기기에서 예약을 찾을 때 필요해요. 복사해 두거나 화면을 캡처해 두세요. 다른 사람에게는 알려 주지 마세요.</span></div><button id="pay-button" class="button button--primary hidden">축제은행에서 결제하기</button><button id="cancel-button" class="button button--danger-outline hidden">예약 취소</button><div id="bank-refund" class="refund-note hidden"><strong>포인트로 결제한 예약 취소</strong><span>축제은행 결제 내역에서 이 결제를 환불하면 예약도 함께 취소돼요.</span><a id="bank-refund-link" class="button button--danger-outline" href="../history.html">축제은행에서 환불하고 취소하기</a></div><p id="readonly-hint" class="readonly-hint hidden">조회 코드로 다시 조회한 예약은 보기만 가능합니다.</p></article>
+      <article class="ticket card"><div class="ticket__top"><span class="eyebrow">내 예약 상태</span><strong id="reservation-no">R-0000</strong></div><p id="reservation-owner" class="muted"></p><div id="status-panel" class="status-panel"><span id="status-label" class="status-panel__label">대기 중</span><strong id="status-value" class="status-panel__value">앞에 0팀</strong><p id="status-help" class="status-panel__help"></p></div><a class="button button--secondary" href="../reservations.html">내 대기 현황 · 알림 설정</a><button id="pay-button" class="button button--primary hidden">축제은행에서 결제하기</button><button id="cancel-button" class="button button--danger-outline hidden">예약 취소</button><div id="bank-refund" class="refund-note hidden"><strong>포인트로 결제한 예약 취소</strong><span>축제은행 결제 내역에서 이 결제를 환불하면 예약도 함께 취소돼요.</span><a id="bank-refund-link" class="button button--danger-outline" href="../history.html">축제은행에서 환불하고 취소하기</a></div></article>
     </section>
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
   <a class="floating-back reservation-back" href="../index.html" aria-label="뒤로가기" title="뒤로가기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></a>
   <dialog id="cancel-dialog" class="modal"><form method="dialog"><span class="modal__icon">!</span><h2>예약을 취소할까요?</h2><p>취소하면 같은 학번으로 다시 예약할 수 없습니다. 이 작업은 되돌릴 수 없어요.</p><div class="modal__actions"><button value="back" class="button button--secondary">돌아가기</button><button value="confirm" class="button button--danger">취소하기</button></div></form></dialog>
   <footer class="site-footer">
-    <p>이 사이트는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">서비스 약관</a>이 적용됩니다.</p>
-    <p>&copy; 2026 <a href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All Rights Reserved.</p>
-    <p>Designed by <a href="https://github.com/jw-astro09/">jw-astro09</a>, <a href="https://github.com/kimdduramy">kimdduramy</a></p>
+    <p>&copy; 2026. <a class="site-footer__staff" href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All rights reserved.</p>
+    <p>Designed by <a href="https://github.com/jw-astro09/" target="_blank" rel="noreferrer">jw-astro09</a>, &nbsp;<a href="https://github.com/kimdduramy" target="_blank" rel="noreferrer">kimdduramy</a></p>
+    <div class="recaptcha-protection" aria-label="reCAPTCHA 및 Google Cloud Fraud Defense 보호 사용 중"><img src="https://www.gstatic.com/recaptcha/api2/logo_48.png" alt="reCAPTCHA" width="34" height="34"><span><b>reCAPTCHA</b><small>Google Cloud Fraud Defense로 보호됩니다</small></span></div>
+    <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
+    <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
-  <script type="module" src="./js/customer.js?v=20261207-7"></script>
+  <script type="module" src="./js/customer.js?v=20261209-queue"></script>
   <script type="module" src="./js/site-name.js"></script>
+  <script type="module" src="./js/app-bar.js?v=20261209-ui"></script>
 <script defer src="../page-back.js"></script>
 </body>
 </html>
