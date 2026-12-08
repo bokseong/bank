@@ -53,7 +53,15 @@
 .map { background: #ffffff; border: 1px solid #dbeafb; border-radius: 20px; padding: 20px 12px; }
 .map svg { max-width: 480px; filter: drop-shadow(0 8px 14px #174b7d0d); }
 .map svg > g > rect:first-child { fill: #ffffff; }
-.map #walls { display: inline; stroke: #365c80; stroke-width: 1.25; pointer-events: none; }
+/* 원본 PDF에서 추출한 벽·복도선을 방과 배경 위에 진하게 표시한다. */
+.map #walls { display: inline; opacity: 1; pointer-events: none; }
+.map #walls line, .map #walls path, .map #walls polyline {
+  stroke: #153d62;
+  stroke-width: 1.8;
+  stroke-linecap: square;
+  shape-rendering: geometricPrecision;
+  pointer-events: none;
+}
 .map #stairs { opacity: 1; pointer-events: none; }
 .map #stairs rect { fill: #ffffff; stroke: #6790b6; }
 .map #stairs line { stroke: #6790b6; }
