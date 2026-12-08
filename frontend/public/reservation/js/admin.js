@@ -4,12 +4,9 @@ import { auth, db } from './firebase-staff.js?v=20261117-1';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
-import { qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, toDateTimeLocal, seoulDateTimeToIso, setBusy } from './shared.js';
+import { qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, setBusy } from './shared.js';
 import { availableMenuItems } from './menu.js';
 
-const updateSettings = httpsCallable(functions, 'updateSettings');
-const manageBreak = httpsCallable(functions, 'manageBreak');
-const exportCsv = httpsCallable(functions, 'exportCsv');
 const staffAction = httpsCallable(functions, 'staffAction');
 const undoReservationEvent = httpsCallable(functions, 'undoReservationEvent');
 const manageBooth = httpsCallable(functions, 'manageBooth');
@@ -109,21 +106,71 @@ function queueRow(item, { position = null, actions = [] } = {}) {
   return `<article class="q-row${waiting ? ' is-pending' : ''}${actions.length || waiting ? '' : ' q-row--later'}">${info}${side}</article>`;
 }
 
+// 대기열 칸 위의 버튼(대기열·보류·미수령·최근 기록)으로 아래 목록을 바꾼다.
+let boardView = 'queue';
+let historyRows = null;
+const BOARD_HELP = {
+  queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리 · 누른 뒤 5초 안에 되돌리기`,
+  held: '보류한 팀은 줄에서 빠져 여기 모여요 · 와서 받으면 수령',
+  no_show: '미수령 처리한 팀 · 남은 시간 안에 오면 수령으로 바꿀 수 있어요',
+  history: '최근 처리 기록 · 되돌리기는 가장 최근 기록만 돼요'
+};
+
+function noShowRows() {
+  const grace = Number(settings.noShowGraceSeconds || 60);
+  const rows = (historyRows || []).filter((item) => item.type === 'no_show');
+  return rows.length ? rows.map((item) => {
+    const occurred = item.occurredAt?.toDate?.() || new Date(item.occurredAt);
+    const left = grace - Math.floor((Date.now() - occurred.getTime()) / 1000);
+    return `<article class="q-row"><div class="q-row__info"><strong>${escapeHtml(item.reservationNo)}</strong><small>${formatDateTime(item.occurredAt)} · ${left > 0 ? `${left}초 남음` : '만료됨'}</small></div>${left > 0 ? `<button type="button" class="q-btn q-btn--pickup" data-admin-late-pickup="${escapeHtml(item.reservationId)}">수령</button>` : ''}</article>`;
+  }).join('') : '<div class="empty-state">미수령 팀이 없습니다.</div>';
+}
+
+function historyList() {
+  return historyRows.length ? historyRows.map((item) => `<article class="q-row"><div class="q-row__info"><strong>${escapeHtml(item.reservationNo)} <span>${statusText(item.type)}</span></strong><small>${formatDateTime(item.occurredAt)} · ${escapeHtml(item.actorNameSnapshot || '')}</small></div>${item.undoable ? `<button type="button" class="q-btn" data-admin-undo="${escapeHtml(item.id)}">되돌리기</button>` : ''}</article>`).join('') : '<div class="empty-state">기록이 없습니다.</div>';
+}
+
 function renderBoard() {
   const queue = activeQueue();
   const held = heldList();
   const canAct = profile?.role === 'admin';
   qs('#admin-queue-count').textContent = queue.length;
   qs('#admin-held-count').textContent = held.length;
-  const front = queue.slice(0, PROCESS_WINDOW).map((item, index) => queueRow(item, { position: index + 1, actions: canAct ? ['pickup', 'no_show', 'hold'] : [] })).join('');
-  const later = queue.slice(PROCESS_WINDOW).map((item, index) => queueRow(item, { position: PROCESS_WINDOW + index + 1 })).join('');
-  qs('#admin-queue-list').innerHTML = queue.length
-    ? front + (later ? `<p class="q-list__divider">${PROCESS_WINDOW + 1}번째부터는 앞 팀이 빠지면 처리할 수 있어요</p>${later}` : '')
-    : '<div class="empty-state">현재 대기 중인 팀이 없습니다.</div>';
-  qs('#admin-held-list').innerHTML = held.length
-    ? held.map((item) => queueRow(item, { actions: canAct ? ['pickup', 'no_show'] : [] })).join('')
-    : '<div class="empty-state">보류한 팀이 없습니다.</div>';
+  qs('#admin-no-show-count').textContent = reservations.filter((item) => item.currentStatus === 'no_show').length;
+  qsa('[data-board]').forEach((button) => {
+    const active = button.dataset.board === boardView;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  qs('#board-help').textContent = BOARD_HELP[boardView];
+  const list = qs('#admin-queue-list');
+  if (boardView === 'held') {
+    list.innerHTML = held.length
+      ? held.map((item) => queueRow(item, { actions: canAct ? ['pickup', 'no_show'] : [] })).join('')
+      : '<div class="empty-state">보류한 팀이 없습니다.</div>';
+  } else if (boardView === 'no_show' || boardView === 'history') {
+    list.innerHTML = historyRows === null ? '<div class="empty-state">불러오는 중…</div>' : boardView === 'no_show' ? noShowRows() : historyList();
+  } else {
+    const front = queue.slice(0, PROCESS_WINDOW).map((item, index) => queueRow(item, { position: index + 1, actions: canAct ? ['pickup', 'no_show', 'hold'] : [] })).join('');
+    const later = queue.slice(PROCESS_WINDOW).map((item, index) => queueRow(item, { position: PROCESS_WINDOW + index + 1 })).join('');
+    list.innerHTML = queue.length
+      ? front + (later ? `<p class="q-list__divider">${PROCESS_WINDOW + 1}번째부터는 앞 팀이 빠지면 처리할 수 있어요</p>${later}` : '')
+      : '<div class="empty-state">현재 대기 중인 팀이 없습니다.</div>';
+  }
 }
+
+async function loadHistory() {
+  historyRows = null;
+  renderBoard();
+  historyRows = (await readHistory()) || [];
+  renderBoard();
+}
+
+qsa('[data-board]').forEach((button) => button.addEventListener('click', () => {
+  boardView = button.dataset.board;
+  if (boardView === 'no_show' || boardView === 'history') loadHistory();
+  else renderBoard();
+}));
 
 function sendPending(id) {
   const item = pending.get(id);
@@ -144,14 +191,6 @@ function queueAction(id, action) {
 }
 
 function renderOperations() {
-  const noShow = reservations.filter((item) => item.currentStatus === 'no_show').length;
-  const held = heldList().length;
-  qs('#admin-no-show-count').textContent = noShow;
-  qs('#ops-held-count').textContent = held;
-  const badge = qs('#ops-menu-badge');
-  badge.textContent = String(held + noShow);
-  badge.hidden = held + noShow === 0;
-
   // 운영 화면 위에는 지금 멈춘 것만 한 줄로 알려 준다(바꾸는 건 설정 탭에서).
   const pauses = activePauses();
   const breakNotice = qs('#admin-break-notice');
@@ -169,24 +208,18 @@ function renderReservations() {
   const visible = filtered.slice(0, 100);
   const scope = '전체 예약';
   qs('#reservation-result-count').textContent = filtered.length > 100 ? `${scope} · 총 ${filtered.length}건 중 최근 100건을 표시합니다.` : `${scope} · 총 ${filtered.length}건`;
-  qs('#admin-reservations').innerHTML = visible.map((item) => `<article class="data-row reservation-record">
-    <div><strong>${escapeHtml(item.reservationNo)}</strong><span>학번: ${escapeHtml(item.studentIdNormalized)}</span><span>이름: ${escapeHtml(item.studentName)}</span></div>
-    <div class="reservation-record__details"><span>주문 음식: ${escapeHtml(orderText(item))}</span><span>주문 가격: ${Number.isFinite(Number(item.menuPrice)) ? `${Number(item.menuPrice).toLocaleString('ko-KR')}원` : '가격 정보 없음'}</span><span>${item.paymentMethod === 'onsite' ? '<b style="color:#c62828">현장 결제</b> · ' : ''}${statusText(item.currentStatus)} · ${formatDateTime(item.createdAt)}</span></div>
+  // 한 건 = 두 줄: 예약번호 이름 학번 · 상태 / 주문 · 가격 · 시각
+  qs('#admin-reservations').innerHTML = visible.map((item) => `<article class="record-row">
+    <div class="record-row__top"><strong>${escapeHtml(item.reservationNo)}</strong><span>${escapeHtml(item.studentName)} ${escapeHtml(item.studentIdNormalized)}</span><em>${item.paymentMethod === 'onsite' ? '현장 · ' : ''}${statusText(item.currentStatus)}</em></div>
+    <small>${escapeHtml(orderText(item))} · ${Number.isFinite(Number(item.menuPrice)) ? `${Number(item.menuPrice).toLocaleString('ko-KR')}원` : '가격 없음'} · ${formatDateTime(item.createdAt)}</small>
   </article>`).join('') || '<div class="empty-state">검색 결과가 없습니다.</div>';
 }
 
 function renderSettings() {
-  const form = qs('#settings-form');
-  for (const name of ['eventName', 'serviceName', 'notice', 'noShowGraceSeconds', 'noShowListSeconds', 'maxHoldCount']) if (form.elements[name]) form.elements[name].value = settings[name] ?? '';
   const currentFilter = qs('#reservation-menu-filter').value;
   const menus = availableMenuItems().map((menu) => menu.name);
   qs('#reservation-menu-filter').innerHTML = '<option value="">전체 메뉴</option>' + menus.map((menu) => `<option value="${escapeHtml(menu)}">${escapeHtml(menu)}</option>`).join('');
   if (menus.includes(currentFilter)) qs('#reservation-menu-filter').value = currentFilter;
-  form.elements.reservationStartAt.value = toDateTimeLocal(settings.reservationStartAt);
-  form.elements.reservationEndAt.value = toDateTimeLocal(settings.reservationEndAt);
-  form.elements.acceptingReservations.checked = settings.acceptingReservations === true;
-  show(qs('#break-active-panel'), false);
-  show(qs('#break-form'), false);
 }
 
 qsa('[data-tab]').forEach((button) => button.addEventListener('click', () => {
@@ -197,7 +230,7 @@ qs('#reservation-search').addEventListener('input', renderReservations);
 qs('#reservation-menu-filter').addEventListener('change', renderReservations);
 
 // 대기열·보류 목록의 버튼: 바로 회색으로 바뀌고 5초 뒤 서버로 보낸다. 그 안에 되돌리기를 누르면 보내지 않는다.
-['#admin-queue-list', '#admin-held-list'].forEach((selector) => qs(selector).addEventListener('click', (event) => {
+qs('#admin-queue-list').addEventListener('click', (event) => {
   const actionButton = event.target.closest('[data-q-action]');
   const undoButton = event.target.closest('[data-q-undo]');
   if (actionButton) queueAction(actionButton.dataset.qId, actionButton.dataset.qAction);
@@ -209,7 +242,7 @@ qs('#reservation-menu-filter').addEventListener('change', renderReservations);
     renderBoard();
     showToast(`${item.reservationNo} ${ACTION_LABELS[item.action]}을(를) 되돌렸습니다.`);
   }
-}));
+});
 // 남은 초 표시만 1초마다 고친다.
 setInterval(() => {
   pending.forEach((item, id) => {
@@ -221,52 +254,20 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) [...pending.keys()].forEach(sendPending); });
 window.addEventListener('pagehide', () => [...pending.keys()].forEach(sendPending));
 
-// ── 메뉴(☰): 보류 리스트 · 미수령 리스트 · 최근 기록 ──
-qs('#ops-menu-button').addEventListener('click', () => qs('#ops-menu').showModal());
-qsa('[data-ops-open]').forEach((button) => button.addEventListener('click', () => {
-  qs('#ops-menu').close();
-  const target = button.dataset.opsOpen;
-  if (target === 'held') qs('#held-dialog').showModal();
-  else if (target === 'no_show') openNoShowList();
-  else openHistory();
-}));
-
-async function openHistory() {
-  const events = await readHistory();
-  if (!events) return;
-  qs('#admin-dialog-title').textContent = '최근 기록';
-  qs('#admin-dialog-content').innerHTML = events.length ? events.map((item) => `
-    <div class="data-row"><div><strong>${escapeHtml(item.eventNo)} · ${escapeHtml(item.reservationNo)} · ${statusText(item.type)}</strong><span>${formatDateTime(item.occurredAt)} · ${escapeHtml(item.actorNameSnapshot || '')}</span></div>
-    ${item.undoable ? `<button class="button button--secondary" data-admin-undo="${item.id}">되돌리기</button>` : ''}</div>`).join('') : '<div class="empty-state">기록이 없습니다.</div>';
-  qs('#admin-list-dialog').showModal();
-}
-
-async function openNoShowList() {
-  const events = await readHistory();
-  if (!events) return;
-  const recent = events.filter((item) => item.type === 'no_show');
-  qs('#admin-dialog-title').textContent = '미수령 리스트';
-  qs('#admin-dialog-content').innerHTML = recent.length ? recent.map((item) => {
-    const occurred = item.occurredAt?.toDate?.() || new Date(item.occurredAt);
-    const elapsed = Math.floor((Date.now() - occurred.getTime()) / 1000);
-    const canPickup = elapsed <= Number(settings.noShowGraceSeconds || 60);
-    return `<div class="data-row"><div><strong>${escapeHtml(item.reservationNo)}</strong><span>${formatDateTime(item.occurredAt)} · ${canPickup ? `${Math.max(0, Number(settings.noShowGraceSeconds || 60) - elapsed)}초 남음` : '만료됨'}</span></div>${canPickup ? `<button class="button button--primary" data-admin-late-pickup="${item.reservationId}">수령</button>` : ''}</div>`;
-  }).join('') : '<div class="empty-state">미수령 팀이 없습니다.</div>';
-  qs('#admin-list-dialog').showModal();
-}
-
 // ── 설정 탭: 공지 · 접수 중지 ──
 const PAUSE_REASONS = { sold_out: '재료 소진', break: '쉬는 시간', staff_change: '인원 교체', other: '기타' };
 const toMillis = (value) => value === null || value === undefined ? null : value.toMillis?.() ?? (Number.isFinite(Date.parse(value)) ? Date.parse(value) : null);
-const pauseLabel = (pause) => pause.reason === 'other' ? (pause.note || '기타') : PAUSE_REASONS[pause.reason] || '접수 중지';
+const pauseLabel = (pause) => pause.reason === 'legacy' ? '예약 접수 꺼짐' : pause.reason === 'other' ? (pause.note || '기타') : PAUSE_REASONS[pause.reason] || '접수 중지';
 const targetName = (target) => target === 'all' ? '부스 전체' : availableMenuItems().find((menu) => menu.id === target)?.name || target;
 
 function activePauses() {
   const now = Date.now();
-  return Object.entries(settings.pauses || {})
+  const list = Object.entries(settings.pauses || {})
     .map(([target, pause]) => ({ target, ...pause, untilMs: toMillis(pause?.until) }))
-    .filter((pause) => PAUSE_REASONS[pause.reason] && (pause.untilMs === null || pause.untilMs > now))
-    .sort((a, b) => (a.target === 'all' ? -1 : b.target === 'all' ? 1 : 0));
+    .filter((pause) => PAUSE_REASONS[pause.reason] && (pause.untilMs === null || pause.untilMs > now));
+  // 예전 '새 예약 받기'를 꺼 둔 상태도 부스 전체 중지로 보여 주고, 다시 열기로 켤 수 있게 한다.
+  if (settings.acceptingReservations === false && !list.some((pause) => pause.target === 'all')) list.push({ target: 'all', reason: 'legacy', untilMs: null });
+  return list.sort((a, b) => (a.target === 'all' ? -1 : b.target === 'all' ? 1 : 0));
 }
 
 function untilText(untilMs) {
@@ -348,55 +349,26 @@ qs('#pause-active').addEventListener('click', async (event) => {
   } catch (error) { showToast(friendlyError(error), 5000); }
 });
 
-qs('#admin-dialog-content').addEventListener('click', async (event) => {
+// 미수령·최근 기록 목록의 버튼(늦은 수령, 기록 되돌리기)
+qs('#admin-queue-list').addEventListener('click', async (event) => {
   const undoButton = event.target.closest('[data-admin-undo]');
   const pickupButton = event.target.closest('[data-admin-late-pickup]');
+  if (!undoButton && !pickupButton) return;
   try {
     if (undoButton) {
       if (!confirm('이 기록을 되돌릴까요? 원래 기록은 삭제되지 않습니다.')) return;
       await undoReservationEvent({ eventId: undoButton.dataset.adminUndo, operationId: operationId() });
-      qs('#admin-list-dialog').close(); showToast('되돌리기 기록을 추가했습니다.');
+      showToast('되돌리기 기록을 추가했습니다.');
     }
     if (pickupButton) {
       await staffAction({ reservationId: pickupButton.dataset.adminLatePickup, action: 'pickup', operationId: operationId() });
-      qs('#admin-list-dialog').close(); showToast('늦은 수령으로 처리했습니다.');
+      showToast('늦은 수령으로 처리했습니다.');
     }
+    loadHistory();
   } catch (error) { showToast(friendlyError(error), 5000); }
 });
 
-qsa('[data-admin-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog').close()));
 
-qs('#settings-form').addEventListener('submit', async (event) => {
-  event.preventDefault(); const button = event.submitter; setBusy(button, true);
-  const form = new FormData(event.currentTarget);
-  try {
-    await updateSettings({
-      eventName: form.get('eventName'), serviceName: form.get('serviceName'), notice: form.get('notice'),
-      reservationStartAt: seoulDateTimeToIso(form.get('reservationStartAt')), reservationEndAt: seoulDateTimeToIso(form.get('reservationEndAt')),
-      noShowGraceSeconds: Number(form.get('noShowGraceSeconds')), noShowListSeconds: Number(form.get('noShowListSeconds')),
-      maxHoldCount: Number(form.get('maxHoldCount')), acceptingReservations: event.currentTarget.elements.acceptingReservations.checked,
-      operationId: operationId()
-    }); showToast('설정을 저장했습니다.');
-  } catch (error) { showToast(friendlyError(error), 5000); } finally { setBusy(button, false); }
-});
-
-qs('#break-minutes').addEventListener('input', (event) => { qs('#break-minutes-output').textContent = `${event.target.value}분`; });
-qsa('.quick-reasons button').forEach((button) => button.addEventListener('click', () => { qs('#break-reason').value = button.textContent; }));
-qs('#break-form').addEventListener('submit', async (event) => {
-  event.preventDefault(); try { await manageBreak({ action: 'start', reason: qs('#break-reason').value.trim(), minutes: Number(qs('#break-minutes').value), operationId: operationId() }); showToast('쉬는 시간을 시작했습니다.'); } catch (error) { showToast(friendlyError(error), 5000); }
-});
-qs('#extend-break').addEventListener('click', async () => { try { await manageBreak({ action: 'extend', minutes: 5, operationId: operationId() }); showToast('5분 연장했습니다.'); } catch (error) { showToast(friendlyError(error)); } });
-qs('#end-break').addEventListener('click', async () => { try { await manageBreak({ action: 'end', operationId: operationId() }); showToast('쉬는 시간을 끝냈습니다.'); } catch (error) { showToast(friendlyError(error)); } });
-
-qsa('[data-export]').forEach((button) => button.addEventListener('click', async () => {
-  setBusy(button, true, '생성 중…');
-  try {
-    const response = await exportCsv({ type: button.dataset.export });
-    const blob = new Blob(['\uFEFF', response.data.content], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = response.data.filename; link.click(); URL.revokeObjectURL(url);
-    showToast(`${response.data.filename}을 내려받았습니다.`);
-  } catch (error) { showToast(friendlyError(error), 5000); } finally { setBusy(button, false); }
-}));
 
 qs('#admin-login-form').addEventListener('submit', async (event) => {
   event.preventDefault(); show(qs('#admin-login-error'), false);

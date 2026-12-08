@@ -742,12 +742,15 @@ export const updateSettings = checkedCall(async (request) => {
   try { serviceName = normalizeName(data.serviceName); eventName = String(data.eventName || '').trim(); } catch (error) { throw new HttpsError('invalid-argument', error.message); }
   if (eventName.length < 2 || eventName.length > 50) throw new HttpsError('invalid-argument', '행사 이름은 2–50자로 입력해 주세요.');
   const updates = {
-    eventName, serviceName, notice: String(data.notice || '').trim().slice(0, 100),
-    reservationStartAt: Timestamp.fromDate(start), reservationEndAt: Timestamp.fromDate(end), acceptingReservations: data.acceptingReservations === true,
+    eventName, serviceName,
+    reservationStartAt: Timestamp.fromDate(start), reservationEndAt: Timestamp.fromDate(end),
     noShowGraceSeconds: Math.max(10, Math.min(600, Number.isFinite(Number(data.noShowGraceSeconds)) ? Number(data.noShowGraceSeconds) : 60)),
     noShowListSeconds: Math.max(30, Math.min(3600, Number.isFinite(Number(data.noShowListSeconds)) ? Number(data.noShowListSeconds) : 180)),
-    maxHoldCount: Math.max(0, Math.min(10, Number.isFinite(Number(data.maxHoldCount)) ? Number(data.maxHoldCount) : 2)), updatedAt: FieldValue.serverTimestamp()
+    updatedAt: FieldValue.serverTimestamp()
   };
+  // 공지와 예약 접수 여부는 운영실 설정 탭(manageBooth)에서 바꾼다. 예전 화면이 보낸 값만 그대로 반영한다.
+  if (typeof data.notice === 'string') updates.notice = data.notice.trim().slice(0, 100);
+  if (typeof data.acceptingReservations === 'boolean') updates.acceptingReservations = data.acceptingReservations;
   parseOperationId(data.operationId);
   await SETTINGS_REF.set({ ...updates, operationKind: 'settings', updatedBy: profile.uid }, { merge: true });
   return { ok: true };
@@ -792,6 +795,7 @@ export const manageBooth = checkedCall(async (request) => {
   await db.runTransaction(async (transaction) => {
     const current = (await transaction.get(SETTINGS_REF)).data() || {};
     const nowMs = Date.now();
+    let reopen = false;
     // 이미 끝난 중지는 정리하고, 남은 것만 다시 저장한다.
     const pauses = Object.fromEntries(Object.entries(activePauses(current.pauses, nowMs)).map(([target, pause]) => [target, {
       reason: pause.reason, note: pause.note, until: pause.until === null ? null : Timestamp.fromMillis(pause.until),
@@ -811,8 +815,10 @@ export const manageBooth = checkedCall(async (request) => {
       }
     } else if (action === 'resume' || action === 'extend') {
       const target = String(data.target || '');
-      if (!validTarget(target) || !pauses[target]) throw new HttpsError('failed-precondition', '이미 다시 열렸거나 중지 중이 아닙니다.');
-      if (action === 'resume') delete pauses[target];
+      // 예전 '새 예약 받기'가 꺼져 있던 경우도 부스 전체 다시 열기로 켠다.
+      const legacyClosed = target === 'all' && current.acceptingReservations !== true;
+      if (!validTarget(target) || (!pauses[target] && !(action === 'resume' && legacyClosed))) throw new HttpsError('failed-precondition', '이미 다시 열렸거나 중지 중이 아닙니다.');
+      if (action === 'resume') { delete pauses[target]; if (target === 'all') reopen = true; }
       else {
         const minutes = Number(data.minutes ?? 5);
         if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) throw new HttpsError('invalid-argument', '연장 시간을 확인해 주세요.');
@@ -820,7 +826,7 @@ export const manageBooth = checkedCall(async (request) => {
         pauses[target].until = Timestamp.fromMillis(Math.max(nowMs, pauses[target].until.toMillis()) + minutes * 60000);
       }
     } else throw new HttpsError('invalid-argument', '지원하지 않는 작업입니다.');
-    transaction.update(SETTINGS_REF, { pauses, operationKind: 'pause_' + action, ...stamp });
+    transaction.update(SETTINGS_REF, { pauses, ...(reopen ? { acceptingReservations: true } : {}), operationKind: 'pause_' + action, ...stamp });
   });
   return { ok: true };
 });

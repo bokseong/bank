@@ -189,8 +189,8 @@ const handlers = {
       if (!targets.length) throw fail("invalid-argument", "중지할 대상을 골라 주세요.");
       if (reason === "other" && !String(note).trim()) throw fail("invalid-argument", "기타 사유를 입력해 주세요.");
       targets.forEach((t) => { pauses[t] = { reason, note: reason === "other" ? String(note).trim() : "", until: minutes === null ? null : later(Number(minutes)) }; });
-    } else if (!pauses[target]) throw fail("failed-precondition", "이미 다시 열렸거나 중지 중이 아닙니다.");
-    else if (action === "resume") delete pauses[target];
+    } else if (!pauses[target] && !(action === "resume" && target === "all" && !s.acceptingReservations)) throw fail("failed-precondition", "이미 다시 열렸거나 중지 중이 아닙니다.");
+    else if (action === "resume") { delete pauses[target]; if (target === "all") s.acceptingReservations = true; }
     else if (action === "extend") pauses[target].until = new Date(Math.max(Date.now(), Date.parse(pauses[target].until)) + (Number(minutes) || 5) * 60000).toISOString();
     s.pauses = pauses;
     return {};

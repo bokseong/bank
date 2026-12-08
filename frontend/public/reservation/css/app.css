@@ -375,13 +375,12 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 
 /* ── 예약 운영실 대기열: 한 줄에 정보 + 처리 버튼(세로를 짧게) ── */
 .queue-board { margin-top: 10px; padding: 14px 8px; }
-.queue-board__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px; }
-.queue-board__head h2 { margin: 0; font-size: 20px; }
-.queue-board__head h2 b { color: var(--accent-text); }
-.queue-board .section-help { margin: 4px 4px 10px; font-size: 12px; }
-.ops-menu-button { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-button); background: var(--surface); color: var(--text); font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
-.ops-menu-button__badge { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--danger); color: var(--on-accent); font-size: 12px; }
-.ops-menu-button__badge[hidden] { display: none; }
+.queue-board .section-help { margin: 8px 4px 8px; font-size: 12px; }
+.board-switch { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-3); }
+.board-switch__btn { min-height: 44px; padding: 0 2px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.board-switch__btn b { color: inherit; }
+.board-switch__btn.active { background: var(--surface); color: var(--accent-text); box-shadow: 0 1px 4px rgba(24, 40, 74, .12); }
+.board-switch__btn[hidden] { display: none; }
 .q-list { display: grid; gap: 6px; }
 .q-row { display: flex; align-items: center; gap: 6px; min-height: 56px; padding: 5px 5px 5px 6px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); }
 .q-row__pos { display: grid; flex: none; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 800; }
@@ -404,13 +403,6 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .q-row--later .q-row__info { display: flex; gap: 8px; align-items: baseline; }
 .q-row--later .q-row__info small { color: var(--muted); }
 .q-list__divider { margin: 6px 0 2px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; }
-
-/* 운영 메뉴(아래에서 올라오는 목록) */
-.sheet { margin-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; }
-.sheet-list { display: grid; gap: 8px; margin-top: 8px; }
-.sheet-item { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--radius-button); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; }
-.sheet-item b { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: var(--accent-soft); color: var(--accent-text); }
-#held-dialog .q-list { margin-top: 8px; }
 
 /* 설정 탭: 공지 · 접수 중지 */
 .booth-card { margin-top: 10px; }
@@ -449,3 +441,16 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .menu-row.is-paused .menu-row__visual, .menu-row.is-paused .menu-row__text { opacity: .55; }
 .menu-row__paused { display: grid; justify-items: end; gap: 2px; color: var(--danger-text); font-size: 14px; font-weight: 800; text-align: right; }
 .menu-row__paused small { color: var(--muted); font-size: 12px; font-weight: 600; }
+
+/* 예약 조회: 상태별 숫자는 한 줄로 작게 */
+.stat-line { display: flex; gap: 6px; margin: 0 0 10px; }
+.stat-line div { display: flex; flex: 1; align-items: baseline; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 4px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--surface); }
+.stat-line dt { color: var(--muted); font-size: 13px; font-weight: 700; }
+.stat-line dd { margin: 0; color: var(--text); font-size: 16px; font-weight: 800; }
+.record-row { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--surface); }
+.record-row__top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.record-row__top strong { flex: none; font-size: 15px; }
+.record-row__top span { min-width: 0; overflow: hidden; color: var(--muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.record-row__top em { flex: none; margin-left: auto; color: var(--accent-text); font-size: 13px; font-style: normal; font-weight: 800; }
+.record-row small { overflow: hidden; color: var(--text); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+#admin-reservations { gap: 6px; }

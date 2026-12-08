@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4f7ff">
   <title>관리자 운영 · 복성고 예약</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261209-ops">
+  <link rel="stylesheet" href="./css/app.css?v=20261209-switch">
 </head>
 <body class="admin-page">
   <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a><div class="app-bar-user" hidden><span id="app-user-name" class="app-bar-user__name"></span><button type="button" id="admin-logout" class="app-bar-logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>로그아웃</button></div></header>
@@ -26,21 +26,22 @@
       <section data-panel="operations">
         <div id="admin-break-notice" class="notice notice--break hidden"></div>
         <section class="card queue-board">
-          <div class="queue-board__head">
-            <h2>대기열 <b id="admin-queue-count">0</b>팀</h2>
-            <button type="button" id="ops-menu-button" class="ops-menu-button admin-only-control" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>메뉴<b id="ops-menu-badge" class="ops-menu-button__badge" hidden>0</b></button>
+          <div class="board-switch" role="tablist" aria-label="보기 선택">
+            <button type="button" role="tab" class="board-switch__btn active" data-board="queue" aria-selected="true">대기열 <b id="admin-queue-count">0</b></button>
+            <button type="button" role="tab" class="board-switch__btn admin-only-control" data-board="held" aria-selected="false">보류 <b id="admin-held-count">0</b></button>
+            <button type="button" role="tab" class="board-switch__btn admin-only-control" data-board="no_show" aria-selected="false">미수령 <b id="admin-no-show-count">0</b></button>
+            <button type="button" role="tab" class="board-switch__btn admin-only-control" data-board="history" aria-selected="false">최근 기록</button>
           </div>
-          <p class="section-help">앞 10팀은 순서 없이 처리 · 누른 뒤 5초 안에 되돌리기</p>
+          <p id="board-help" class="section-help">앞 10팀은 순서 없이 처리 · 누른 뒤 5초 안에 되돌리기</p>
           <div id="admin-queue-list" class="q-list"></div>
         </section>
       </section>
       </section>
 
       <section data-panel="overview" class="hidden">
-        <div class="stats-grid"><article class="stat-card"><span>대기</span><strong id="stat-waiting">0</strong></article><article class="stat-card"><span>수령</span><strong id="stat-picked">0</strong></article><article class="stat-card"><span>미수령</span><strong id="stat-missed">0</strong></article><article class="stat-card"><span>취소</span><strong id="stat-cancelled">0</strong></article></div>
+        <dl class="stat-line"><div><dt>대기</dt><dd id="stat-waiting">0</dd></div><div><dt>수령</dt><dd id="stat-picked">0</dd></div><div><dt>미수령</dt><dd id="stat-missed">0</dd></div><div><dt>취소</dt><dd id="stat-cancelled">0</dd></div></dl>
         <div class="admin-grid">
           <section class="card"><div class="section-row"><div><h2>예약자 · 메뉴 조회</h2><p id="reservation-result-count" class="section-help">예약 정보를 불러오는 중입니다.</p></div></div><div class="search-controls"><input id="reservation-search" class="search-input" placeholder="예약번호 · 학번 · 이름 · 메뉴"><select id="reservation-menu-filter" aria-label="메뉴 필터"><option value="">전체 메뉴</option></select></div><div id="admin-reservations" class="data-list"></div></section>
-          <section class="card admin-only-control"><h2>쉬는 시간</h2><p>쉬는 시간 설정은 설정 페이지에서 관리합니다.</p><a class="button button--secondary" href="./settings.html">설정 페이지로 이동</a><div id="break-active-panel" class="hidden"><p id="break-active-text"></p></div><form id="break-form" class="hidden"><input id="break-reason"><input id="break-minutes" type="range" value="10"><output id="break-minutes-output"></output><button>시작</button></form><button id="extend-break" class="hidden">연장</button><button id="end-break" class="hidden">종료</button></section>
         </div>
       </section>
 
@@ -75,23 +76,11 @@
         <a class="button button--secondary booth-more" href="./settings.html">행사 시간·미수령 시간 등 자세한 설정</a>
       </section>
 
-      <section data-panel="settings" class="hidden">
-        <form id="settings-form" class="card settings-form"><h2>행사 설정</h2><p>메뉴 이름과 가격은 <code>public/js/menu.js</code>에서 관리합니다.</p><div class="form-grid"><label>행사 이름<input name="eventName" required></label><label>서비스 이름<input name="serviceName" required></label><label>행사 운영 시작<input name="reservationStartAt" type="datetime-local" required></label><label>예약 접수 마감<input name="reservationEndAt" type="datetime-local" required></label><label class="span-2">고객 공지<input name="notice" maxlength="100"></label><label>미수령 수령 가능(초)<input name="noShowGraceSeconds" type="number" min="10" max="600"></label><label>미수령 목록 유지(초)<input name="noShowListSeconds" type="number" min="30" max="3600"></label><label>보류 최대 횟수<input name="maxHoldCount" type="number" min="0" max="10"></label><label class="toggle-label"><input name="acceptingReservations" type="checkbox"> 새 예약 받기</label></div><button class="button button--primary">설정 저장</button></form>
-      </section>
 
 
-      <section data-panel="export" class="hidden"><section class="card export-card"><h2>CSV 내보내기</h2><p>Firestore 기본 데이터와 Realtime Database 로그를 함께 추출할 수 있습니다.</p><div class="export-grid"><button data-export="events" class="button button--secondary">이력 CSV</button><button data-export="operations" class="button button--secondary">운영기록 CSV</button><button data-export="summary" class="button button--primary">요약 CSV</button><button data-export="all" class="button button--secondary">전체 데이터 CSV</button></div></section></section>
     </section>
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
-  <dialog id="admin-list-dialog" class="modal modal--wide"><div class="modal-shell"><div class="section-row"><h2 id="admin-dialog-title">목록</h2><button class="icon-button" data-admin-close>×</button></div><div id="admin-dialog-content"></div></div></dialog>
-  <dialog id="ops-menu" class="modal sheet"><div class="modal-shell"><div class="section-row"><h2>메뉴</h2><button class="icon-button" data-admin-close aria-label="닫기">×</button></div>
-    <div class="sheet-list">
-      <button type="button" class="sheet-item" data-ops-open="held"><span>보류 리스트</span><b id="ops-held-count">0</b></button>
-      <button type="button" class="sheet-item" data-ops-open="no_show"><span>미수령 리스트</span><b id="admin-no-show-count">0</b></button>
-      <button type="button" class="sheet-item" data-ops-open="history"><span>최근 기록</span></button>
-    </div></div></dialog>
-  <dialog id="held-dialog" class="modal modal--wide"><div class="modal-shell"><div class="section-row"><h2>보류 리스트 <b id="admin-held-count">0</b>팀</h2><button class="icon-button" data-admin-close aria-label="닫기">×</button></div><p class="section-help">보류한 팀은 줄에서 빠져 여기 모여요. 와서 받으면 수령 완료를 눌러 주세요.</p><div id="admin-held-list" class="q-list"></div></div></dialog>
   <footer class="site-footer">
     <p>&copy; 2026. <a class="site-footer__staff" href="./admin.html">순천 복성고 학생회</a> &amp; 축제 준비 위원회 | All rights reserved.</p>
     <p>Designed by <a href="https://github.com/jw-astro09/" target="_blank" rel="noreferrer">jw-astro09</a>, &nbsp;<a href="https://github.com/kimdduramy" target="_blank" rel="noreferrer">kimdduramy</a></p>
@@ -99,7 +88,7 @@
     <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
     <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
-  <script type="module" src="./js/admin.js?v=20261209-ops"></script>
+  <script type="module" src="./js/admin.js?v=20261209-switch"></script>
 <a class="floating-back reservation-back" href="./index.html" aria-label="뒤로가기" title="뒤로가기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></a>
 <script defer src="../page-back.js"></script>
 <script type="module" src="./js/app-bar.js?v=20261209-ui"></script>
