@@ -1484,7 +1484,19 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     const [booth, user] = await Promise.all([tx.get(boothRef), tx.get(userRef)]);
     const classroom = /^class-([1-3])-([1-8])$/.exec(boothId);
     const createClassBooth = request.data?.createClassBooth === true && assigned && classroom;
-    if (!booth.exists && !createClassBooth) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
+    const place = request.data?.location;
+    let newRoom;
+    if (place && assigned) {
+      const { roomId, floor, name } = place;
+      const validId = typeof roomId === 'string' && /^[a-z0-9_-]{1,60}$/.test(roomId);
+      const expectedId = /^c[1-3]-[1-8]$/.test(roomId) ? 'class-' + roomId.slice(1) : `room-${floor}-${roomId}`;
+      if (!validId || !Number.isInteger(floor) || floor < 1 || floor > 5 || boothId !== expectedId || typeof name !== 'string' || !name.trim() || name.length > 60) throw new HttpsError('invalid-argument', '지도 위치를 확인하세요.');
+      newRoom = { roomId, floor, name: name + ' 부스' };
+    } else if (createClassBooth) {
+      const [, grade, number] = classroom;
+      newRoom = { roomId: `c${grade}-${number}`, floor: Number(grade) + 1, name: `${grade}학년 ${number}반 부스` };
+    }
+    if (!booth.exists && !newRoom) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
     if (assigned && (!user.exists || user.data().status !== 'active' || user.data().role !== 'class_rep')) {
       throw new HttpsError('failed-precondition', '활성 상태의 반 대표 계정만 부스 담당자로 지정할 수 있습니다.');
     }
@@ -1493,11 +1505,10 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     if (after.length > 20) throw new HttpsError('failed-precondition', '부스 담당자는 최대 20명입니다.');
     const assignment = { managerUids: after, updatedAt: FieldValue.serverTimestamp() };
     if (booth.exists) {
-      if (createClassBooth && booth.data().roomId !== `c${classroom[1]}-${classroom[2]}`) throw new HttpsError('already-exists', '이 ID는 다른 위치의 부스에서 사용 중입니다.');
+      if (newRoom && (booth.data().roomId !== newRoom.roomId || booth.data().floor !== newRoom.floor)) throw new HttpsError('already-exists', '이 ID는 다른 위치의 부스에서 사용 중입니다.');
       tx.update(boothRef, assignment);
     } else {
-      const [, grade, number] = classroom;
-      tx.create(boothRef, { ...assignment, roomId: `c${grade}-${number}`, floor: Number(grade) + 1, name: `${grade}학년 ${number}반 부스`, visible: false, description: '', products: [], breakActive: false });
+      tx.create(boothRef, { ...assignment, ...newRoom, visible: false, description: '', products: [], breakActive: false });
     }
     tx.create(auditRef, { type: 'festival_booth_manager_changed', actorUid: request.auth.uid, boothId, targetUid: uid, assigned, createdAt: FieldValue.serverTimestamp() });
     return { ok: true, managerUids: after };

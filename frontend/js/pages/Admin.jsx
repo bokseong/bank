@@ -142,17 +142,26 @@ export function ProfileChangeRequestAdmin() {
 
 function FestivalBoothManagers({ users }) {
   const [booths, setBooths] = useState([]), [selection, setSelection] = useState({}), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
+  const [rooms, setRooms] = useState([]);
   async function load() {
     setBusy(true);
-    try { setBooths((await httpsCallable(functions, "listManagedFestivalBooths")()).data.booths || []); }
+    try {
+      const [result, response] = await Promise.all([
+        httpsCallable(functions, "listManagedFestivalBooths")(),
+        fetch(`${import.meta.env.BASE_URL}festival/maps/rooms.json`)
+      ]);
+      if (!response.ok) throw new Error("지도 위치를 불러올 수 없습니다.");
+      setRooms(await response.json());
+      setBooths(result.data.booths || []);
+    }
     catch (error) { setMessage(friendlyError(error)); }
     finally { setBusy(false); }
   }
   useEffect(() => { void load(); }, []);
-  async function change(boothId, uid, assigned, createClassBooth = false) {
+  async function change(boothId, uid, assigned, room = null) {
     setBusy(true); setMessage("");
     try {
-      await httpsCallable(functions, "setFestivalBoothManager", { limitedUseAppCheckTokens: true })({ boothId, uid, assigned, createClassBooth });
+      await httpsCallable(functions, "setFestivalBoothManager", { limitedUseAppCheckTokens: true })({ boothId, uid, assigned, location: room && { roomId: room.id, floor: room.floor, name: room.name } });
       setSelection(items => ({ ...items, [uid]: "" }));
       setMessage(assigned ? "담당 부스를 지정했습니다." : "담당 부스를 해제했습니다.");
       await load();
@@ -160,29 +169,37 @@ function FestivalBoothManagers({ users }) {
     finally { setBusy(false); }
   }
   const eligible = users.filter(user => user.status === "active" && user.role === "class_rep");
-  const classrooms = Array.from({ length: 24 }, (_, index) => {
-    const grade = Math.floor(index / 8) + 1, number = index % 8 + 1;
-    return { id: `class-${grade}-${number}`, roomId: `c${grade}-${number}`, name: `${grade}학년 ${number}반` };
-  });
   function location(booth) {
-    const room = classrooms.find(item => item.roomId === booth.roomId);
+    const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
     return `${booth.floor}층 · ${room?.name || booth.roomId} · ${booth.name}`;
   }
   return <section className="panel">
     <h2>반 부스 담당자 지정</h2>
     {!eligible.length && <p>활성 상태의 반 대표가 없습니다. 위 계정 현황에서 등급을 변경하세요.</p>}
     {eligible.map(user => {
-      const selected = selection[user.id] || "";
+      const selected = selection[user.id] || {};
+      const update = next => setSelection(items => ({ ...items, [user.id]: next }));
+      const classroom = selected.kind === "class";
+      const candidates = rooms.filter(room => room.kind === selected.kind || (selected.kind === "special" && room.kind !== "class" && booths.some(b => b.floor === room.floor && b.roomId === room.id)));
+      const group = room => classroom ? Number(room.id.slice(1).split("-")[0]) : room.floor;
+      const groups = [...new Set(candidates.map(group))].sort((a,b) => a-b);
+      const filtered = candidates.filter(room => group(room) === Number(selected.group));
+      const room = filtered.find(item => item.id === selected.roomId);
+      const existing = room ? booths.filter(b => b.roomId === room.id && b.floor === room.floor) : [];
+      const target = existing.length === 1 ? existing[0].id : selected.boothId;
+      const alreadyAssigned = booths.find(b => b.id === target)?.managerUids?.includes(user.id);
       const assigned = booths.filter(booth => booth.managerUids?.includes(user.id));
       return <article className="external-merchant-row" key={user.id}>
         <div><b>{user.name} · {user.studentId}</b>
           {assigned.map(booth => <div key={booth.id}>{location(booth)} <button disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button></div>)}
         </div>
-        <div><select aria-label={`${user.name} 담당 부스 위치`} value={selected} onChange={event => setSelection({ ...selection, [user.id]: event.target.value })}>
-          <option value="">담당 부스 위치 선택</option>
-          <optgroup label="등록된 부스">{booths.filter(booth => !assigned.includes(booth)).map(booth => <option key={booth.id} value={`existing:${booth.id}`}>{location(booth)}</option>)}</optgroup>
-          <optgroup label="교실에 비공개 부스 생성">{classrooms.filter(room => !booths.some(booth => booth.roomId === room.roomId)).map(room => <option key={room.id} value={`new:${room.id}`}>{room.name}</option>)}</optgroup>
-        </select><button disabled={!selected || busy} onClick={() => change(selected.split(":")[1], user.id, true, selected.startsWith("new:"))}>지정</button></div>
+        <div>
+          <label>진행 장소<select value={selected.kind || ""} onChange={e => update({ kind: e.target.value })}><option value="">선택하세요</option><option value="class">교실</option><option value="special">특수실</option></select></label>
+          {selected.kind && <label>{classroom ? "학년" : "층"}<select value={selected.group || ""} onChange={e => update({ kind: selected.kind, group: e.target.value })}><option value="">선택하세요</option>{groups.map(n => <option key={n} value={n}>{n}{classroom ? "학년" : "층"}</option>)}</select></label>}
+          {selected.group && <label>{classroom ? "반" : "특수실"}<select value={selected.roomId || ""} onChange={e => update({ ...selected, roomId: e.target.value, boothId: "" })}><option value="">선택하세요</option>{filtered.map(item => <option key={item.id} value={item.id}>{classroom ? item.id.split("-")[1] + "반" : item.name}</option>)}</select></label>}
+          {existing.length > 1 && <label>부스<select value={selected.boothId || ""} onChange={e => update({ ...selected, boothId: e.target.value })}><option value="">선택하세요</option>{existing.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+          <button disabled={busy || !room || (existing.length > 0 && !target) || alreadyAssigned} onClick={() => change(target || (classroom ? "class-" + room.id.slice(1) : `room-${room.floor}-${room.id}`), user.id, true, existing.length ? null : room)}>{alreadyAssigned ? "지정됨" : "지정"}</button>
+        </div>
       </article>;
     })}
     {message && <p role="status">{message}</p>}
