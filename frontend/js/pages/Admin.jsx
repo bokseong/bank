@@ -160,9 +160,9 @@ function FestivalBoothManagers({ users }) {
     } catch (error) { setMessage(friendlyError(error)); }
     finally { setBusy(false); }
   }
-  const eligible = users.filter(user => user.status === "active" && ["member", "student", "shop", "booth"].includes(user.role));
+  const eligible = users.filter(user => user.status === "active" && user.role === "class_rep");
   return <section className="panel">
-    <div className="section-heading"><div><h2>반 부스 담당자 지정</h2><p className="hint">담당자는 지정된 부스만 관리할 수 있습니다. 계정 등급은 변경되지 않습니다.</p></div><button type="button" className="secondary" disabled={busy} onClick={load}>새로고침</button></div>
+    <div className="section-heading"><div><h2>반 부스 담당자 지정</h2><p className="hint">먼저 계정 등급을 반 대표로 변경한 뒤 담당 부스를 지정하세요.</p></div><button type="button" className="secondary" disabled={busy} onClick={load}>새로고침</button></div>
     {!booths.length && !busy && <p className="empty">등록된 부스가 없습니다. 먼저 부스 지도에서 부스를 등록하세요.</p>}
     {booths.map(booth => <article className="external-merchant-row" key={booth.id}>
       <div><b>{booth.name}</b><small>{booth.floor}층 · {booth.id}</small>
@@ -311,7 +311,7 @@ export function Admin({ config, profile }) {
                   <td>{u.studentId || "-"}</td>
                   <td>{roles[normalizeRole(u.role)] || u.role}</td>
                   <td>{won(u.balance)}</td>
-                  <td><select aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="shop">상점</option><option value="admin2">2급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
+                  <td><select aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="class_rep">반 대표</option><option value="shop">상점</option><option value="admin2">2급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
                   <td><span className={`account-status ${u.status === "suspended" ? "suspended" : "active"}`}>{u.status === "suspended" ? "정지" : "활성"}</span></td>
                   <td><button className={u.status === "suspended" ? "secondary" : "danger"} onClick={() => changeStatus(u)}>{u.status === "suspended" ? "정지 해제" : "계정 정지"}</button></td>
                 </tr>
