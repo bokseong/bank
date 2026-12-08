@@ -1139,7 +1139,8 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   const receivedAt = positiveInteger(raw.receivedAt, "수신 시각");
   const deviceId = String(raw.deviceId || "").trim(), notificationKey = String(raw.notificationKey || "").trim().slice(0, 200), sourcePackage = String(raw.sourcePackage || "").trim().slice(0, 160), nonce = String(raw.nonce || "").trim().slice(0, 120), signature = String(raw.signature || "");
   if (!deviceId || !notificationKey || !sourcePackage || !nonce || !signature) throw new HttpsError("invalid-argument", "입금 알림 정보가 완전하지 않습니다.");
-  if (Math.abs(Date.now() - receivedAt) > MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "너무 오래된 알림입니다.");
+  const age = Date.now() - receivedAt;
+  if (age < -MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "알림 수신 시각을 확인하세요.");
   const deviceSnap = await db.doc(`collectorDevices/${deviceId}`).get();
   const device = deviceSnap.data();
   const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
@@ -1150,6 +1151,10 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   const result = await db.runTransaction(async (tx) => {
     const [seen, lock] = await Promise.all([tx.get(eventRef), tx.get(lockRef)]);
     if (seen.exists) return { state: "duplicate" };
+    if (age > MAX_NOTIFICATION_AGE_MS) {
+      tx.create(eventRef, { ...event, state: "review_required", reason: "notification_expired", createdAt: FieldValue.serverTimestamp() });
+      return { state: "review_required", reason: "notification_expired" };
+    }
     if (!packageAllowed) {
       const orderId = lock.exists && lock.data().state === "reserved" && lock.data().version === 2 ? String(lock.data().orderId || "") : "";
       tx.create(eventRef, { ...event, orderId, state: "review_required", reason: "unregistered_source", createdAt: FieldValue.serverTimestamp() });

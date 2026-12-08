@@ -21,6 +21,14 @@ test("collector roles and unregistered app notifications require review", async 
   const request = {auth:{uid:"checkAdmin",token:{}},data:{event}};
   assert.equal((await ingestDepositNotificationV2.run(request)).state, "review_required");
   assert.equal((await ingestDepositNotificationV2.run(request)).state, "duplicate");
+  const expired = {...event, receivedAt:Date.now()-5*60*60*1000};
+  expired.signature = sign("sha256", Buffer.from([expired.deviceId,expired.notificationKey,expired.sourcePackage,expired.receivedAt,expired.amount,expired.senderName,expired.nonce].join("|")), privateKey).toString("base64");
+  const staleRequest = {...request,data:{event:expired}};
+  const staleResult = await ingestDepositNotificationV2.run(staleRequest);
+  assert.equal(staleResult.state, "review_required");
+  assert.equal(staleResult.reason, "notification_expired");
+  assert.equal((await db.doc("depositEvents/"+staleResult.eventId).get()).get("transactionId"), undefined);
+  assert.equal((await ingestDepositNotificationV2.run(staleRequest)).state,"duplicate");
   assert.ok((await listPendingTopUpOrdersV2.run({auth:{uid:"checkAdmin"},data:{}})).reviews.some(row => row.sourcePackage === "com.other.bank"));
   await assert.rejects(listPaymentRecovery.run({auth:{uid:"checkCollector"},data:{}}), {code:"permission-denied"});
   await assert.rejects(listPendingTopUpOrdersV2.run({auth:{uid:"checkMember"},data:{}}), {code:"permission-denied"});
