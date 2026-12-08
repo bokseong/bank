@@ -347,3 +347,10 @@ small { color: var(--muted); font-weight: 500; }
 h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 /* 예약 신청 화면: 알림 메시지를 아래 장바구니 바 위에 띄운다 */
 .kiosk-page .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
+
+.reservation-back { background: #fff; color: var(--accent); }
+.cart-bar__back.reservation-back { display: grid; place-items: center; width: 48px; min-height: 48px; align-self: center; border-radius: 50%; padding: 0; }
+@media (hover: hover) {
+  .reservation-back:hover { background: var(--accent); color: #fff; }
+}
+.reservation-back:active, .reservation-back:focus-visible { background: var(--accent); color: #fff; }
