@@ -56,7 +56,15 @@ async function renderMap() {
   for (const node of $('#map').querySelectorAll('.room, .facility')) {
     const rect = node.querySelector('rect'), text = node.querySelector('text');
     if (!rect || !text || typeof text.getComputedTextLength !== 'function') continue;
-    const available = Math.max(1, Number(rect.getAttribute('height')) - 2);
+    const x = Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2;
+    const y = Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2;
+    text.setAttribute('x', x); text.setAttribute('y', y);
+    text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central');
+    text.setAttribute('transform', `rotate(-90 ${x} ${y})`);
+    const available = Math.max(1, Number(rect.getAttribute('height')) - 3);
+    const size = parseFloat(getComputedStyle(text).fontSize);
+    const maxSize = Math.min(Number(rect.getAttribute('width')) - 3, available / Math.max(1, [...text.textContent.trim()].length));
+    if (Number.isFinite(size) && maxSize > 0 && size > maxSize) text.setAttribute('font-size', maxSize);
     if (text.getComputedTextLength() > available) {
       text.setAttribute('textLength', available);
       text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
