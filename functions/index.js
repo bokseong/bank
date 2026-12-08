@@ -121,8 +121,6 @@ async function safeOutboundHttpsUrl(value, field) {
   if (!records.length || records.some((record) => isPrivateAddress(record.address))) throw new HttpsError("invalid-argument", `${field}에는 공용 HTTPS 주소만 사용할 수 있습니다.`);
   return url.toString();
 }
-function externalMerchantId() { return `ext_${crypto.randomBytes(9).toString("hex")}`; }
-function externalApiKey() { return `bk_live_${crypto.randomBytes(32).toString("base64url")}`; }
 function externalCallbackSecret(merchantId) { return crypto.createHmac("sha256", reservationPaymentSecret.value()).update(`external-callback:${merchantId}`).digest("base64url"); }
 function requireExternalApiKey(req, merchant) {
   const supplied = String(req.get("x-bank-api-key") || "");
@@ -834,69 +832,6 @@ export const getMyExternalMerchantIntegration = onCall({ region: REGION, enforce
   return { request: { status: item.status, displayName: item.displayName, siteUrl: item.siteUrl, callbackUrl: item.callbackUrl, returnUrl: item.returnUrl, studentId: item.studentId || "", contactName: item.contactName || "", contact: item.contact || "", purpose: item.purpose || "", codespaceUrl: item.codespaceUrl || "", backend: item.backend || "", hasApiKey: item.hasApiKey === true, publicApiKey: item.publicApiKey || "", merchantId: item.merchantId || null, rejectionReason: item.rejectionReason || "" }, merchant };
 });
 
-export const approveExternalMerchantIntegration = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
-  rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["admin1", "admin"]);
-  const ownerUid = String(request.data?.ownerUid || "").trim();
-  const approved = request.data?.approved === true;
-  if (!ownerUid) throw new HttpsError("invalid-argument", "연동 신청을 찾을 수 없습니다.");
-  const requestRef = db.doc(`externalMerchantRequests/${ownerUid}`);
-  const result = await db.runTransaction(async (tx) => {
-    const requestSnap = await tx.get(requestRef);
-    if (!requestSnap.exists) throw new HttpsError("not-found", "연동 신청을 찾을 수 없습니다.");
-    const item = requestSnap.data();
-    if (item.status !== "pending") throw new HttpsError("failed-precondition", "승인 대기 중인 신청만 처리할 수 있습니다.");
-    if (!approved) {
-      tx.delete(requestRef);
-      return { approved: false };
-    }
-    const merchantId = item.merchantId || externalMerchantId();
-    const apiKey = externalApiKey();
-    const merchantRef = db.doc(`externalMerchants/${merchantId}`);
-    tx.set(merchantRef, {
-      ownerUid,
-      shopName: String(item.shopName || "상점").slice(0, 60),
-      displayName: String(item.displayName || "외부 상점").slice(0, 60),
-      siteUrl: safeHttpsUrl(item.siteUrl, "외부 사이트"),
-      callbackUrl: item.callbackUrl ? safeHttpsUrl(item.callbackUrl, "결제 완료 콜백") : "",
-      returnUrl: item.returnUrl ? safeHttpsUrl(item.returnUrl, "결제 후 복귀") : "",
-      status: "active",
-      apiKeyHash: sha256(apiKey),
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-      approvedBy: request.auth.uid,
-    }, { merge: true });
-    tx.set(requestRef, { status: "approved", merchantId, reviewedBy: request.auth.uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), rejectionReason: FieldValue.delete() }, { merge: true });
-    return { approved: true, merchantId, apiKey, callbackSecret: externalCallbackSecret(merchantId), callbackUrl: item.callbackUrl, returnUrl: item.returnUrl };
-  });
-  await safeRtdbLog(`operationalLogs/externalMerchants/${ownerUid}`, { event: approved ? "approved" : "rejected", by: request.auth.uid, at: Date.now() });
-  return result;
-});
-
-export const setExternalMerchantStatus = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
-  rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["admin1", "admin"]);
-  const merchantId = String(request.data?.merchantId || "").trim();
-  const status = request.data?.status === "disabled" ? "disabled" : "active";
-  if (!/^ext_[a-f0-9]{18}$/.test(merchantId)) throw new HttpsError("invalid-argument", "외부 상점 식별자가 올바르지 않습니다.");
-  await db.doc(`externalMerchants/${merchantId}`).set({ status, updatedAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid }, { merge: true });
-  return { merchantId, status };
-});
-
-export const rotateExternalMerchantApiKey = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
-  rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["admin1", "admin"]);
-  const merchantId = String(request.data?.merchantId || "").trim();
-  if (!/^ext_[a-f0-9]{18}$/.test(merchantId)) throw new HttpsError("invalid-argument", "외부 상점 식별자가 올바르지 않습니다.");
-  const merchantRef = db.doc(`externalMerchants/${merchantId}`), merchant = await merchantRef.get();
-  if (!merchant.exists) throw new HttpsError("not-found", "외부 상점을 찾을 수 없습니다.");
-  const apiKey = externalApiKey();
-  await merchantRef.update({ apiKeyHash: sha256(apiKey), updatedAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid });
-  return { merchantId, apiKey, callbackSecret: externalCallbackSecret(merchantId), callbackUrl: merchant.data().callbackUrl, returnUrl: merchant.data().returnUrl };
-});
-
-// Server-to-server endpoint for an approved external merchant. It accepts a
-// one-time API key in a request header and never trusts an amount from a browser.
 export const createExternalCheckout = onRequest({ region: REGION, secrets: [reservationPaymentSecret], cors: false }, async (req, res) => {
   try {
     if (req.method !== "POST") throw new HttpsError("invalid-argument", "POST 요청만 허용됩니다.");
@@ -1436,19 +1371,6 @@ export const retryPaymentCallback = onCall({ region: REGION, enforceAppCheck: tr
   const delivered = type === "external" ? await deliverExternalCallback(checkoutRef) : await deliverReservationCallback(checkoutRef);
   if (!delivered) throw new HttpsError("unavailable", "콜백 재전송에 실패했거나 다른 작업이 전송 중입니다.");
   return { ok: true, callbackState: "delivered" };
-});
-
-// 관리자 화면의 목록 응답에서 API 키 해시를 제외한다.
-export const listExternalMerchantIntegrationsV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, ["admin1"]);
-  const [requests, merchants] = await Promise.all([db.collection("externalMerchantRequests").get(), db.collection("externalMerchants").get()]);
-  return {
-    requests: requests.docs.map((item) => ({ id: item.id, ...item.data() })),
-    merchants: merchants.docs.map((item) => {
-      const { apiKeyHash, ...merchant } = item.data();
-      return { id: item.id, ...merchant };
-    }),
-  };
 });
 
 // Festival map data is separate from payment and legacy reservation records.
