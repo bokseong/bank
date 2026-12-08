@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4f7ff">
   <title>관리자 운영 · 복성고 예약</title>
-  <link rel="stylesheet" href="./css/app.css?v=20261209-queue">
+  <link rel="stylesheet" href="./css/app.css?v=20261209-board">
 </head>
 <body class="admin-page">
   <header class="app-bar"><a class="app-bar-brand" href="../index.html"><img src="../images/bokseong_cl-transparent.png" alt="" width="30" height="30"><span id="site-name">복성고 축제은행</span></a><div class="app-bar-user" hidden><span id="app-user-name" class="app-bar-user__name"></span><button type="button" id="admin-logout" class="app-bar-logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>로그아웃</button></div></header>
@@ -29,21 +29,21 @@
           <div class="button-row"><button id="open-reservations" class="button button--primary">예약 접수 시작</button><button id="close-reservations" class="button button--danger-outline">예약 접수 중지</button></div>
         </section>
         <div id="admin-break-notice" class="notice notice--break hidden"></div>
-        <section class="current-card card admin-current-card">
-          <div class="current-card__identity"><span id="admin-current-label">지금 차례</span><strong id="admin-current-reservation">대기 팀 없음</strong><p id="admin-current-student"></p></div>
-          <div class="action-grid admin-action-grid">
-            <button data-admin-action="pickup" class="action-button action-button--pickup admin-only-control">수령 완료</button>
-            <button data-admin-action="no_show" class="action-button admin-only-control">미수령</button>
-            <button data-admin-action="hold" class="action-button admin-only-control">보류</button>
-            <button data-admin-action="cancel" class="action-button action-button--danger admin-only-control">취소</button>
-          </div>
-        </section>
         <div class="utility-grid admin-only-control">
           <button id="admin-no-show-button" class="utility-button"><span>미수령</span><b id="admin-no-show-count">0</b></button>
           <button id="admin-history-button" class="utility-button">최근 기록</button>
           <button id="admin-sold-out-button" class="utility-button utility-button--warning">재료 소진</button>
         </div>
-        <section class="card queue-list-card"><div class="section-row"><h2>실시간 대기열</h2><strong>대기 <b id="admin-queue-count">0</b>팀</strong></div><div id="admin-queue-list" class="queue-list"></div></section>
+        <section class="card queue-board">
+          <div class="section-row"><h2>대기열</h2><strong class="queue-board__count">대기 <b id="admin-queue-count">0</b>팀</strong></div>
+          <p class="section-help">앞 10팀은 순서와 상관없이 처리할 수 있어요. 누른 뒤 5초 안에는 되돌릴 수 있어요.</p>
+          <div id="admin-queue-list" class="q-list"></div>
+        </section>
+        <section class="card queue-board queue-board--held">
+          <div class="section-row"><h2>보류</h2><strong class="queue-board__count"><b id="admin-held-count">0</b>팀</strong></div>
+          <p class="section-help">보류한 팀은 줄에서 빠져 여기 모여요. 와서 받으면 수령 완료를 눌러 주세요.</p>
+          <div id="admin-held-list" class="q-list"></div>
+        </section>
       </section>
 
       <section data-panel="overview" class="hidden">
@@ -72,7 +72,7 @@
     <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
     <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
-  <script type="module" src="./js/admin.js?v=20261208-1"></script>
+  <script type="module" src="./js/admin.js?v=20261209-board"></script>
 <a class="floating-back reservation-back" href="./index.html" aria-label="뒤로가기" title="뒤로가기"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></a>
 <script defer src="../page-back.js"></script>
 <script type="module" src="./js/app-bar.js?v=20261209-ui"></script>

@@ -42,7 +42,6 @@ function loadAdmin(verifiedProfile) {
   qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '배정된 부스의 운영 화면을 이용하세요.';
   show(qs('#settings-link'), isAdmin1);
   qsa('.admin-only-control').forEach((element) => show(element, isAdmin1));
-  qsa('[data-admin-action]').forEach((button) => show(button, isAdmin1));
   ['#admin-history-button', '#admin-no-show-button', '#admin-sold-out-button'].forEach((selector) => show(qs(selector), isAdmin1));
   subscribeData();
 }
@@ -75,50 +74,88 @@ function renderStats() {
   qs('#stat-cancelled').textContent = count(['cancelled']);
 }
 
+const IN_LINE = ['waiting', 'called', 'preparing', 'ready'];
+// 줄 앞에서부터 이만큼은 순서와 상관없이 처리할 수 있다(서버 PROCESS_WINDOW와 같은 값).
+const PROCESS_WINDOW = 10;
+// 누른 처리는 이 시간 뒤에 서버로 보낸다. 그 안에 '되돌리기'를 누르면 보내지 않는다.
+const UNDO_MS = 5000;
+const ACTION_LABELS = { pickup: '수령 완료', no_show: '미수령', hold: '보류' };
+const pending = new Map();
+
 function activeQueue() {
   return reservations
-    .filter((item) => ['waiting', 'called', 'held', 'preparing', 'ready'].includes(item.currentStatus))
+    .filter((item) => IN_LINE.includes(item.currentStatus))
     .sort((a, b) => Number(a.queueOrder || 0) - Number(b.queueOrder || 0));
 }
 
-function renderOperations() {
+function heldList() {
+  return reservations
+    .filter((item) => item.currentStatus === 'held')
+    .sort((a, b) => Number(a.queueOrder || 0) - Number(b.queueOrder || 0));
+}
+
+function queueRow(item, { position = null, actions = [] } = {}) {
+  const waiting = pending.get(item.id);
+  const onsite = item.paymentMethod === 'onsite' ? ' <b class="q-row__onsite">현장 결제</b>' : '';
+  const head = `<div class="q-row__head">${position ? `<span class="q-row__pos">${position}</span>` : ''}<strong>${escapeHtml(item.reservationNo)}</strong><span>${escapeHtml(item.studentName)} · ${escapeHtml(item.studentIdNormalized)}</span></div>
+    <p class="q-row__order">${escapeHtml(orderText(item))}${onsite}</p>`;
+  let foot = '';
+  if (waiting) {
+    const left = Math.max(1, Math.ceil((waiting.at - Date.now()) / 1000));
+    foot = `<div class="q-row__pending"><span>${ACTION_LABELS[waiting.action]} · <b data-countdown="${item.id}">${left}</b>초 뒤 반영</span><button type="button" class="q-btn q-btn--undo" data-q-undo="${item.id}">되돌리기</button></div>`;
+  } else if (actions.length) {
+    foot = `<div class="q-row__actions">${actions.map((action) => `<button type="button" class="q-btn${action === 'pickup' ? ' q-btn--pickup' : ''}" data-q-action="${action}" data-q-id="${item.id}">${ACTION_LABELS[action]}</button>`).join('')}</div>`;
+  }
+  return `<article class="q-row${waiting ? ' is-pending' : ''}${actions.length || waiting ? '' : ' q-row--later'}">${head}${foot}</article>`;
+}
+
+function renderBoard() {
   const queue = activeQueue();
-  const current = queue[0];
+  const held = heldList();
+  const canAct = profile?.role === 'admin';
+  qs('#admin-queue-count').textContent = queue.length;
+  qs('#admin-held-count').textContent = held.length;
+  const front = queue.slice(0, PROCESS_WINDOW).map((item, index) => queueRow(item, { position: index + 1, actions: canAct ? ['pickup', 'no_show', 'hold'] : [] })).join('');
+  const later = queue.slice(PROCESS_WINDOW).map((item, index) => queueRow(item, { position: PROCESS_WINDOW + index + 1 })).join('');
+  qs('#admin-queue-list').innerHTML = queue.length
+    ? front + (later ? `<p class="q-list__divider">${PROCESS_WINDOW + 1}번째부터는 앞 팀이 빠지면 버튼이 생겨요</p>${later}` : '')
+    : '<div class="empty-state">현재 대기 중인 팀이 없습니다.</div>';
+  qs('#admin-held-list').innerHTML = held.length
+    ? held.map((item) => queueRow(item, { actions: canAct ? ['pickup', 'no_show'] : [] })).join('')
+    : '<div class="empty-state">보류한 팀이 없습니다.</div>';
+}
+
+function sendPending(id) {
+  const item = pending.get(id);
+  if (!item || item.sending) return;
+  item.sending = true;
+  clearTimeout(item.timer);
+  staffAction({ reservationId: id, action: item.action, operationId: item.operationId })
+    .then(() => showToast(`${item.reservationNo} ${ACTION_LABELS[item.action]} 처리했습니다.`))
+    .catch((error) => showToast(`${item.reservationNo}: ${friendlyError(error)}`, 5000))
+    .finally(() => { pending.delete(id); renderBoard(); });
+}
+
+function queueAction(id, action) {
+  const reservation = reservations.find((item) => item.id === id);
+  if (!reservation || pending.has(id)) return;
+  pending.set(id, { action, at: Date.now() + UNDO_MS, operationId: operationId(), reservationNo: reservation.reservationNo, timer: setTimeout(() => sendPending(id), UNDO_MS) });
+  renderBoard();
+}
+
+function renderOperations() {
   const accepting = settings.acceptingReservations === true;
   qs('#admin-accepting-label').textContent = accepting ? '예약 접수 중' : '예약 접수 중지됨';
   qs('#admin-accepting-help').textContent = accepting ? '고객 화면에서 새 예약을 신청할 수 있습니다.' : '기존 예약 조회와 대기열 처리는 계속됩니다.';
   qs('#open-reservations').disabled = accepting;
   qs('#close-reservations').disabled = !accepting;
-  qs('#admin-queue-count').textContent = queue.length;
   qs('#admin-no-show-count').textContent = reservations.filter((item) => item.currentStatus === 'no_show').length;
 
   const breakNotice = qs('#admin-break-notice');
   breakNotice.textContent = settings.breakActive ? `쉬는 중 · ${settings.breakReason || ''} · 예정 종료 ${formatDateTime(settings.breakPlannedEndAt)}` : '';
   show(breakNotice, Boolean(settings.breakActive));
 
-  const currentLabels = { preparing: '조리 중', ready: '조리 완료 · 수령 대기', called: '지금 차례', waiting: '수령 차례', held: '보류 후 차례' };
-  qs('#admin-current-label').textContent = current ? (currentLabels[current.currentStatus] || statusText(current.currentStatus)) : '지금 차례';
-  qs('#admin-current-reservation').textContent = current?.reservationNo || '대기 팀 없음';
-  qs('#admin-current-student').textContent = current ? `${current.studentIdNormalized} ${current.studentName} · ${orderText(current)}${current.paymentMethod === 'onsite' ? ' · 현장 결제' : ''}` : '';
-  qs('#admin-current-student').style.color = current?.paymentMethod === 'onsite' ? '#c62828' : '';
-
-  qsa('[data-admin-action]').forEach((button) => {
-    const action = button.dataset.adminAction;
-    const status = current?.currentStatus;
-    const enabled = Boolean(current) && (
-      action === 'pickup' || action === 'no_show' ||
-       (action === 'hold' && ['waiting', 'preparing'].includes(status)) ||
-      action === 'cancel'
-    ) && !(action === 'hold' && (queue.length <= 1 || Number(current?.holdCount ?? 0) >= Number(settings.maxHoldCount ?? 2)));
-    button.disabled = !enabled;
-    button.dataset.reservationId = current?.id || '';
-  });
-
-  qs('#admin-queue-list').innerHTML = queue.length ? queue.map((item, index) => `
-    <div class="queue-item ${index === 0 ? 'queue-item--called' : ''}">
-      <div><strong>${index + 1}. ${escapeHtml(item.reservationNo)} · ${escapeHtml(item.studentName)}</strong><span>${escapeHtml(item.studentIdNormalized)} · ${escapeHtml(orderText(item))} · ${statusText(item.currentStatus)} · 보류 ${item.holdCount || 0}회 ${item.paymentMethod === 'onsite' ? '<b style="color:#c62828">· 현장 결제</b>' : ''}</span></div>
-      <span>${index === 0 ? statusText(item.currentStatus) : `앞 ${index}팀`}</span>
-    </div>`).join('') : '<div class="empty-state">현재 대기 중인 팀이 없습니다.</div>';
+  renderBoard();
 }
 
 function renderReservations() {
@@ -155,17 +192,30 @@ qsa('[data-tab]').forEach((button) => button.addEventListener('click', () => {
 qs('#reservation-search').addEventListener('input', renderReservations);
 qs('#reservation-menu-filter').addEventListener('change', renderReservations);
 
-qsa('[data-admin-action]').forEach((button) => button.addEventListener('click', async () => {
-  if (!button.dataset.reservationId) return;
-  const labels = { pickup: '수령 완료', no_show: '미수령', hold: '보류', cancel: '취소' };
-  if (!confirm(`${labels[button.dataset.adminAction]} 처리할까요?`)) return;
-  setBusy(button, true);
-  try {
-    const response = await staffAction({ reservationId: button.dataset.reservationId, action: button.dataset.adminAction, operationId: operationId() });
-    showToast(`${labels[button.dataset.adminAction]} 처리했습니다.`);
-  } catch (error) { showToast(friendlyError(error), 5000); }
-  finally { setBusy(button, false); }
+// 대기열·보류 목록의 버튼: 바로 회색으로 바뀌고 5초 뒤 서버로 보낸다. 그 안에 되돌리기를 누르면 보내지 않는다.
+['#admin-queue-list', '#admin-held-list'].forEach((selector) => qs(selector).addEventListener('click', (event) => {
+  const actionButton = event.target.closest('[data-q-action]');
+  const undoButton = event.target.closest('[data-q-undo]');
+  if (actionButton) queueAction(actionButton.dataset.qId, actionButton.dataset.qAction);
+  if (undoButton) {
+    const item = pending.get(undoButton.dataset.qUndo);
+    if (!item || item.sending) return;
+    clearTimeout(item.timer);
+    pending.delete(undoButton.dataset.qUndo);
+    renderBoard();
+    showToast(`${item.reservationNo} ${ACTION_LABELS[item.action]}을(를) 되돌렸습니다.`);
+  }
 }));
+// 남은 초 표시만 1초마다 고친다.
+setInterval(() => {
+  pending.forEach((item, id) => {
+    const element = document.querySelector(`[data-countdown="${id}"]`);
+    if (element) element.textContent = String(Math.max(1, Math.ceil((item.at - Date.now()) / 1000)));
+  });
+}, 1000);
+// 화면을 떠나거나 앱을 내리면 기다리던 처리를 바로 보낸다.
+document.addEventListener('visibilitychange', () => { if (document.hidden) [...pending.keys()].forEach(sendPending); });
+window.addEventListener('pagehide', () => [...pending.keys()].forEach(sendPending));
 
 qs('#open-reservations').addEventListener('click', async () => {
   try { await setSoldOut({ mode: 'reopen', operationId: operationId() }); showToast('예약 접수를 시작했습니다.'); }

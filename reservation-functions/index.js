@@ -24,6 +24,10 @@ function checkedCall(options, handler) {
 const db = getFirestore('reservation');
 const QUEUED = ['waiting', 'called', 'held'];
 const ACTIVE = [...QUEUED, 'preparing', 'ready'];
+// 줄에 서 있는 상태. 보류(held)는 줄에서 빠져 따로 모아 두고 아무 때나 처리한다.
+const IN_LINE = ACTIVE.filter((status) => status !== 'held');
+// 직원은 줄 앞에서부터 이만큼의 팀 안에서는 순서와 상관없이 처리할 수 있다.
+const PROCESS_WINDOW = 10;
 const SETTINGS_REF = db.doc('settings/event');
 const BANK_CHECKOUT_URL = 'https://asia-northeast3-hs-bokseong.cloudfunctions.net/createReservationCheckout';
 const reservationPaymentSecret = defineSecret('RESERVATION_PAYMENT_SHARED_SECRET');
@@ -275,14 +279,14 @@ function snapshotState(data) {
 
 async function normalizeQueue(transaction, mutation = null) {
   const snapshot = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder'));
-  let queue = snapshot.docs.map((item) => ({ ref: item.ref, id: item.id, ...item.data() }));
+  let queue = snapshot.docs.map((item) => ({ ref: item.ref, id: item.id, ...item.data() })).filter((item) => item.currentStatus !== 'held');
   if (mutation?.removeId) queue = queue.filter((item) => item.id !== mutation.removeId);
   if (mutation?.moveToEndId) {
     const item = queue.find((entry) => entry.id === mutation.moveToEndId);
     queue = queue.filter((entry) => entry.id !== mutation.moveToEndId);
     if (item) queue.push({ ...item, queueOrder: mutation.queueOrder });
   }
-  if (mutation?.restore) {
+  if (mutation?.restore && mutation.restore.currentStatus !== 'held') {
     queue = queue.filter((item) => item.id !== mutation.restore.id);
     queue.push(mutation.restore);
     queue.sort((a, b) => Number(a.queueOrder || 0) - Number(b.queueOrder || 0));
@@ -301,7 +305,7 @@ export const getPublicSettings = checkedCall(async () => {
   const now = Date.now();
   const end = settings.reservationEndAt?.toMillis?.() || Number.MAX_SAFE_INTEGER;
   // 예약 첫 화면에 보여 줄 대기 팀 수(결제가 끝나 줄에 선 예약). 문서를 읽지 않고 개수만 센다.
-  const waiting = await db.collection('reservations').where('currentStatus', 'in', ACTIVE).count().get();
+  const waiting = await db.collection('reservations').where('currentStatus', 'in', IN_LINE).count().get();
   return {
     waitingTeams: waiting.data().count,
     eventName: settings.eventName,
@@ -449,7 +453,7 @@ export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets
       const existingTransaction = await transaction.get(db.collection('reservations').where('paymentTransactionId', '==', transactionId).limit(1));
       if (!existingTransaction.empty) throw new HttpsError('already-exists', '이미 처리된 결제 거래입니다.');
       if (reservation.currentStatus !== 'payment_pending' || reservation.paymentCheckoutId !== checkoutId || Number(reservation.menuPrice) !== amount) throw new HttpsError('failed-precondition', '예약 결제 상태가 일치하지 않습니다.');
-      const active = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder'));
+      const active = await transaction.get(db.collection('reservations').where('currentStatus', 'in', IN_LINE).orderBy('queueOrder'));
       const queueOrder = Number(queueNo.split('-')[1]);
       const currentStatus = 'waiting';
       const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'payment_confirmed', actorType: 'system', actorUid: null, actorName: '축제은행', operationId: `bank-${transactionId}`, undoable: false });
@@ -578,7 +582,6 @@ export const staffAction = checkedCall(async (request) => {
   if (profile.role !== 'admin' && action !== 'pickup') throw new HttpsError('permission-denied', '현장 담당자는 수령 처리만 가능합니다.');
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
-  const queueNo = action === 'hold' ? await allocateNumber('queue', 'Q') : null;
   await db.runTransaction(async (transaction) => {
     const operationRef = db.doc(`operations/${operationId}`);
     if ((await transaction.get(operationRef)).exists) return;
@@ -589,32 +592,27 @@ export const staffAction = checkedCall(async (request) => {
     const settings = (await transaction.get(SETTINGS_REF)).data();
     if (action === 'cancel' && reservation.paymentStatus === 'paid') throw new HttpsError('failed-precondition', '결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.');
     const previousSnapshot = snapshotState(reservation);
-    const nextStatus = action === 'pickup' ? 'picked_up' : action === 'no_show' ? 'no_show' : action === 'cancel' ? 'cancelled' : 'waiting';
+    const nextStatus = action === 'pickup' ? 'picked_up' : action === 'no_show' ? 'no_show' : action === 'cancel' ? 'cancelled' : 'held';
     let lateSeconds = null;
     if (reservation.currentStatus === 'no_show' && action === 'pickup') {
       lateSeconds = Math.floor((Date.now() - reservation.missedAt.toMillis()) / 1000);
       if (lateSeconds > Number(settings.noShowGraceSeconds || 60)) throw new HttpsError('failed-precondition', '미수령 후 수령 가능 시간이 지났습니다.');
     } else if (!ACTIVE.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '현재 상태에서는 처리할 수 없습니다.');
-    if (['pickup', 'no_show'].includes(action) && ACTIVE.includes(reservation.currentStatus)) {
-      const front = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder').limit(1));
-      if (front.docs[0]?.id !== reservationId) throw new HttpsError('failed-precondition', '먼저 접수한 팀부터 처리하세요.');
+    // 줄에 선 팀은 앞 PROCESS_WINDOW팀 안에서만 순서 없이 처리한다. 보류 목록의 팀은 언제든 처리한다.
+    if (['pickup', 'no_show', 'hold'].includes(action) && IN_LINE.includes(reservation.currentStatus)) {
+      const front = await transaction.get(db.collection('reservations').where('currentStatus', 'in', IN_LINE).orderBy('queueOrder').limit(PROCESS_WINDOW));
+      if (!front.docs.some((item) => item.id === reservationId)) throw new HttpsError('failed-precondition', `앞 ${PROCESS_WINDOW}팀 안에 든 예약만 처리할 수 있습니다.`);
     }
-    if (action === 'hold' && !['waiting', 'preparing'].includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '대기 중인 예약만 보류할 수 있습니다.');
-    if (action === 'hold') {
-      if (reservation.holdCount >= Number(settings.maxHoldCount ?? 2)) throw new HttpsError('failed-precondition', '보류 최대 횟수를 넘었습니다.');
-      const active = await transaction.get(db.collection('reservations').where('currentStatus', 'in', ACTIVE));
-      if (active.size <= 1) throw new HttpsError('failed-precondition', '대기 팀이 1팀뿐이라 보류할 수 없습니다.');
-    }
+    if (action === 'hold' && !IN_LINE.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '대기 중인 예약만 보류할 수 있습니다.');
     const type = action === 'pickup' ? 'pickup' : action;
     const updates = { currentStatus: nextStatus, updatedAt: FieldValue.serverTimestamp() };
-    if (action !== 'hold') updates.teamsAhead = null;
+    updates.teamsAhead = null;
     if (action === 'pickup') updates.pickupAt = FieldValue.serverTimestamp();
     if (action === 'no_show') updates.missedAt = FieldValue.serverTimestamp();
     if (action === 'cancel') updates.cancelMemo = '직원 취소';
-    if (action === 'hold') {
-      updates.queueOrder = Number(queueNo.split('-')[1]); updates.holdCount = FieldValue.increment(1);
-      await normalizeQueue(transaction, { moveToEndId: reservationId, queueOrder: updates.queueOrder });
-    } else if (['pickup', 'no_show', 'cancel'].includes(action) && ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationId });
+    if (action === 'hold') updates.holdCount = FieldValue.increment(1);
+    // 보류·수령·미수령·취소 모두 줄에서 빠지므로 남은 팀의 '앞 N팀'을 다시 매긴다.
+    if (ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationId });
     const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type, actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, previousSnapshot, lateSeconds, memo: action === 'cancel' ? '직원 취소' : null, undoable: action !== 'pickup' });
     if (action === 'pickup') transaction.create(db.doc(`pickupArchives/${reservationId}`), { operationId });
     updates.lastEventId = added.id;

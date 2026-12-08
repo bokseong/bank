@@ -199,7 +199,10 @@ function renderReservation(reservation, recovered) {
 
   if (status === 'payment_pending') {
     label.textContent = '결제 확인 중'; value.textContent = '대기열 등록 전'; help.textContent = '축제은행 결제 확인 후 자동으로 예약 대기열에 등록됩니다.';
-  } else if (['called','preparing','ready','waiting','held'].includes(status)) {
+  } else if (status === 'held') {
+    // 직원이 보류한 예약: 줄에서 빠져 따로 기다린다. 부스에 오면 바로 받을 수 있다.
+    label.textContent = '보류 중'; value.textContent = '부스로 와 주세요'; help.textContent = '직원에게 예약번호를 말하면 바로 받을 수 있어요.';
+  } else if (['called','preparing','ready','waiting'].includes(status)) {
     const ahead = Number(reservation.teamsAhead ?? 0);
     label.textContent = '수령 대기';
     value.textContent = ahead ? `앞에 ${ahead}팀` : '내 차례';
