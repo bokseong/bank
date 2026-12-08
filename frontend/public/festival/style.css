@@ -124,3 +124,40 @@ button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-st
 .floor-booths__empty { margin: 0 4px; color: var(--color-text-muted); font-size: .9rem; }
 .map .room.council:not([data-booth]) rect { fill: var(--color-accent-soft); stroke: var(--color-accent); stroke-width: 1; }
 .map .room.council:not([data-booth]) > text { fill: var(--color-accent-text); font-weight: 700; }
+
+/* 지도 위 검색: 부스·메뉴·장소 이름으로 찾고, 결과를 고르면 그 층으로 가서 위치를 확대한다. */
+:root { --map-found: #f5a400; --map-shadow: #18284a24; }
+.map-search { position: relative; margin: 4px 0 12px; }
+.map-search input[type=search] { margin: 0; min-height: 48px; padding: .75rem 1rem .75rem 2.6rem; border-radius: 14px; border: 1.5px solid var(--color-border); background: var(--color-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%234f6080' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat .9rem center; font-size: 1rem; }
+.map-search input[type=search]:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-soft); }
+.map-search__results { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px); max-height: 52vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; box-shadow: 0 14px 32px var(--map-shadow); }
+.map-search__results button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 10px; text-align: left; background: none; color: var(--color-text); border-radius: 10px; }
+.map-search__results button:hover:not(:disabled), .map-search__results button:focus-visible { background: var(--color-primary-soft); }
+.map-search__text { display: grid; gap: 2px; min-width: 0; }
+.map-search__text b { word-break: keep-all; overflow-wrap: anywhere; }
+.map-search__text small { color: var(--color-text-muted); font-weight: 500; }
+.map-search__empty { padding: 14px 10px; color: var(--color-text-muted); }
+.place-dot { flex: none; width: 22px; height: 22px; margin-right: 6px; border-radius: 6px; background: var(--map-room); box-shadow: inset 0 0 0 1.5px var(--map-room-stroke); }
+
+/* 지도 확대·이동: 지도 칸 안에서만 손가락 제스처를 받고, 페이지는 지도 밖에서 스크롤한다. */
+.map-stage { position: relative; }
+.map { position: relative; height: min(66vh, 620px); padding: 0 !important; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.map:active { cursor: grabbing; }
+.map svg { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; max-width: none; }
+.map-controls { position: absolute; z-index: 5; top: 10px; right: 10px; display: grid; gap: 6px; }
+.map-controls button { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 12px; background: var(--color-surface); color: var(--color-primary-text); border: 1px solid var(--color-border); box-shadow: 0 4px 12px var(--map-shadow); font-size: 1.4rem; line-height: 1; }
+.map-controls .map-controls__fit { font-size: .75rem; }
+.map-controls button:disabled { background: var(--color-surface); color: var(--color-border); }
+.map .room.is-found rect, .map .room.is-found polygon, .map .room.is-found path { stroke: var(--map-found); stroke-width: 3; animation: map-found 1s ease-in-out 3; }
+@keyframes map-found { 50% { stroke-width: 6; } }
+@media (prefers-reduced-motion: reduce) { .map .room.is-found rect, .map .room.is-found polygon, .map .room.is-found path { animation: none; } }
+
+/* 찾은 장소 카드: 지도 아래쪽에 겹쳐 띄운다. */
+.map-pick { position: absolute; z-index: 6; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; box-shadow: 0 10px 26px var(--map-shadow); }
+.map-pick[hidden] { display: none; }
+.map-pick__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.map-pick__text b { word-break: keep-all; overflow-wrap: anywhere; }
+.map-pick__text small { color: var(--color-text-muted); }
+.map-pick #pick-detail { flex: none; background: var(--color-primary); color: var(--color-surface); }
+.map-pick #pick-detail:hover:not(:disabled) { background: var(--color-primary-strong); }
+.map-pick__close { flex: none; width: 44px; padding: 0; background: none; color: var(--color-text-muted); }

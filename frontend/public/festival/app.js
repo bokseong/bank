@@ -75,6 +75,7 @@ async function renderMap() {
   svg.append(rotated);
   svg.setAttribute('viewBox', `0 0 ${height} ${width}`);
   $('#map').replaceChildren(document.importNode(svg, true));
+  setupZoom($('#map').querySelector('svg'));
   // Text is counter-rotated; its available horizontal width is the room's original height.
   for (const node of $('#map').querySelectorAll('.room, .facility')) {
     const rect = node.querySelector('rect'), text = node.querySelector('text');
@@ -119,7 +120,7 @@ function renderFloorBooths(numbers) {
     : '<p class="floor-booths__empty">이 층에는 공개된 부스가 없습니다.</p>');
 }
 $('#floor-booths').onclick = e => { const id = e.target.closest?.('[data-id]')?.dataset.id; const booth = id && booths.find(b => b.id === id); if (booth) detail(booth); };
-$('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.target.dataset.floor); renderMap().catch(showError); } };
+$('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.target.dataset.floor); hidePick(); renderMap().catch(showError); } };
 function setCategories(select, categories, includeAll = false) {
   const previous = select.value;
   const options = [new Option('미분류', ''), ...categories.map(name => new Option(name, name))];
@@ -170,6 +171,191 @@ $('#list-filters').onreset = () => {
   });
 };
 for (const [id, showMap] of [['#map-tab',true],['#list-tab',false]]) $(id).onclick = () => { $('#map-view').hidden = !showMap; $('#list-view').hidden = showMap; $('#map-tab').setAttribute('aria-pressed',showMap); $('#list-tab').setAttribute('aria-pressed',!showMap); };
+
+// ── 지도 확대·이동 ──
+// SVG의 viewBox를 바꿔 확대·이동한다. 한 손가락은 끌어서 이동, 두 손가락은 벌려서 확대, 마우스는 휠로 확대.
+const MAX_ZOOM = 6;
+const view = { base: null, x: 0, y: 0, w: 0, h: 0 };
+let svgEl = null;
+function setupZoom(svg) {
+  svgEl = svg;
+  const [x, y, w, h] = svg.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);
+  view.base = { x, y, w, h };
+  Object.assign(view, { x, y, w, h });
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  updateZoomButtons();
+}
+function clampView() {
+  const b = view.base;
+  view.w = Math.min(b.w, Math.max(b.w / MAX_ZOOM, view.w));
+  view.h = view.w * b.h / b.w;
+  // 지도 중심이 도면 밖으로 나가지 않게 한다.
+  const cx = Math.min(b.x + b.w, Math.max(b.x, view.x + view.w / 2));
+  const cy = Math.min(b.y + b.h, Math.max(b.y, view.y + view.h / 2));
+  view.x = cx - view.w / 2; view.y = cy - view.h / 2;
+}
+function applyView() {
+  if (!svgEl) return;
+  svgEl.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  updateZoomButtons();
+}
+function updateZoomButtons() {
+  if (!view.base) return;
+  const zoom = view.base.w / view.w;
+  $('#zoom-in').disabled = zoom >= MAX_ZOOM - 0.01;
+  $('#zoom-out').disabled = zoom <= 1.01;
+  $('#zoom-reset').disabled = zoom <= 1.01 && Math.abs(view.x - view.base.x) < 0.5 && Math.abs(view.y - view.base.y) < 0.5;
+}
+const toSvg = (clientX, clientY) => new DOMPoint(clientX, clientY).matrixTransform(svgEl.getScreenCTM().inverse());
+function zoomAt(px, py, factor) {
+  const b = view.base;
+  const w = Math.min(b.w, Math.max(b.w / MAX_ZOOM, view.w / factor));
+  const k = view.w / w;
+  view.x = px - (px - view.x) / k; view.y = py - (py - view.y) / k;
+  view.w = w; view.h = w * b.h / b.w;
+  clampView(); applyView();
+}
+function zoomCenter(factor) {
+  if (!svgEl) return;
+  zoomAt(view.x + view.w / 2, view.y + view.h / 2, factor);
+}
+function resetView() {
+  if (!view.base) return;
+  Object.assign(view, view.base); applyView();
+}
+$('#zoom-in').onclick = () => zoomCenter(1.6);
+$('#zoom-out').onclick = () => zoomCenter(1 / 1.6);
+$('#zoom-reset').onclick = resetView;
+const mapBox = $('#map');
+const pointers = new Map();
+let dragDistance = 0;
+mapBox.addEventListener('pointerdown', e => {
+  if (!svgEl || e.button > 0) return;
+  if (pointers.size === 0) dragDistance = 0;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+});
+window.addEventListener('pointermove', e => {
+  const prev = pointers.get(e.pointerId);
+  if (!prev || !svgEl) return;
+  const now = { x: e.clientX, y: e.clientY };
+  if (pointers.size === 1) {
+    const dx = now.x - prev.x, dy = now.y - prev.y;
+    dragDistance += Math.abs(dx) + Math.abs(dy);
+    const ctm = svgEl.getScreenCTM();
+    view.x -= dx / ctm.a; view.y -= dy / ctm.d;
+    clampView(); applyView();
+  } else if (pointers.size === 2) {
+    const other = [...pointers].find(([id]) => id !== e.pointerId)[1];
+    const before = Math.hypot(prev.x - other.x, prev.y - other.y);
+    const after = Math.hypot(now.x - other.x, now.y - other.y);
+    const mid0 = { x: (prev.x + other.x) / 2, y: (prev.y + other.y) / 2 };
+    const mid1 = { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 };
+    dragDistance += 100;
+    if (before > 0) { const p = toSvg(mid1.x, mid1.y); zoomAt(p.x, p.y, after / before); }
+    const ctm = svgEl.getScreenCTM();
+    view.x -= (mid1.x - mid0.x) / ctm.a; view.y -= (mid1.y - mid0.y) / ctm.d;
+    clampView(); applyView();
+  }
+  pointers.set(e.pointerId, now);
+});
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, e => pointers.delete(e.pointerId));
+// 끌어서 이동한 뒤 손을 뗄 때는 부스가 눌리지 않게 한다.
+mapBox.addEventListener('click', e => { if (dragDistance > 8) { e.stopPropagation(); e.preventDefault(); } dragDistance = 0; }, true);
+mapBox.addEventListener('wheel', e => {
+  if (!svgEl) return;
+  e.preventDefault();
+  const p = toSvg(e.clientX, e.clientY);
+  zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.002));
+}, { passive: false });
+// 찾은 장소를 화면 가운데로 확대하고 노란 테두리로 깜빡인다.
+function focusNode(node) {
+  $('#map').querySelectorAll('.is-found').forEach(item => item.classList.remove('is-found'));
+  resetView();
+  const r = node.getBoundingClientRect();
+  const a = toSvg(r.left, r.top), c = toSvg(r.right, r.bottom);
+  const cx = (a.x + c.x) / 2, cy = (a.y + c.y) / 2;
+  const size = Math.max(Math.abs(c.x - a.x), Math.abs(c.y - a.y));
+  const b = view.base;
+  const zoom = Math.min(4, Math.max(2.5, b.w / (size * 2.5)));
+  view.w = b.w / zoom; view.h = view.w * b.h / b.w;
+  view.x = cx - view.w / 2; view.y = cy - view.h / 2;
+  clampView(); applyView();
+  node.classList.add('is-found');
+}
+
+// ── 지도 위 검색 ──
+// 부스 이름·분류·장소·메뉴 이름으로 찾고, 고르면 그 층으로 가서 위치를 확대해 보여 준다.
+const normalize = value => String(value ?? '').toLowerCase().replace(/\s+/g, '');
+function searchMap(query) {
+  const q = normalize(query);
+  if (!q) return [];
+  const numbers = boothNumbers(), hits = [];
+  for (const b of booths) {
+    const name = normalize(b.name);
+    const menu = (b.products || []).find(p => normalize(p.name).includes(q));
+    const other = [b.category, roomName(b)].some(field => normalize(field).includes(q));
+    if (!name.includes(q) && !menu && !other) continue;
+    hits.push({ type: 'booth', booth: b, number: numbers.get(b.id), floor: b.floor, label: b.name,
+      meta: `${b.floor}층 ${roomName(b)}${menu && !name.includes(q) ? ' · 메뉴 ' + menu.name : b.category ? ' · ' + b.category : ''}`,
+      score: name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2 });
+  }
+  const boothPlaces = new Set(booths.map(locationKey)), seen = new Set();
+  for (const r of rooms) {
+    const key = r.floor + ':' + r.name;
+    if (!normalize(r.name).includes(q) || boothPlaces.has(r.floor + ':' + r.id) || seen.has(key)) continue;
+    seen.add(key);
+    hits.push({ type: 'place', room: r, floor: r.floor, label: r.name, meta: `${r.floor}층 · 학교 공간`, score: 3 });
+  }
+  return hits.sort((a, b) => a.score - b.score || a.floor - b.floor).slice(0, 8);
+}
+let searchHits = [];
+function renderSearch() {
+  const input = $('#map-search'), list = $('#map-search-results');
+  searchHits = searchMap(input.value);
+  const open = Boolean(input.value.trim());
+  list.hidden = !open;
+  input.setAttribute('aria-expanded', String(open));
+  list.innerHTML = searchHits.length
+    ? searchHits.map((hit, i) => `<li role="option"><button type="button" data-hit="${i}">${hit.type === 'booth' ? `<span class="booth-no">${hit.number}</span>` : '<span class="place-dot" aria-hidden="true"></span>'}<span class="map-search__text"><b>${esc(hit.label)}</b><small>${esc(hit.meta)}</small></span></button></li>`).join('')
+    : '<li class="map-search__empty">찾는 부스나 장소가 없어요.</li>';
+}
+async function chooseHit(hit) {
+  $('#map-search-results').hidden = true;
+  $('#map-search').setAttribute('aria-expanded', 'false');
+  $('#map-search').value = hit.label;
+  $('#map-search').blur();
+  if (floor !== hit.floor) { floor = hit.floor; await renderMap(); }
+  const roomId = hit.type === 'booth' ? canonicalRoom(hit.booth.roomId, hit.booth.floor) : hit.room.id;
+  const node = $('#map').querySelector(`[data-room="${CSS.escape(roomId)}"]`);
+  $('#map-view').querySelector('.map-stage').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (node) focusNode(node);
+  showPick(hit);
+}
+function showPick(hit) {
+  const pick = $('#map-pick');
+  pick.innerHTML = `<span class="map-pick__text"><b>${esc(hit.label)}</b><small>${esc(hit.type === 'booth' ? `${hit.booth.floor}층 ${roomName(hit.booth)}${hit.booth.breakActive ? ' · 휴식 중' : ''}` : hit.meta)}</small></span>${hit.type === 'booth' ? '<button type="button" id="pick-detail">자세히</button>' : ''}<button type="button" id="pick-close" class="map-pick__close" aria-label="닫기">✕</button>`;
+  pick.hidden = false;
+  if (hit.type === 'booth') $('#pick-detail').onclick = () => detail(hit.booth);
+  $('#pick-close').onclick = hidePick;
+}
+function hidePick() {
+  $('#map-pick').hidden = true;
+  $('#map')?.querySelectorAll('.is-found').forEach(item => item.classList.remove('is-found'));
+}
+$('#map-search').addEventListener('input', renderSearch);
+$('#map-search').addEventListener('focus', () => { if ($('#map-search').value.trim()) renderSearch(); });
+$('#map-search').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && searchHits[0]) { e.preventDefault(); chooseHit(searchHits[0]).catch(showError); }
+  if (e.key === 'Escape') { $('#map-search').value = ''; renderSearch(); }
+});
+$('#map-search-results').addEventListener('click', e => {
+  const index = e.target.closest?.('[data-hit]')?.dataset.hit;
+  if (index !== undefined) chooseHit(searchHits[Number(index)]).catch(showError);
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest?.('.map-search')) { $('#map-search-results').hidden = true; $('#map-search').setAttribute('aria-expanded', 'false'); }
+});
+
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
 async function reload() {
   await renderMap(); renderList(); await ensureAppCheck();
