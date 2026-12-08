@@ -44,8 +44,6 @@ async function renderMap() {
     const x = text.getAttribute('x'), y = text.getAttribute('y');
     text.setAttribute('transform', `rotate(-90 ${x} ${y})`);
   }
-  // Keep room IDs and geometry intact while softening the original floor-plan drawing.
-  for (const rect of svg.querySelectorAll('.room > rect')) rect.setAttribute('rx', '2.4');
   const rotated = svg.ownerDocument.createElementNS(SVG_NS, 'g');
   rotated.setAttribute('transform', `translate(${minY + height} ${-minX}) rotate(90)`);
   for (const child of [...svg.children]) if (child.localName !== 'title') rotated.append(child);
