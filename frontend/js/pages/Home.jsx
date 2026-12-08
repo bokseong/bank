@@ -61,6 +61,9 @@ export function HomeDashboard({ profile }) {
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),
   ];
+  // 색이 진한 타일을 앞줄에, 연한 타일을 뒷줄에 모아 줄마다 색감이 섞이지 않게 한다(같은 묶음 안에서는 원래 순서 유지).
+  const isSoftTile = (href) => (tileColors[href] || "soft").startsWith("soft");
+  tiles.sort((a, b) => isSoftTile(a.href) - isSoftTile(b.href));
   return (
     <>
       <section className="home-head">
