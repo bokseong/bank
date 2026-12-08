@@ -30,7 +30,14 @@ export function App() {
   const page = location.pathname.split("/").pop() || "index.html";
   if (page === "about.html") return <About />;
   if (page === "download.html") return <DownloadPage />;
-  return <AuthenticatedApp />;
+  return (
+    <>
+      <AuthenticatedApp />
+      <button type="button" className="floating-back" onClick={() => navigateBackWithAnimation()} aria-label="이전 페이지로 이동" title="뒤로가기">
+        <ArrowLeft />
+      </button>
+    </>
+  );
 }
 
 export function AuthenticatedApp() {
@@ -128,7 +135,6 @@ export function AuthenticatedApp() {
             ["history.html", History, "거래"],
             ["settings.html", Settings, "내 정보"],
           ];
-  const goBack = () => navigateBackWithAnimation(`${base}index.html`);
   return (
     <div className={`shell${page === "index.html" ? " home-shell" : ""}`}>
       <header>
@@ -172,9 +178,6 @@ export function AuthenticatedApp() {
         </nav>
       )}
       <main className="content">{content}</main>
-      <button type="button" className="floating-back" onClick={goBack} aria-label="이전 페이지로 이동" title="뒤로가기">
-        <ArrowLeft />
-      </button>
     </div>
   );
 }

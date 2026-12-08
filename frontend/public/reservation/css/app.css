@@ -354,3 +354,4 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
   .reservation-back:hover { background: var(--accent); color: #fff; }
 }
 .reservation-back:active, .reservation-back:focus-visible { background: var(--accent); color: #fff; }
+.kiosk-page .floating-back { bottom: calc(88px + env(safe-area-inset-bottom)); }

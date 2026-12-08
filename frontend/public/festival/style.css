@@ -79,3 +79,5 @@
   border-radius: 10px;
 }
 .festival-shortcuts a:hover, .festival-shortcuts a:focus-visible { background: var(--color-primary-soft); }
+.floating-back { background: #fff; bottom: calc(88px + env(safe-area-inset-bottom)); }
+.floating-back:hover, .floating-back:focus-visible, .floating-back:active { background: var(--color-primary, #2162cf); color: #fff; }
