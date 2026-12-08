@@ -93,6 +93,7 @@ export function AutoTopUp({ profile, config }) {
         <p className="hint">어느 은행 앱에서든 평소처럼 송금하면 됩니다. 입금자명·메모는 바꾸지 마세요. 화면에 표시된 고유 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
       </>}
     </section>}
+    <section className="panel"><h2>정산 안내</h2><p>포인트는 현금으로 환급하거나 출금하지 않습니다. 축제 종료 후 남은 포인트는 지역 불우이웃 돕기 센터에 기부할 예정입니다. 결제 건 환불·결제 취소는 거래 내역에서 상대방 동의로 즉시 처리됩니다.</p></section>
     {msg && <p className="notice">{msg}</p>}
   </>;
 }

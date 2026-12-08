@@ -353,7 +353,6 @@ export function Admin({ config, profile }) {
         </div>
       </section>
       <FestivalBoothManagers users={users} />
-      <section className="panel"><h2>정산 안내</h2><p>포인트는 현금으로 환급하거나 출금하지 않습니다. 축제 종료 후 남은 포인트는 지역 불우이웃 돕기 센터에 기부할 예정입니다. 결제 건 환불·결제 취소는 거래 내역에서 상대방 동의로 즉시 처리됩니다.</p></section>
       <ProfileChangeRequestAdmin />
       <HistoryList admin />
       </>}
