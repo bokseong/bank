@@ -144,9 +144,9 @@ function renderList() {
     (!rest || Boolean(b.breakActive) === (rest === 'break'))
   );
   $('#filter-status').textContent = '전체 ' + booths.length + '개 중 ' + shown.length + '개 부스';
-  $('#list').innerHTML = shown.length ? `<table><thead><tr><th>부스</th><th>카테고리</th><th>위치</th><th>상태</th><th></th></tr></thead><tbody>${shown.map(b => `<tr><td><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</td><td>${esc(b.category || '미분류')}</td><td>${b.floor}층 ${esc(roomName(b))}</td><td>${b.breakActive?'휴식 중':'운영 정보 확인'}</td><td><button data-id="${esc(b.id)}">자세히</button></td></tr>`).join('')}</tbody></table>` : '<p>표시할 부스가 없습니다.</p>';
+  $('#list').innerHTML = shown.length ? `<ul class="booth-list">${shown.map(b => `<li><button type="button" class="booth-row" data-id="${esc(b.id)}"><span class="booth-row__main"><span class="booth-row__name"><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</span><span class="booth-row__meta">${b.floor}층 ${esc(roomName(b))} · ${esc(b.category || '미분류')}</span></span>${b.breakActive ? '<span class="booth-row__break">휴식 중</span>' : ''}<span class="booth-row__more" aria-hidden="true">›</span></button></li>`).join('')}</ul>` : '<p>표시할 부스가 없습니다.</p>';
 }
-$('#list').onclick = e => { const booth = booths.find(b => b.id === e.target.dataset.id); if (booth) detail(booth); };
+$('#list').onclick = e => { const id = e.target.closest?.('[data-id]')?.dataset.id; const booth = id && booths.find(b => b.id === id); if (booth) detail(booth); };
 $('#list-filters').onchange = event => {
   if (event.target.id === 'list-floor') updateRoomFilter();
   renderList();
