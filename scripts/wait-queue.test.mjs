@@ -7,12 +7,12 @@ test('현장 결제와 예약은 접수순이며 재결제·재시도는 한 팀
   const booth={name:'체험 부스',lastNumber:0};
   const records=new Map();
   const ref={collection:collection=>({doc:id=>({id,path:collection+'/'+id})})};
-  const snap=doc=>({exists:records.has(doc.path),get:key=>records.get(doc.path)?.[key]});
+  const snap=doc=>({exists:records.has(doc.path),ref:doc,get:key=>records.get(doc.path)?.[key]});
   const tx={get:snap,getAll:(...docs)=>docs.map(snap),create:(doc,v)=>{assert.ok(!records.has(doc.path));records.set(doc.path,v);},
-    set:(doc,v)=>records.set(doc.path,v),update:(_,v)=>Object.assign(booth,v)};
+    set:(doc,v)=>records.set(doc.path,v),update:(doc,v)=>Object.assign(doc===ref ? booth : records.get(doc.path),v)};
   const join=(uid,id,source)=>joinBooth(tx,ref,booth,uid,uid,id,source);
-  assert.equal((await join('A','r1','reservation')).number,1);
-  assert.equal((await join('B','q1','onsite')).number,2);
+  assert.deepEqual(await join('A','r1','reservation'),{number:1,status:'preparing'});
+  assert.deepEqual(await join('B','q1','onsite'),{rowId:'q1',number:2,status:'preparing'});
   assert.equal((await join('C','r2','reservation')).number,3);
   assert.equal((await join('A','q2','onsite')).number,1);
   assert.equal((await join('B','q1','onsite')).number,2);

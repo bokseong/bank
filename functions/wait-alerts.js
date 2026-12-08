@@ -52,7 +52,9 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   const sub=data.subscription ? subscriptionData(data.subscription) : null;
   if (data.enabled && !sub && !data.inherit) throw new HttpsError('failed-precondition','이 기기의 알림을 먼저 허용하세요.');
   return db.runTransaction(async tx=>{
-    const current=(await tx.get(ref)).data() || {};
+    const [profile,existing] = await tx.getAll(db.doc('users/'+uid),ref);
+    if (profile.get('status') !== 'active' || profile.get('withdrawalId')) throw new HttpsError('failed-precondition','계정 상태를 확인하세요.');
+    const current=existing.data() || {};
     const settings={enabled:current.enabled ?? false,extra:current.extra || [],booths:{...current.booths}};
     if (boothId) {
       if (data.inherit) delete settings.booths[boothId];
@@ -89,6 +91,18 @@ async function evaluate(row, observed) {
 }
 async function queueChanged(event,boothId) {
   const prev=event.data.before.data(),next=event.data.after.data();
+  if (boothId !== 'council' && next?.uid && next.status !== prev?.status &&
+      ['preparing','ready','picked_up'].includes(next.status)) {
+    const db = getFirestore();
+    const ticket = digest(JSON.stringify([boothId,event.params.id]));
+    const delivery = db.doc(`waitAlertProgress/${ticket}/waitDeliveries/status-${next.status}`);
+    await db.runTransaction(async tx => {
+      const [settings, existing] = await tx.getAll(db.doc('waitAlertSettings/'+next.uid), delivery);
+      if (!existing.exists && preference(settings.data() || {},boothId).enabled) {
+        tx.create(delivery,{uid:next.uid,boothId,rowId:event.params.id,status:next.status});
+      }
+    });
+  }
   const orderKey=boothId==='council'?'queueOrder':'number';
   const statusKey=boothId==='council'?'currentStatus':'status';
   const active = boothId === 'council' ? councilStates : classStates;
@@ -112,27 +126,49 @@ export const waitPreferencesChanged=onDocumentWritten({region,retry:true,documen
 });
 export const sendWaitPush=onDocumentCreated({region,retry:true,document:'waitAlertProgress/{ticket}/waitDeliveries/{id}'},async e=>{
   const ref=e.data.ref, job=e.data.data(), db=getFirestore();
-  const [settings,user,devices,line] = await Promise.all([
+  const [settings,user,devices,source] = await Promise.all([
     db.doc('waitAlertSettings/'+job.uid).get(),db.doc('users/'+job.uid).get(),
-    db.collection('waitPushDevices').where('uid','==',job.uid).get(),activeLine(queueDb(job.boothId),job.boothId)
+    db.collection('waitPushDevices').where('uid','==',job.uid).get(),
+    job.status ? db.doc(`festivalBooths/${job.boothId}/classReservations/${job.rowId}`).get() : activeLine(queueDb(job.boothId),job.boothId)
   ]);
   const pref=preference(settings.data() || {},job.boothId);
-  const row=line.find(r=>r.id===job.rowId && r.uid===job.uid);
-  const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;
-  const stillTimely = row && (row.ahead === job.ahead || (batchReminder && row.ahead > 1 && row.ahead < job.ahead));
-  if (!stillTimely || !pref.enabled || !alertThresholds(pref.extra,row.batchSize).includes(job.threshold) ||
-      user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
+  if (!pref.enabled || user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
+  let message;
+  if (job.status) {
+    const reservation = source.data();
+    if (reservation?.uid !== job.uid || reservation.status !== job.status) return;
+    message = {booth:reservation.boothName,status:job.status,number:reservation.number};
+  } else {
+    const row=source.find(r=>r.id===job.rowId && r.uid===job.uid);
+    const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;
+    const stillTimely = row && (row.ahead === job.ahead || (batchReminder && row.ahead > 1 && row.ahead < job.ahead));
+    if (!stillTimely || !alertThresholds(pref.extra,row.batchSize).includes(job.threshold)) return;
+    message = {booth:row.booth,ahead:row.ahead,batchReminder};
+  }
   const pair=await keys();
   for(const device of devices.docs) {
     const done=ref.collection('devices').doc(device.id);
-    if ((await done.get()).exists) continue;
-    const payload=JSON.stringify({uid:job.uid,booth:row.booth,ahead:row.ahead,batchReminder,tag:'wait-'+e.params.ticket+'-'+e.params.id});
+    // Claim before contacting the provider: duplicated triggers must not send twice.
+    const claimed = await db.runTransaction(async tx => {
+      if ((await tx.get(done)).exists) return false;
+      tx.create(done,{state:'sending',at:FieldValue.serverTimestamp()});
+      return true;
+    });
+    if (!claimed) continue;
+    const payload=JSON.stringify({uid:job.uid,...message,tag:'wait-'+e.params.ticket+'-'+e.params.id});
     try {
       await webpush.sendNotification(device.get('subscription'),payload,{TTL:120,urgency:'high',vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}});
     } catch(err) {
-      if (![404,410].includes(err.statusCode)) throw err;
+      if (err.statusCode === 429 || err.statusCode >= 500) {
+        await done.delete();
+        throw err;
+      }
+      if (![404,410].includes(err.statusCode)) {
+        await done.update({state:'unconfirmed'});
+        continue;
+      }
       await db.runTransaction(async tx=>{const latest=await tx.get(device.ref);if(latest.get('uid')===job.uid) tx.delete(device.ref);});
     }
-    await done.set({at:FieldValue.serverTimestamp()});
+    await done.set({state:'processed',at:FieldValue.serverTimestamp()});
   }
 });

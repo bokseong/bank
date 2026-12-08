@@ -5,7 +5,7 @@ import { functions } from '../firebase';
 import { base } from '../app/shared';
 
 const labels = {
-  waiting: '대기', called: '호출', preparing: '조리 중', ready: '준비 완료',
+  waiting: '대기', called: '호출', preparing: '준비 중', ready: '준비 완료',
   picked_up: '수령 완료', payment_pending: '결제 대기', cancelled: '취소',
   held: '보류', expired: '만료', no_show: '미수령',
 };
@@ -71,7 +71,8 @@ export function ReservationLookup({ profile }) {
 
   const current = result?.scope === scope && result.revision === revision ? result : null;
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
-  const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council') : current?.rows;
+  const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
+  const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;
   return <section className="panel">
     <h1>내 대기 현황</h1>
     {personal && <p className="notice">
@@ -94,14 +95,18 @@ export function ReservationLookup({ profile }) {
     {(!council.length || otherRows?.length > 0) && <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>}
     {!current ? <p role="status">예약을 불러오는 중입니다.</p>
       : current.error ? <p role="alert">{current.error}</p>
-      : current.rows.length === 0 ? <p>현재 대기 중인 팀이 없습니다.</p>
+      : !council.length && !otherRows?.length ? <p>현재 대기 중인 팀이 없습니다.</p>
       : !otherRows.length ? null : <ul>{otherRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
         <strong>{row.booth || row.name}</strong> · {row.number} · {labels[row.status] || row.status}
         {row.menu && <> · {row.menu}</>}
-        {personal && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
+        {personal && row.status === 'ready' && <p>부스에서 수령해 주세요.</p>}
+        {personal && row.status !== 'ready' && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
         {personal && row.batchSize > 1 && <p>한 번에 {row.batchSize}팀 입장 · 알림을 켜면 앞에 {row.batchSize}팀 남았을 때 알려드려요.</p>}
         {personal && row.location && <p>{row.location}</p>}
         {personal && alerts && <WaitAlerts boothId={row.boothId} config={alerts} onSave={saveSettings}/>}
       </li>)}</ul>}
+    {completed.length > 0 && <section><h2>수령 완료</h2><ul>{completed.map(row =>
+      <li key={JSON.stringify([row.boothId,row.id])}>{row.booth} · {row.number}번 · 수령 완료</li>
+    )}</ul></section>}
   </section>;
 }

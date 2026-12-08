@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {getFirestore, Timestamp, FieldValue} from 'firebase-admin/firestore';
+import {getDatabase} from 'firebase-admin/database';
+import webpush from 'web-push';
+import {adjustUserBalance, deleteOwnProfile, confirmTopUpOrderV2, processOrderPayment, sendWaitPush} from '../index.js';
+
+const run=(handler,uid,data={})=>handler.run({auth:{uid,token:{auth_time:1}},data});
+test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+  t.after(()=>getDatabase().goOffline());
+  const db=getFirestore(), council=getFirestore('reservation');
+  const user=db.doc('users/test-member'), shop=db.doc('users/test-shop'), admin=db.doc('users/test-admin');
+  const booth=db.doc('festivalBooths/test-venue');
+  await Promise.all([
+    user.set({name:'Member',role:'member',status:'active',balance:0}),
+    shop.set({role:'shop',status:'active',balance:0}),
+    admin.set({role:'admin1',status:'active',balance:0}),
+    booth.set({merchantUid:shop.id,name:'Booth',products:[{name:'Item',price:10}],acceptIssuedQr:false})
+  ]);
+  const adjustment={uid:user.id,amount:100,memo:'test',operationId:randomUUID()};
+  const [one,two]=await Promise.all([1,2].map(()=>run(adjustUserBalance,admin.id,adjustment)));
+  assert.equal(one.transactionId,two.transactionId);
+  await assert.rejects(run(adjustUserBalance,admin.id,{...adjustment,amount:99}),{code:'failed-precondition'});
+  assert.equal((await user.get()).get('balance'),100);
+  const expired=db.doc('topUpOrders/expired-test');
+  await expired.set({version:2,uid:user.id,status:'pending',transferAmount:10,expiresAt:Timestamp.fromMillis(1)});
+  for (let i=0;i<2;i++) assert.equal((await run(confirmTopUpOrderV2,admin.id,{orderId:expired.id,confirmedAmount:10})).state,'expired_unpaid');
+  assert.equal((await user.get()).get('balance'),100);
+  assert.equal((await expired.get()).get('status'),'expired');
+  const qr=db.doc('orders/issued-qr-order');
+  await qr.set({status:'pending',shopUid:shop.id,festivalBoothId:booth.id,productName:'Item',amount:10,expiresAt:Timestamp.fromMillis(Date.now()+150000)});
+  const pay=()=>run(processOrderPayment,user.id,{orderId:qr.id});
+  await booth.update({breakActive:true});
+  await assert.rejects(pay(),{code:'failed-precondition'});
+  await booth.update({breakActive:false,products:[{name:'Item',price:10,soldOut:true}]});
+  await assert.rejects(pay(),{code:'failed-precondition'});
+  await booth.update({acceptIssuedQr:true});
+  await pay();
+  const row=booth.collection('classReservations').doc('payment-'+qr.id);
+  await user.update({balance:0});
+  const withdraw=()=>run(deleteOwnProfile,user.id);
+  await assert.rejects(withdraw(),{code:'failed-precondition'});
+  assert.equal((await user.get()).get('withdrawalId'),undefined);
+  await row.update({status:'picked_up'});
+  const booking=council.doc('reservations/council-test');
+  await booking.set({customerUid:user.id,currentStatus:'waiting'});
+  await assert.rejects(withdraw(),{code:'failed-precondition'});
+  await booking.update({currentStatus:'picked_up'});
+  const device=db.doc('waitPushDevices/member-device');
+  await device.set({uid:user.id});
+  const prefs=db.doc('waitAlertSettings/'+user.id);
+  await prefs.set({enabled:true});
+  // Repeated deliveries, including a lost acknowledgement, must not send twice.
+  const job=db.doc('waitAlertProgress/test-ticket/waitDeliveries/status-picked_up');
+  await job.set({uid:user.id,boothId:booth.id,rowId:row.id,status:'picked_up'});
+  const event={params:{ticket:'test-ticket',id:job.id},data:await job.get()};
+  let sends=0;
+  const original=webpush.sendNotification;
+  try {
+    webpush.sendNotification=async()=>{sends++;throw new Error('acknowledgement lost');};
+    await Promise.all([sendWaitPush.run(event),sendWaitPush.run(event)]);
+    await sendWaitPush.run(event);
+    assert.equal(sends,1);
+  } finally {webpush.sendNotification=original;}
+  await withdraw();
+  for(const ref of [user,device,prefs]) assert.equal((await ref.get()).exists,false);
+});

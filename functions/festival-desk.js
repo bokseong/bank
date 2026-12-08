@@ -1,9 +1,11 @@
-import { classStates, joinBooth, ownWaits } from './booth-wait.js';
+import { classStates, joinBooth, ownWaits, reconcileBoothRefund } from './booth-wait.js';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
 
 const options = { region: 'asia-northeast3', enforceAppCheck: true };
+const processingWindow = 10;
+const nextStatus = {waiting:'ready', preparing:'ready', ready:'picked_up'};
 const deny = () => { throw new HttpsError('permission-denied', '이 작업을 할 권한이 없습니다.'); };
 function id(value) {
   if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value)) throw new HttpsError('invalid-argument', '대상을 선택하세요.');
@@ -26,7 +28,7 @@ export const festivalDesk = onCall(options, async request => {
     }
     if (action === 'own') {
       if (session || !paymentRoles.includes(role)) deny();
-      const rows = await ownWaits(db, getFirestore('reservation'), auth.uid);
+      const rows = await ownWaits(db, getFirestore('reservation'), auth.uid, true);
       return {rows};
     }
     if (action === 'assign') {
@@ -74,16 +76,20 @@ export const festivalDesk = onCall(options, async request => {
     if (!scope) deny();
     if (action === 'queue') {
       const rows = await tx.get(reservations.orderBy('number'));
-      return {rows:rows.docs.map(d=>({id:d.id, name:d.data().name, number:d.data().number, status:d.data().status}))};
+      let activeCount = 0;
+      return {rows: rows.docs.map(doc => {
+        const {name, number, status} = doc.data();
+        const eligible = classStates.includes(status) && ++activeCount <= processingWindow;
+        return {id:doc.id, name, number, status:status === 'waiting' ? 'preparing' : status, next:eligible ? nextStatus[status] : null};
+      })};
     }
     if (action === 'advance') {
-      if (scope === 'manager') deny();
       const row = reservations.doc(id(input.rowId));
       const old = (await tx.get(row)).data();
-      const next = {waiting:'preparing', preparing:'ready', ready:'picked_up'}[old?.status];
+      const next = nextStatus[old?.status];
       if (!next || next !== input.next) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
-      const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(1));
-      if (front.docs[0]?.id !== row.id) throw new HttpsError('failed-precondition','먼저 접수한 팀부터 진행하세요.');
+      const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(processingWindow));
+      if (!front.docs.some(doc => doc.id === row.id)) throw new HttpsError('failed-precondition','현재 대기열의 앞 10팀까지 상태를 변경할 수 있습니다.');
       tx.update(row,{status:next,handledBy:auth.uid}); return {};
     }
     if (scope === 'worker') deny();
@@ -124,6 +130,7 @@ export const festivalDesk = onCall(options, async request => {
       const merchant = db.collection('users').doc(booth.merchantUid), payer = db.collection('users').doc(sale.payerUid);
       const [m,p,config] = await tx.getAll(merchant,payer,db.doc('settings/config'));
       if (!p.exists || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
+      await reconcileBoothRefund(tx, db, saleRef.id, sale);
       const refund = db.collection('transactions').doc();
       tx.update(merchant,{balance:FieldValue.increment(-sale.amount),lastTransactionId:refund.id});
       tx.update(payer,{balance:FieldValue.increment(sale.amount),lastTransactionId:refund.id});
