@@ -1,12 +1,12 @@
-import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
+import { watchStaffAccess } from './staff-access.js';
+import { functions } from './firebase.js?v=20261117-1';
 import { auth, db } from './firebase-staff.js?v=20261117-1';
-import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
+import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { collection, doc, onSnapshot, orderBy, query, where, limit } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, toDateTimeLocal, seoulDateTimeToIso, setBusy } from './shared.js';
 import { availableMenuItems } from './menu.js';
 
-const getStaffSession = httpsCallable(functions, 'getStaffSession');
 const updateSettings = httpsCallable(functions, 'updateSettings');
 const manageBreak = httpsCallable(functions, 'manageBreak');
 const createStaffUser = httpsCallable(functions, 'createStaffUser');
@@ -31,34 +31,16 @@ function orderText(item) {
     : item.menuName || settings.serviceName || '';
 }
 
-function setAdminAccess(authorized) {
-  const login = qs('#admin-login');
-  const view = qs('#admin-view');
-  login.hidden = authorized;
-  view.hidden = !authorized;
-  show(login, !authorized);
-  show(view, authorized);
-}
-
-async function loadAdmin() {
-  setAdminAccess(false);
-  try {
-    const response = await getStaffSession();
-    profile = response.data.profile;
-    const isAdmin1 = profile.role === 'admin';
-    qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자 · 1급' : '1급 관리자') : '2급 관리자';
-    qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '전체 예약을 조회할 수 있습니다. 상태 변경은 1급 관리자만 할 수 있습니다.';
-    show(qs('#settings-link'), isAdmin1);
-    qsa('.admin-only-control').forEach((element) => show(element, isAdmin1));
-    qsa('[data-admin-action]').forEach((button) => show(button, isAdmin1));
-    ['#admin-history-button', '#admin-no-show-button', '#admin-sold-out-button'].forEach((selector) => show(qs(selector), isAdmin1));
-    setAdminAccess(true); subscribeData();
-  } catch (error) {
-    unsubscribers.forEach((unsubscribe) => unsubscribe()); unsubscribers = [];
-    profile = null; setAdminAccess(false);
-    qs('#admin-login-error').textContent = friendlyError(error); show(qs('#admin-login-error'), true);
-    await signOut(auth);
-  }
+function loadAdmin(verifiedProfile) {
+  profile = verifiedProfile;
+  const isAdmin1 = profile.role === 'admin';
+  qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자 · 1급' : '1급 관리자') : '2급 관리자';
+  qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '전체 예약을 조회할 수 있습니다. 상태 변경은 1급 관리자만 할 수 있습니다.';
+  show(qs('#settings-link'), isAdmin1);
+  qsa('.admin-only-control').forEach((element) => show(element, isAdmin1));
+  qsa('[data-admin-action]').forEach((button) => show(button, isAdmin1));
+  ['#admin-history-button', '#admin-no-show-button', '#admin-sold-out-button'].forEach((selector) => show(qs(selector), isAdmin1));
+  subscribeData();
 }
 
 function subscribeData() {
@@ -312,19 +294,18 @@ qsa('[data-export]').forEach((button) => button.addEventListener('click', async 
 
 qs('#admin-login-form').addEventListener('submit', async (event) => {
   event.preventDefault(); show(qs('#admin-login-error'), false);
-  try { await ensureAppCheck(true); await signInWithEmailAndPassword(auth, qs('#admin-email').value.trim(), qs('#admin-password').value); }
+  try { await signInWithEmailAndPassword(auth, qs('#admin-email').value.trim(), qs('#admin-password').value); }
   catch (error) { qs('#admin-login-error').textContent = friendlyError(error); show(qs('#admin-login-error'), true); }
 });
 qs('#admin-google-login').addEventListener('click', async () => {
   show(qs('#admin-login-error'), false); setBusy(qs('#admin-google-login'), true, 'Google 로그인 중…');
-  try { await ensureAppCheck(true); await signInWithPopup(auth, googleProvider); }
+  try { await signInWithPopup(auth, googleProvider); }
   catch (error) { qs('#admin-login-error').textContent = friendlyError(error); show(qs('#admin-login-error'), true); }
   finally { setBusy(qs('#admin-google-login'), false); }
 });
 qs('#admin-logout').addEventListener('click', () => signOut(auth));
-onAuthStateChanged(auth, async (user) => {
-  unsubscribers.forEach((unsubscribe) => unsubscribe()); unsubscribers = [];
-  if (user && !user.isAnonymous) { try { await ensureAppCheck(); await loadAdmin(); } catch (error) { qs('#admin-login-error').textContent = friendlyError(error); show(qs('#admin-login-error'), true); } }
-  else { profile = null; setAdminAccess(false); }
+watchStaffAccess('admin', loadAdmin, () => {
+  unsubscribers.forEach((unsubscribe) => unsubscribe());
+  unsubscribers = [];
+  profile = null;
 });
-
