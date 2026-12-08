@@ -1,11 +1,17 @@
 import { useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
-import { functions } from '../firebase';
+import { storeWaitNotificationOwner } from '../app/waitNotificationOwner';
+import { detectInstallEnvironment } from '../install';
+import { auth, functions } from '../firebase';
 import { base } from '../app/shared';
 
 export const alertSettings = async data => (await httpsCallable(functions,'waitAlertSettings')(data)).data;
 
 async function subscribe(publicKey) {
+  const { ios, standalone } = detectInstallEnvironment();
+  if (ios && !standalone) throw new Error('아이폰·아이패드에서는 홈 화면에 추가한 뒤 그 아이콘으로 열어 알림을 켜 주세요.');
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('로그인한 뒤 알림을 연결해 주세요.');
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     throw new Error('이 브라우저에서는 푸시 알림을 지원하지 않습니다.');
   }
@@ -15,6 +21,8 @@ async function subscribe(publicKey) {
   const bytes=Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
   const existing=await worker.pushManager.getSubscription();
   const subscription=existing || await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+  if (auth.currentUser?.uid !== uid) throw new Error('로그인 계정이 변경되었습니다.');
+  await storeWaitNotificationOwner(uid);
   return subscription.toJSON();
 }
 

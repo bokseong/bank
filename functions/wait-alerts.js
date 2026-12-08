@@ -121,7 +121,7 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'waitAle
     if ((await done.get()).exists) continue;
     const payload=JSON.stringify({uid:job.uid,booth:row.booth,ahead:row.ahead,tag:'wait-'+e.params.ticket+'-'+e.params.id});
     try {
-      await webpush.sendNotification(device.get('subscription'),payload,{TTL:120,vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}});
+      await webpush.sendNotification(device.get('subscription'),payload,{TTL:120,urgency:'high',vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}});
     } catch(err) {
       if (![404,410].includes(err.statusCode)) throw err;
       await db.runTransaction(async tx=>{const latest=await tx.get(device.ref);if(latest.get('uid')===job.uid) tx.delete(device.ref);});

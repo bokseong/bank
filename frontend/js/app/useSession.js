@@ -1,3 +1,4 @@
+import { storeWaitNotificationOwner } from './waitNotificationOwner';
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDocFromServer, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -19,8 +20,7 @@ export function useSession() {
     () =>
       onAuthStateChanged(auth, async (user) => {
         if ('caches' in window) {
-          const key = new URL('wait-notification-account', new URL(import.meta.env.BASE_URL, location.origin));
-          caches.open('festival-wait-owner').then(cache => cache.put(key, new Response(user?.uid || ''))).catch(()=>{});
+          storeWaitNotificationOwner(user?.uid).catch(()=>{});
         }
         try {
           if (!user)
