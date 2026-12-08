@@ -72,6 +72,8 @@
 .map .room[data-booth] rect, .map .room[data-booth] polygon, .map .room[data-booth] path { fill: #b9defb; stroke: #438ac4; stroke-width: 1; }
 .map .room[data-booth] > text { fill: #174d7f; }
 .map .room[data-booth]:hover rect, .map .room[data-booth]:focus rect { fill: #8cc9f5; stroke: #1d68a6; }
+/* 급식실과 강당의 출입구는 벽 선으로만 그려 통로를 열어 둔다. */
+.map .room#room-cafeteria > rect, .map .room#room-hall > rect { stroke: none; }
 .map .booth-badge circle { fill: #1765a6; stroke: #ffffff; }
 .map .booth-badge text { fill: white; }
 @media(max-width:600px) { .map-caption { align-items: flex-start; flex-direction: column; } .map { padding: 14px 8px; } }
