@@ -49,7 +49,7 @@ export function WaitAlerts({boothId, config, onSave}) {
     if (extra.includes(n)) {setMessage('이미 등록한 시점입니다.');return;}
     void save(enabled,[...extra,n]);
   }
-  return <fieldset disabled={busy}><legend>{boothId?'이 부스 알림':'전체 푸시 알림'}</legend>
+  return <fieldset disabled={busy}><legend>{boothId==='council'?'학생회 대기 푸시 알림':boothId?'이 부스 알림':'전체 푸시 알림'}</legend>
     <button type="button" className={enabled?'secondary':''} aria-pressed={enabled}
       onClick={()=>save(!enabled,extra)}>{enabled?'알림 끄기':'알림 켜기'}</button>
     {enabled && (!boothId || !settings.enabled) && <button type="button" className="secondary" onClick={()=>save(true,extra)}>이 기기 알림 연결</button>}

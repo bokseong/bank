@@ -10,6 +10,18 @@ const labels = {
   held: '보류', expired: '만료', no_show: '미수령',
 };
 
+export function CouncilWaits({ rows, alerts, onSave }) {
+  return <section aria-label="학생회 부스 대기 알림">
+    <h2>학생회 부스 대기 알림</h2>
+    <ul aria-live="polite">{rows.map(row => <li key={row.id}>
+      <strong>예약 {row.number}</strong>{row.menu && <> · {row.menu}</>}
+      <p>{row.ahead === 0 ? '내 차례입니다. 학생회 부스에서 수령해 주세요.'
+        : row.ahead === 1 ? '앞에 1팀 남았습니다. 수령을 준비해 주세요.' : `앞에 ${row.ahead}팀이 있습니다.`}</p>
+    </li>)}</ul>
+    {alerts && <WaitAlerts boothId="council" config={alerts} onSave={onSave}/>}
+  </section>;
+}
+
 export function ReservationLookup({ profile }) {
   const managerBooth = profile.boothSession?.boothId;
   const workBooth = profile.role === 'field_admin' && profile.workBooth;
@@ -58,6 +70,8 @@ export function ReservationLookup({ profile }) {
   }, [scope, revision]);
 
   const current = result?.scope === scope && result.revision === revision ? result : null;
+  const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
+  const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council') : current?.rows;
   return <section className="panel">
     <h1>내 대기 현황</h1>
     {personal && <p className="notice">
@@ -76,11 +90,12 @@ export function ReservationLookup({ profile }) {
     </label>}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
     {choiceError && <p role="alert">{choiceError}</p>}
-    <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>
+    {council.length > 0 && <CouncilWaits rows={council} alerts={alerts} onSave={saveSettings}/>}
+    {(!council.length || otherRows?.length > 0) && <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>}
     {!current ? <p role="status">예약을 불러오는 중입니다.</p>
       : current.error ? <p role="alert">{current.error}</p>
       : current.rows.length === 0 ? <p>현재 대기 중인 팀이 없습니다.</p>
-      : <ul>{current.rows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
+      : !otherRows.length ? null : <ul>{otherRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
         <strong>{row.booth || row.name}</strong> · {row.number} · {labels[row.status] || row.status}
         {row.menu && <> · {row.menu}</>}
         {personal && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
