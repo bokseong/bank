@@ -13,7 +13,7 @@ export function canCreditRole(actor, recipient) {
   const target = normalizeRole(recipient);
   return creditOperatorRoles.includes(operator) &&
     (['member', 'booth_rep'].includes(target) ||
-     (operator === 'admin1' && (creditOperatorRoles.includes(target) || target === 'shop')));
+     (operator === 'admin1' && creditOperatorRoles.includes(target)));
 }
 
 export const ROOT_ADMIN_EMAIL = "github.jwastro09@gmail.com";

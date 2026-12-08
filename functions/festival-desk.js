@@ -45,6 +45,20 @@ export const festivalDesk = onCall(options, async request => {
     }
     const ref = db.collection('festivalBooths').doc(boothId), booth = (await tx.get(ref)).data();
     if (!booth) throw new HttpsError('not-found','부스가 없습니다.');
+    if (action === 'linkMerchant') {
+      if (role !== 'admin1') deny();
+      const uid = id(input.uid);
+      const account = db.collection('users').doc(uid);
+      const old = (await tx.get(account)).data();
+      if (old?.settlementBoothId === boothId) return {};
+      if (!old || old.systemMerchant || normalizeRole(old.role) !== 'shop' || uid === 'reservation-system') deny();
+      const linked = await tx.get(db.collection('festivalBooths').where('merchantUid','==',uid));
+      if (linked.docs.some(doc => doc.id !== boothId)) throw new HttpsError('failed-precondition','이미 다른 부스에 연결된 계정입니다.');
+      tx.update(account,{role:'settlement', systemMerchant:true, settlementBoothId:boothId});
+      tx.update(ref,booth.merchantUid && booth.merchantUid !== uid
+        ? {legacyMerchantUids:FieldValue.arrayUnion(uid)} : {merchantUid:uid});
+      return {};
+    }
     if (action === 'challenge' || action === 'enter') {
       if (role !== 'booth_rep' || !booth.managerUids?.includes(auth.uid)) deny();
       if (action === 'challenge') {
@@ -99,25 +113,28 @@ export const festivalDesk = onCall(options, async request => {
       if (!item || item.name !== input.name || !Number.isSafeInteger(item.price) || item.price < 1 || item.soldOut || booth.breakActive || booth.breakUntil>Date.now()) throw new HttpsError('failed-precondition','현재 판매할 수 없는 상품입니다.');
       const merchant = booth.merchantUid ? db.collection('users').doc(booth.merchantUid) : db.collection('users').doc();
       if (!booth.merchantUid) {
-        tx.create(merchant,{name:booth.name,role:'shop',status:'active',balance:0,systemMerchant:true});
+        tx.create(merchant,{name:booth.name,role:'settlement',status:'active',balance:0,systemMerchant:true});
         tx.update(ref,{merchantUid:merchant.id});
       }
       const order = db.collection('orders').doc();
       tx.create(order,{shopUid:merchant.id,shopName:booth.name,festivalBoothId:boothId,productName:item.name,quantity:1,amount:item.price,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+180000)});
       return {orderId:order.id,shopId:merchant.id};
     }
+    const accounts = [...new Set([booth.merchantUid,...(booth.legacyMerchantUids || [])].filter(Boolean))];
     if (action === 'sales') {
-      if (!booth.merchantUid) return {balance:0,rows:[]};
-      const merchant = await tx.get(db.collection('users').doc(booth.merchantUid));
-      const sales = await tx.get(db.collection('transactions').where('boothUid','==',booth.merchantUid));
-      return {balance:merchant.data()?.balance || 0,rows:sales.docs.map(d=>({id:d.id,amount:d.data().amount,type:d.data().type,memo:d.data().memo}))};
+      const ledgers = await Promise.all(accounts.map(async uid => {
+        const merchant = await tx.get(db.collection('users').doc(uid));
+        const sales = await tx.get(db.collection('transactions').where('boothUid','==',uid));
+        return {balance:merchant.get('balance') || 0,rows:sales.docs.map(d=>({id:d.id,amount:d.get('amount'),type:d.get('type'),memo:d.get('memo') || ''}))};
+      }));
+      return {balance:ledgers.reduce((sum,l)=>sum+l.balance,0),rows:ledgers.flatMap(l=>l.rows)};
     }
     if (action === 'refund') {
       const saleRef = db.collection('transactions').doc(id(input.saleId)), sale = (await tx.get(saleRef)).data();
-      if (!booth.merchantUid || sale?.boothUid !== booth.merchantUid || sale.type !== 'payment') deny();
+      if (sale?.type !== 'payment' || !accounts.includes(sale.boothUid)) deny();
       const job = db.collection('cancellationRequests').doc(saleRef.id), existing = (await tx.get(job)).data();
       if (existing?.status === 'approved') return {};
-      const merchant = db.collection('users').doc(booth.merchantUid), payer = db.collection('users').doc(sale.payerUid);
+      const merchant = db.collection('users').doc(sale.boothUid), payer = db.collection('users').doc(sale.payerUid);
       const [m,p,config] = await tx.getAll(merchant,payer,db.doc('settings/config'));
       if (!p.exists || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
       await reconcileBoothRefund(tx, db, saleRef.id, sale);

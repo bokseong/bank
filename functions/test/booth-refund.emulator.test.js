@@ -15,7 +15,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   await Promise.all([
     booth.set({name:'Test', merchantUid:shop.id, managerUids:[rep.id], visible:true}),
     payer.set({name:'Test', role:'member', status:'active', balance:1000}),
-    shop.set({role:'shop', status:'active', balance:0}),
+    shop.set({role:'settlement',systemMerchant:true, status:'active', balance:0}),
     rep.set({role:'booth_rep', status:'active', boothSession:{boothId:booth.id,authTime:1}})
   ]);
   const run = (fn, uid, data) => fn.run({auth:{uid,token:{auth_time:1}},data});

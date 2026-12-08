@@ -130,7 +130,7 @@ export function ProfileChangeRequestAdmin() {
   </section>;
 }
 
-function FestivalBoothManagers({ users }) {
+function FestivalBoothManagers({ users, refreshUser }) {
   const [booths, setBooths] = useState([]), [selection, setSelection] = useState({}), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [rooms, setRooms] = useState([]);
   async function load() {
@@ -158,12 +158,28 @@ function FestivalBoothManagers({ users }) {
     } catch (error) { setMessage(friendlyError(error)); }
     finally { setBusy(false); }
   }
+  async function linkMerchant(uid, boothId) {
+    if (!boothId || !window.confirm('기존 상점의 잔액과 거래 기록을 선택한 부스에 연결할까요?')) return;
+    setBusy(true);
+    try {
+      await httpsCallable(functions,'festivalDesk')({action:'linkMerchant',uid,boothId});
+      await refreshUser(uid);
+      await load();
+      setMessage('기존 상점 정산 계정을 연결했습니다.');
+    } catch (error) {setMessage(friendlyError(error));}
+    finally {setBusy(false);}
+  }
   const eligible = users.filter(user => user.status === "active" && normalizeRole(user.role) === "booth_rep");
   function location(booth) {
     const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
     return `${booth.floor}층 · ${room?.name || booth.roomId} · ${booth.name}`;
   }
   return <section className="panel">
+    {users.filter(u=>!u.systemMerchant && normalizeRole(u.role)==='shop').map(u=><div key={u.id}>
+      <label>{u.name} · 기존 상점 정산 연결<select disabled={busy} value={selection[u.id] || ''} onChange={e=>setSelection({...selection,[u.id]:e.target.value})}>
+        <option value="">원래 부스를 선택하세요</option>{booths.map(b=><option key={b.id} value={b.id}>{location(b)}</option>)}</select></label>
+      <button disabled={busy || !selection[u.id]} onClick={()=>linkMerchant(u.id,selection[u.id])}>잔액·거래 내역 연결</button>
+    </div>)}
     <h2>반 부스 담당자 지정</h2>
     {!eligible.length && <p>활성 상태의 부스 대표가 없습니다. 위 계정 현황에서 등급을 변경하세요.</p>}
     {eligible.map(user => {
@@ -334,7 +350,7 @@ export function Admin({ config, profile }) {
                   <td>{u.studentId || "-"}</td>
                   <td>{roles[normalizeRole(u.role)] || u.role}</td>
                   <td>{won(u.balance)}</td>
-                  <td><select disabled={isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="booth_rep">부스 대표</option>{u.role === "shop" || u.role === "booth" ? <option value="shop">기존 상점</option> : null}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
+                  <td><select disabled={normalizeRole(u.role)==="shop" || isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="booth_rep">부스 대표</option>{normalizeRole(u.role)==="shop" && <option disabled value="shop">정산 연결 대기</option>}{u.role==="settlement" && <option disabled value="settlement">부스 정산 계정</option>}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
                   <td><span className={`account-status ${u.status === "suspended" ? "suspended" : "active"}`}>{u.status === "suspended" ? "정지" : "활성"}</span></td>
                   <td><button className={u.status === "suspended" ? "secondary" : "danger"} disabled={isProtectedAccount(profile.id, u.id, u)} onClick={() => changeStatus(u)}>{u.status === "suspended" ? "정지 해제" : "계정 정지"}</button></td>
                 </tr>
@@ -343,7 +359,7 @@ export function Admin({ config, profile }) {
           </table>
         </div>
       </section>
-      <FestivalBoothManagers users={users} />
+      <FestivalBoothManagers users={users} refreshUser={refreshUser} />
       <ProfileChangeRequestAdmin />
       <HistoryList admin />
       </>}

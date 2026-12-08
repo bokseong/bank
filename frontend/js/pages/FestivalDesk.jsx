@@ -49,13 +49,13 @@ export function FestivalDesk({profile, managementPage = false}) {
   const firstCouncilRow = council && rows.find(row => advance[row.status]);
   async function catalog() { setProducts((await desk('products',{boothId})).products); }
   if (['shop','deposit_checker'].includes(role)) return null;
-  return <section className={managementPage ? "panel booth-management" : "panel"}>{managementPage ? <h1>부스 관리</h1> : <h2>{boothSession ? '부스 담당자 모드' : '부스 운영'}</h2>}<fieldset disabled={busy}>
+  return <section className={managementPage ? "panel booth-management" : "panel"}>{managementPage ? <h1>부스 관리</h1> : <h2>{boothSession ? '부스 대표 상점 모드' : '부스 운영'}</h2>}<fieldset disabled={busy}>
     {['booth_rep','admin1'].includes(role) && !boothSession && <label>담당 부스<select value={choice} onChange={e=>{setChoice(e.target.value);setChallenge('');setRows([]);setProducts([]);setSales(null);setQr('');}}>
       {choices?.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
     {managementPage && choices?.length === 0 && <p>관리할 부스가 없습니다.</p>}
     {role==='booth_rep' && !boothSession && choice && <>
       {auth.currentUser?.providerData[0]?.providerId==='password' && <label>재인증 비밀번호<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
-      <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 담당자 모드 전환'}</button></>}
+      <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 대표 상점 모드 전환'}</button></>}
     {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>내 대기 현황</a> {!managementPage && <a href={base+'booth-management.html'}>부스 관리</a>}</>}
     {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
     {!council && rows.some(row => row.next) && <p>앞 10팀 중에서 준비하거나 수령 처리할 팀을 선택하세요.</p>}
