@@ -111,7 +111,8 @@ async function renderMap() {
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
   renderFloorBooths(numbers);
-  $('#floors').innerHTML = [1,2,3,4,5].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
+  // 건물처럼 위에서부터 5층 → 1층으로 쌓는다.
+  $('#floors').innerHTML = [5,4,3,2,1].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
 }
 // 지도 아래에 이 층 부스를 번호 순으로 보여 준다. 지도의 번호 배지와 같은 번호다.
 function renderFloorBooths(numbers) {
