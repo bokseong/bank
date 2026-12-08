@@ -56,52 +56,6 @@ export function PaymentRecoveryAdmin() {
   </section>;
 }
 
-export function ExternalMerchantAdmin() {
-  const [data, setData] = useState({ requests: [], merchants: [] }),
-    [msg, setMsg] = useState(""),
-    [issued, setIssued] = useState(null),
-    [busy, setBusy] = useState(false);
-  const load = async () => {
-    setBusy(true);
-    try { setData((await httpsCallable(functions, "listExternalMerchantIntegrationsV2")()).data); }
-    catch (error) { setMsg(friendlyError(error)); }
-    finally { setBusy(false); }
-  };
-  useEffect(() => { void load(); }, []);
-  async function approve(ownerUid, approved) {
-    if (!approved && !window.confirm("이 외부 사이트 연동 신청을 반려합니까?")) return;
-    setBusy(true); setMsg("");
-    try {
-      const result = await httpsCallable(functions, "approveExternalMerchantIntegration", { limitedUseAppCheckTokens: true })({ ownerUid, approved });
-      if (approved) setIssued(result.data);
-      setMsg(approved ? "연동을 승인하고 새 API Key를 발급했습니다. 아래 값을 담당자에게 안전하게 전달하세요." : "연동 신청을 반려했습니다.");
-      await load();
-    } catch (error) { setMsg(friendlyError(error)); setBusy(false); }
-  }
-  async function setStatus(merchantId, status) {
-    if (!window.confirm(status === "disabled" ? "이 외부 사이트 연동을 중지합니까?" : "이 외부 사이트 연동을 다시 활성화합니까?")) return;
-    setBusy(true); setMsg("");
-    try { await httpsCallable(functions, "setExternalMerchantStatus", { limitedUseAppCheckTokens: true })({ merchantId, status }); await load(); }
-    catch (error) { setMsg(friendlyError(error)); setBusy(false); }
-  }
-  async function rotate(merchantId) {
-    if (!window.confirm("기존 API Key는 즉시 무효화됩니다. 새 키를 발급합니까?")) return;
-    setBusy(true); setMsg("");
-    try { setIssued((await httpsCallable(functions, "rotateExternalMerchantApiKey", { limitedUseAppCheckTokens: true })({ merchantId })).data); setMsg("새 API Key를 발급했습니다. 기존 키는 더 이상 사용할 수 없습니다."); }
-    catch (error) { setMsg(friendlyError(error)); }
-    finally { setBusy(false); }
-  }
-  return <section className="panel external-admin">
-    <div className="section-heading"><div><h2>외부 사이트 연결</h2><p className="hint">상점이 신청한 외부 결제 연동을 승인하고 API Key를 발급합니다.</p></div><button type="button" className="secondary" disabled={busy} onClick={load}>새로고침</button></div>
-    {issued && <div className="external-secret"><h3>발급 정보 — 지금만 표시됩니다</h3><p>API Key와 콜백 검증값은 외부 사이트의 서버 환경변수에만 저장하세요.</p><label>Merchant ID<input readOnly value={issued.merchantId} /></label><label>API Key<input readOnly value={issued.apiKey} /></label><label>콜백 검증값<input readOnly value={issued.callbackSecret} /></label><label>등록된 Callback URL<input readOnly value={issued.callbackUrl} /></label><label>등록된 복귀 URL<input readOnly value={issued.returnUrl} /></label></div>}
-    <h3>승인 대기</h3>
-    <div className="list">{!data.requests.filter((item) => item.status === "pending").length && <div className="empty">승인 대기 중인 신청이 없습니다.</div>}{data.requests.filter((item) => item.status === "pending").map((item) => <article className="external-merchant-row" key={item.id}><div><b>{item.displayName}</b><small>{item.shopName} · {item.siteUrl}</small><small>담당자: {item.studentId} {item.contactName} · {item.contact}</small><small>목적: {item.purpose}</small><small>Codespace: {item.codespaceUrl} · 백엔드: {item.backend}</small><small>신청자 API 키: {item.hasApiKey ? item.publicApiKey : "미발급"}</small><small>Callback: {item.callbackUrl}</small><small>복귀: {item.returnUrl}</small></div><div><button disabled={busy} onClick={() => approve(item.ownerUid, true)}>승인·키 발급</button><button className="danger" disabled={busy} onClick={() => approve(item.ownerUid, false)}>반려</button></div></article>)}</div>
-    <h3>승인된 외부 사이트</h3>
-    <div className="list">{!data.merchants.length && <div className="empty">승인된 외부 사이트가 없습니다.</div>}{data.merchants.map((merchant) => <article className="external-merchant-row" key={merchant.id}><div><b>{merchant.displayName}</b><small>{merchant.id} · {merchant.shopName}</small><small>{merchant.siteUrl}</small><small>상태: {merchant.status === "active" ? "활성" : "중지"}</small></div><div><button className="secondary" disabled={busy} onClick={() => rotate(merchant.id)}>키 재발급</button><button className={merchant.status === "active" ? "danger" : "secondary"} disabled={busy} onClick={() => setStatus(merchant.id, merchant.status === "active" ? "disabled" : "active")}>{merchant.status === "active" ? "연동 중지" : "연동 활성화"}</button></div></article>)}</div>
-    {msg && <p className="notice">{msg}</p>}
-  </section>;
-}
-
 export function ProfileChangeRequestAdmin() {
   const [requests, setRequests] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const load = async () => {
@@ -265,7 +219,6 @@ export function Admin({ config, profile }) {
         <div className="admin-menu-buttons">
           <button type="button" className={section === "general" ? "active" : "secondary"} onClick={() => setSection("general")}>일반 관리</button>
           {canManage && <button type="button" className={section === "roles" ? "active" : "secondary"} onClick={() => setSection("roles")}>권한 관리</button>}
-          {canManage && <button type="button" className={section === "external" ? "active" : "secondary"} onClick={() => setSection("external")}>외부 사이트 연결</button>}
         </div>
         {!canManage && <p className="hint">2급 관리자는 시스템 이름과 기능 허용 상태만 조회할 수 있습니다.</p>}
       </section>
@@ -356,7 +309,6 @@ export function Admin({ config, profile }) {
       <ProfileChangeRequestAdmin />
       <HistoryList admin />
       </>}
-      {canManage && section === "external" && <ExternalMerchantAdmin />}
     </>
   );
 }
