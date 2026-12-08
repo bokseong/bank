@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { WaitAlerts, alertSettings } from '../components/WaitAlerts';
 import { functions } from '../firebase';
+import { base } from '../app/shared';
 
 const labels = {
   waiting: '대기', called: '호출', preparing: '조리 중', ready: '준비 완료',
@@ -59,6 +60,10 @@ export function ReservationLookup({ profile }) {
   const current = result?.scope === scope && result.revision === revision ? result : null;
   return <section className="panel">
     <h1>내 대기 현황</h1>
+    {personal && <p className="notice">
+      <strong>아이폰·아이패드 알림 안내</strong> · 푸시 알림을 받으려면 웹 앱(PWA)을 홈 화면에 추가하고, 추가한 아이콘으로 앱을 열어 알림을 허용하세요.{' '}
+      <a href={base + 'download.html'}>PWA 다운로드 페이지 바로가기</a>
+    </p>}
     {personal && alerts && <WaitAlerts config={alerts} onSave={saveSettings}/>}
     {personal && alertError && <p role="alert">알림 설정을 불러오지 못했습니다. 새로고침해 주세요.</p>}
     {(workBooth || profile.role === 'admin1') && <label>조회 대상
