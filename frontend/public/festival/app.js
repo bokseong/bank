@@ -25,8 +25,8 @@ function addBoothBadge(node, number) {
   else { try { ({ x, y } = shape.getBBox()); } catch { return; } }
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   const badge = document.createElementNS(SVG_NS, 'g'); badge.setAttribute('class', 'booth-badge'); badge.setAttribute('aria-hidden', 'true');
-  const circle = document.createElementNS(SVG_NS, 'circle'); circle.setAttribute('cx', x + 5.5); circle.setAttribute('cy', y + 5.5); circle.setAttribute('r', 4.2);
-  const text = document.createElementNS(SVG_NS, 'text'); text.setAttribute('x', x + 5.5); text.setAttribute('y', y + 5.6); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central'); text.setAttribute('transform', `rotate(-90 ${x + 5.5} ${y + 5.6})`); text.textContent = number;
+  const circle = document.createElementNS(SVG_NS, 'circle'); circle.setAttribute('cx', x + 7); circle.setAttribute('cy', y + 7); circle.setAttribute('r', 6);
+  const text = document.createElementNS(SVG_NS, 'text'); text.setAttribute('x', x + 7); text.setAttribute('y', y + 7.2); text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central'); text.setAttribute('transform', `rotate(-90 ${x + 7} ${y + 7.2})`); text.textContent = number;
   badge.append(circle, text); node.append(badge);
 }
 // Existing math2 bookings remain associated with the merged math room.
@@ -108,8 +108,17 @@ async function renderMap() {
     };
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
+  renderFloorBooths(numbers);
   $('#floors').innerHTML = [1,2,3,4,5].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
 }
+// 지도 아래에 이 층 부스를 번호 순으로 보여 준다. 지도의 번호 배지와 같은 번호다.
+function renderFloorBooths(numbers) {
+  const list = booths.filter(b => b.floor === floor).sort((a, b) => numbers.get(a.id) - numbers.get(b.id));
+  $('#floor-booths').innerHTML = `<h3>${floor}층 부스 <span>${list.length}곳</span></h3>` + (list.length
+    ? `<ul class="booth-list">${list.map(b => `<li><button type="button" class="booth-row" data-id="${esc(b.id)}"><span class="booth-row__main"><span class="booth-row__name"><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</span><span class="booth-row__meta">${esc(roomName(b))}${b.category ? ' · ' + esc(b.category) : ''}</span></span>${b.breakActive ? '<span class="booth-row__break">휴식 중</span>' : ''}<span class="booth-row__more" aria-hidden="true">›</span></button></li>`).join('')}</ul>`
+    : '<p class="floor-booths__empty">이 층에는 공개된 부스가 없습니다.</p>');
+}
+$('#floor-booths').onclick = e => { const id = e.target.closest?.('[data-id]')?.dataset.id; const booth = id && booths.find(b => b.id === id); if (booth) detail(booth); };
 $('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.target.dataset.floor); renderMap().catch(showError); } };
 function setCategories(select, categories, includeAll = false) {
   const previous = select.value;

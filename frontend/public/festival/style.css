@@ -100,3 +100,27 @@ button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-st
 .booth-row__break { flex: none; padding: 3px 8px; border-radius: 99px; background: var(--color-accent-soft); color: var(--color-accent-text); font-size: .78rem; font-weight: 800; }
 .booth-row__more { flex: none; color: var(--color-primary-text); font-size: 1.4rem; line-height: 1; }
 .festival-shortcuts a[hidden] { display: none; }
+
+/* 지도 가시성: 부스만 파랑으로 또렷하게, 나머지 교실은 흰색, 시설실(화장실·승강기 등)은 흐리게. SVG 원본 색을 덮어쓴다. */
+:root { --map-room: #ffffff; --map-room-stroke: #aab6ca; --map-room-text: #3d4b66; --map-facility: #eef1f6; --map-facility-text: #8590a6; --map-wall: #6f7b92; --map-booth: #cfe0ff; --map-booth-hover: #b7d0ff; }
+.map svg { max-width: 520px; filter: none; }
+.map #walls { stroke: var(--map-wall); }
+.map .room rect, .map .room polygon, .map .room path { fill: var(--map-room); stroke: var(--map-room-stroke); stroke-width: .6; }
+.map .room > text { fill: var(--map-room-text); font-weight: 500; }
+.map .facility rect { fill: var(--map-facility); stroke: var(--map-facility); }
+.map .facility text { fill: var(--map-facility-text); }
+.map .room:not([data-booth]):hover rect { fill: var(--color-bg); }
+.map .room[data-booth] rect, .map .room[data-booth] polygon, .map .room[data-booth] path { fill: var(--map-booth); stroke: var(--color-primary); stroke-width: 1.6; }
+.map .room[data-booth] > text { fill: var(--color-primary-dark); font-weight: 800; }
+.map .room[data-booth]:hover rect, .map .room[data-booth]:focus rect { fill: var(--map-booth-hover); }
+.map .booth-badge circle { fill: var(--color-primary); stroke: #ffffff; stroke-width: 1.2; }
+.map .booth-badge text { fill: #ffffff; font-size: 7px; font-weight: 800; }
+.legend-booth { background: var(--map-booth); box-shadow: inset 0 0 0 2px var(--color-primary); }
+.legend-room { background: var(--map-room); box-shadow: inset 0 0 0 1px var(--map-room-stroke); }
+.map-legend i { width: 14px; height: 14px; border-radius: 4px; }
+.floor-booths { margin-top: 16px; }
+.floor-booths h3 { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; font-size: 1.05rem; color: var(--color-text); }
+.floor-booths h3 span { color: var(--color-text-muted); font-size: .85rem; font-weight: 700; }
+.floor-booths__empty { margin: 0 4px; color: var(--color-text-muted); font-size: .9rem; }
+.map .room.council:not([data-booth]) rect { fill: var(--color-accent-soft); stroke: var(--color-accent); stroke-width: 1; }
+.map .room.council:not([data-booth]) > text { fill: var(--color-accent-text); font-weight: 700; }
