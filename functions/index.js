@@ -446,7 +446,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
     }
     const before = { role: String(target.data().role || "member"), status: String(target.data().status || "active") };
     if (role === "shop" && normalizeRole(before.role) !== "shop") {
-      throw new HttpsError("invalid-argument", "부스 운영에는 반 대표 등급을 지정하세요.");
+      throw new HttpsError("invalid-argument", "부스 운영에는 부스 대표 등급을 지정하세요.");
     }
     if (before.role !== role && [before.role, role].includes("class_rep")) {
       const assignments = await tx.get(db.collection("festivalBooths").where("managerUids", "array-contains", uid));
@@ -1483,7 +1483,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
       tx.update(userRef, {boothSession:FieldValue.delete(),boothChallenge:FieldValue.delete()});
     }
     if (assigned && (!user.exists || user.data().status !== 'active' || user.data().role !== 'class_rep')) {
-      throw new HttpsError('failed-precondition', '활성 상태의 반 대표 계정만 부스 담당자로 지정할 수 있습니다.');
+      throw new HttpsError('failed-precondition', '활성 상태의 부스 대표 계정만 부스 담당자로 지정할 수 있습니다.');
     }
     const before = Array.isArray(booth.data()?.managerUids) ? booth.data().managerUids : [];
     const after = assigned ? [...new Set([...before, uid])] : before.filter(id => id !== uid);

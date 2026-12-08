@@ -4,7 +4,7 @@ import { auth } from "../firebase";
 
 export const roles = {
     member: "일반회원",
-    class_rep: "반 대표",
+    class_rep: "부스 대표",
     shop: "상점",
     admin1: "1급 관리자",
     field_admin: "2급 관리자",

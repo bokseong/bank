@@ -38,7 +38,7 @@ describe('근무 부스와 재인증', () => {
     expect(scope({role:'field_admin',workBooth:'council'})).toBeNull();
     expect(scope({role:'admin1',status:'suspended'})).toBeNull();
   });
-  it('반 대표는 현재 인증 세션과 배정 부스가 모두 일치해야 한다', () => {
+  it('부스 대표는 현재 인증 세션과 배정 부스가 모두 일치해야 한다', () => {
     const rep = {role:'class_rep',boothSession:{authTime:102,boothId:'class-1-2'}};
     expect(scope(rep)).toBe('manager');
     expect(scope(rep,'class-2-1')).toBeNull();
