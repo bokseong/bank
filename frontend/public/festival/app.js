@@ -93,14 +93,48 @@ function setCategories(select, categories, includeAll = false) {
   select.replaceChildren(...options);
   if (options.some(option => option.value === previous)) select.value = previous;
 }
+const locationKey = booth => booth.floor + ':' + canonicalRoom(booth.roomId, booth.floor);
+function updateRoomFilter() {
+  const select = $('#list-room');
+  const previous = select.value;
+  const level = Number($('#list-floor').value);
+  const locations = new Map();
+  for (const booth of booths) {
+    if (!level || booth.floor === level) {
+      locations.set(locationKey(booth), booth.floor + '층 · ' + roomName(booth));
+    }
+  }
+  const sorted = [...locations].sort((a, b) => a[1].localeCompare(b[1], 'ko', { numeric: true }));
+  select.replaceChildren(new Option('전체 장소', ''), ...sorted.map(([key, label]) => new Option(label, key)));
+  if (locations.has(previous)) select.value = previous;
+}
 function renderList() {
   const numbers = boothNumbers();
   const category = $('#category-filter').value;
-  const shown = booths.filter(b => category === 'all' || (b.category || '') === category);
+  const level = Number($('#list-floor').value);
+  const room = $('#list-room').value;
+  const rest = $('#list-break').value;
+  const shown = booths.filter(b =>
+    (category === 'all' || (b.category || '') === category) &&
+    (!level || b.floor === level) &&
+    (!room || locationKey(b) === room) &&
+    (!rest || Boolean(b.breakActive) === (rest === 'break'))
+  );
   $('#list').innerHTML = shown.length ? `<table><thead><tr><th>부스</th><th>카테고리</th><th>위치</th><th>상태</th><th></th></tr></thead><tbody>${shown.map(b => `<tr><td><span class="booth-no">${numbers.get(b.id)}</span>${esc(b.name)}</td><td>${esc(b.category || '미분류')}</td><td>${b.floor}층 ${esc(roomName(b))}</td><td>${b.breakActive?'휴식 중':'운영 정보 확인'}</td><td><button data-id="${esc(b.id)}">자세히</button></td></tr>`).join('')}</tbody></table>` : '<p>표시할 부스가 없습니다.</p>';
 }
 $('#list').onclick = e => { const booth = booths.find(b => b.id === e.target.dataset.id); if (booth) detail(booth); };
-$('#category-filter').onchange = renderList;
+$('#list-filters').onchange = event => {
+  if (event.target.id === 'list-floor') updateRoomFilter();
+  renderList();
+};
+$('#clear-filters').onclick = () => {
+  $('#category-filter').value = 'all';
+  $('#list-floor').value = '';
+  $('#list-break').value = '';
+  $('#list-room').value = '';
+  updateRoomFilter();
+  renderList();
+};
 for (const [id, showMap] of [['#map-tab',true],['#list-tab',false]]) $(id).onclick = () => { $('#map-view').hidden = !showMap; $('#list-view').hidden = showMap; $('#map-tab').setAttribute('aria-pressed',showMap); $('#list-tab').setAttribute('aria-pressed',!showMap); };
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
 async function reload() {
@@ -111,6 +145,7 @@ async function reload() {
   document.title = `부스 지도 · ${name}`;
   setCategories($('#category-filter'), data.categories || [], true);
   booths = data.booths || [];
+  updateRoomFilter();
   await renderMap(); renderList();
 }
 function editBooth(b = {}) {
