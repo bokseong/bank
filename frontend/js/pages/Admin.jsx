@@ -189,7 +189,7 @@ function FestivalBoothManagers({ users }) {
       const target = existing.length === 1 ? existing[0].id : selected.boothId;
       const alreadyAssigned = booths.find(b => b.id === target)?.managerUids?.includes(user.id);
       const assigned = booths.filter(booth => booth.managerUids?.includes(user.id));
-      return <article className="external-merchant-row" key={user.id}>
+      return <article className="booth-assignment" key={user.id}>
         <div><b>{user.name} · {user.studentId}</b>
           {assigned.map(booth => <div key={booth.id}>{location(booth)} <button disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button></div>)}
         </div>
