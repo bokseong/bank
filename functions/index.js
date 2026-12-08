@@ -1506,6 +1506,9 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
   const name = String(input.name || '').trim(), description = String(input.description || '').trim();
   if (!name || name.length > 60 || description.length > 500 || !Array.isArray(input.products) || input.products.length > 30) throw new HttpsError('invalid-argument', '부스 정보나 상품 개수를 확인하세요.');
+  if (input.batchSize !== undefined && (!Number.isSafeInteger(input.batchSize) || input.batchSize < 1)) {
+    throw new HttpsError('invalid-argument', '한 번에 처리하는 팀 수는 1 이상의 정수로 입력하세요.');
+  }
   // Older clients omit category when editing another field.
   const category = input.category;
   if (category !== undefined && category !== '' && !festivalCategories.includes(category)) {
@@ -1539,6 +1542,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       settings = { roomId, floor, visible: input.visible === true };
     }
     if (shortcutUrl !== undefined) settings.shortcutUrl = shortcutUrl;
+    if (input.batchSize !== undefined) settings.batchSize = input.batchSize;
     if (category !== undefined) settings.category = category;
     const storedProducts = products.map(p => ({ ...p, soldOut: old?.products?.find(item => item.name === p.name)?.soldOut === true }));
     tx.set(ref, { ...settings, name, description, products: storedProducts, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -1547,7 +1551,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
 });
 export { festivalDesk } from './festival-desk.js';
 
-export { waitAlertSettings, classWaitChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush } from './wait-alerts.js';
+export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush } from './wait-alerts.js';
 
 export {auditBankWrites,auditReservationWrites} from './activity-audit.js';
 

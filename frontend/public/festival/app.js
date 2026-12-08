@@ -174,6 +174,7 @@ async function reload() {
 function editBooth(b = {}) {
   const form = $('#booth-form'); form.hidden = false; form.elements.id.value = b.id || ''; form.elements.id.readOnly = Boolean(b.id) || !isAdmin;
   form.elements.shortcutUrl.value = b.shortcutUrl || '';
+  form.elements.batchSize.value = b.batchSize ?? 1;
   form.elements.category.value = b.category || '';
   form.elements.name.value = b.name || ''; form.elements.description.value = b.description || ''; form.elements.products.value = (b.products || []).map(p => `${p.name} | ${p.price} | ${p.description || ''}`).join('\n');
   form.elements.breakActive.checked = !!b.breakActive; form.elements.visible.checked = !!b.visible;
@@ -201,7 +202,7 @@ $('#booth-form').onsubmit = async e => {
   e.preventDefault(); const f = e.currentTarget, [selectedFloor,roomId] = f.elements.room.value.split(':');
   $('#form-message').textContent = '저장 중입니다…';
   const products = f.elements.products.value.split('\n').map(s => s.trim()).filter(Boolean).map(line => { const [name,price,description=''] = line.split('|').map(x=>x.trim()); return {name,price:Number(price),description}; });
-  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, category:f.elements.category.value, shortcutUrl:f.elements.shortcutUrl.value.trim(), description:f.elements.description.value, products, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
+  try { await ensureAppCheck(); await saveBooth({ id:f.elements.id.value, name:f.elements.name.value, category:f.elements.category.value, shortcutUrl:f.elements.shortcutUrl.value.trim(), description:f.elements.description.value, products, batchSize:f.elements.batchSize.valueAsNumber, breakActive:f.elements.breakActive.checked, floor:Number(selectedFloor), roomId, visible:f.elements.visible.checked }); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
   catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
 };
 let authRevision = 0;

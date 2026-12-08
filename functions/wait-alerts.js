@@ -4,7 +4,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { activeLine, ownWaits, classStates, councilStates } from './booth-wait.js';
-import { dueTimes, extraTimes, preference } from './wait-policy.js';
+import { alertThresholds, dueTimes, extraTimes, preference } from './wait-policy.js';
 import { normalizeRole, paymentRoles, hasBoothSession } from './bank-roles.js';
 
 const region = 'asia-northeast3';
@@ -78,7 +78,7 @@ async function evaluate(row, observed) {
     const state=stateDoc.data() || {};
     if (state.observed > observed) return;
     if (!pref.enabled && !stateDoc.exists) return;
-    const due=pref.enabled ? dueTimes(row.ahead,state.ahead,pref.extra,state.sent || []) : [];
+    const due=pref.enabled ? dueTimes(row.ahead,state.ahead,pref.extra,state.sent || [],row.batchSize) : [];
     if (!due.length && state.ahead === (pref.enabled ? row.ahead : null)) return;
     tx.set(ref,{observed,ahead:pref.enabled ? row.ahead : null,sent:[...(state.sent || []),...due]});
     if (due.length) {
@@ -100,6 +100,11 @@ async function queueChanged(event,boothId) {
   for(let i=0;i<affected.length;i+=25) await Promise.all(affected.slice(i,i+25).map(r=>evaluate(r,r.observed)));
 }
 export const classWaitChanged=onDocumentWritten({region,retry:true,document:'festivalBooths/{boothId}/classReservations/{id}'},e=>queueChanged(e,e.params.boothId));
+export const boothBatchSizeChanged=onDocumentWritten({region,retry:true,document:'festivalBooths/{boothId}'},async event=>{
+  if (!event.data.after.exists || (event.data.before.get('batchSize') ?? 1) === (event.data.after.get('batchSize') ?? 1)) return;
+  const rows=await activeLine(getFirestore(),event.params.boothId);
+  for (let i=0;i<rows.length;i+=25) await Promise.all(rows.slice(i,i+25).map(row=>evaluate(row,row.observed)));
+});
 export const councilWaitChanged=onDocumentWritten({region,retry:true,database:'reservation',document:'reservations/{id}'},e=>queueChanged(e,'council'));
 export const waitPreferencesChanged=onDocumentWritten({region,retry:true,document:'waitAlertSettings/{uid}'},async e=>{
   const rows=await ownWaits(getFirestore(),getFirestore('reservation'),e.params.uid);
@@ -113,13 +118,15 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'waitAle
   ]);
   const pref=preference(settings.data() || {},job.boothId);
   const row=line.find(r=>r.id===job.rowId && r.uid===job.uid);
-  if (!row || row.ahead!==job.ahead || !pref.enabled || ![0,1,...pref.extra].includes(job.threshold) ||
+  const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;
+  const stillTimely = row && (row.ahead === job.ahead || (batchReminder && row.ahead > 1 && row.ahead < job.ahead));
+  if (!stillTimely || !pref.enabled || !alertThresholds(pref.extra,row.batchSize).includes(job.threshold) ||
       user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
   const pair=await keys();
   for(const device of devices.docs) {
     const done=ref.collection('devices').doc(device.id);
     if ((await done.get()).exists) continue;
-    const payload=JSON.stringify({uid:job.uid,booth:row.booth,ahead:row.ahead,tag:'wait-'+e.params.ticket+'-'+e.params.id});
+    const payload=JSON.stringify({uid:job.uid,booth:row.booth,ahead:row.ahead,batchReminder,tag:'wait-'+e.params.ticket+'-'+e.params.id});
     try {
       await webpush.sendNotification(device.get('subscription'),payload,{TTL:120,urgency:'high',vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}});
     } catch(err) {

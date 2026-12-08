@@ -29,10 +29,14 @@ export async function joinBooth(tx, ref, booth, uid, name, rowId, source) {
 export async function activeLine(db, boothId) {
   const council = boothId === 'council';
   const collection = council ? db.collection('reservations') : db.doc('festivalBooths/' + boothId).collection('classReservations');
-  const snap = await collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates : classStates).get();
+  const [snap, booth] = await Promise.all([
+    collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates : classStates).get(),
+    council ? null : collection.parent.get()
+  ]);
+  const batchSize = council ? null : booth.get('batchSize') ?? 1;
   return snap.docs.map(doc => {
     const r = doc.data();
-    return {id:doc.id, boothId, observed:snap.readTime.toMillis(), uid:council ? r.customerUid : r.uid, booth:council ? '학생회 부스' : r.boothName,
+    return {id:doc.id, boothId, batchSize, observed:snap.readTime.toMillis(), uid:council ? r.customerUid : r.uid, booth:council ? '학생회 부스' : r.boothName,
       number:council ? r.reservationNo : r.number, order:council ? r.queueOrder : r.number,
       status:council ? r.currentStatus : r.status};
   }).sort((a,b)=>a.order-b.order || a.id.localeCompare(b.id)).map((row,ahead)=>({...row,ahead}));
@@ -56,6 +60,7 @@ export async function ownWaits(db, councilDb, uid) {
     ]);
     return {id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
       number:isCouncil?r.reservationNo:r.number, ahead:count.data().count, status,
+      batchSize:isCouncil ? null : place?.get('batchSize') ?? 1,
       observed:count.readTime.toMillis(), location:place?.get('floor') ? place.get('floor')+'층' : ''};
   }));
   return rows.filter(Boolean).sort((a,b)=>a.ahead-b.ahead || a.booth.localeCompare(b.booth));

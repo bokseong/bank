@@ -10,7 +10,13 @@ export function preference(settings, boothId) {
   return {enabled: booth?.enabled ?? settings.enabled ?? false, extra: booth?.extra ?? settings.extra ?? []};
 }
 
-export function dueTimes(ahead, previous, extra, delivered) {
-  return [0,1,...extra].filter(n=>!delivered.includes(n) && (n === ahead ||
+export function alertThresholds(extra, batchSize) {
+  const thresholds = new Set([0, 1, ...extra]);
+  if (Number.isSafeInteger(batchSize) && batchSize > 1) thresholds.add(batchSize);
+  return [...thresholds];
+}
+
+export function dueTimes(ahead, previous, extra, delivered, batchSize) {
+  return alertThresholds(extra, batchSize).filter(n=>!delivered.includes(n) && (n === ahead ||
     (Number.isInteger(previous) && previous > n && ahead < n)));
 }

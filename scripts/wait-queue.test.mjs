@@ -32,6 +32,17 @@ test('필수 시점과 사용자가 입력한 임의의 복수 시점',()=>{
   assert.deepEqual(dueTimes(2,null,[5,3],[]),[]);
   assert.deepEqual(dueTimes(1,null,[],[]),[1]);
 });
+test('반 부스의 회차당 팀 수에서 한 번만 준비 알림을 보낸다',()=>{
+  assert.deepEqual(dueTimes(6,7,[],[],5),[]);
+  assert.deepEqual(dueTimes(5,6,[5],[],5),[5]);
+  assert.deepEqual(dueTimes(5,5,[5],[5],5),[]);
+  assert.deepEqual(dueTimes(4,6,[],[],5),[5]);
+  assert.deepEqual(dueTimes(1,2,[],[5],5),[1]);
+  assert.deepEqual(dueTimes(0,1,[],[5,1],5),[0]);
+  assert.deepEqual(dueTimes(1,2,[],[],1),[1]);
+  assert.deepEqual(dueTimes(5,6,[],[],null),[]);
+});
+
 test('전체 설정 상속 및 부스별 예외',()=>{
   const settings={enabled:true,extra:[9],booths:{a:{enabled:false,extra:[]},b:{enabled:true,extra:[15,4]}}};
   assert.deepEqual(preference(settings,'new'),{enabled:true,extra:[9]});

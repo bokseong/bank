@@ -84,6 +84,7 @@ export function ReservationLookup({ profile }) {
         <strong>{row.booth || row.name}</strong> · {row.number} · {labels[row.status] || row.status}
         {row.menu && <> · {row.menu}</>}
         {personal && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
+        {personal && row.batchSize > 1 && <p>한 번에 {row.batchSize}팀 입장 · 알림을 켜면 앞에 {row.batchSize}팀 남았을 때 알려드려요.</p>}
         {personal && row.location && <p>{row.location}</p>}
         {personal && alerts && <WaitAlerts boothId={row.boothId} config={alerts} onSave={saveSettings}/>}
       </li>)}</ul>}
