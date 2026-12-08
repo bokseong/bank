@@ -1418,7 +1418,7 @@ export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true
   const festivalName = String(config.data()?.festivalName || '').trim() || '복성고 축제은행';
   return { festivalName, categories: festivalCategories, booths: snapshot.docs.filter(doc => doc.data().visible === true).map(doc => {
     const b = doc.data();
-    return { id: doc.id, category: b.category || "", roomId: b.roomId, floor: b.floor, name: b.name, description: b.description, products: b.products, breakActive: b.breakActive === true };
+    return { id: doc.id, shortcutUrl: b.shortcutUrl || "", category: b.category || "", roomId: b.roomId, floor: b.floor, name: b.name, description: b.description, products: b.products, breakActive: b.breakActive === true };
   }) };
 });
 export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
@@ -1488,6 +1488,14 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   if (category !== undefined && category !== '' && !festivalCategories.includes(category)) {
     throw new HttpsError('invalid-argument', '목록에서 부스 카테고리를 선택하세요.');
   }
+  let shortcutUrl;
+  if (input.shortcutUrl !== undefined) {
+    if (typeof input.shortcutUrl !== 'string' || input.shortcutUrl.length > 2048) {
+      throw new HttpsError('invalid-argument', '부스 바로가기 주소를 확인하세요.');
+    }
+    shortcutUrl = input.shortcutUrl.trim();
+    if (shortcutUrl) shortcutUrl = safeHttpsUrl(shortcutUrl, '부스 바로가기');
+  }
   const products = input.products.map(item => {
     const productName = String(item?.name || '').trim(), price = Number(item?.price), productDescription = String(item?.description || '').trim();
     if (!productName || productName.length > 60 || !Number.isSafeInteger(price) || price < 0 || price > 1000000 || productDescription.length > 200) throw new HttpsError('invalid-argument', '상품 이름과 가격을 확인하세요.');
@@ -1503,6 +1511,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
       settings = { roomId, floor, visible: input.visible === true };
     }
+    if (shortcutUrl !== undefined) settings.shortcutUrl = shortcutUrl;
     if (category !== undefined) settings.category = category;
     tx.set(ref, { ...settings, name, description, products, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   });
