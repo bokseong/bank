@@ -349,7 +349,7 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .kiosk-page .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
 
 .reservation-back { background: #fff; color: var(--accent); }
-.cart-bar__back.reservation-back { display: grid; place-items: center; width: 48px; min-height: 48px; align-self: center; border-radius: 50%; padding: 0; }
+.cart-bar__back.reservation-back { display: inline-flex; align-items: center; gap: 4px; min-height: 48px; align-self: center; padding: 0 8px; }
 @media (hover: hover) {
   .reservation-back:hover { background: var(--accent); color: #fff; }
 }

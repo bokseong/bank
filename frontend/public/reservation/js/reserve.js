@@ -36,6 +36,7 @@ function renderReservationScreen() {
     : settings?.acceptingNow ? '' : '현재 새 예약 접수가 중지되었습니다. 기존 예약은 조회할 수 있습니다.';
   show(qs('#reserve-state'), Boolean(settings?.backendUnavailable) || !settings?.acceptingNow);
   show(qs('#reserve-card'), true);
+  show(qs('.floating-back'), false);
   updateSummary();
 }
 
@@ -69,7 +70,7 @@ function showStep(step) {
     item.classList.toggle('active', itemStep === step);
     item.classList.toggle('complete', itemStep < step);
   });
-  qs('#step-back').setAttribute('aria-label', step > 1 ? '이전 단계로' : '예약 첫 화면으로');
+  qs('#step-back-label').textContent = ['예약 홈', '메뉴 선택', '학생 정보'][step - 1];
   // 공지는 첫 단계에서만 보여 단계마다 화면 위를 차지하지 않게 한다.
   show(qs('#reserve-notice'), step === 1 && Boolean(settings?.notice));
   updateSummary();
