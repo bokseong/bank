@@ -1,4 +1,4 @@
-import { classStates, joinBooth, ownWaits } from './booth-wait.js';
+import { classStates, joinBooth, ownWaits, reconcileBoothRefund } from './booth-wait.js';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
@@ -130,6 +130,7 @@ export const festivalDesk = onCall(options, async request => {
       const merchant = db.collection('users').doc(booth.merchantUid), payer = db.collection('users').doc(sale.payerUid);
       const [m,p,config] = await tx.getAll(merchant,payer,db.doc('settings/config'));
       if (!p.exists || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
+      await reconcileBoothRefund(tx, db, saleRef.id, sale);
       const refund = db.collection('transactions').doc();
       tx.update(merchant,{balance:FieldValue.increment(-sale.amount),lastTransactionId:refund.id});
       tx.update(payer,{balance:FieldValue.increment(sale.amount),lastTransactionId:refund.id});

@@ -8,7 +8,7 @@ import { base, googleProvider, githubProvider } from '../app/shared';
 import { makeOrderQr } from '../qr';
 
 const desk = async (action, data = {}) => (await httpsCallable(functions, 'festivalDesk')({action, ...data})).data;
-const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'준비 중', ready:'준비 완료', picked_up:'수령 완료'};
+const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'준비 중', ready:'준비 완료', picked_up:'수령 완료', cancelled:'취소'};
 const advance = {waiting:'preparing', called:'preparing', held:'preparing', preparing:'ready', ready:'picked_up'};
 
 export function FestivalDesk({profile, managementPage = false}) {
