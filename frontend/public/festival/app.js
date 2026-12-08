@@ -204,10 +204,10 @@ let stopBankProfile;
 let canReserve = false;
 function updateBankShortcuts(profile, authTime) {
   const active = profile?.status === 'active';
-  const role = profile?.role;
+  const role = profile?.role === 'class_rep' ? 'booth_rep' : profile?.role;
   const payment = $('#bank-payment');
   const topup = $('#bank-topup');
-  payment.hidden = !active || (profile?.boothSession && profile.boothSession.authTime === authTime) || !['member', 'student', 'class_rep', 'admin1', 'admin', 'admin2', 'admin3', 'field_admin'].includes(role);
+  payment.hidden = !active || (profile?.boothSession && profile.boothSession.authTime === authTime) || !['member', 'student', 'booth_rep', 'admin1', 'admin', 'admin2', 'admin3', 'field_admin'].includes(role);
   canReserve = !payment.hidden;
   const booking = $('#class-reserve');
   if (booking) booking.hidden = !canReserve;

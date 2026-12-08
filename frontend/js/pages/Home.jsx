@@ -28,7 +28,7 @@ export function HomeDashboard({ profile }) {
   const [assignedUid, setAssignedUid] = useState(null);
   useEffect(() => {
     let current = true;
-    if (profile.role === 'class_rep') {
+    if (profile.role === 'booth_rep') {
       httpsCallable(functions,'festivalDesk')({action:'choices'}).then(({data}) => {
         if (current) setAssignedUid(data.booths.length ? profile.id : null);
       }).catch(() => { if (current) setAssignedUid(null); });
@@ -52,7 +52,7 @@ export function HomeDashboard({ profile }) {
             { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." },
           ];
   const tiles = [
-    ...(isAdmin1(profile) || (profile.role === 'class_rep' && assignedUid === profile.id)
+    ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id)
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리"}] : []),
     { href: "festival/", icon: Building2, title: "부스 지도" },
     ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스" }] : []),

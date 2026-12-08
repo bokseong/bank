@@ -3,7 +3,7 @@ import { boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, n
 
 describe("축제은행 등급별 권한", () => {
   it("이전 등급 명칭도 같은 결제·자동 충전 정책을 적용한다", () => {
-    for (const [old, current] of [["student", "member"], ["booth", "shop"], ["admin", "admin1"]]) {
+    for (const [old, current] of [["class_rep", "booth_rep"], ["student", "member"], ["booth", "shop"], ["admin", "admin1"]]) {
       expect(normalizeRole(old)).toBe(current);
       expect(paymentRoles.includes(normalizeRole(old))).toBe(paymentRoles.includes(current));
     }
@@ -13,7 +13,7 @@ describe("축제은행 등급별 권한", () => {
     }
   });
   it("수동 충전은 담당 관리자 등급과 대상 등급을 함께 확인한다", () => {
-    const roles = ["member", "class_rep", "shop", "field_admin", "admin3", "admin1", "deposit_checker"];
+    const roles = ["member", "booth_rep", "shop", "field_admin", "admin3", "admin1", "deposit_checker"];
     for (const actor of roles) {
       const targets = roles.filter(recipient => canCreditRole(actor, recipient));
       expect(targets).toEqual(actor === "admin1" ? roles.slice(0, 6) : ["field_admin","admin3"].includes(actor) ? roles.slice(0, 2) : []);
@@ -39,10 +39,10 @@ describe('근무 부스와 재인증', () => {
     expect(scope({role:'admin1',status:'suspended'})).toBeNull();
   });
   it('부스 대표는 현재 인증 세션과 배정 부스가 모두 일치해야 한다', () => {
-    const rep = {role:'class_rep',boothSession:{authTime:102,boothId:'class-1-2'}};
+    const rep = {role:'booth_rep',boothSession:{authTime:102,boothId:'class-1-2'}};
     expect(scope(rep)).toBe('manager');
     expect(scope(rep,'class-2-1')).toBeNull();
-    expect(scope({role:'class_rep'})).toBeNull();
+    expect(scope({role:'booth_rep'})).toBeNull();
     expect(scope({...rep,boothSession:{...rep.boothSession,authTime:101}})).toBeNull();
     expect(boothStaffScope({...rep,status:'active'},auth,{managerUids:[]},'class-1-2')).toBeNull();
   });

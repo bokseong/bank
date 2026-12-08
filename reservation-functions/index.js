@@ -86,11 +86,11 @@ async function bankIdentity(request) {
   const user = requireAuth(request);
   const data = (await getFirestore().doc('users/' + user.uid).get()).data();
   if (data?.status !== 'active') throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
-  return { ...data, uid: user.uid };
+  return { ...data, role: data.role === 'class_rep' ? 'booth_rep' : data.role, uid: user.uid };
 }
 async function customerIdentity(request) {
   const bank = await bankIdentity(request);
-  if (!['member','student','class_rep','admin1','admin','admin2','admin3','field_admin'].includes(bank.role) ||
+  if (!['member','student','booth_rep','admin1','admin','admin2','admin3','field_admin'].includes(bank.role) ||
       (bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time)) {
     throw new HttpsError('permission-denied', '고객 예약을 이용할 수 없는 계정 또는 모드입니다.');
   }
@@ -605,7 +605,7 @@ export const getStaffSession = checkedCall(async (request) => {
 // returns other members' data or grants staff access.
 export const getMemberSession = checkedCall(async (request) => {
   const bank = await bankIdentity(request);
-  const canReserve = ['admin','admin1','field_admin','admin2','admin3','class_rep','student','member'].includes(bank.role) &&
+  const canReserve = ['admin','admin1','field_admin','admin2','admin3','booth_rep','student','member'].includes(bank.role) &&
     !(bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time);
   return { profile: { uid: bank.uid, name:bank.name, studentId:bank.studentId || '', active:true, canReserve,
     role:['admin','admin1'].includes(bank.role) ? 'admin' : 'member' } };

@@ -158,7 +158,7 @@ function FestivalBoothManagers({ users }) {
     } catch (error) { setMessage(friendlyError(error)); }
     finally { setBusy(false); }
   }
-  const eligible = users.filter(user => user.status === "active" && user.role === "class_rep");
+  const eligible = users.filter(user => user.status === "active" && normalizeRole(user.role) === "booth_rep");
   function location(booth) {
     const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
     return `${booth.floor}층 · ${room?.name || booth.roomId} · ${booth.name}`;
@@ -342,7 +342,7 @@ export function Admin({ config, profile }) {
                   <td>{u.studentId || "-"}</td>
                   <td>{roles[normalizeRole(u.role)] || u.role}{u.role==='field_admin' && <label>현재 근무 부스<select value={u.workBooth || ''} onChange={e=>assignWork(u.id,e.target.value)}><option value="">근무 종료</option><option value="council">학생회 부스</option>{workBooths.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}</td>
                   <td>{won(u.balance)}</td>
-                  <td><select disabled={isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="class_rep">부스 대표</option>{u.role === "shop" || u.role === "booth" ? <option value="shop">기존 상점</option> : null}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
+                  <td><select disabled={isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="booth_rep">부스 대표</option>{u.role === "shop" || u.role === "booth" ? <option value="shop">기존 상점</option> : null}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
                   <td><span className={`account-status ${u.status === "suspended" ? "suspended" : "active"}`}>{u.status === "suspended" ? "정지" : "활성"}</span></td>
                   <td><button className={u.status === "suspended" ? "secondary" : "danger"} disabled={isProtectedAccount(profile.id, u.id, u)} onClick={() => changeStatus(u)}>{u.status === "suspended" ? "정지 해제" : "계정 정지"}</button></td>
                 </tr>

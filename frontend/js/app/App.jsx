@@ -88,18 +88,18 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main>
     );
-  if (profile.role === 'class_rep' && profile.boothSession && !['reservations.html','booth-management.html'].includes(page)) return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
+  if (profile.role === 'booth_rep' && profile.boothSession && !['reservations.html','booth-management.html'].includes(page)) return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
   let content;
   if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
-  else if (page === "booth-management.html") content = ['admin1','class_rep'].includes(profile.role)
+  else if (page === "booth-management.html") content = ['admin1','booth_rep'].includes(profile.role)
     ? <FestivalDesk key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId])} profile={profile} managementPage/> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")
-    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={["member", "class_rep", "shop"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
+    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={["member", "booth_rep", "shop"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
   else if (page === "settings.html") content = <>
     <UserSettings profile={profile} />
-    {["admin1", "class_rep", "field_admin"].includes(profile.role) && <FestivalDesk key={profile.id + profile.role + (profile.workBooth || "")} profile={profile} />}
+    {["admin1", "booth_rep", "field_admin"].includes(profile.role) && <FestivalDesk key={profile.id + profile.role + (profile.workBooth || "")} profile={profile} />}
   </>;
   else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;

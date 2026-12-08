@@ -45,7 +45,7 @@ function rejectReplayedAppCheck(request) {
     throw new HttpsError("unauthenticated", "이미 사용된 보안 토큰입니다. 화면을 새로고침한 뒤 다시 시도해 주세요.");
   }
 }
-const boothManagementRoles = ["admin1", "class_rep"];
+const boothManagementRoles = ["admin1", "booth_rep"];
 async function requireActiveRole(request, acceptedRoles) {
   requireSignedIn(request);
   const profile = await db.doc(`users/${request.auth.uid}`).get();
@@ -53,7 +53,7 @@ async function requireActiveRole(request, acceptedRoles) {
     throw new HttpsError("permission-denied", "이 작업을 수행할 권한이 없습니다.");
   }
   const value = profile.data();
-  if (value.role === 'class_rep' && hasBoothSession(value, request.auth) && acceptedRoles !== boothManagementRoles) {
+  if (normalizeRole(value.role) === 'booth_rep' && hasBoothSession(value, request.auth) && acceptedRoles !== boothManagementRoles) {
     throw new HttpsError("permission-denied", "일반 모드로 전환하세요.");
   }
   return { ...value, role: normalizeRole(value.role) };
@@ -432,10 +432,11 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
   const uid = String(request.data?.uid || "").trim();
-  const role = String(request.data?.role || "").trim();
+  const requestedRole = String(request.data?.role || "").trim();
+  const role = requestedRole === "class_rep" ? "booth_rep" : requestedRole;
   const status = String(request.data?.status || "").trim();
   if (!uid || uid.length > 160 || uid === request.auth.uid) throw new HttpsError("invalid-argument", "다른 사용자 계정만 변경할 수 있습니다.");
-  if (!["member", "class_rep", "shop", "field_admin", "admin3", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
+  if (!["member", "booth_rep", "shop", "field_admin", "admin3", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
   const userRef = db.doc(`users/${uid}`);
@@ -444,11 +445,11 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
     if (!target.exists || isProtectedAccount(request.auth.uid, uid, target.data())) {
       throw new HttpsError("permission-denied", "이 계정의 권한은 변경할 수 없습니다.");
     }
-    const before = { role: String(target.data().role || "member"), status: String(target.data().status || "active") };
+    const before = { role: normalizeRole(target.data().role || "member"), status: String(target.data().status || "active") };
     if (role === "shop" && normalizeRole(before.role) !== "shop") {
       throw new HttpsError("invalid-argument", "부스 운영에는 부스 대표 등급을 지정하세요.");
     }
-    if (before.role !== role && [before.role, role].includes("class_rep")) {
+    if (before.role !== role && [before.role, role].includes("booth_rep")) {
       const assignments = await tx.get(db.collection("festivalBooths").where("managerUids", "array-contains", uid));
       for (const booth of assignments.docs) {
         tx.update(booth.ref, { managerUids: FieldValue.arrayRemove(uid), updatedAt: FieldValue.serverTimestamp() });
@@ -756,7 +757,7 @@ async function finishReservationRefund(job) {
 
 export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "class_rep", "student", "shop", "booth"]);
+  await requireActiveRole(request, ["member", "booth_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim();
   const kind = request.data?.kind === "refund" ? "refund" : "cancellation";
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
@@ -777,7 +778,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
 
 export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "class_rep", "student", "shop", "booth"]);
+  await requireActiveRole(request, ["member", "booth_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim(), approve = request.data?.approve === true;
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "환불·취소 요청을 찾을 수 없습니다.");
   const requestRef = db.doc(`cancellationRequests/${transactionId}`), reversalTxRef = db.collection("transactions").doc(), configRef = db.doc("settings/config");
@@ -1482,7 +1483,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     if (!assigned && user.data()?.boothSession?.boothId === boothId) {
       tx.update(userRef, {boothSession:FieldValue.delete(),boothChallenge:FieldValue.delete()});
     }
-    if (assigned && (!user.exists || user.data().status !== 'active' || user.data().role !== 'class_rep')) {
+    if (assigned && (!user.exists || user.data().status !== 'active' || normalizeRole(user.data().role) !== 'booth_rep')) {
       throw new HttpsError('failed-precondition', '활성 상태의 부스 대표 계정만 부스 담당자로 지정할 수 있습니다.');
     }
     const before = Array.isArray(booth.data()?.managerUids) ? booth.data().managerUids : [];
@@ -1532,7 +1533,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     const current = await tx.get(ref), old = current.data();
     if (!admin) {
       const actor = (await tx.get(db.doc('users/' + request.auth.uid))).data();
-      if (actor?.status !== 'active' || actor.role !== 'class_rep' || actor.boothSession?.boothId !== id || actor.boothSession.authTime !== request.auth.token.auth_time) throw new HttpsError('permission-denied', '담당 부스 모드가 필요합니다.');
+      if (actor?.status !== 'active' || normalizeRole(actor.role) !== 'booth_rep' || actor.boothSession?.boothId !== id || actor.boothSession.authTime !== request.auth.token.auth_time) throw new HttpsError('permission-denied', '담당 부스 모드가 필요합니다.');
     }
     if (!admin && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
     let settings = {};

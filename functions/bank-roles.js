@@ -1,18 +1,18 @@
-const aliases = new Map([['student', 'member'], ['booth', 'shop'], ['admin', 'admin1'], ['admin2', 'admin3']]);
+const aliases = new Map([['class_rep', 'booth_rep'], ['student', 'member'], ['booth', 'shop'], ['admin', 'admin1'], ['admin2', 'admin3']]);
 
 export function normalizeRole(role) {
   return aliases.get(role) ?? role;
 }
 
-export const paymentRoles = Object.freeze(['member', 'class_rep', 'admin1', 'field_admin', 'admin3']);
-export const autoTopupRoles = Object.freeze(['member', 'class_rep']);
+export const paymentRoles = Object.freeze(['member', 'booth_rep', 'admin1', 'field_admin', 'admin3']);
+export const autoTopupRoles = Object.freeze(['member', 'booth_rep']);
 export const creditOperatorRoles = Object.freeze(['admin1', 'field_admin', 'admin3']);
 
 export function canCreditRole(actor, recipient) {
   const operator = normalizeRole(actor);
   const target = normalizeRole(recipient);
   return creditOperatorRoles.includes(operator) &&
-    (['member', 'class_rep'].includes(target) ||
+    (['member', 'booth_rep'].includes(target) ||
      (operator === 'admin1' && (creditOperatorRoles.includes(target) || target === 'shop')));
 }
 
@@ -33,7 +33,7 @@ export function boothStaffScope(user, auth, booth, boothId) {
   const role = normalizeRole(user.role);
   if (role === 'admin1') return 'admin';
   if (role === 'field_admin' && user.workBooth === boothId) return 'worker';
-  if (role === 'class_rep' && hasBoothSession(user, auth) &&
+  if (role === 'booth_rep' && hasBoothSession(user, auth) &&
       user.boothSession.boothId === boothId && booth?.managerUids?.includes(auth.uid)) return 'manager';
   return null;
 }

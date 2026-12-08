@@ -7,7 +7,7 @@ const HANDLERS = {
   findTopupRecipients: ({ term }) => ({
     users: Object.entries(DB)
       .filter(([path, user]) => path.startsWith("users/") && user.status === "active"
-        && ["member", "class_rep", "shop"].includes(user.role)
+        && ["member", "booth_rep", "shop"].includes(user.role)
         && user[/^\d+$/.test(term) ? "studentId" : "name"] === term)
       .map(([path, user]) => ({ id: path.slice(6), name: user.name, studentId: user.studentId || "" })),
   }),

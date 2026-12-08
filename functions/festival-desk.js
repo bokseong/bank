@@ -40,7 +40,7 @@ export const festivalDesk = onCall(options, async request => {
       return {};
     }
     if (action === 'choices') {
-      if (!['admin1','class_rep'].includes(role)) deny();
+      if (!['admin1','booth_rep'].includes(role)) deny();
       const booths = db.collection('festivalBooths');
       const result = await tx.get(role === 'admin1' ? booths : booths.where('managerUids','array-contains',auth.uid));
       return { booths: result.docs.map(d => ({ id:d.id, name:d.data().name })) };
@@ -54,7 +54,7 @@ export const festivalDesk = onCall(options, async request => {
     const ref = db.collection('festivalBooths').doc(boothId), booth = (await tx.get(ref)).data();
     if (!booth) throw new HttpsError('not-found','부스가 없습니다.');
     if (action === 'challenge' || action === 'enter') {
-      if (role !== 'class_rep' || !booth.managerUids?.includes(auth.uid)) deny();
+      if (role !== 'booth_rep' || !booth.managerUids?.includes(auth.uid)) deny();
       if (action === 'challenge') {
         tx.update(who, { boothChallenge:{ boothId, previous:auth.token.auth_time, since:Date.now() } });
       } else {
