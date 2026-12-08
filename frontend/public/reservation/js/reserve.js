@@ -201,7 +201,19 @@ qs('#reserve-form').addEventListener('submit', (event) => {
   if (currentStep === 1) {
     if (!orderItems().length) { showToast('메뉴를 먼저 담아 주세요.'); return; }
     goToConfirm();
-  } else submitReservation();
+  } else confirmOrder();
+});
+
+// 결제 직전에 '주문하시겠습니까?' 팝업으로 한 번 더 확인한다.
+function confirmOrder() {
+  if (paymentInProgress) return;
+  const total = orderItems().reduce((sum, item) => sum + item.price * item.quantity, 0);
+  qs('#order-dialog-text').textContent = `합계 ${formatPrice(total)}을 축제은행 포인트로 결제해요.`;
+  qs('#order-dialog').returnValue = ''; // Esc로 닫으면 이전 값이 남으므로 비운다.
+  qs('#order-dialog').showModal();
+}
+qs('#order-dialog').addEventListener('close', () => {
+  if (qs('#order-dialog').returnValue === 'confirm') submitReservation();
 });
 
 initialize();
