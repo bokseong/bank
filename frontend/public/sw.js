@@ -10,3 +10,27 @@ self.addEventListener("fetch", (event) => {
   if (requestUrl.origin !== self.location.origin) return;
   event.respondWith(fetch(event.request));
 });
+
+self.addEventListener('push', event => {
+  if (!event.data) return;
+  const {uid, booth, ahead, tag} = event.data.json();
+  if (!Number.isSafeInteger(ahead) || ahead < 0) return;
+  event.waitUntil((async()=>{
+    const cache=await caches.open('festival-wait-owner');
+    const account=await cache.match(new URL('wait-notification-account',self.registration.scope));
+    if (!uid || (await account?.text())!==uid) return;
+    await self.registration.showNotification(String(booth), {
+    body: ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.',
+    tag, data: {wait:true}
+    });
+  })());
+});
+self.addEventListener('notificationclick', event => {
+  if (!event.notification.data?.wait) return;
+  event.notification.close();
+  const url = new URL('reservations.html',self.registration.scope).href;
+  event.waitUntil(self.clients.matchAll({type:'window'}).then(windows => {
+    const existing=windows.find(client=>client.url===url);
+    return existing ? existing.focus() : self.clients.openWindow(url);
+  }));
+});

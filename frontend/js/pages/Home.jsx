@@ -1,6 +1,6 @@
-import { Banknote, Building2, ChefHat, ClipboardCheck, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { Banknote, Building2, ClipboardCheck, CalendarDays, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState } from "react";
-import { base, isAdmin1, isDepositChecker } from "../app/shared";
+import { base, paymentRoles, isAdmin1, isDepositChecker } from "../app/shared";
 import { detectInstallEnvironment } from "../install";
 import { posters } from "../app/posters";
 import { PosterCarousel } from "../components/PosterCarousel";
@@ -9,6 +9,7 @@ import { won } from "../domain";
 
 // 메뉴 타일 색: 진한 배경(흰 아이콘) 또는 연한 배경(soft-*, 색 아이콘)
 const tileColors = {
+  "reservations.html": "soft-blue",
   "festival/": "blue",
   "reservation/": "red",
   "topup.html": "green",
@@ -22,13 +23,13 @@ const tileColors = {
 };
 
 export function HomeDashboard({ profile }) {
-  const canPay = profile.role !== "shop" && !isDepositChecker(profile);
+  const canPay = paymentRoles.includes(profile.role);
   // 카메라는 사용자가 명시적으로 시작 버튼을 누른 뒤에만 권한을 요청한다.
   const [scanning, setScanning] = useState(false);
   const destinations = isAdmin1(profile)
-    ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 입금 알림과 충전 요청을 확인합니다." }, { href: "history.html", icon: History, title: "결제 페이지", description: "전체 결제 기록을 조회합니다." }, { href: "admin.html", icon: ShieldCheck, title: "관리자 페이지", description: "계정 권한, 가입 승인과 운영 설정을 관리합니다." }, { href: "reservation/admin.html", icon: ChefHat, title: "예약 운영실", description: "학생회 부스 예약을 접수·조리·수령 처리합니다." }, { href: "points.html", icon: Banknote, title: "포인트 충전", description: "모든 등급의 계정에 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
-    : profile.role === "admin2"
-      ? [{ href: "history.html", icon: History, title: "거래 내역", description: "포인트 조절과 결제 기록을 조회합니다." }, { href: "points.html", icon: Banknote, title: "포인트 조절", description: "현금 수납 확인 후 포인트를 충전하고 환불을 검토합니다." }, { href: "reservation/admin.html", icon: ChefHat, title: "예약 운영실", description: "학생회 부스 예약을 접수·조리·수령 처리합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
+    ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 입금 알림과 충전 요청을 확인합니다." }, { href: "history.html", icon: History, title: "결제 페이지", description: "전체 결제 기록을 조회합니다." }, { href: "admin.html", icon: ShieldCheck, title: "관리자 페이지", description: "계정 권한, 가입 승인과 운영 설정을 관리합니다." }, { href: "points.html", icon: Banknote, title: "포인트 충전", description: "대상 계정을 선택해 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
+    : ["field_admin", "admin3"].includes(profile.role)
+      ? [{ href: "history.html", icon: History, title: "거래 내역", description: "본인이 참여한 거래를 조회합니다." }, { href: "points.html", icon: Banknote, title: "포인트 충전", description: "일반회원·반 대표에게 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
       : isDepositChecker(profile)
         ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 거래내역을 대조하여 보류 충전을 확정합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
       : profile.role === "shop"
@@ -40,7 +41,9 @@ export function HomeDashboard({ profile }) {
           ];
   const tiles = [
     { href: "festival/", icon: Building2, title: "부스 지도" },
-    { href: "reservation/", icon: Utensils, title: "학생회 부스" },
+    ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스" }] : []),
+    ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:ClipboardCheck, title:"학생회 예약 운영실"}] : []),
+    ...(canPay ? [{ href: "reservations.html", icon: CalendarDays, title: "내 대기 현황" }] : []),
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),
   ];

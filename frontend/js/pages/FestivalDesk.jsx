@@ -1,0 +1,79 @@
+import { useEffect, useState } from 'react';
+import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
+import { httpsCallable } from 'firebase/functions';
+import { QRCodeSVG } from 'qrcode.react';
+import { auth, functions } from '../firebase';
+import { base, googleProvider, githubProvider } from '../app/shared';
+import { makeOrderQr } from '../qr';
+
+const desk = async (action, data = {}) => (await httpsCallable(functions, 'festivalDesk')({action, ...data})).data;
+const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'조리 중', ready:'준비 완료', picked_up:'수령 완료'};
+const advance = {waiting:'preparing', called:'preparing', held:'preparing', preparing:'ready', ready:'picked_up'};
+
+export function FestivalDesk({profile}) {
+  const {role, boothSession} = profile;
+  const [choices,setChoices] = useState([]), [choice,setChoice] = useState('');
+  const [rows,setRows] = useState([]), [products,setProducts] = useState([]), [sales,setSales] = useState(null);
+  const [message,setMessage] = useState(''), [busy,setBusy] = useState(false), [qr,setQr] = useState('');
+  const [challenge,setChallenge] = useState('');
+  const [password,setPassword] = useState(''), [minutes,setMinutes] = useState(10);
+  const boothId = boothSession?.boothId || (role === 'field_admin' ? profile.workBooth : choice);
+  const isManager = !!boothSession || role === 'admin1';
+  useEffect(() => {
+    let current = true;
+    if (['class_rep','admin1'].includes(role)) desk('choices').then(data => {
+      if (current) { setChoices(data.booths); setChoice(data.booths[0]?.id || ''); }
+    }).catch(e => { if (current) setMessage(e.message); });
+    return () => { current = false; };
+  }, [role]);
+  async function run(work) {
+    if (busy) return;
+    setBusy(true); setMessage('');
+    try { await work(); } catch (e) { setMessage(e.message); } finally { setBusy(false); }
+  }
+  async function enter() {
+    if (challenge !== boothId) { await desk('challenge',{boothId}); setChallenge(boothId); return; }
+    const user = auth.currentUser, provider = user.providerData[0]?.providerId;
+    if (provider === 'password') {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email,password));
+      setPassword('');
+    } else if (provider === 'google.com' || provider === 'github.com') {
+      await reauthenticateWithPopup(user,provider === 'google.com' ? googleProvider : githubProvider);
+    } else throw new Error('이 계정의 로그인 방식은 재인증을 지원하지 않습니다.');
+    await user.getIdToken(true);
+    try { await desk('enter',{boothId}); location.reload(); } finally { setChallenge(''); }
+  }
+  async function queue() { setRows((await desk('queue',{boothId})).rows); }
+  const firstActive = rows.find(row=>advance[row.status]);
+  async function catalog() { setProducts((await desk('products',{boothId})).products); }
+  if (['shop','deposit_checker'].includes(role)) return null;
+  return <section className="panel"><h2>{boothSession ? '부스 담당자 모드' : '부스 운영'}</h2><fieldset disabled={busy}>
+    {['class_rep','admin1'].includes(role) && !boothSession && <label>담당 부스<select value={choice} onChange={e=>{setChoice(e.target.value);setChallenge('');setRows([]);setProducts([]);setSales(null);setQr('');}}>
+      {choices.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+    {role==='class_rep' && !boothSession && choice && <>
+      {auth.currentUser?.providerData[0]?.providerId==='password' && <label>재인증 비밀번호<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
+      <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 담당자 모드 전환'}</button></>}
+    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>내 대기 현황</a> <a href={base+'festival/'}>부스 정보 수정</a></>}
+    {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
+    {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
+      {r.id && ['admin1','field_admin'].includes(role) && advance[r.status] && (boothId==='council' || r.id===firstActive?.id) && <button onClick={()=>run(async()=>{
+        if(boothId==='council') await httpsCallable(functions,'staffAction')({reservationId:r.id,action:{preparing:'cooking_start',ready:'cooking_complete',picked_up:'pickup'}[advance[r.status]],operationId:crypto.randomUUID()});
+        else await desk('advance',{boothId,rowId:r.id,next:advance[r.status]});
+        await queue();
+      })}>{statusText[advance[r.status]]}</button>}</p>)}
+    {isManager && boothId && <>
+      <button onClick={()=>run(catalog)}>판매 상품 조회</button>
+      {products.map((p,index)=><p key={index}>{p.name} · {p.price}원
+        <button onClick={()=>run(async()=>{await desk('stock',{boothId,index,name:p.name,soldOut:!p.soldOut});await catalog();})}>{p.soldOut?'판매 재개':'재료 소진'}</button>
+        <button disabled={p.soldOut} onClick={()=>run(async()=>setQr(makeOrderQr(await desk('order',{boothId,index,name:p.name}))))}>주문 QR</button></p>)}
+      {qr && <QRCodeSVG value={qr}/>}
+      <label>휴식 시간(분, 0은 영업 재개)<input type="number" min="0" max="1440" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
+      <button onClick={()=>run(async()=>{await desk('rest',{boothId,minutes});setMessage('적용했습니다.');})}>휴식 적용</button>
+      <button onClick={()=>run(async()=>setSales(await desk('sales',{boothId})))}>판매 내역·순매출</button>
+      {sales && <><p>순매출 {sales.balance}원</p>{sales.rows.map(r=><p key={r.id}>{r.memo} · {r.amount}원 {r.type==='payment' && <button onClick={()=>run(async()=>{
+        if (!window.confirm('이 결제를 환불할까요?')) return;
+        await desk('refund',{boothId,saleId:r.id});setSales(await desk('sales',{boothId}));
+      })}>환불</button>}</p>)}</>}
+    </>}
+  </fieldset><p role="status">{message}</p></section>;
+}

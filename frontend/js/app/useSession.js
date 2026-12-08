@@ -1,3 +1,4 @@
+import { storeWaitNotificationOwner } from './waitNotificationOwner';
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDocFromServer, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -18,6 +19,9 @@ export function useSession() {
   useEffect(
     () =>
       onAuthStateChanged(auth, async (user) => {
+        if ('caches' in window) {
+          storeWaitNotificationOwner(user?.uid).catch(()=>{});
+        }
         try {
           if (!user)
             return setS((x) => ({
@@ -27,11 +31,12 @@ export function useSession() {
               profile: null,
               error: "",
             }));
+          setS(x => ({ ...x, user: null, profile: null, loading: true, error: "" }));
           const ref = doc(db, "users", user.uid);
           const configRef = doc(db, "settings", "config");
           // 로그인 직후 로컬 Firestore 캐시가 이전 이름·운영 설정을 먼저 돌려주는
           // 경우가 있다. 첫 화면은 서버에서 확인된 값으로만 구성해 표시 깜빡임을 막는다.
-          let [p, configSnapshot] = await Promise.all([getDocFromServer(ref), getDocFromServer(configRef)]);
+          let [p, configSnapshot, token] = await Promise.all([getDocFromServer(ref), getDocFromServer(configRef), user.getIdTokenResult()]);
           if (auth.currentUser?.uid !== user.uid) return;
           if (!p.exists() && isRootAdmin(user)) {
             await setDoc(ref, {
@@ -87,6 +92,7 @@ export function useSession() {
             loading: false,
             user,
             error: "",
+            authTime: token.claims.auth_time,
             config: configSnapshot.exists()
               ? { ...defaultConfig, ...configSnapshot.data() }
               : defaultConfig,
@@ -94,7 +100,7 @@ export function useSession() {
               ? {
                   id: p.id,
                   ...p.data(),
-                  role: isRootAdmin(user) ? "admin1" : normalizeRole(p.data().role),
+                  role: normalizeRole(p.data().role),
                 }
               : null,
           }));
@@ -116,16 +122,26 @@ export function useSession() {
     if (!s.user) return;
     const a = onSnapshot(
       doc(db, "users", s.user.uid),
-      (p) =>
-        p.exists() && !p.metadata.fromCache &&
+      { includeMetadataChanges: true },
+      (p) => {
+        if (p.metadata.fromCache || auth.currentUser?.uid !== s.user.uid) return;
+        if (!p.exists()) {
+          setS(x => ({ ...x, profile: null, error: "계정 정보가 삭제되었습니다." }));
+          return;
+        }
         setS((x) => ({
           ...x,
+          error: "",
           profile: {
             id: p.id,
             ...p.data(),
-            role: isRootAdmin(s.user) ? "admin1" : normalizeRole(p.data().role),
+            role: normalizeRole(p.data().role),
           },
-        })),
+        }));
+      },
+      () => {
+        if (auth.currentUser?.uid === s.user.uid) setS(x => ({ ...x, profile: null, error: "계정 권한을 확인할 수 없습니다." }));
+      },
     );
     const b = onSnapshot(doc(db, "settings", "config"), (c) => {
       // 초기 캐시 스냅샷이 서버에서 읽은 설정을 이전 값으로 덮어쓰지 않게 한다.
@@ -140,5 +156,8 @@ export function useSession() {
       b();
     };
   }, [s.user]);
+  if (s.profile?.boothSession && s.profile.boothSession.authTime !== s.authTime) {
+    return { ...s, profile: { ...s.profile, boothSession: null } };
+  }
   return s;
 }

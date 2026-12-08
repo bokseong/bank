@@ -1,9 +1,11 @@
+import { auth as bankAuth } from './firebase-staff.js?v=20261117-1';
+await bankAuth.authStateReady();
 import { app, functions, ensureAppCheck, webPushCertificateKey } from './firebase.js?v=20261117-1';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { qs, show, escapeHtml, operationId, friendlyError, showToast, setBusy } from './shared.js';
 
-const STORAGE_KEY = 'bokseong-reservation-sessions-v2';
-const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1';
+const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
+const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1:' + bankAuth.currentUser?.uid;
 const DEVICE_KEY_STORAGE = 'bokseong-reservation-device-key-v1';
 const lookupReservation = httpsCallable(functions, 'lookupReservation');
 const getCustomerReservation = httpsCallable(functions, 'getCustomerReservation');
@@ -78,6 +80,13 @@ function renderSavedReservations() {
 async function initialize() {
   try {
     await ensureAppCheck();
+    const member = bankAuth.currentUser && (await httpsCallable(functions,'getMemberSession')()).data.profile;
+    if (!member?.canReserve) {
+      showLanding();
+      show(qs('.landing-actions'), false);
+      qs('#landing-view .section-heading p').textContent = member ? '현재 계정 또는 모드에서는 개인 예약을 이용할 수 없습니다.' : '은행에 로그인한 뒤 예약을 이용하세요.';
+      return;
+    }
     await loadSettings();
     if (session?.reservationId && session?.token) startTokenPolling();
     else if (session?.studentId && session?.studentName) startRecoveredPolling();

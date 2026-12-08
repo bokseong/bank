@@ -18,7 +18,7 @@ messaging.onBackgroundMessage((payload) => {
     data: { link: payload.fcmOptions?.link || payload.data?.link || 'https://bokseong.github.io/bank/reservation/' },
     tag: payload.data?.reservationId || 'bokseong-reservation-ready'
   };
-  self.registration.showNotification(title, options);
+  return self.registration.showNotification(title, options);
 });
 
 self.addEventListener('notificationclick', (event) => {

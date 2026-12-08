@@ -1,5 +1,5 @@
 // 미리보기 모드: 직원·관리자 화면이 구독하는 Firestore를 backend.js의 상태로 흉내 낸다.
-import { load, subscribe } from "./backend.js";
+import { load, subscribe, ROLE } from "./backend.js";
 
 const timestamp = (iso) => { const date = new Date(iso); return { toDate: () => date, toMillis: () => date.getTime(), seconds: Math.floor(date.getTime() / 1000) }; };
 const withTimestamps = (value) => Object.fromEntries(Object.entries(value).map(([key, field]) => [key, /At$/.test(key) && typeof field === "string" ? timestamp(field) : field]));
@@ -20,8 +20,9 @@ export const query = (ref, ...constraints) => ({ ...ref, constraints });
 const sortValue = (value) => (typeof value === "string" && /At$/.test(value) ? value : value);
 function snapshotOf(ref, state) {
   if (ref.kind === "doc") {
-    const data = ref.path === "settings/event" ? state.settings : null;
-    return { exists: () => Boolean(data), data: () => (data ? withTimestamps(data) : undefined), id: ref.path.split("/").pop() };
+    let data = ref.path === "settings/event" ? state.settings : null;
+    if (ref.path === 'users/mock-' + ROLE) data = { status: 'active', role: { admin: 'admin1', staff: 'admin2', member: 'class_rep' }[ROLE] };
+    return { metadata: { fromCache: false }, exists: () => Boolean(data), data: () => (data ? withTimestamps(data) : undefined), id: ref.path.split("/").pop() };
   }
   let rows = [...(COLLECTIONS[ref.name]?.(state) || [])];
   for (const c of ref.constraints || []) {
@@ -34,7 +35,8 @@ function snapshotOf(ref, state) {
   return { docs, size: docs.length, empty: docs.length === 0, forEach: (fn) => docs.forEach(fn) };
 }
 
-export function onSnapshot(ref, next) {
+export function onSnapshot(ref, options, listener) {
+  const next = typeof options === "function" ? options : listener;
   const emit = (state) => next(snapshotOf(ref, state));
   setTimeout(() => emit(load()), 0);
   const unsubscribe = subscribe(emit);

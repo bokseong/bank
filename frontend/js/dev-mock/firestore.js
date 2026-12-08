@@ -63,7 +63,8 @@ const snapshotOf = (r) => (r.kind === "doc" ? docSnap(r.path, r.id) : runQuery(r
 // 쓰기가 일어나면 구독 중인 화면을 다시 그려 실제처럼 바로 반영되게 한다.
 const listeners = new Set();
 export function notifyChange() { for (const l of listeners) l.next(snapshotOf(l.ref)); }
-export function onSnapshot(ref, next) {
+export function onSnapshot(ref, options, listener) {
+  const next = typeof options === "function" ? options : listener;
   const l = { ref, next };
   listeners.add(l);
   const t = setTimeout(() => next(snapshotOf(ref)), 120);

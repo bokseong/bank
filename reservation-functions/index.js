@@ -1,6 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { initializeApp, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getDatabase } from 'firebase-admin/database';
@@ -11,7 +10,11 @@ import { setGlobalOptions } from 'firebase-functions/v2/options';
 import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvRows, koreaDate } from './lib.js';
 import { availableMenuItems, findMenu } from './menu.js';
 
-if (!getApps().length) initializeApp();
+if (!getApps().length) {
+  initializeApp(process.env.FIREBASE_CONFIG ? undefined : {
+    databaseURL: 'https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app'
+  });
+}
 setGlobalOptions({ region: 'asia-northeast3', maxInstances: 20, timeoutSeconds: 60, invoker: 'public' });
 
 function checkedCall(options, handler) {
@@ -20,15 +23,13 @@ function checkedCall(options, handler) {
 }
 
 const db = getFirestore('reservation');
-const auth = getAuth();
 const QUEUED = ['waiting', 'called', 'held'];
 const ACTIVE = [...QUEUED, 'preparing', 'ready'];
-const BOOTSTRAP_ADMINS = new Set(['github.jwastro09@gmail.com']);
 const SETTINGS_REF = db.doc('settings/event');
 const CUSTOMER_PAGE_URL = 'https://bokseong.github.io/bank/reservation/';
 const BANK_CHECKOUT_URL = 'https://asia-northeast3-hs-bokseong.cloudfunctions.net/createReservationCheckout';
 const reservationPaymentSecret = defineSecret('RESERVATION_PAYMENT_SHARED_SECRET');
-const rtdb = getDatabase(undefined, 'https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app');
+const rtdb = getDatabase();
 
 const DEFAULT_SETTINGS = {
   eventName: '2026 복성고 학술문화제',
@@ -81,64 +82,41 @@ async function ensureSettings() {
   return (await SETTINGS_REF.get()).data();
 }
 
-async function ensureMemberProfile(request) {
+async function bankIdentity(request) {
   const user = requireAuth(request);
-  const ref = db.doc(`staffProfiles/${user.uid}`);
-  let snapshot = await ref.get();
-  const email = String(user.token.email || '').toLowerCase();
-  // The bootstrap identity must prove ownership of its email. This keeps both
-  // verified Google and verified email/password sign-in compatible.
-  const absoluteAdmin = BOOTSTRAP_ADMINS.has(email) && user.token.email_verified === true;
-  if (absoluteAdmin && (!snapshot.exists || snapshot.data().role !== 'admin' || snapshot.data().active !== true)) {
-    await ref.set({ name: user.token.name || snapshot.data()?.name || '총괄 관리자', email, role: 'admin', active: true, createdAt: snapshot.data()?.createdAt || FieldValue.serverTimestamp(), bootstrap: true, absoluteAdmin: true }, { merge: true });
-    snapshot = await ref.get();
+  const data = (await getFirestore().doc('users/' + user.uid).get()).data();
+  if (data?.status !== 'active') throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
+  return { ...data, uid: user.uid };
+}
+async function customerIdentity(request) {
+  const bank = await bankIdentity(request);
+  if (!['member','student','class_rep','admin1','admin','admin2','admin3','field_admin'].includes(bank.role) ||
+      (bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time)) {
+    throw new HttpsError('permission-denied', '고객 예약을 이용할 수 없는 계정 또는 모드입니다.');
   }
-  if (!snapshot.exists) {
-    // Any newly authenticated person starts as a regular member.  Privileges
-    // can only be granted later by an existing first-grade administrator.
-    await ref.set({
-      name: String(user.token.name || '').trim().slice(0, 30) || '일반 회원',
-      email: email || null,
-      role: 'member',
-      active: true,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp()
+  return bank;
+}
+function ownedBy(row, user) {
+  return row.customerUid ? row.customerUid === user.uid :
+    row.studentIdNormalized === String(user.studentId) && row.studentName === user.name;
+}
+async function getProfile(request, role = 'admin', openSession = false) {
+  const bank = await bankIdentity(request);
+  const admin = ['admin1','admin'].includes(bank.role);
+  const councilWorker = bank.role === 'field_admin' && bank.workBooth === 'council';
+  if (!admin && !(role === 'field' && councilWorker)) throw new HttpsError('permission-denied', '예약 운영 권한이 없습니다.');
+  if (openSession && admin) {
+    await db.runTransaction(async tx => {
+      const ref = db.doc('bankAccess/' + bank.uid);
+      await tx.get(ref);
+      const latest = await bankIdentity(request);
+      if (!['admin1','admin'].includes(latest.role)) throw new HttpsError('permission-denied','1급 권한이 필요합니다.');
+      tx.set(ref,{unifiedAdmin:true},{merge:true});
     });
-    snapshot = await ref.get();
   }
-  return { user, snapshot, email, absoluteAdmin };
+  return { uid: bank.uid, name: bank.name, role: admin ? 'admin' : 'staff', active: true };
 }
 
-async function requireBankStaffAccess(uid, openSession) {
-  const bankRef = getFirestore().doc(`users/${uid}`);
-  if (openSession) {
-    // Serialize session grants with suspension updates in the reservation database.
-    const ref = db.doc(`bankAccess/${uid}`);
-    const allowed = await db.runTransaction(async tx => {
-      const previous = await tx.get(ref);
-      const bank = await bankRef.get();
-      // Existing reservation-only staff may sign in until a linked bank account is suspended or removed.
-      const active = bank.exists ? bank.get('status') === 'active' : previous.data()?.allowed !== false;
-      if (previous.data()?.allowed !== active) tx.set(ref, { allowed: active });
-      return active;
-    });
-    if (allowed) return;
-  } else {
-    const [bank, access] = await Promise.all([bankRef.get(), db.doc(`bankAccess/${uid}`).get()]);
-    if (bank.exists ? bank.get('status') === 'active' : access.data()?.allowed !== false) return;
-  }
-  throw new HttpsError('permission-denied', '은행 계정의 예약 운영 권한이 중지되었습니다.');
-}
-
-async function getProfile(request, role = 'staff', openSession = false) {
-  const { user, snapshot, email, absoluteAdmin } = await ensureMemberProfile(request);
-  if (!snapshot.exists || snapshot.data().active !== true) throw new HttpsError('permission-denied', '활성화된 직원 계정이 아닙니다.');
-  const profile = snapshot.data();
-  if (!['staff', 'admin'].includes(profile.role)) throw new HttpsError('permission-denied', '직원 권한이 없습니다.');
-  if (role === 'admin' && profile.role !== 'admin') throw new HttpsError('permission-denied', '1급 관리자만 사용할 수 있습니다.');
-  await requireBankStaffAccess(user.uid, openSession);
-  return { uid: user.uid, email, ...profile, absoluteAdmin };
-}
 
 function parseOperationId(value) {
   const id = String(value || '');
@@ -154,15 +132,6 @@ function recoveryCodeForToken(token) {
   // A code is shown only to the reservation creator and is stored as a hash.
   // It is deterministic so a retried create request returns the same code.
   return createHash('sha256').update(`reservation-recovery:${token}`).digest('hex').slice(0, 16).toUpperCase();
-}
-
-async function writeRtdbLog(category, data) {
-  await rtdb.ref(`logs/${category}`).push({ ...data, occurredAt: Date.now() });
-}
-
-async function writeRtdbLogSafely(category, data) {
-  try { await writeRtdbLog(category, data); }
-  catch (error) { console.error('RTDB audit log write failed', { category, message: error.message }); }
 }
 
 function eventTimeMillis(value, fallback) {
@@ -265,28 +234,52 @@ async function allocateNumber(counterName, prefix) {
   });
 }
 
-async function addReservationEvent(transaction, reservationRef, reservation, input) {
-  if (input.trackAsLastEvent !== false && reservation.lastEventId) transaction.set(db.doc(`reservationEvents/${reservation.lastEventId}`), { undoable: false }, { merge: true });
-  const eventRef = db.collection('reservationEvents').doc();
-  const event = {
-    eventNo: input.eventNo,
-    reservationId: reservationRef.id,
-    reservationNo: reservation.reservationNo,
-    type: input.type,
-    occurredAt: FieldValue.serverTimestamp(),
-    actorType: input.actorType,
-    actorUid: input.actorUid || null,
-    actorNameSnapshot: input.actorName,
-    targetEventId: input.targetEventId || null,
-    lateSeconds: input.lateSeconds ?? null,
-    memo: input.memo || null,
-    operationId: input.operationId,
-    previousSnapshot: input.previousSnapshot || null,
-    undoable: Boolean(input.undoable)
+// Keep only the current undo checkpoint with the reservation. Historical rows
+// are derived from committed Firestore changes and retained exclusively in RTDB.
+function addReservationEvent(transaction, ref, reservation, input) {
+  const checkpoint = {
+    currentAction: input.type, handledBy: input.actorUid || null, actionVersion: FieldValue.increment(1),
+    undoState: input.undoable ? input.previousSnapshot : null
   };
-  transaction.set(eventRef, event);
-  return { eventRef, eventNo: input.eventNo };
+  if (input.type === 'cooking_start' || input.type === 'cooking_complete') checkpoint.everCooked = true;
+  transaction.set(ref, checkpoint, {mergeFields:Object.keys(checkpoint)});
+  return {id:input.eventNo};
 }
+
+async function historyRows(kind, reservationId, limit) {
+  const isEvents = kind === 'events';
+  let query = rtdb.ref(isEvents ? 'audit/reservations/history' : 'audit/operations/history');
+  let legacy = db.collection(isEvents ? 'reservationEvents' : 'operationEvents');
+  if (reservationId) {
+    query = query.orderByChild('reservationId').equalTo(reservationId);
+    legacy = legacy.where('reservationId','==',reservationId);
+  } else {
+    query = query.orderByChild('occurredAt');
+    legacy = legacy.orderBy('occurredAt','desc');
+  }
+  if (limit) { query=query.limitToLast(limit); legacy=legacy.limit(limit); }
+  const [live, previous] = await Promise.all([query.get(),legacy.get()]);
+  const rows = new Map(previous.docs.map(d=>[d.id,{...d.data(),id:d.id,occurredAt:d.get('occurredAt')?.toMillis() || 0}]));
+  live.forEach(item=>{rows.set(item.key,{...item.val(),id:item.key});});
+  const sorted=[...rows.values()].sort((a,b)=>b.occurredAt-a.occurredAt);
+  return limit ? sorted.slice(0,limit) : sorted;
+}
+
+async function logAdminRead(uid, collection) {
+  const at=Date.now();
+  await rtdb.ref('audit/operations/entries/'+at+'-'+rtdb.ref().push().key).set({actorUid:uid,action:'audit_read',at,collection});
+}
+
+export const recentReservationHistory=checkedCall(async request=>{
+  const admin=await getProfile(request,'admin');
+  const rows=await historyRows('events',null,50);
+  await logAdminRead(admin.uid,'reservation_history');
+  const ids=[...new Set(rows.filter(r=>r.undoable).map(r=>r.reservationId))];
+  const current=ids.length ? await db.getAll(...ids.map(id=>db.collection('reservations').doc(id))) : [];
+  const undoIds=new Set(current.map(d=>d.get('lastEventId')));
+  return {rows:rows.map(r=>({id:r.id,type:r.type,eventNo:r.eventNo,reservationId:r.reservationId,
+    reservationNo:r.reservationNo,occurredAt:r.occurredAt,actorNameSnapshot:r.actorNameSnapshot || r.actorType || '',undoable:!!r.undoable && undoIds.has(r.id)}))};
+});
 
 function snapshotState(data) {
   return {
@@ -327,11 +320,6 @@ async function normalizeQueue(transaction, mutation = null) {
   return queue;
 }
 
-async function writeOperationEvent(data) {
-  await db.collection('operationEvents').add({ ...data, occurredAt: FieldValue.serverTimestamp() });
-  await writeRtdbLogSafely('operations', data);
-}
-
 export const getPublicSettings = checkedCall(async () => {
   const settings = await ensureSettings();
   const now = Date.now();
@@ -354,10 +342,10 @@ export const getPublicSettings = checkedCall(async () => {
 });
 
 export const createReservation = checkedCall(async (request) => {
-  let studentId;
-  let studentName;
-  try { studentId = normalizeStudentId(request.data?.studentId); studentName = normalizeName(request.data?.studentName); }
-  catch (error) { throw new HttpsError('invalid-argument', error.message); }
+  const user = await customerIdentity(request);
+  const studentId = String(user.studentId || '');
+  const studentName = String(user.name || '');
+  if (!studentId || !studentName) throw new HttpsError('failed-precondition','은행 계정 정보를 확인하세요.');
   const token = String(request.data?.customerToken || '');
   const paymentMethod = request.data?.paymentMethod ?? 'points';
   if (!['points', 'onsite'].includes(paymentMethod)) throw new HttpsError('invalid-argument', '결제 방식을 확인해 주세요.');
@@ -375,7 +363,7 @@ export const createReservation = checkedCall(async (request) => {
     const operationRef = db.doc(`operations/${operationId}`);
     const operationSnapshot = await transaction.get(operationRef);
     if (operationSnapshot.exists) {
-      if (operationSnapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 요청 정보가 일치하지 않습니다.');
+      if (operationSnapshot.data().customerUid !== user.uid || operationSnapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 요청 정보가 일치하지 않습니다.');
       return operationSnapshot.data().result;
     }
     const settingsSnapshot = await transaction.get(SETTINGS_REF);
@@ -403,24 +391,24 @@ export const createReservation = checkedCall(async (request) => {
       createdAt: FieldValue.serverTimestamp(), queueIndexAtCreation: active?.size ?? null,
       estimatedWaitMinutes: null, test: false,
       currentStatus: active ? 'waiting' : 'payment_pending', queueOrder: queueNo ? Number(queueNo.split('-')[1]) : null, teamsAhead: active?.size ?? null,
-      holdCount: 0, customerUid: null, customerTokenHash: hashToken(token), recoveryCodeHash: hashToken(recoveryCode),
+      holdCount: 0, customerUid: user.uid, customerTokenHash: hashToken(token), recoveryCodeHash: hashToken(recoveryCode),
       pickupAt: null, missedAt: null, cancelMemo: null, lastEventId: null,
       requiredCookUids: [], completedCookUids: [], paymentMethod, paymentStatus: paymentMethod === 'onsite' ? 'onsite_unpaid' : 'pending', paymentCheckoutId: null, paymentTransactionId: null,
       cookingStartedAt: null
     };
-    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'apply', actorType: 'customer', actorUid: null, actorName: '본인', operationId, undoable: false });
-    reservation.lastEventId = added.eventRef.id;
-    transaction.set(ref, reservation);
+    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'apply', actorType: 'customer', actorUid: request.auth.uid, actorName: '본인', operationId, undoable: false });
+    reservation.lastEventId = added.id;
+    transaction.set(ref, reservation, {merge:true});
     const publicData = { ...publicReservation(ref.id, { ...reservation, createdAt: Timestamp.now() }) };
     const operationResult = { created: true, reservation: publicData };
-    transaction.set(operationRef, { result: operationResult, customerTokenHash: hashToken(token), createdAt: FieldValue.serverTimestamp() });
+    transaction.set(operationRef, { result: operationResult, customerUid: user.uid, customerTokenHash: hashToken(token), createdAt: FieldValue.serverTimestamp() });
     return operationResult;
   });
-  await writeRtdbLogSafely('reservations', { action: 'apply', reservationNo, studentIdNormalized: studentId, studentName, items: order.items, itemCount: order.itemCount, menuName: order.menuName, menuPrice: order.totalPrice, paymentMethod });
   return { ...result, recoveryCode };
 });
 
 export const startReservationPayment = checkedCall({ secrets: [reservationPaymentSecret] }, async (request) => {
+  const user = await customerIdentity(request);
   const reservationId = String(request.data?.reservationId || '').trim();
   const token = String(request.data?.customerToken || '');
   if (!reservationId || !/^[0-9a-f]{64}$/i.test(token)) throw new HttpsError('invalid-argument', '예약 결제 정보가 올바르지 않습니다.');
@@ -430,7 +418,7 @@ export const startReservationPayment = checkedCall({ secrets: [reservationPaymen
   if (!snapshot.exists) throw new HttpsError('not-found', '예약을 찾을 수 없습니다.');
   const reservation = snapshot.data();
   if (reservation.paymentMethod === 'onsite') throw new HttpsError('failed-precondition', '현장 결제 예약입니다.');
-  if (reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 결제를 시작할 수 있습니다.');
+  if (!ownedBy(reservation, user) || reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 결제를 시작할 수 있습니다.');
   if (reservation.currentStatus !== 'payment_pending') throw new HttpsError('failed-precondition', '결제를 시작할 수 있는 예약 상태가 아닙니다.');
   const settings = await ensureSettings();
   const now = Date.now();
@@ -467,7 +455,7 @@ export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets
     if (!/^[A-Za-z0-9_-]{8,160}$/.test(reservationId) || !/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId) || !/^[A-Za-z0-9_-]{8,160}$/.test(transactionId) || !Number.isSafeInteger(amount) || amount <= 0) throw new HttpsError('invalid-argument', '결제 확인 정보가 올바르지 않습니다.');
     const queueNo = await allocateNumber('queue', 'Q');
     const eventNo = await allocateNumber('reservationEvent', 'H');
-    const completed = await db.runTransaction(async (transaction) => {
+    await db.runTransaction(async (transaction) => {
       const ref = db.doc(`reservations/${reservationId}`), snapshot = await transaction.get(ref);
       const archived = (await rtdb.ref(`archivedPayments/${transactionId}`).get()).val();
       if (archived === reservationId) return false;
@@ -482,10 +470,9 @@ export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets
       const queueOrder = Number(queueNo.split('-')[1]);
       const currentStatus = 'waiting';
       const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'payment_confirmed', actorType: 'system', actorUid: null, actorName: '축제은행', operationId: `bank-${transactionId}`, undoable: false });
-      transaction.update(ref, { currentStatus, queueOrder, teamsAhead: active.size, queueIndexAtCreation: active.size, requiredCookUids: [], completedCookUids: [], cookingStartedAt: null, paymentStatus: 'paid', paymentTransactionId: transactionId, paidAt: FieldValue.serverTimestamp(), lastEventId: added.eventRef.id, updatedAt: FieldValue.serverTimestamp() });
+      transaction.update(ref, { currentStatus, queueOrder, teamsAhead: active.size, queueIndexAtCreation: active.size, requiredCookUids: [], completedCookUids: [], cookingStartedAt: null, paymentStatus: 'paid', paymentTransactionId: transactionId, paidAt: FieldValue.serverTimestamp(), lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() });
       return true;
     });
-    if (completed) await writeRtdbLogSafely('reservations', { action: 'payment_confirmed', reservationId, checkoutId, transactionId, amount });
     response.status(200).json({ ok: true });
   } catch (error) {
     response.status(error instanceof HttpsError && error.code === 'permission-denied' ? 403 : 400).json({ error: error.message || '결제 확인을 처리하지 못했습니다.' });
@@ -506,7 +493,7 @@ export const authorizeBankRefund = onRequest({ region: 'asia-northeast3', secret
           reservation.menuPrice !== amount) throw new HttpsError('failed-precondition', '원결제 확인 대기 중입니다.');
       if (reservation.bankRefundId === originalPaymentId) return 'approved';
       if (reservation.paymentStatus !== 'paid' || !QUEUED.includes(reservation.currentStatus) ||
-          reservation.cookingStartedAt || reservation.cookingCompletedAt) return 'declined';
+          reservation.everCooked || reservation.cookingStartedAt || reservation.cookingCompletedAt) return 'declined';
       // Undo can restore an old snapshot with an empty cookingStartedAt.
       const history = await tx.get(db.collection('reservationEvents').where('reservationId', '==', reservationId));
       if (history.docs.some(doc => {
@@ -531,6 +518,7 @@ export const authorizeBankRefund = onRequest({ region: 'asia-northeast3', secret
 });
 
 export const lookupReservation = checkedCall(async (request) => {
+  const user = await customerIdentity(request);
   let studentId;
   let studentName;
   let recoveryCode;
@@ -542,34 +530,26 @@ export const lookupReservation = checkedCall(async (request) => {
   catch (error) { throw new HttpsError('invalid-argument', error.message); }
   const snapshot = await db.collection('reservations').where('studentIdNormalized', '==', studentId).get();
   const documents = snapshot.docs
-    .filter((item) => item.data().studentName === studentName && item.data().recoveryCodeHash === hashToken(recoveryCode))
+    .filter((item) => ownedBy(item.data(), user) && item.data().studentName === studentName && item.data().recoveryCodeHash === hashToken(recoveryCode))
     .sort((left, right) => (right.data().createdAt?.toMillis?.() || 0) - (left.data().createdAt?.toMillis?.() || 0));
   if (!documents.length) throw new HttpsError('not-found', '학번과 이름이 일치하는 예약이 없습니다.');
   const document = documents[0];
-  if (request.data?.recordLookup !== false) {
-    const operationId = parseOperationId(request.data?.operationId);
-    const eventNo = await allocateNumber('reservationEvent', 'H');
-    await db.runTransaction(async (transaction) => {
-      const current = (await transaction.get(document.ref)).data();
-      if (!current || current.currentStatus === 'picked_up') return;
-      await addReservationEvent(transaction, document.ref, current, { eventNo, type: 'relookup', actorType: 'customer', actorUid: request.auth?.uid || null, actorName: '본인', operationId, undoable: false, trackAsLastEvent: false });
-      transaction.update(document.ref, { relookupCount: FieldValue.increment(1) });
-    });
-  }
   return { reservation: publicReservation(document.id, document.data()), reservations: documents.map((item) => publicReservation(item.id, item.data())), recoveredViewOnly: true };
 });
 
 export const getCustomerReservation = checkedCall(async (request) => {
+  const user = await customerIdentity(request);
   const reservationId = String(request.data?.reservationId || '');
   const token = String(request.data?.customerToken || '');
   if (!reservationId || !/^[0-9a-f]{64}$/i.test(token)) throw new HttpsError('invalid-argument', '예약 token이 올바르지 않습니다.');
   const snapshot = await db.doc(`reservations/${reservationId}`).get();
   if (!snapshot.exists) throw new HttpsError('not-found', '예약이 없습니다.');
-  if (snapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 token이 일치하지 않습니다.');
+  if (!ownedBy(snapshot.data(), user) || snapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 token이 일치하지 않습니다.');
   return { reservation: publicReservation(snapshot.id, snapshot.data()) };
 });
 
 export const registerNotificationDevice = checkedCall(async (request) => {
+  const user = await customerIdentity(request);
   const reservationId = String(request.data?.reservationId || '');
   const customerToken = String(request.data?.customerToken || '');
   const deviceKey = String(request.data?.deviceKey || '');
@@ -581,7 +561,7 @@ export const registerNotificationDevice = checkedCall(async (request) => {
   const deviceRef = reservationRef.collection('notificationTokens').doc(hashToken(fcmToken));
   await db.runTransaction(async (transaction) => {
     const [reservation, devices] = await Promise.all([transaction.get(reservationRef), transaction.get(reservationRef.collection('notificationTokens'))]);
-    if (!reservation.exists || reservation.data().customerTokenHash !== hashToken(customerToken)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 알림을 연결할 수 있습니다.');
+    if (!reservation.exists || !ownedBy(reservation.data(), user) || reservation.data().customerTokenHash !== hashToken(customerToken)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 알림을 연결할 수 있습니다.');
     const deviceKeyHash = hashToken(deviceKey);
     if (reservation.data().currentStatus === 'picked_up') throw new HttpsError('failed-precondition', '수령 완료된 예약입니다.');
     if (reservation.data().notificationDeviceKeyHash && reservation.data().notificationDeviceKeyHash !== deviceKeyHash) throw new HttpsError('permission-denied', '알림은 최초 예약 기기에서만 받을 수 있습니다.');
@@ -593,6 +573,7 @@ export const registerNotificationDevice = checkedCall(async (request) => {
 });
 
 export const cancelOwnReservation = checkedCall(async (request) => {
+  const user = await customerIdentity(request);
   const id = String(request.data?.reservationId || '');
   const token = String(request.data?.customerToken || '');
   const operationId = parseOperationId(request.data?.operationId);
@@ -602,41 +583,40 @@ export const cancelOwnReservation = checkedCall(async (request) => {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists) throw new HttpsError('not-found', '예약이 없습니다.');
     const reservation = snapshot.data();
-    if (reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 취소할 수 있습니다.');
+    if (!ownedBy(reservation, user) || reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 취소할 수 있습니다.');
     if (reservation.paymentStatus === 'paid') throw new HttpsError('failed-precondition', '결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.');
     if (!QUEUED.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '조리가 시작되기 전 예약만 취소할 수 있습니다.');
     const previousSnapshot = snapshotState(reservation);
     await normalizeQueue(transaction, { removeId: id });
-    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'cancel', actorType: 'customer', actorUid: null, actorName: '본인', operationId, previousSnapshot, undoable: false });
-    transaction.update(ref, { currentStatus: 'cancelled', teamsAhead: null, cancelMemo: '본인 취소', lastEventId: added.eventRef.id, updatedAt: FieldValue.serverTimestamp() });
+    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'cancel', actorType: 'customer', actorUid: request.auth.uid, actorName: '본인', operationId, previousSnapshot, undoable: false });
+    transaction.update(ref, { currentStatus: 'cancelled', teamsAhead: null, cancelMemo: '본인 취소', lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() });
   });
-  await writeRtdbLogSafely('reservations', { action: 'cancel', reservationId: id, actorType: 'customer' });
   return { ok: true };
 });
 
 export const getStaffSession = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'staff', true);
+  const profile = await getProfile(request, 'admin', true);
   await ensureSettings();
-  return { profile: { uid: profile.uid, name: profile.name, email: profile.email, role: profile.role, active: profile.active, absoluteAdmin: profile.absoluteAdmin === true } };
+  return { profile: { uid: profile.uid, name: profile.name, role: profile.role, active: profile.active, absoluteAdmin: profile.absoluteAdmin === true } };
 });
 
 // Used by future customer login screens as well as allowing a newly logged-in
 // person to be recorded before any privilege check.  This intentionally never
 // returns other members' data or grants staff access.
 export const getMemberSession = checkedCall(async (request) => {
-  const { snapshot, email, absoluteAdmin, user } = await ensureMemberProfile(request);
-  const profile = snapshot.data();
-  if (profile.active !== true) throw new HttpsError('permission-denied', '비활성화된 계정입니다.');
-  if (['staff', 'admin'].includes(profile.role)) await requireBankStaffAccess(user.uid, false);
-  return { profile: { uid: user.uid, name: profile.name, email, role: profile.role, active: true, absoluteAdmin } };
+  const bank = await bankIdentity(request);
+  const canReserve = ['admin','admin1','field_admin','admin2','admin3','class_rep','student','member'].includes(bank.role) &&
+    !(bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time);
+  return { profile: { uid: bank.uid, name:bank.name, studentId:bank.studentId || '', active:true, canReserve,
+    role:['admin','admin1'].includes(bank.role) ? 'admin' : 'member' } };
 });
 
 export const staffAction = checkedCall(async (request) => {
-  const profile = await getProfile(request);
+  const profile = await getProfile(request, 'field');
   const reservationId = String(request.data?.reservationId || '');
   const action = String(request.data?.action || '');
   if (!['cooking_start', 'cooking_complete', 'pickup', 'no_show', 'hold', 'cancel'].includes(action)) throw new HttpsError('invalid-argument', '지원하지 않는 처리입니다.');
-  if (profile.role !== 'admin') throw new HttpsError('permission-denied', '2급 관리자는 예약 조회만 할 수 있습니다.');
+  if (profile.role !== 'admin' && !['cooking_start','cooking_complete','pickup'].includes(action)) throw new HttpsError('permission-denied', '현장 담당자는 조리 시작·완료 및 수령 처리만 가능합니다.');
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
   const queueNo = action === 'hold' ? await allocateNumber('queue', 'Q') : null;
@@ -695,12 +675,11 @@ export const staffAction = checkedCall(async (request) => {
     } else if (['pickup', 'no_show', 'cancel'].includes(action) && ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationId });
     const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type, actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, previousSnapshot, lateSeconds, memo: action === 'cancel' ? '직원 취소' : null, undoable: action !== 'pickup' });
     if (action === 'pickup') transaction.create(db.doc(`pickupArchives/${reservationId}`), { operationId });
-    updates.lastEventId = added.eventRef.id;
+    updates.lastEventId = added.id;
     transaction.update(ref, updates);
     transaction.set(operationRef, { reservationId, result: { ok: true }, createdAt: FieldValue.serverTimestamp() });
   });
   if (action === 'pickup') return { ok: true };
-  await writeRtdbLogSafely('reservations', { action, reservationId, actorUid: profile.uid, actorName: profile.name, allCompleted: completionResult.allCompleted, remainingCount: completionResult.remainingCount });
   if (completedReservation) {
     try { await sendReadyNotification(reservationId, completedReservation); }
     catch (error) { console.error('Ready notification delivery failed', { reservationId, message: error.message }); }
@@ -720,12 +699,16 @@ export const archivePickup = onDocumentCreated({
   const data = snapshot.data();
   if (data.currentStatus !== 'picked_up') throw new Error('Unexpected pickup state');
   const history = await db.collection('reservationEvents').where('reservationId', '==', id).get();
-  const archive = rtdb.ref(`logs/pickups/${id}`);
+  const events = await historyRows('events', id);
+  if (data.actionVersion && events.filter(row => row.actionVersion).length < data.actionVersion) {
+    throw new Error('Waiting for committed reservation history');
+  }
+  const archive = rtdb.ref(`audit/reservations/pickups/${id}`);
   const receipt = {
     ...publicReservation(id, data), paymentMethod: data.paymentMethod || 'points',
     paymentStatus: data.paymentStatus, pickupAt: data.pickupAt.toMillis(),
     paymentTransactionId: data.paymentTransactionId || null,
-    events: history.docs.map(doc => ({ ...doc.data(), occurredAt: doc.data().occurredAt.toMillis() }))
+    events
   };
   // Preserve the first complete snapshot even after a partially completed cleanup.
   await archive.transaction(previous => previous || JSON.parse(JSON.stringify(receipt)));
@@ -762,18 +745,18 @@ export const undoReservationEvent = checkedCall(async (request) => {
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
   await db.runTransaction(async (transaction) => {
-    const eventRef = db.doc(`reservationEvents/${eventId}`);
-    const eventSnapshot = await transaction.get(eventRef);
-    if (!eventSnapshot.exists) throw new HttpsError('not-found', '기록이 없습니다.');
-    const event = eventSnapshot.data();
-    const reservationRef = db.doc(`reservations/${event.reservationId}`);
-    const reservationSnapshot = await transaction.get(reservationRef);
-    const reservation = reservationSnapshot.data();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(eventId)) throw new HttpsError('invalid-argument','올바른 기록을 선택하세요.');
+    const latest = await transaction.get(db.collection('reservations').where('lastEventId','==',eventId).limit(1));
+    if (latest.empty) throw new HttpsError('failed-precondition','가장 최근 상태 변경만 되돌릴 수 있습니다.');
+    const reservationRef=latest.docs[0].ref, reservation=latest.docs[0].data();
+    const event = reservation.currentAction ? {undoable:!!reservation.undoState,previousSnapshot:reservation.undoState}
+      : (await transaction.get(db.collection('reservationEvents').doc(eventId))).data();
+    if (!event) throw new HttpsError('not-found','기록이 없습니다.');
     if (reservation.lastEventId !== eventId || event.undoable !== true || !event.previousSnapshot) throw new HttpsError('failed-precondition', '가장 최근 상태 변경 기록만 되돌릴 수 있습니다.');
     if (ACTIVE.includes(event.previousSnapshot.currentStatus)) await normalizeQueue(transaction, { restore: { id: reservationRef.id, ref: reservationRef, ...event.previousSnapshot } });
     else if (ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationRef.id });
     const added = await addReservationEvent(transaction, reservationRef, reservation, { eventNo, type: 'undo', actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, targetEventId: eventId, undoable: false });
-    const restored = { ...event.previousSnapshot, lastEventId: added.eventRef.id, updatedAt: FieldValue.serverTimestamp() };
+    const restored = { ...event.previousSnapshot, lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() };
     transaction.update(reservationRef, restored);
   });
   return { ok: true };
@@ -784,7 +767,7 @@ export const setSoldOut = checkedCall(async (request) => {
   const mode = String(request.data?.mode || '');
   if (!['stop_new', 'cancel_waiting', 'reopen'].includes(mode)) throw new HttpsError('invalid-argument', '지원하지 않는 모드입니다.');
   const operationId = parseOperationId(request.data?.operationId);
-  await SETTINGS_REF.set({ acceptingReservations: mode === 'reopen', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  await SETTINGS_REF.set({ acceptingReservations: mode === 'reopen', operationKind: mode, updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   let cancelled = 0;
   if (mode === 'cancel_waiting') {
     const active = await db.collection('reservations').where('currentStatus', 'in', QUEUED).get();
@@ -795,12 +778,11 @@ export const setSoldOut = checkedCall(async (request) => {
         if (!fresh.exists || !QUEUED.includes(fresh.data().currentStatus) || fresh.data().paymentStatus === 'paid') return;
         const reservation = fresh.data();
         const added = await addReservationEvent(transaction, document.ref, reservation, { eventNo, type: 'cancel', actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, previousSnapshot: snapshotState(reservation), memo: '재료 소진', undoable: true });
-        transaction.update(document.ref, { currentStatus: 'cancelled', teamsAhead: null, cancelMemo: '재료 소진', lastEventId: added.eventRef.id, updatedAt: FieldValue.serverTimestamp() });
+        transaction.update(document.ref, { currentStatus: 'cancelled', teamsAhead: null, cancelMemo: '재료 소진', lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() });
         cancelled += 1;
       });
     }
   }
-  await writeOperationEvent({ type: mode === 'reopen' ? '예약 다시 받기' : mode === 'stop_new' ? '새 예약 막음' : '재료 소진', actorUid: profile.uid, actorNameSnapshot: profile.name, content: mode === 'cancel_waiting' ? `대기 ${cancelled}팀 취소` : '', operationId });
   return { ok: true, cancelled };
 });
 
@@ -822,15 +804,15 @@ export const updateSettings = checkedCall(async (request) => {
     noShowListSeconds: Math.max(30, Math.min(3600, Number.isFinite(Number(data.noShowListSeconds)) ? Number(data.noShowListSeconds) : 180)),
     maxHoldCount: Math.max(0, Math.min(10, Number.isFinite(Number(data.maxHoldCount)) ? Number(data.maxHoldCount) : 2)), updatedAt: FieldValue.serverTimestamp()
   };
-  await SETTINGS_REF.set(updates, { merge: true });
-  await writeOperationEvent({ type: '설정 변경', actorUid: profile.uid, actorNameSnapshot: profile.name, content: JSON.stringify({ ...updates, reservationStartAt: start.toISOString(), reservationEndAt: end.toISOString(), updatedAt: undefined }), operationId: parseOperationId(data.operationId) });
+  parseOperationId(data.operationId);
+  await SETTINGS_REF.set({ ...updates, operationKind: 'settings', updatedBy: profile.uid }, { merge: true });
   return { ok: true };
 });
 
 export const manageBreak = checkedCall(async (request) => {
   const profile = await getProfile(request, 'admin');
   const action = String(request.data?.action || '');
-  const operationId = parseOperationId(request.data?.operationId);
+  parseOperationId(request.data?.operationId);
   const settings = await ensureSettings();
   const now = Timestamp.now();
   let update;
@@ -846,76 +828,45 @@ export const manageBreak = checkedCall(async (request) => {
     if (!settings.breakActive) throw new HttpsError('failed-precondition', '현재 쉬는 시간이 아닙니다.');
     update = { breakActive: false, breakEndedAt: now };
   } else throw new HttpsError('invalid-argument', '지원하지 않는 쉬는 시간 작업입니다.');
-  await SETTINGS_REF.set({ ...update, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  await writeOperationEvent({ type: action === 'start' ? '쉬는 시간 시작' : action === 'extend' ? '쉬는 시간 연장' : '쉬는 시간 끝', actorUid: profile.uid, actorNameSnapshot: profile.name, content: action === 'start' ? `${update.breakReason} · ${request.data.minutes}분` : '', operationId });
+  await SETTINGS_REF.set({ ...update, operationKind: 'break_' + action, updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   return { ok: true };
 });
 
-export const createStaffUser = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin');
-  const email = String(request.data?.email || '').trim().toLowerCase();
-  const password = String(request.data?.password || '');
-  const name = String(request.data?.name || '').trim().slice(0, 30);
-  const role = request.data?.role === 'admin' ? 'admin' : 'staff';
-  if (!email.includes('@') || password.length < 8 || name.length < 2) throw new HttpsError('invalid-argument', '직원 이름, 이메일, 8자 이상 임시 비밀번호를 확인해 주세요.');
-  const user = await auth.createUser({ email, password, displayName: name, disabled: false });
-  await db.doc(`staffProfiles/${user.uid}`).set({ name, email, role, active: true, createdAt: FieldValue.serverTimestamp(), createdBy: profile.uid });
-  await writeOperationEvent({ type: '직원 계정 추가', actorUid: profile.uid, actorNameSnapshot: profile.name, content: `${name} · ${role}`, operationId: parseOperationId(request.data?.operationId) });
-  return { uid: user.uid };
-});
-
-export const updateStaffProfile = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin');
-  const uid = String(request.data?.uid || '');
-  if (!uid) throw new HttpsError('invalid-argument', '직원 UID가 필요합니다.');
-  const target = await db.doc(`staffProfiles/${uid}`).get();
-  if (!target.exists) throw new HttpsError('not-found', '대상 관리자 계정을 찾을 수 없습니다.');
-  const targetEmail = String(target.data()?.email || '').toLowerCase();
-  if (BOOTSTRAP_ADMINS.has(targetEmail) && (request.data.role != null || request.data.active != null)) throw new HttpsError('failed-precondition', '절대 관리자 계정은 변경할 수 없습니다.');
-  const updates = { updatedAt: FieldValue.serverTimestamp() };
-  if (request.data.role != null) {
-    if (!['member', 'admin', 'staff'].includes(request.data.role)) throw new HttpsError('invalid-argument', '권한 등급이 올바르지 않습니다.');
-    if (uid === profile.uid && request.data.role !== 'admin') throw new HttpsError('failed-precondition', '자기 계정의 1급 관리자 권한은 해제할 수 없습니다.');
-    updates.role = request.data.role;
-  }
-  if (request.data.active != null) {
-    if (typeof request.data.active !== 'boolean') throw new HttpsError('invalid-argument', '계정 활성 상태가 올바르지 않습니다.');
-    if (uid === profile.uid && request.data.active === false) throw new HttpsError('failed-precondition', '자기 계정은 비활성화할 수 없습니다.');
-    updates.active = request.data.active;
-  }
-  if (Object.keys(updates).length === 1) throw new HttpsError('invalid-argument', '변경할 관리자 정보가 없습니다.');
-  await db.doc(`staffProfiles/${uid}`).set(updates, { merge: true });
-  if (request.data.active != null) await auth.updateUser(uid, { disabled: request.data.active !== true });
-  await writeOperationEvent({ type: request.data.active === false ? '직원 계정 비활성화' : '직원 정보 변경', actorUid: profile.uid, actorNameSnapshot: profile.name, content: uid, operationId: parseOperationId(request.data?.operationId) });
-  return { ok: true };
-});
+// Older reservation clients must use the bank's audited role management.
+function bankRoleManagementOnly() {
+  throw new HttpsError('failed-precondition', '은행 관리자 페이지의 권한 관리를 이용하세요.');
+}
+export const createStaffUser = checkedCall(bankRoleManagementOnly);
+export const updateStaffProfile = checkedCall(bankRoleManagementOnly);
 
 export const exportCsv = checkedCall({ timeoutSeconds: 120, memory: '512MiB' }, async (request) => {
-  await getProfile(request, 'admin');
+  const admin = await getProfile(request, 'admin');
+  await logAdminRead(admin.uid,'reservation_export');
   const type = String(request.data?.type || '');
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   if (type === 'all') {
-    const [reservations, events, operations, rtdbLogs] = await Promise.all([
-      db.collection('reservations').get(), db.collection('reservationEvents').get(), db.collection('operationEvents').get(), rtdb.ref('logs').once('value')
+    const [reservations, events, operations, rtdbLogs, pickups] = await Promise.all([
+      db.collection('reservations').get(), historyRows('events'), historyRows('operations'), rtdb.ref('logs').once('value'), rtdb.ref('audit/reservations/pickups').get()
     ]);
     const rows = [
       ...reservations.docs.map((item) => ['Firestore', `reservations/${item.id}`, JSON.stringify(item.data())]),
-      ...events.docs.map((item) => ['Firestore', `reservationEvents/${item.id}`, JSON.stringify(item.data())]),
-      ...operations.docs.map((item) => ['Firestore', `operationEvents/${item.id}`, JSON.stringify(item.data())]),
+      ...events.map(item=>['예약 이력',item.id,JSON.stringify(item)]),
+      ...operations.map(item=>['운영 이력',item.id,JSON.stringify(item)]),
+      ...Object.entries(pickups.val() || {}).map(([id,value])=>['수령 기록',id,JSON.stringify(value)]),
       ...Object.entries(rtdbLogs.val() || {}).flatMap(([category, entries]) => Object.entries(entries || {}).map(([id, value]) => ['Realtime Database', `logs/${category}/${id}`, JSON.stringify(value)]))
     ];
     return { filename: `전체데이터_${date}.csv`, content: csvRows(['저장소', '경로', '데이터(JSON)'], rows) };
   }
   if (type === 'events') {
-    const snapshot = await db.collection('reservationEvents').orderBy('occurredAt').get();
+    const history = await historyRows('events');
     const headers = ['기록번호', '예약번호', '종류', '시각', '처리자', '대상기록', '늦음(초)', '메모'];
-    const rows = snapshot.docs.map((item) => { const value = item.data(); return [value.eventNo, value.reservationNo, value.type, koreaDate(value.occurredAt), value.actorNameSnapshot, value.targetEventId, value.lateSeconds, value.memo]; });
+    const rows = history.map(value => { return [value.eventNo, value.reservationNo, value.type, koreaDate(value.occurredAt), value.actorNameSnapshot || value.actorUid || value.actorType, value.targetEventId, value.lateSeconds, value.memo]; });
     return { filename: `이력_${date}.csv`, content: csvRows(headers, rows) };
   }
   if (type === 'operations') {
-    const snapshot = await db.collection('operationEvents').orderBy('occurredAt').get();
+    const history = await historyRows('operations');
     const headers = ['시각', '일', '처리자', '내용'];
-    const rows = snapshot.docs.map((item) => { const value = item.data(); return [koreaDate(value.occurredAt), value.type, value.actorNameSnapshot, value.content]; });
+    const rows = history.map(value => { return [koreaDate(value.occurredAt), value.type, value.actorNameSnapshot, value.content]; });
     return { filename: `운영기록_${date}.csv`, content: csvRows(headers, rows) };
   }
   if (type === 'summary') {
@@ -923,8 +874,8 @@ export const exportCsv = checkedCall({ timeoutSeconds: 120, memory: '512MiB' }, 
     const headers = ['예약번호', '학번', '이름', '메뉴', '가격', '신청시각', '신청 때 앞 팀 수', '예상 대기(분)', '수령시각', '최종상태', '걸린 시간(분)', '보류 횟수', '늦음(초)', '다시조회 횟수', '테스트'];
     const rows = await Promise.all(snapshot.docs.map(async (item) => {
       const value = item.data();
-      const events = await db.collection('reservationEvents').where('reservationId', '==', item.id).get();
-      const pickup = events.docs.map((entry) => entry.data()).find((entry) => entry.type === 'pickup' && entry.lateSeconds != null);
+      const events = await historyRows('events',item.id);
+      const pickup = events.find((entry) => entry.type === 'pickup' && entry.lateSeconds != null);
       const duration = value.pickupAt && value.createdAt ? ((value.pickupAt.toMillis() - value.createdAt.toMillis()) / 60000).toFixed(1) : '';
       return [value.reservationNo, value.studentIdNormalized, value.studentName, value.menuName || '', value.menuPrice || 0, koreaDate(value.createdAt), value.queueIndexAtCreation, value.estimatedWaitMinutes, koreaDate(value.pickupAt), value.currentStatus, duration, value.holdCount, pickup?.lateSeconds ?? '', value.relookupCount || 0, value.test ? '예' : '아니오'];
     }));
