@@ -1,7 +1,7 @@
 import { ReservationLookup } from '../pages/ReservationLookup';
 import { FestivalDesk } from '../pages/FestivalDesk';
 import { signOut } from "firebase/auth";
-import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, QrCode, Settings, ShieldCheck, Utensils } from "lucide-react";
+import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, Settings, ShieldCheck, Utensils } from "lucide-react";
 import React, { useEffect } from "react";
 import { AccessDenied } from "../components/AccessDenied";
 import { HistoryList, PaymentAuditList } from "../components/HistoryList";
@@ -18,7 +18,7 @@ import { HomeDashboard } from "../pages/Home";
 import { Pay } from "../pages/Pay";
 import { PointControl } from "../pages/PointControl";
 import { UserSettings } from "../pages/Settings";
-import { Shop } from "../pages/Shop";
+
 import { AutoTopUp } from "../pages/TopUp";
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, roles, base, isAdmin1, isDepositChecker, navigateBackWithAnimation, readTextScale } from "./shared";
 import { useSession } from "./useSession";
@@ -69,6 +69,7 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </div>
     );
+  if (profile.systemMerchant || ['shop','settlement'].includes(profile.role)) return <main className="pending"><p>부스 대표 계정으로 로그인한 뒤 상점 모드로 전환하세요.</p><button onClick={()=>signOut(auth)}>로그아웃</button></main>;
   if (!Object.hasOwn(roles, profile.role)) return <AccessDenied />;
   if (profile.status !== "active")
     return (
@@ -91,12 +92,12 @@ export function AuthenticatedApp() {
   if (profile.role === 'booth_rep' && profile.boothSession && !['reservations.html','booth-management.html'].includes(page)) return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
   let content;
   if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
-  else if (page === "booth-management.html") content = ['admin1','booth_rep'].includes(profile.role)
+  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role)
     ? <FestivalDesk key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId])} profile={profile} managementPage/> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")
-    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={["member", "booth_rep", "shop"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
+    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={["member", "booth_rep"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
   else if (page === "settings.html") content = <>
     <UserSettings profile={profile} />
     {["admin1", "booth_rep", "field_admin"].includes(profile.role) && <FestivalDesk key={profile.id + profile.role + (profile.workBooth || "")} profile={profile} />}
@@ -105,7 +106,6 @@ export function AuthenticatedApp() {
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview /> : <AccessDenied />;
-  else if (page === "booth.html") content = profile.role === "shop" ? <Shop profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "payment.html" && paymentRoles.includes(profile.role))
     content = <Pay profile={profile} config={config} />;
   else content = <AccessDenied />;
@@ -118,14 +118,7 @@ export function AuthenticatedApp() {
           ["history.html", History, "내역"],
           ["settings.html", Settings, "설정"],
         ]
-      : profile.role === "shop"
-        ? [
-            ["index.html", Building2, "홈"],
-            ["booth.html", QrCode, "상점"],
-            ["history.html", History, "거래"],
-            ["settings.html", Settings, "설정"],
-          ]
-        : ["field_admin", "admin3"].includes(profile.role)
+      : ["field_admin", "admin3"].includes(profile.role)
           ? [
             ["index.html", Building2, "홈"],
             ["admin.html", ShieldCheck, "관리"],

@@ -44,8 +44,6 @@ export function HomeDashboard({ profile }) {
       ? [{ href: "history.html", icon: History, title: "거래 내역", description: "본인이 참여한 거래를 조회합니다." }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "일반회원·부스 대표에게 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
       : isDepositChecker(profile)
         ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 거래내역을 대조하여 보류 충전을 확정합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
-      : profile.role === "shop"
-        ? [{ href: "booth.html", icon: Store, title: "상점 관리", description: "상품·가격을 등록하고 주문 QR을 만듭니다." }, { href: "history.html", icon: History, title: "거래 내역", description: "상점 거래 기록을 조회합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
         : [
             { href: "history.html", icon: History, title: "거래 내역", description: "내 결제 기록을 조회합니다." },
             { href: "topup.html", icon: Banknote, title: "포인트 충전", description: "고유 입금 금액을 발급받아 본인 계정에 충전합니다." },

@@ -16,7 +16,7 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   const booth=db.doc('festivalBooths/test-venue');
   await Promise.all([
     user.set({name:'Member',role:'member',status:'active',balance:0}),
-    shop.set({role:'shop',status:'active',balance:0}),
+    shop.set({role:'settlement',systemMerchant:true,status:'active',balance:0}),
     admin.set({role:'admin1',status:'active',balance:0}),
     booth.set({merchantUid:shop.id,name:'Booth',products:[{name:'Item',price:10}],acceptIssuedQr:false})
   ]);

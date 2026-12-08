@@ -9,7 +9,6 @@ service cloud.firestore {
     function roleIs(values){ return signedIn() && me().data.status == 'active' && me().data.role in values; }
     function admin1(){ return roleIs(['admin1', 'admin']); }
     function depositChecker(){ return roleIs(['deposit_checker', 'admin1', 'admin']); }
-    function shop(){ return roleIs(['shop', 'booth']); }
     function active(){ return signedIn() && me().data.status == 'active' && config().systemOpen == true; }
     match /users/{uid} {
       // 일반 회원 생성·탈퇴는 Callable Function에서 학번 레지스트리와 함께 처리한다.
@@ -28,29 +27,10 @@ service cloud.firestore {
       allow read: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
       allow update,delete: if false;
     }
-    match /shops/{shopId}/products/{productId} {
-      allow read: if active() || (shop() && shopId == request.auth.uid) || admin1();
-      allow create: if shop() && shopId == request.auth.uid && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40 && request.resource.data.price is int && request.resource.data.price > 0 && request.resource.data.active is bool;
-      allow update: if shop() && shopId == request.auth.uid
-        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
-        && request.resource.data.price is int && request.resource.data.price > 0 && request.resource.data.active is bool
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','price','active']);
-      allow delete: if shop() && shopId == request.auth.uid;
-    }
     match /orders/{id} {
-      allow get: if admin1() || (shop() && resource.data.shopUid == request.auth.uid) || (active() && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (signedIn() && resource.data.payerUid == request.auth.uid);
-      allow list: if admin1() || (shop() && resource.data.shopUid == request.auth.uid);
-       allow create: if shop() && config().paymentsEnabled == true
-         && request.resource.data.keys().hasOnly(['shopUid','shopName','productId','productName','quantity','amount','status','createdAt','expiresAt'])
-         && request.resource.data.shopUid == request.auth.uid && request.resource.data.shopName == me().data.name
-         && request.resource.data.productId is string && request.resource.data.productName is string && request.resource.data.quantity is int && request.resource.data.quantity > 0 && request.resource.data.quantity <= 20
-         && get(/databases/$(database)/documents/shops/$(request.auth.uid)/products/$(request.resource.data.productId)).data.active == true
-         && request.resource.data.productName == get(/databases/$(database)/documents/shops/$(request.auth.uid)/products/$(request.resource.data.productId)).data.name
-         && request.resource.data.amount == get(/databases/$(database)/documents/shops/$(request.auth.uid)/products/$(request.resource.data.productId)).data.price * request.resource.data.quantity
-         && request.resource.data.amount is int && request.resource.data.amount >= config().minPayment && request.resource.data.amount <= config().maxPayment
-         && request.resource.data.status == 'pending' && request.resource.data.expiresAt is timestamp && request.resource.data.expiresAt > request.time && request.resource.data.expiresAt <= request.time + duration.value(300, 's');
-      allow update: if false;
-      allow delete: if false;
+      allow get: if admin1() || (active() && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (signedIn() && resource.data.payerUid == request.auth.uid);
+      allow list: if admin1();
+      allow write: if false;
     }
     match /topUpOrders/{id} {
       allow get: if depositChecker() || (signedIn() && resource.data.uid == request.auth.uid);
