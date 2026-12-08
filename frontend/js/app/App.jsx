@@ -81,7 +81,7 @@ export function AuthenticatedApp() {
   let content;
   if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
   else if (page === "history.html")
-    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin2(profile)} canPay={profile.role !== "shop" && !isDepositChecker(profile)} canCancel={["member", "class_rep", "shop"].includes(profile.role)} />{isAdmin2(profile) && <PaymentAuditList />}</React.Fragment>;
+    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={profile.role !== "shop" && !isDepositChecker(profile)} canCancel={["member", "class_rep", "shop"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
   else if (page === "settings.html") content = <UserSettings profile={profile} />;
   else if (page === "admin.html") content = isAdmin2(profile) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = isAdmin2(profile) ? <PointControl profile={profile} config={config} /> : <AccessDenied />;

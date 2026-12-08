@@ -4,6 +4,13 @@ import { notifyChange } from "./firestore.js";
 
 const HANDLERS = {
   updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
+  findTopupRecipients: ({ term }) => ({
+    users: Object.entries(DB)
+      .filter(([path, user]) => path.startsWith("users/") && user.status === "active"
+        && ["member", "class_rep", "shop"].includes(user.role)
+        && user[/^\d+$/.test(term) ? "studentId" : "name"] === term)
+      .map(([path, user]) => ({ id: path.slice(6), name: user.name, studentId: user.studentId || "" })),
+  }),
   adjustUserBalance: ({ uid, amount }) => { DB[`users/${uid}`].balance += amount; return { ok: true }; },
   saveOperationalConfig: ({ config }) => { Object.assign(DB["settings/config"], config); return { ok: true }; },
 };

@@ -8,7 +8,7 @@ import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { onDocumentCreated } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
@@ -402,6 +402,25 @@ export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppChe
 
 // 권한·정지 변경은 브라우저의 직접 Firestore 쓰기가 아니라 서버 트랜잭션과
 // 감사 로그를 거치게 한다. 이력에는 민감한 계정 정보가 아닌 변경 전후 값만 남긴다.
+async function syncReservationAccess(uid) {
+  const reservation = getFirestore("reservation");
+  const ref = reservation.doc(`bankAccess/${uid}`);
+  await reservation.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    const bank = await db.doc(`users/${uid}`).get();
+    const allowed = bank.data()?.status === "active";
+    if (previous.data()?.allowed !== allowed) tx.set(ref, { allowed });
+  });
+}
+
+export const syncReservationBankStatus = onDocumentWritten({
+  region: REGION, document: "users/{uid}", retry: true,
+}, async event => {
+  if (event.data.before.data()?.status !== event.data.after.data()?.status) {
+    await syncReservationAccess(event.params.uid);
+  }
+});
+
 export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
@@ -413,16 +432,23 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
   const userRef = db.doc(`users/${uid}`), auditRef = db.collection("auditLogs").doc();
-  return db.runTransaction(async (tx) => {
+  await db.runTransaction(async (tx) => {
     const target = await tx.get(userRef);
     if (!target.exists || target.data().studentId === "ADMIN" || String(target.data().email || "").toLowerCase() === "github.jwastro09@gmail.com") {
       throw new HttpsError("permission-denied", "이 계정의 권한은 변경할 수 없습니다.");
     }
     const before = { role: String(target.data().role || "member"), status: String(target.data().status || "active") };
+    if (before.role !== role && [before.role, role].includes("class_rep")) {
+      const assignments = await tx.get(db.collection("festivalBooths").where("managerUids", "array-contains", uid));
+      for (const booth of assignments.docs) {
+        tx.update(booth.ref, { managerUids: FieldValue.arrayRemove(uid), updatedAt: FieldValue.serverTimestamp() });
+      }
+    }
     tx.update(userRef, { role, status, updatedAt: FieldValue.serverTimestamp() });
     tx.create(auditRef, { type: "user_access_changed", actorUid: request.auth.uid, targetUid: uid, before, after: { role, status }, createdAt: FieldValue.serverTimestamp() });
-    return { ok: true, uid, role, status };
   });
+  await syncReservationAccess(uid);
+  return { ok: true, uid, role, status };
 });
 
 function normalizeOperationalConfig(input) {
@@ -596,7 +622,7 @@ export const retryExternalCallbacks = onSchedule({ region: REGION, schedule: "ev
 
 // The suffix is credited too, so the real deposit and in-app balance always agree.
 export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  await requireActiveRole(request, ["admin", "admin1", "admin2"]);
+  await requireActiveRole(request, ["admin", "admin1"]);
   let query = rtdb.ref("paymentLogs").orderByKey();
   const before = request.data?.before;
   if (before != null) {
@@ -1337,6 +1363,18 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     tx.create(transactionRef, { type: "payment", payerUid: request.auth.uid, boothUid: order.shopUid, boothName: String(order.shopName || "상점").slice(0, 60), amount, memo: `${String(order.productName || "상품").slice(0, 80)} ${Number(order.quantity || 1)}개`.slice(0, 120), orderId, participantUids: [request.auth.uid, order.shopUid], createdAt: FieldValue.serverTimestamp() });
     return { ok: true, alreadyPaid: false, transactionId: transactionRef.id };
   });
+});
+
+export const findTopupRecipients = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+  await requireActiveRole(request, ["admin2"]);
+  const term = String(request.data?.term || "").trim();
+  if (!term || term.length > 20) throw new HttpsError("invalid-argument", "이름 또는 학번을 입력하세요.");
+  const field = /^\d+$/.test(term) ? "studentId" : "name";
+  const snapshot = await db.collection("users").where(field, "==", term).limit(21).get();
+  if (snapshot.size > 20) throw new HttpsError("failed-precondition", "학번으로 조회하세요.");
+  const users = snapshot.docs.filter(doc => doc.get("status") === "active" && ["member", "class_rep", "shop"].includes(doc.get("role")))
+    .map(doc => ({ id: doc.id, name: doc.get("name"), studentId: doc.get("studentId") || "" }));
+  return { users };
 });
 
 export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
