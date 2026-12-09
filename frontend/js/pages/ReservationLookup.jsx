@@ -39,6 +39,21 @@ export function ReservationLookup({ profile }) {
   },[personal, revision]);
   const saveSettings = settings => setAlerts(current => ({...current,settings}));
   const [choices, setChoices] = useState([]);
+  const [updating,setUpdating] = useState(false);
+  const [updateError,setUpdateError] = useState('');
+  async function advance(row) {
+    if (updating) return;
+    setUpdating(true);
+    setUpdateError('');
+    try {
+      await httpsCallable(functions,'festivalDesk')({action:'advance',boothId:managerBooth,rowId:row.id,next:row.next});
+    } catch (error) {
+      setUpdateError(error.message || '예약 상태를 변경하지 못했습니다.');
+    } finally {
+      setRevision(value => value + 1);
+      setUpdating(false);
+    }
+  }
   const [choiceError, setChoiceError] = useState('');
   const [result, setResult] = useState(null);
 
@@ -73,8 +88,8 @@ export function ReservationLookup({ profile }) {
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
   const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
   const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;
-  return <section className="panel">
-    <h1>내 대기 현황</h1>
+  return <section className={managerBooth ? "panel shop-home shop-reservations" : "panel"}>
+    <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
     {personal && <p className="notice">
       <strong>아이폰·아이패드 알림 안내</strong> · 푸시 알림을 받으려면 웹 앱(PWA)을 홈 화면에 추가하고, 추가한 아이콘으로 앱을 열어 알림을 허용하세요.{' '}
       <a href={base + 'download.html'}>PWA 다운로드 페이지 바로가기</a>
@@ -90,15 +105,17 @@ export function ReservationLookup({ profile }) {
       </select>
     </label>}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
+    {updateError && <p role="alert">{updateError}</p>}
     {choiceError && <p role="alert">{choiceError}</p>}
     {council.length > 0 && <CouncilWaits rows={council} alerts={alerts} onSave={saveSettings}/>}
-    {(!council.length || otherRows?.length > 0) && <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>}
+    {!managerBooth && (!council.length || otherRows?.length > 0) && <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>}
     {!current ? <p role="status">예약을 불러오는 중입니다.</p>
       : current.error ? <p role="alert">{current.error}</p>
       : !council.length && !otherRows?.length ? <p>현재 대기 중인 팀이 없습니다.</p>
       : !otherRows.length ? null : <ul>{otherRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
         <strong>{row.booth || row.name}</strong> · {row.number} · {labels[row.status] || row.status}
         {row.menu && <> · {row.menu}</>}
+        {managerBooth && row.next && <button disabled={updating} onClick={()=>advance(row)}>{labels[row.next]} 처리</button>}
         {personal && row.status === 'ready' && <p>부스에서 수령해 주세요.</p>}
         {personal && row.status !== 'ready' && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
         {personal && row.batchSize > 1 && <p>한 번에 {row.batchSize}팀 입장 · 알림을 켜면 앞에 {row.batchSize}팀 남았을 때 알려드려요.</p>}
