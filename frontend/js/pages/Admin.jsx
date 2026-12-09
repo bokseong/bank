@@ -259,7 +259,7 @@ export function Admin({ config, profile }) {
     if (!min || !max || min > max)
       return setMsg("결제 최소·최대 금액을 확인하세요.");
     try {
-      await httpsCallable(functions, "saveOperationalConfig", { limitedUseAppCheckTokens: true })({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: Math.min(Math.max(validAmount(form.topupOrderExpirySeconds) || 60, 60), 600) } });
+      await httpsCallable(functions, "saveOperationalConfig", { limitedUseAppCheckTokens: true })({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: 60 } });
       setMsg("운영 설정이 저장되었습니다.");
       alert("운영 설정이 저장되었습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
@@ -325,11 +325,7 @@ export function Admin({ config, profile }) {
             </label>
           ))}
         </div>
-        <label>
-          자동 충전 입금 기한(초)
-          <input inputMode="numeric" value={form.topupOrderExpirySeconds || 60} onChange={(e) => setForm({ ...form, topupOrderExpirySeconds: e.target.value.replace(/\D/g, "") })} />
-          <small>60초부터 600초까지 설정할 수 있습니다. 이미 발급된 충전 요청에는 적용되지 않습니다.</small>
-        </label>
+        <p>자동 충전 입금 기한은 1분이며, 만료 전에 한 번 더 1분 연장할 수 있습니다.</p>
         <button>운영 설정 저장</button>
       </form>
       </>}
