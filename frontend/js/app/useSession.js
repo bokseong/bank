@@ -5,7 +5,7 @@ import { httpsCallable } from "firebase/functions";
 import { useEffect, useRef, useState } from "react";
 import { friendlyError } from "../domain";
 import { auth, db, functions } from "../firebase";
-import { base, defaultConfig, isRootAdmin, normalizeRole, requestProfileDetails } from "./shared";
+import { askSignupType, base, defaultConfig, isRootAdmin, normalizeRole, requestProfileDetails } from "./shared";
 
 export function useSession() {
   const [s, setS] = useState({
@@ -55,13 +55,19 @@ export function useSession() {
             provisioningRef.current = true;
             let details = null;
             try {
+              const signupType = await askSignupType();
+              if (auth.currentUser?.uid !== user.uid) return;
+              if (!signupType) {
+                await signOut(auth);
+                return;
+              }
               if (!window.confirm("이용약관과 개인정보 수집·이용 안내를 확인하고 동의하시겠습니까? 동의하지 않으면 계정을 만들 수 없습니다.\n\n자세한 내용: about.html")) {
                 alert("이용약관과 개인정보 수집·이용에 동의하지 않아 로그아웃되었습니다.");
                 await signOut(auth);
                 return;
               }
               while (true) {
-                details = requestProfileDetails(details?.name || "", !details);
+                details = requestProfileDetails(signupType === "teacher", details?.name || "");
                 if (!details) {
                   alert("가입 정보 입력을 취소하여 로그아웃되었습니다.");
                   await signOut(auth);

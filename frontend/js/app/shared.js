@@ -97,8 +97,29 @@ export function navigateBackWithAnimation(fallback = `${base}index.html`) {
   window.setTimeout(navigate, 180);
 }
 
-export function requestProfileDetails(initialName = "", showIntro = true) {
-  const isTeacher = showIntro && window.confirm("교사로 가입하시겠습니까?\n확인: 교사 (이름만 입력)\n취소: 학생 (이름과 학번 입력)");
+export function askSignupType() {
+  const dialog = document.createElement("dialog");
+  dialog.className = "signup-type-dialog";
+  dialog.setAttribute("aria-labelledby", "signup-type-question");
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2 id="signup-type-question">선생님이신가요?</h2>
+      <button value="teacher">예, 교사입니다</button>
+      <button value="student">아니요, 학생입니다</button>
+      <button value="cancel" class="secondary">가입 취소</button>
+    </form>`;
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => {
+      const choice = dialog.returnValue;
+      dialog.remove();
+      resolve(choice === "teacher" || choice === "student" ? choice : null);
+    }, {once: true});
+    dialog.showModal();
+  });
+}
+
+export function requestProfileDetails(isTeacher, initialName = "") {
   let savedName = initialName;
   while (true) {
     if (!savedName) {

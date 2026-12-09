@@ -480,3 +480,8 @@ input,select{border-radius:var(--radius-button)}
 .bingo-entrants ol{margin:8px 0 12px;padding:0;list-style:none;max-height:360px;overflow:auto}
 .bingo-entrants li{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--color-border-soft);font-size:14px}
 .bingo-entrants-sum{margin:0;font-size:13px;color:var(--color-text-muted)}
+
+.signup-type-dialog { width: min(24rem, calc(100% - 2rem)); box-sizing: border-box; padding: 1.5rem; border: 0; border-radius: var(--radius-card); color: var(--color-text); background: var(--color-surface); }
+.signup-type-dialog::backdrop { background: rgb(15 23 42 / 55%); }
+.signup-type-dialog form { display: grid; gap: .75rem; }
+.signup-type-dialog h2 { margin: 0 0 .5rem; }
