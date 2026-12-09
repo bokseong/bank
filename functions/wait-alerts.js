@@ -1,3 +1,4 @@
+import { readProfile, profileRef } from './profile-path.js';
 import { createHash } from 'node:crypto';
 import webpush from 'web-push';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -36,7 +37,7 @@ function subscriptionData(value) {
 export const waitAlertSettings = onCall({region,enforceAppCheck:true},async request=>{
   const uid=request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated','로그인하세요.');
-  const db=getFirestore(), user=(await db.doc('users/'+uid).get()).data();
+  const db=getFirestore(), user=(await readProfile(db, uid)).data();
   if (user?.status !== 'active' || !paymentRoles.includes(normalizeRole(user.role)) || hasBoothSession(user,request.auth)) {
     throw new HttpsError('permission-denied','개인 모드에서만 알림을 설정할 수 있습니다.');
   }
@@ -52,7 +53,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   const sub=data.subscription ? subscriptionData(data.subscription) : null;
   if (data.enabled && !sub && !data.inherit) throw new HttpsError('failed-precondition','이 기기의 알림을 먼저 허용하세요.');
   return db.runTransaction(async tx=>{
-    const [profile,existing] = await tx.getAll(db.doc('users/'+uid),ref);
+    const [profile,existing] = await tx.getAll(await profileRef(db, uid, tx),ref);
     if (profile.get('status') !== 'active' || profile.get('withdrawalId')) throw new HttpsError('failed-precondition','계정 상태를 확인하세요.');
     const current=existing.data() || {};
     const settings={enabled:current.enabled ?? false,extra:current.extra || [],booths:{...current.booths}};
@@ -127,7 +128,7 @@ export const waitPreferencesChanged=onDocumentWritten({region,retry:true,documen
 export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reservation/_alerts/waitAlertProgress/{ticket}/waitDeliveries/{id}'},async e=>{
   const ref=e.data.ref, job=e.data.data(), db=getFirestore();
   const [settings,user,devices,source] = await Promise.all([
-    db.doc('reservation/_alerts/waitAlertSettings/'+job.uid).get(),db.doc('users/'+job.uid).get(),
+    db.doc('reservation/_alerts/waitAlertSettings/'+job.uid).get(),readProfile(db, job.uid),
     db.collection('reservation/_alerts/waitPushDevices').where('uid','==',job.uid).get(),
     job.status ? db.doc(`reservation/${job.boothId}/tickets/${job.rowId}`).get() : activeLine(queueDb(job.boothId),job.boothId)
   ]);

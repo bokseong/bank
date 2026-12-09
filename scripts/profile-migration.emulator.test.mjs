@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {initializeApp} from 'firebase-admin/app';
+import {getFirestore} from 'firebase-admin/firestore';
+
+test('legacy UID profiles keep balances and stable UID after migration and retry', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  const project = 'demo-profile-migration';
+  assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(localhost|127\.0\.0\.1):/);
+  const db = getFirestore(initializeApp({projectId:project}, 'profile-migration-test'));
+  const uid = 'migration-student';
+  const old = db.collection('users').doc(uid);
+  await old.set({role:'field_admin', studentId:'8234',balance:123,status:'active'});
+  const run = (...args) => promisify(execFile)(process.execPath, ['scripts/migrate-profile-ids.mjs',project,...args]);
+  const duplicate = db.doc('users/migration-other');
+  await duplicate.set({role:'field_admin',studentId:'8234'});
+  await assert.rejects(run('--apply'), /문서 ID 충돌/);
+  await duplicate.delete();
+  await run();
+  assert.equal((await old.get()).exists,true);
+  await run('--apply');
+  assert.equal((await old.get()).exists,false);
+  const result = await db.doc('users/admin2-8234').get();
+  assert.equal(result.get('uid'),uid);
+  assert.equal(result.get('balance'),123);
+  assert.equal((await db.doc('users/_directory/profileIds/'+uid).get()).get('profileId'),'admin2-8234');
+  assert.match((await run('--apply')).stdout,/changes: 0/);
+  await db.terminate();
+});
