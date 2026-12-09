@@ -1,11 +1,9 @@
-import { signOut } from "firebase/auth";
-import { ArrowLeft, LogOut, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
-import { base, navigateBackWithAnimation } from "../app/shared";
+import { base } from "../app/shared";
+import { TopBar } from "../components/TopBar";
 import { QuickNav } from "../components/QuickNav";
-import { auth } from "../firebase";
 import { detectInstallEnvironment } from "../install";
-import SchoolLogo from "../logo";
 
 export function DownloadPage() {
   const environment = detectInstallEnvironment();
@@ -34,17 +32,10 @@ export function DownloadPage() {
         : "Chrome 메뉴(⋮)에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 선택해 주세요.",
     );
   }
-  const goBack = () => navigateBackWithAnimation(`${base}index.html`);
 
   return (
     <main className="download-page">
-      <header className="download-header">
-        <a className="brand" href={`${base}index.html`}><SchoolLogo />복성고</a>
-        <button type="button" className="logout" onClick={async () => { await signOut(auth).catch(() => {}); window.location.assign(`${base}index.html`); }}>
-          <LogOut />
-          로그아웃
-        </button>
-      </header>
+      <TopBar title="앱 다운로드" fallback={`${base}index.html`} />
       <div className="download-content">
         <section className="download-intro">
           <span>INSTALL THE APP</span>
@@ -73,9 +64,6 @@ export function DownloadPage() {
           </div>
         </section>
       </div>
-      <button type="button" className="floating-back" onClick={goBack} aria-label="이전 페이지로 이동" title="뒤로가기">
-        <ArrowLeft />
-      </button>
       <QuickNav />
     </main>
   );

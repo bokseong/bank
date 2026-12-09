@@ -101,7 +101,7 @@ function addEvent(state, type, item, extra = {}) {
   state.eventSeq += 1;
   state.events.unshift({ id: `e${state.eventSeq}`, eventNo: `H-${String(state.eventSeq).padStart(3, "0")}`, reservationNo: item?.reservationNo || "", type, occurredAt: new Date().toISOString(), actorNameSnapshot: ROLE === "admin" ? "학생회장" : "학생회 조리팀", undoable: false, ...extra });
 }
-const festivalCategories = ['먹거리', '체험', '게임', '공연', '전시', '판매', '기타'];
+const festivalCategories = ['먹거리', '체험', '게임', '기부', '공연', '전시', '판매', '기타'];
 const profile = () => ({ uid: `mock-${ROLE}`, name: ROLE === "admin" ? "학생회장" : ROLE === "staff" ? "학생회 조리팀" : "부스 담당자", email: `${ROLE}@example.com`, role: ROLE, active: true, absoluteAdmin: false });
 const needAdmin = () => { if (ROLE !== "admin") throw fail("permission-denied", "1급 관리자만 할 수 있습니다."); };
 const needStaff = () => { if (!["admin", "staff"].includes(ROLE)) throw fail("permission-denied", "직원 계정이 아닙니다."); };

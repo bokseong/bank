@@ -13,6 +13,7 @@ import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
+import { BINGO_CHARACTERS, boardSummary, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
@@ -1497,7 +1498,7 @@ export const retryPaymentCallback = onCall({ region: REGION, enforceAppCheck: tr
   return { ok: true, callbackState: "delivered" };
 });
 
-const festivalCategories = ['먹거리', '체험', '게임', '공연', '전시', '판매', '기타'];
+const festivalCategories = ['먹거리', '체험', '게임', '기부', '공연', '전시', '판매', '기타'];
 // Festival map data is separate from payment and legacy reservation records.
 export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async () => {
   const [snapshot, config] = await Promise.all([db.collection('info/booths/items').limit(300).get(), db.doc('info/site').get()]);
@@ -1639,3 +1640,190 @@ async function recordAuditRead(uid,collection) {
   const at=Date.now();
   await rtdb.ref('audit/operations/entries/'+at+'-'+crypto.randomUUID()).set({at,action:'audit_read',actorUid:uid,collection});
 }
+
+// ── 학생회를 찾아라 빙고 ─────────────────────────────────────────────
+// 빙고판: bingo/state/boards/{uid} (본인만 읽기). 임원 상태: bingo/state/officers/{uid} (서버만).
+// 부스 칸은 결제 기록, 학생회 부스 칸은 예약 수령 기록으로 자동 체크하고, 학생회 칸만 임원 QR로 찍는다.
+const bingoBoardRef = (uid) => db.doc(`bingo/state/boards/${uid}`);
+const bingoOfficerRef = (uid) => db.doc(`bingo/state/officers/${uid}`);
+const BINGO_PAYMENT_TYPES = ["payment", "external_payment"];
+
+async function requireBingoOpen() {
+  const config = (await db.doc("info/site").get()).data() || {};
+  if (config.bingoEnabled === false) throw new HttpsError("failed-precondition", "지금은 빙고 이벤트를 하지 않아요.");
+}
+
+function bingoView(board) {
+  const done = board.done || {};
+  return {
+    cells: board.cells.map((cell) => ({ ...cell, done: !!done[cell.id] })),
+    ...boardSummary(board.cells, done),
+    next: nearestLine(board.cells, done),
+  };
+}
+
+function applyBingoMarks(board, cellIds, source) {
+  const done = { ...(board.done || {}) };
+  const newly = cellIds.filter((id) => !done[id]);
+  newly.forEach((id) => { done[id] = { at: Date.now(), source }; });
+  return { done, newly, summary: boardSummary(board.cells, done) };
+}
+
+async function bingoBoothsByMerchant() {
+  const snapshot = await db.collection("info/booths/items").limit(300).get();
+  const map = new Map();
+  snapshot.docs.forEach((doc) => { const booth = doc.data(); if (booth.merchantUid) map.set(booth.merchantUid, booth); });
+  return map;
+}
+
+// 처음 열 때 판을 만들고, 그전에 이미 한 결제·수령도 반영한다.
+async function createBingoBoard(uid, profile) {
+  const booths = await bingoBoothsByMerchant();
+  const cells = createBoardCells([...booths.values()]);
+  const [payments, tickets, archives] = await Promise.all([
+    db.collection("bank/ledger/transactions").where("payerUid", "==", uid).limit(300).get(),
+    db.collection("reservation/council/tickets").where("customerUid", "==", uid).limit(50).get(),
+    db.doc(`bingo/state/pickups/${uid}`).get(),
+  ]);
+  let done = {};
+  for (const doc of payments.docs) {
+    const tx = doc.data();
+    if (!BINGO_PAYMENT_TYPES.includes(tx.type) || tx.cancelled === true || tx.status === "cancelled") continue;
+    const ids = matchingBoothCells(cells, done, booths.get(tx.boothUid)).map((cell) => cell.id);
+    done = applyBingoMarks({ cells, done }, ids, `transaction:${doc.id}`).done;
+  }
+  if (archives.exists || tickets.docs.some((doc) => doc.get("currentStatus") === "picked_up")) {
+    done = applyBingoMarks({ cells, done }, ["council-booth"], "reservation").done;
+  }
+  return {
+    uid, name: String(profile.name || "").slice(0, 40), studentId: String(profile.studentId || "").slice(0, 20),
+    cells, done, ...boardSummary(cells, done), createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+export const getBingoBoard = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+  const profile = await requireActiveRole(request, paymentRoles);
+  await requireBingoOpen();
+  const ref = bingoBoardRef(request.auth.uid);
+  const existing = await ref.get();
+  if (existing.exists) return { board: bingoView(existing.data()) };
+  const created = await createBingoBoard(request.auth.uid, profile);
+  const board = await db.runTransaction(async (tx) => {
+    const again = await tx.get(ref);
+    if (again.exists) return again.data();
+    tx.create(ref, created);
+    return created;
+  });
+  return { board: bingoView(board) };
+});
+
+// 판이 있는 학생만 갱신한다. 판이 없으면 처음 열 때 기록을 모아 반영한다.
+async function markBingoCells(uid, pickCells, source) {
+  const ref = bingoBoardRef(uid);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const board = snap.data();
+    const ids = pickCells(board).map((cell) => cell.id);
+    const { done, newly, summary } = applyBingoMarks(board, ids, source);
+    if (!newly.length) return;
+    tx.update(ref, { done, ...summary, updatedAt: FieldValue.serverTimestamp() });
+  });
+}
+
+export const markBingoFromTransaction = onDocumentCreated({
+  region: REGION, document: "bank/ledger/transactions/{transactionId}", retry: true,
+}, async (event) => {
+  const tx = event.data?.data();
+  if (!tx || !BINGO_PAYMENT_TYPES.includes(tx.type) || !tx.payerUid || !tx.boothUid) return;
+  const booth = await db.collection("info/booths/items").where("merchantUid", "==", tx.boothUid).limit(1).get();
+  if (booth.empty) return;
+  await markBingoCells(tx.payerUid, (board) => matchingBoothCells(board.cells, board.done, booth.docs[0].data()), `transaction:${event.params.transactionId}`);
+});
+
+export const markBingoFromPickup = onDocumentCreated({
+  region: REGION, document: "reservation/council/pickupArchives/{reservationId}", retry: true,
+}, async (event) => {
+  let uid = event.data?.get("customerUid");
+  if (!uid) uid = (await db.doc(`reservation/council/tickets/${event.params.reservationId}`).get()).get("customerUid");
+  if (!uid) return;
+  // 수령한 예약 문서는 곧 정리되므로, 판을 나중에 처음 열 때를 위해 수령 사실을 따로 남긴다.
+  await db.doc(`bingo/state/pickups/${uid}`).set({ at: FieldValue.serverTimestamp() }, { merge: true });
+  await markBingoCells(uid, (board) => board.cells.filter((cell) => cell.kind === "councilBooth"), `reservation:${event.params.reservationId}`);
+});
+
+async function bingoOfficerState(uid, officer) {
+  const meets = bingoOfficerRef(uid).collection("meets");
+  const [total, recent] = await Promise.all([
+    meets.count().get(),
+    meets.where("at", ">=", Timestamp.fromMillis(Date.now() - 30 * 60 * 1000)).count().get(),
+  ]);
+  const base = { character: officer?.character || "", team: officer?.team || "", active: officer?.active === true, meetCount: total.data().count, recentCount: recent.data().count, characters: BINGO_CHARACTERS };
+  if (!base.active || !officer?.seed) return base;
+  return { ...base, ...makeBingoToken(officer.seed, uid), serverNow: Date.now() };
+}
+
+// 임원 화면: 캐릭터·소속·활동 여부를 바꾸고, 30초마다 새 QR을 받는다.
+export const getBingoOfficerQr = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+  await requireActiveRole(request, creditOperatorRoles);
+  const snap = await bingoOfficerRef(request.auth.uid).get();
+  return bingoOfficerState(request.auth.uid, snap.data());
+});
+
+export const setBingoOfficer = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+  const profile = await requireActiveRole(request, creditOperatorRoles);
+  const character = String(request.data?.character || "");
+  const team = String(request.data?.team || "").trim().slice(0, 20);
+  const active = request.data?.active === true;
+  if (!Object.hasOwn(BINGO_CHARACTERS, character)) throw new HttpsError("invalid-argument", "캐릭터를 골라 주세요.");
+  const ref = bingoOfficerRef(request.auth.uid);
+  const previous = (await ref.get()).data() || {};
+  // 끄거나 캐릭터를 바꾸면 비밀값을 새로 만들어 예전 QR 사진을 못 쓰게 한다.
+  const keepSeed = previous.seed && previous.active && active && previous.character === character;
+  const next = { character, team, active, name: String(profile.name || "").slice(0, 40), seed: keepSeed ? previous.seed : crypto.randomBytes(32).toString("base64"), updatedAt: FieldValue.serverTimestamp() };
+  await ref.set(next, { merge: true });
+  return bingoOfficerState(request.auth.uid, next);
+});
+
+export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+  await requireActiveRole(request, paymentRoles);
+  await requireBingoOpen();
+  const parsed = parseBingoToken(request.data?.token);
+  if (!parsed) throw new HttpsError("invalid-argument", "학생회 QR이 아니에요.");
+  if (parsed.uid === request.auth.uid) throw new HttpsError("failed-precondition", "내 QR은 찍을 수 없어요.");
+  const officerSnap = await bingoOfficerRef(parsed.uid).get();
+  const officer = officerSnap.data();
+  if (!officer?.active) throw new HttpsError("failed-precondition", "지금은 쉬는 중인 임원이에요.");
+  if (!verifyBingoToken(officer.seed, parsed)) throw new HttpsError("deadline-exceeded", "QR이 만료되었어요. 임원에게 새 QR을 보여 달라고 해 주세요.");
+  const character = BINGO_CHARACTERS[officer.character];
+  if (!character) throw new HttpsError("failed-precondition", "임원 캐릭터를 확인할 수 없어요.");
+  // 판이 아직 없으면 먼저 만든다.
+  const ref = bingoBoardRef(request.auth.uid);
+  if (!(await ref.get()).exists) {
+    const profile = (await db.doc(`users/${request.auth.uid}`).get()).data() || {};
+    const created = await createBingoBoard(request.auth.uid, profile);
+    await db.runTransaction(async (tx) => { if (!(await tx.get(ref)).exists) tx.create(ref, created); });
+  }
+  const meetRef = bingoOfficerRef(parsed.uid).collection("meets").doc(request.auth.uid);
+  const result = await db.runTransaction(async (tx) => {
+    const [boardSnap, meetSnap] = await Promise.all([tx.get(ref), tx.get(meetRef)]);
+    const board = boardSnap.data();
+    const cell = board.cells.find((item) => item.character === officer.character);
+    const { done, newly, summary } = applyBingoMarks(board, cell ? [cell.id] : [], `officer:${parsed.uid}`);
+    if (newly.length) tx.update(ref, { done, ...summary, updatedAt: FieldValue.serverTimestamp() });
+    if (!meetSnap.exists) tx.create(meetRef, { at: FieldValue.serverTimestamp() });
+    return { alreadyDone: !newly.length, board: bingoView({ ...board, done }) };
+  });
+  return { ...result, character: officer.character, characterName: character.name, emoji: character.emoji, team: officer.team || "" };
+});
+
+// 추첨용 응모 명단(1급 관리자).
+export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+  await requireActiveRole(request, ["admin1"]);
+  const snapshot = await db.collection("bingo/state/boards").where("tickets", ">", 0).limit(2000).get();
+  const rows = snapshot.docs.map((doc) => {
+    const board = doc.data();
+    return { uid: doc.id, name: board.name || "", studentId: board.studentId || "", lines: board.lines || 0, tickets: board.tickets || 0, complete: board.complete === true };
+  }).sort((a, b) => b.tickets - a.tickets || String(a.studentId).localeCompare(String(b.studentId)));
+  return { rows, totalTickets: rows.reduce((sum, row) => sum + row.tickets, 0), completeCount: rows.filter((row) => row.complete).length };
+});

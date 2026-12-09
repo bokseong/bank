@@ -258,9 +258,9 @@ qs('#saved-reservations').addEventListener('click', (event) => {
   if (button) selectSession(button.dataset.savedReservation);
 });
 
-// 왼쪽 아래 ← 버튼: 예약 신청·결제 화면에서 돌아온 경우 기록을 되짚으면 그 화면으로 다시 가므로,
+// 왼쪽 위 ‹ 버튼: 예약 신청·결제 화면에서 돌아온 경우 기록을 되짚으면 그 화면으로 다시 가므로,
 // 다른 화면(은행 홈, 부스 지도 등)에서 들어왔을 때만 기록을 되돌리고 그 밖에는 은행 홈으로 간다.
-qs('.floating-back')?.addEventListener('click', (event) => {
+qs('.top-bar-back')?.addEventListener('click', (event) => {
   event.preventDefault();
   const from = document.referrer ? new URL(document.referrer) : null;
   const cameFromOutside = from && from.origin === location.origin && !from.pathname.includes('/reservation/') && !/payment|pay\.html/.test(from.pathname);
