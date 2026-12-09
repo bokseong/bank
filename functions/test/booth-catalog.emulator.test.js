@@ -10,13 +10,13 @@ test('saved booth products supply the catalog and QR order price', async () => {
   const id = 'catalog-test';
   const auth = {uid:'catalog-rep',token:{auth_time:1}};
   await db.doc('users/'+auth.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:id,authTime:1}});
-  await db.doc('festivalBooths/'+id).set({managerUids:[auth.uid]});
+  await db.doc('info/booths/items/'+id).set({managerUids:[auth.uid]});
   const product = {name:'음료',price:1200,description:'주스'};
   await saveFestivalBooth.run({auth,data:{id,name:'카페',products:[product]}});
   const desk = (action,fields={}) => festivalDesk.run({auth,data:{action,boothId:id,...fields}});
   assert.deepEqual((await desk('products')).products,[{...product,soldOut:false}]);
   const {orderId} = await desk('order',{index:0,name:product.name});
-  const order = (await db.doc('orders/'+orderId).get()).data();
+  const order = (await db.doc('bank/checkout/orders/'+orderId).get()).data();
   assert.equal(order.productName,product.name);
   assert.equal(order.amount,1200);
   const snack = {name:'과자',price:500,description:''};
@@ -35,5 +35,5 @@ test('saved booth products supply the catalog and QR order price', async () => {
   assert.equal(results[0].transactionId,results[1].transactionId);
   assert.equal((await payer.get()).get('balance'),1100);
   assert.equal((await db.doc('users/'+first.shopId).get()).get('balance'),3900);
-  assert.equal((await db.collection('festivalBooths/'+id+'/classReservations').get()).size,1);
+  assert.equal((await db.collection('reservation/'+id+'/tickets').get()).size,1);
 });

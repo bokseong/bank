@@ -6,7 +6,7 @@ import { dueTimes, extraTimes, preference } from '../functions/wait-policy.js';
 test('현장 결제와 예약은 접수순이며 재결제·재시도는 한 팀이다', async ()=>{
   const booth={name:'체험 부스',lastNumber:0};
   const records=new Map();
-  const ref={collection:collection=>({doc:id=>({id,path:collection+'/'+id})})};
+  const ref={firestore:{doc:()=>ref},collection:collection=>({doc:id=>({id,path:collection+'/'+id})})};
   const snap=doc=>({exists:records.has(doc.path),ref:doc,get:key=>records.get(doc.path)?.[key]});
   const tx={get:snap,getAll:(...docs)=>docs.map(snap),create:(doc,v)=>{assert.ok(!records.has(doc.path));records.set(doc.path,v);},
     set:(doc,v)=>records.set(doc.path,v),update:(doc,v)=>Object.assign(doc===ref ? booth : records.get(doc.path),v)};
@@ -16,7 +16,7 @@ test('현장 결제와 예약은 접수순이며 재결제·재시도는 한 팀
   assert.equal((await join('C','r2','reservation')).number,3);
   assert.equal((await join('A','q2','onsite')).number,1);
   assert.equal((await join('B','q1','onsite')).number,2);
-  records.get('classReservations/q1').status='picked_up';
+  records.get('tickets/q1').status='picked_up';
   assert.equal((await join('B','q3','onsite')).number,4);
   assert.equal((await join('B','q1','onsite')).number,2);
   assert.equal(booth.lastNumber,4);

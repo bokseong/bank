@@ -45,13 +45,13 @@ function loadAdmin(verifiedProfile) {
 function subscribeData() {
   unsubscribers.forEach((unsubscribe) => unsubscribe());
   unsubscribers = [
-    onSnapshot(doc(db, 'settings', 'event'), (snapshot) => { settings = snapshot.data() || {}; renderSettings(); renderOperations(); }),
+    onSnapshot(doc(db, 'reservation/council/settings/event'), (snapshot) => { settings = snapshot.data() || {}; renderSettings(); renderOperations(); }),
     subscribeReservations()
   ];
 }
 
 function subscribeReservations() {
-  const reservationsQuery = query(collection(db, 'reservations'), orderBy('createdAt', 'desc'));
+  const reservationsQuery = query(collection(db, 'reservation/council/tickets'), orderBy('createdAt', 'desc'));
   return onSnapshot(reservationsQuery, (snapshot) => {
     reservations = snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).sort((left, right) => {
       const leftTime = left.createdAt?.toMillis?.() || 0;

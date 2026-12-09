@@ -18,7 +18,7 @@ export function Pay({ profile, config }) {
     setScanning(false);
     setBusy(true);
     try {
-      const order = await getDoc(doc(db, "orders", q.orderId));
+      const order = await getDoc(doc(db, "bank/checkout/orders", q.orderId));
       if (!order.exists()) throw new Error("존재하지 않는 주문 QR입니다.");
       const data = order.data();
       if (data.shopUid !== q.shopId || data.status !== "pending")

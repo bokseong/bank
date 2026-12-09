@@ -11,7 +11,7 @@ export function About() {
   const [siteConfig, setSiteConfig] = useState(defaultConfig);
   useEffect(() => {
     const unsubscribe = onSnapshot(
-      doc(db, "settings", "config"),
+      doc(db, "info", "site"),
       (snapshot) => {
         if (snapshot.exists()) {
           setSiteConfig({ ...defaultConfig, ...snapshot.data() });

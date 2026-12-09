@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
-import {auditBankWrites, auditReservationWrites, listActivityLogs} from '../index.js';
+import {auditBankWrites, listActivityLogs} from '../index.js';
 
 test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열람', async t => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
@@ -15,13 +15,13 @@ test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열�
       data:{before:snapshot(old),after:snapshot(next)}});
   }
   const payment = {amount:1000,type:'payment',payerUid:'payer'};
-  await deliver(auditBankWrites, 'transactions/test', null, payment);
-  await deliver(auditBankWrites, 'transactions/test', null, payment);
+  await deliver(auditBankWrites, 'bank/ledger/transactions/test', null, payment);
+  await deliver(auditBankWrites, 'bank/ledger/transactions/test', null, payment);
   const reservation = {currentAction:'apply',lastEventId:'H-0001',actionVersion:1,reservationNo:'R-0001',
     currentStatus:'waiting',customerTokenHash:'sensitive-example',customerUid:'student',handledBy:'student'};
-  await deliver(auditReservationWrites, 'reservations/item', null, reservation);
-  await deliver(auditReservationWrites, 'reservations/item', reservation, {...reservation,relookupCount:1});
-  await deliver(auditReservationWrites, 'settings/event', {}, {updatedAt:1,updatedBy:'admin',operationKind:'settings'});
+  await deliver(auditBankWrites, 'reservation/council/tickets/item', null, reservation);
+  await deliver(auditBankWrites, 'reservation/council/tickets/item', reservation, {...reservation,relookupCount:1});
+  await deliver(auditBankWrites, 'reservation/council/settings/event', {}, {updatedAt:1,updatedBy:'admin',operationKind:'settings'});
   const logs = (await db.ref('audit').get()).val();
   assert.equal(Object.keys(logs.transactions.entries).length,1);
   assert.equal(Object.keys(logs.reservations.entries).length,1);

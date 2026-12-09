@@ -11,9 +11,9 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
   t.after(()=>getDatabase().goOffline());
-  const db=getFirestore(), council=getFirestore('reservation');
+  const db=getFirestore(), council=getFirestore();
   const user=db.doc('users/test-member'), shop=db.doc('users/test-shop'), admin=db.doc('users/test-admin');
-  const booth=db.doc('festivalBooths/test-venue');
+  const booth=db.doc('info/booths/items/test-venue');
   await Promise.all([
     user.set({name:'Member',role:'member',status:'active',balance:0}),
     shop.set({role:'settlement',systemMerchant:true,status:'active',balance:0}),
@@ -25,12 +25,12 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   assert.equal(one.transactionId,two.transactionId);
   await assert.rejects(run(adjustUserBalance,admin.id,{...adjustment,amount:99}),{code:'failed-precondition'});
   assert.equal((await user.get()).get('balance'),100);
-  const expired=db.doc('topUpOrders/expired-test');
+  const expired=db.doc('bank/topup/topUpOrders/expired-test');
   await expired.set({version:2,uid:user.id,status:'pending',transferAmount:10,expiresAt:Timestamp.fromMillis(1)});
   for (let i=0;i<2;i++) assert.equal((await run(confirmTopUpOrderV2,admin.id,{orderId:expired.id,confirmedAmount:10})).state,'expired_unpaid');
   assert.equal((await user.get()).get('balance'),100);
   assert.equal((await expired.get()).get('status'),'expired');
-  const qr=db.doc('orders/issued-qr-order');
+  const qr=db.doc('bank/checkout/orders/issued-qr-order');
   await qr.set({status:'pending',shopUid:shop.id,festivalBoothId:booth.id,productName:'Item',amount:10,expiresAt:Timestamp.fromMillis(Date.now()+150000)});
   const pay=()=>run(processOrderPayment,user.id,{orderId:qr.id});
   await booth.update({breakActive:true});
@@ -39,22 +39,22 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   await assert.rejects(pay(),{code:'failed-precondition'});
   await booth.update({acceptIssuedQr:true});
   await pay();
-  const row=booth.collection('classReservations').doc('payment-'+qr.id);
+  const row=db.doc('reservation/'+booth.id).collection('tickets').doc('payment-'+qr.id);
   await user.update({balance:0});
   const withdraw=()=>run(deleteOwnProfile,user.id);
   await assert.rejects(withdraw(),{code:'failed-precondition'});
   assert.equal((await user.get()).get('withdrawalId'),undefined);
   await row.update({status:'picked_up'});
-  const booking=council.doc('reservations/council-test');
+  const booking=council.doc('reservation/council/tickets/council-test');
   await booking.set({customerUid:user.id,currentStatus:'waiting'});
   await assert.rejects(withdraw(),{code:'failed-precondition'});
   await booking.update({currentStatus:'picked_up'});
-  const device=db.doc('waitPushDevices/member-device');
+  const device=db.doc('reservation/_alerts/waitPushDevices/member-device');
   await device.set({uid:user.id});
-  const prefs=db.doc('waitAlertSettings/'+user.id);
+  const prefs=db.doc('reservation/_alerts/waitAlertSettings/'+user.id);
   await prefs.set({enabled:true});
   // Repeated deliveries, including a lost acknowledgement, must not send twice.
-  const job=db.doc('waitAlertProgress/test-ticket/waitDeliveries/status-picked_up');
+  const job=db.doc('reservation/_alerts/waitAlertProgress/test-ticket/waitDeliveries/status-picked_up');
   await job.set({uid:user.id,boothId:booth.id,rowId:row.id,status:'picked_up'});
   const event={params:{ticket:'test-ticket',id:job.id},data:await job.get()};
   let sends=0;

@@ -1,3 +1,4 @@
+import { onInit } from 'firebase-functions/v2';
 import { classStates, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
@@ -17,10 +18,20 @@ import { recordPaymentAudit } from "./payment-audit.js";
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
 initializeApp({ databaseURL: "https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app" });
 const db = getFirestore();
+// During the production cutover old revisions drain before the new layout opens.
+// onInit retries on failure and only caches a successful check per instance.
+onInit(async () => {
+  if (process.env.K_SERVICE && process.env.GCLOUD_PROJECT === 'hs-bokseong') {
+    const layout = await db.doc('info/internal').get();
+    if (layout.get('layoutReady') !== true) {
+      throw new HttpsError('unavailable', '데이터 이전 점검 중입니다. 잠시 후 다시 시도해 주세요.');
+    }
+  }
+});
 const rtdb = getDatabase();
 const REGION = "asia-northeast3";
 export const logPaymentTransaction = onDocumentCreated({
-  region: REGION, document: "transactions/{transactionId}", retry: true,
+  region: REGION, document: "bank/ledger/transactions/{transactionId}", retry: true,
 }, (event) => recordPaymentAudit(event.data, db, rtdb));
 const ORDER_TTL_MS = 60 * 1000;
 const TOPUP_LOCK_GRACE_MS = 10 * 60 * 1000;
@@ -245,7 +256,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
     throw new HttpsError("failed-precondition", "이용약관과 개인정보 수집·이용에 동의해야 합니다.");
   }
   const userRef = db.doc(`users/${request.auth.uid}`);
-  const studentIdRef = db.doc(`studentIds/${studentId}`);
+  const studentIdRef = db.doc(`users/_directory/studentIds/${studentId}`);
   const existingStudentQuery = db.collection("users").where("studentId", "==", studentId).limit(1);
   const result = await db.runTransaction(async (tx) => {
     const [userSnap, idSnap, existingStudentSnap] = await Promise.all([
@@ -299,12 +310,12 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
   });
   if (!attempt) return {state:'already_deleted'};
   try {
-    const council = getFirestore('reservation');
+    const council = getFirestore();
     await council.runTransaction(async tx => {
       // New council bookings read this same fence before rechecking the bank profile.
-      const fence = council.doc('bankAccess/'+uid);
+      const fence = council.doc('reservation/council/bankAccess/'+uid);
       await tx.get(fence);
-      const bookings = council.collection('reservations');
+      const bookings = council.collection('reservation/council/tickets');
       const owned = await tx.get(bookings.where('customerUid','==',uid));
       const legacy = attempt.studentId ? await tx.get(bookings.where('studentIdNormalized','==',String(attempt.studentId))) : null;
       const rows = [...owned.docs,...(legacy?.docs || []).filter(d=>!d.get('customerUid') && d.get('studentName')===attempt.name)];
@@ -316,20 +327,20 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
     return await db.runTransaction(async tx => {
       const [profile,orders,reversals,bookings,devices] = await Promise.all([
         tx.get(userRef),
-        tx.get(db.collection('topUpOrders').where('uid','==',uid).where('status','==','pending').limit(1)),
-        tx.get(db.collection('cancellationRequests').where('participantUids','array-contains',uid).where('status','in',['awaiting_consent','processing']).limit(1)),
-        tx.get(db.collectionGroup('classReservations').where('uid','==',uid)),
-        tx.get(db.collection('waitPushDevices').where('uid','==',uid))
+        tx.get(db.collection('bank/topup/topUpOrders').where('uid','==',uid).where('status','==','pending').limit(1)),
+        tx.get(db.collection('bank/ledger/cancellationRequests').where('participantUids','array-contains',uid).where('status','in',['awaiting_consent','processing']).limit(1)),
+        tx.get(db.collectionGroup('tickets').where('uid','==',uid)),
+        tx.get(db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid))
       ]);
       if (!profile.exists) return {state:'already_deleted'};
       if (profile.get('withdrawalId') !== attempt.id || profile.get('status') !== 'active' ||
           profile.get('balance') !== 0 || !orders.empty || !reversals.empty) throw new HttpsError('failed-precondition','잔액과 처리 중인 거래·충전 요청을 확인해 주세요.');
       if (bookings.docs.some(d=>classStates.includes(d.get('status')))) throw new HttpsError('failed-precondition','부스 대기표를 먼저 완료하거나 취소해 주세요.');
       const studentId = String(profile.get('studentId') || '');
-      const registry = /^\d{1,10}$/.test(studentId) ? await tx.get(db.doc('studentIds/'+studentId)) : null;
+      const registry = /^\d{1,10}$/.test(studentId) ? await tx.get(db.doc('users/_directory/studentIds/'+studentId)) : null;
       if (registry?.get('uid') === uid) tx.delete(registry.ref);
       for (const device of devices.docs) tx.delete(device.ref);
-      tx.delete(db.doc('waitAlertSettings/'+uid));
+      tx.delete(db.doc('reservation/_alerts/waitAlertSettings/'+uid));
       tx.delete(userRef);
       return {state:'deleted'};
     });
@@ -348,7 +359,7 @@ export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: tr
   const requestedName = profileName(request.data?.name);
   const requestedStudentId = profileStudentId(request.data?.studentId);
   const userRef = db.doc(`users/${request.auth.uid}`);
-  const requestRef = db.doc(`profileChangeRequests/${request.auth.uid}`);
+  const requestRef = db.doc(`users/_directory/profileChangeRequests/${request.auth.uid}`);
   const result = await db.runTransaction(async (tx) => {
     const [userSnap, changeSnap] = await Promise.all([tx.get(userRef), tx.get(requestRef)]);
     if (!userSnap.exists || userSnap.data().status !== "active") throw new HttpsError("permission-denied", "사용할 수 없는 계정입니다.");
@@ -378,7 +389,7 @@ export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: tr
 
 export const listProfileChangeRequests = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["admin1"]);
-  const snapshot = await db.collection("profileChangeRequests").where("status", "==", "pending").limit(100).get();
+  const snapshot = await db.collection("users/_directory/profileChangeRequests").where("status", "==", "pending").limit(100).get();
   const requests = snapshot.docs.map((item) => {
     const data = item.data();
     return {
@@ -400,7 +411,7 @@ export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppChe
   const uid = String(request.data?.uid || "").trim();
   const approve = request.data?.approve === true;
   if (!uid || uid.length > 160) throw new HttpsError("invalid-argument", "정보 수정 요청을 찾을 수 없습니다.");
-  const requestRef = db.doc(`profileChangeRequests/${uid}`);
+  const requestRef = db.doc(`users/_directory/profileChangeRequests/${uid}`);
   const userRef = db.doc(`users/${uid}`);
   const result = await db.runTransaction(async (tx) => {
     const [changeSnap, userSnap] = await Promise.all([tx.get(requestRef), tx.get(userRef)]);
@@ -418,8 +429,8 @@ export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppChe
     const requestedStudentId = profileStudentId(change.requestedStudentId);
     const currentStudentId = String(userSnap.data().studentId || "");
     const changingStudentId = currentStudentId !== requestedStudentId;
-    const newStudentIdRef = db.doc(`studentIds/${requestedStudentId}`);
-    const oldStudentIdRef = /^\d{1,10}$/.test(currentStudentId) ? db.doc(`studentIds/${currentStudentId}`) : null;
+    const newStudentIdRef = db.doc(`users/_directory/studentIds/${requestedStudentId}`);
+    const oldStudentIdRef = /^\d{1,10}$/.test(currentStudentId) ? db.doc(`users/_directory/studentIds/${currentStudentId}`) : null;
     const existingStudentQuery = db.collection("users").where("studentId", "==", requestedStudentId).limit(2);
     const [newIdSnap, oldIdSnap, existingStudents] = await Promise.all([
       tx.get(newStudentIdRef),
@@ -444,8 +455,8 @@ export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppChe
 // 권한·정지 변경은 브라우저의 직접 Firestore 쓰기가 아니라 서버 트랜잭션과
 // 감사 로그를 거치게 한다. 이력에는 민감한 계정 정보가 아닌 변경 전후 값만 남긴다.
 async function syncReservationAccess(uid) {
-  const reservation = getFirestore("reservation");
-  const ref = reservation.doc(`bankAccess/${uid}`);
+  const reservation = getFirestore();
+  const ref = reservation.doc(`reservation/council/bankAccess/${uid}`);
   await reservation.runTransaction(async tx => {
     const previous = await tx.get(ref);
     const bank = await db.doc(`users/${uid}`).get();
@@ -484,7 +495,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
       throw new HttpsError("invalid-argument", "기존 상점은 먼저 원래 부스의 정산 계정으로 연결하세요.");
     }
     if (before.role !== role && [before.role, role].includes("booth_rep")) {
-      const assignments = await tx.get(db.collection("festivalBooths").where("managerUids", "array-contains", uid));
+      const assignments = await tx.get(db.collection("info/booths/items").where("managerUids", "array-contains", uid));
       for (const booth of assignments.docs) {
         tx.update(booth.ref, { managerUids: FieldValue.arrayRemove(uid), updatedAt: FieldValue.serverTimestamp() });
       }
@@ -525,7 +536,7 @@ export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: t
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
   const next = normalizeOperationalConfig(request.data?.config);
-  const configRef = db.doc("settings/config");
+  const configRef = db.doc("info/site");
   await db.runTransaction(async (tx) => {
     tx.set(configRef, { ...next, updatedAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid }, { merge: true });
   });
@@ -536,7 +547,7 @@ export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: t
 export const getStudentCouncilSummary = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["admin1"]);
   const merchantRef = db.doc(`users/${RESERVATION_MERCHANT_UID}`);
-  const payments = db.collection("transactions").where("type", "==", "reservation_payment");
+  const payments = db.collection("bank/ledger/transactions").where("type", "==", "reservation_payment");
   const [merchantSnap, aggregateSnap] = await Promise.all([
     merchantRef.get(),
     payments.aggregate({ total: AggregateField.sum("amount"), count: AggregateField.count() }).get(),
@@ -557,7 +568,7 @@ export const createReservationCheckout = onRequest({ region: REGION, secrets: [r
     const reservationId = String(input.reservationId || "").trim(), reservationNo = String(input.reservationNo || "").trim();
     const amount = positiveInteger(input.amount, "결제 금액"), menuName = String(input.menuName || "").trim().slice(0, 80);
     if (!/^[A-Za-z0-9_-]{8,160}$/.test(reservationId) || !/^R-\d{4,}$/.test(reservationNo) || !menuName) throw new HttpsError("invalid-argument", "예약 결제 정보가 올바르지 않습니다.");
-    const checkoutRef = db.doc(`reservationCheckouts/${reservationId}`), merchantRef = db.doc(`users/${RESERVATION_MERCHANT_UID}`);
+    const checkoutRef = db.doc(`bank/checkout/reservationCheckouts/${reservationId}`), merchantRef = db.doc(`users/${RESERVATION_MERCHANT_UID}`);
     const checkout = await db.runTransaction(async (tx) => {
       const [existing, merchantSnap] = await Promise.all([tx.get(checkoutRef), tx.get(merchantRef)]);
       if (existing.exists) {
@@ -596,7 +607,7 @@ export const getReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "결제 요청을 찾을 수 없습니다.");
-  const snapshot = await db.doc(`reservationCheckouts/${checkoutId}`).get();
+  const snapshot = await db.doc(`bank/checkout/reservationCheckouts/${checkoutId}`).get();
   if (!snapshot.exists) throw new HttpsError("not-found", "결제 요청을 찾을 수 없습니다.");
   const item = snapshot.data();
   if (item.status === "pending" && item.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "결제 시간이 만료되었습니다. 예약 페이지에서 다시 시도해 주세요.");
@@ -608,9 +619,9 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "결제 요청을 찾을 수 없습니다.");
-  const checkoutRef = db.doc(`reservationCheckouts/${checkoutId}`), transactionRef = db.collection("transactions").doc();
+  const checkoutRef = db.doc(`bank/checkout/reservationCheckouts/${checkoutId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
-    const [checkoutSnap, payerSnap, merchantSnap, configSnap] = await Promise.all([tx.get(checkoutRef), tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(db.doc(`users/${RESERVATION_MERCHANT_UID}`)), tx.get(db.doc("settings/config"))]);
+    const [checkoutSnap, payerSnap, merchantSnap, configSnap] = await Promise.all([tx.get(checkoutRef), tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(db.doc(`users/${RESERVATION_MERCHANT_UID}`)), tx.get(db.doc("info/site"))]);
     if (!paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
     if (!checkoutSnap.exists) throw new HttpsError("not-found", "결제 요청을 찾을 수 없습니다.");
     const checkout = checkoutSnap.data(), config = configSnap.exists ? configSnap.data() : {};
@@ -635,7 +646,7 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
 // A completed bank transfer must eventually create its reservation even if the
 // cross-project callback had a temporary outage while the customer was paying.
 export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", secrets: [reservationPaymentSecret] }, async () => {
-  const pending = await db.collection("reservationCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
+  const pending = await db.collection("bank/checkout/reservationCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
   const due = pending.docs.filter((item) => {
     const data = item.data();
     return data.callbackState === "delivering" ? (data.callbackLeaseUntil?.toMillis?.() || 0) <= Date.now() : (data.callbackNextRetryAt?.toMillis?.() || 0) <= Date.now();
@@ -647,7 +658,7 @@ export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: 
 });
 
 export const retryExternalCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", secrets: [reservationPaymentSecret] }, async () => {
-  const pending = await db.collection("externalCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
+  const pending = await db.collection("bank/checkout/externalCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
   const due = pending.docs.filter((item) => {
     const data = item.data();
     return data.callbackState === "delivering" ? (data.callbackLeaseUntil?.toMillis?.() || 0) <= Date.now() : (data.callbackNextRetryAt?.toMillis?.() || 0) <= Date.now();
@@ -678,10 +689,10 @@ export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }
 export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1", "admin"]);
   const [refunds, reservationCallbacks, externalCallbacks, recent] = await Promise.all([
-    db.collection("cancellationRequests").where("status", "==", "processing").limit(100).get(),
-    db.collection("reservationCheckouts").where("callbackState", "==", "failed").limit(100).get(),
-    db.collection("externalCheckouts").where("callbackState", "==", "failed").limit(100).get(),
-    db.collection("transactions").orderBy("createdAt", "desc").limit(100).get(),
+    db.collection("bank/ledger/cancellationRequests").where("status", "==", "processing").limit(100).get(),
+    db.collection("bank/checkout/reservationCheckouts").where("callbackState", "==", "failed").limit(100).get(),
+    db.collection("bank/checkout/externalCheckouts").where("callbackState", "==", "failed").limit(100).get(),
+    db.collection("bank/ledger/transactions").orderBy("createdAt", "desc").limit(100).get(),
   ]);
   const rows = (snap, kind) => snap.docs.map(doc => ({ id: doc.id, kind, at: doc.data().createdAt?.toMillis?.() || 0, error: String(doc.data().callbackError || "").slice(0, 300) }));
   const eligible = recent.docs.filter(doc => ["payment", "external_payment", "reservation_payment", "refund", "cancellation"].includes(doc.data().type));
@@ -701,21 +712,21 @@ export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tr
   const kind = request.data?.kind;
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(id)) throw new HttpsError("invalid-argument", "거래 식별자를 확인해 주세요.");
   if (kind === "refund") {
-    const ref = db.doc(`cancellationRequests/${id}`);
+    const ref = db.doc(`bank/ledger/cancellationRequests/${id}`);
     const snap = await ref.get();
     if (!snap.exists || snap.data().channel !== "reservation" || snap.data().status !== "processing") throw new HttpsError("failed-precondition", "처리 중인 예약 환불이 아닙니다.");
     await finishReservationRefund(ref);
     return { status: (await ref.get()).get("status") };
   }
   if (kind === "reservation" || kind === "external") {
-    const ref = db.doc(`${kind === "reservation" ? "reservationCheckouts" : "externalCheckouts"}/${id}`);
+    const ref = db.doc(`bank/checkout/${kind === "reservation" ? "reservationCheckouts" : "externalCheckouts"}/${id}`);
     const snap = await ref.get();
     if (!snap.exists || snap.data().status !== "paid") throw new HttpsError("failed-precondition", "완료된 결제가 아닙니다.");
     if (kind === "reservation") await deliverReservationCallback(ref); else await deliverExternalCallback(ref);
     return { status: (await ref.get()).get("callbackState") };
   }
   if (kind === "audit") {
-    const snap = await db.doc(`transactions/${id}`).get();
+    const snap = await db.doc(`bank/ledger/transactions/${id}`).get();
     if (!snap.exists || !["payment", "external_payment", "reservation_payment", "refund", "cancellation"].includes(snap.data().type)) throw new HttpsError("not-found", "결제 거래를 찾을 수 없습니다.");
     await recordPaymentAudit(snap, db, rtdb);
     return { status: "recorded" };
@@ -728,10 +739,10 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
   await requireActiveRole(request, paymentRoles);
   const id = request.data?.transactionId;
   if (typeof id !== "string" || !/^[\w-]{8,160}$/.test(id)) throw new HttpsError("invalid-argument", "결제 코드를 확인해 주세요.");
-  const job = db.collection("cancellationRequests").doc(id);
+  const job = db.collection("bank/ledger/cancellationRequests").doc(id);
   const result = await db.runTransaction(async tx => {
     const merchant = db.collection("users").doc(RESERVATION_MERCHANT_UID);
-    const [sale, existing, shop, config, payer] = await tx.getAll(db.collection("transactions").doc(id), job, merchant, db.doc("settings/config"), db.collection("users").doc(request.auth.uid));
+    const [sale, existing, shop, config, payer] = await tx.getAll(db.collection("bank/ledger/transactions").doc(id), job, merchant, db.doc("info/site"), db.collection("users").doc(request.auth.uid));
     const payment = sale.data();
     if (payment?.type !== "reservation_payment" || payment.boothUid !== merchant.id || payment.payerUid !== request.auth.uid) {
       throw new HttpsError("permission-denied", "본인이 결제한 예약만 환불할 수 있습니다.");
@@ -756,7 +767,7 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
 });
 
 export const settleReservationRefund = onDocumentCreated({
-  region: REGION, document: "cancellationRequests/{id}", retry: true, secrets: [reservationPaymentSecret],
+  region: REGION, document: "bank/ledger/cancellationRequests/{id}", retry: true, secrets: [reservationPaymentSecret],
 }, event => finishReservationRefund(event.data.ref));
 
 async function finishReservationRefund(job) {
@@ -779,7 +790,7 @@ async function finishReservationRefund(job) {
     const account = db.collection("users").doc(approved ? item.payerUid : item.shopUid);
     tx.update(account, { balance: FieldValue.increment(item.amount), updatedAt: FieldValue.serverTimestamp() });
     if (approved) {
-      const refund = db.collection("transactions").doc();
+      const refund = db.collection("bank/ledger/transactions").doc();
       tx.create(refund, { type: "refund", originalTransactionId: job.id, cancellationRequestId: job.id,
         amount: item.amount, payerUid: item.payerUid, boothUid: item.shopUid, boothName: item.shopName,
         participantUids: item.participantUids, createdAt: FieldValue.serverTimestamp() });
@@ -795,7 +806,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
   const transactionId = String(request.data?.transactionId || "").trim();
   const kind = request.data?.kind === "refund" ? "refund" : "cancellation";
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
-  const requestRef = db.doc(`cancellationRequests/${transactionId}`), paymentRef = db.doc(`transactions/${transactionId}`), configRef = db.doc("settings/config");
+  const requestRef = db.doc(`bank/ledger/cancellationRequests/${transactionId}`), paymentRef = db.doc(`bank/ledger/transactions/${transactionId}`), configRef = db.doc("info/site");
   const result = await db.runTransaction(async (tx) => {
     const [existing, paymentSnap, configSnap] = await Promise.all([tx.get(requestRef), tx.get(paymentRef), tx.get(configRef)]);
     if (configSnap.exists && configSnap.data().refundEnabled === false) throw new HttpsError("failed-precondition", "환불·결제 취소 기능이 현재 중지되어 있습니다.");
@@ -815,7 +826,7 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
   await requireActiveRole(request, ["member", "booth_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim(), approve = request.data?.approve === true;
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "환불·취소 요청을 찾을 수 없습니다.");
-  const requestRef = db.doc(`cancellationRequests/${transactionId}`), reversalTxRef = db.collection("transactions").doc(), configRef = db.doc("settings/config");
+  const requestRef = db.doc(`bank/ledger/cancellationRequests/${transactionId}`), reversalTxRef = db.collection("bank/ledger/transactions").doc(), configRef = db.doc("info/site");
   const result = await db.runTransaction(async (tx) => {
     const [requestSnap, configSnap] = await Promise.all([tx.get(requestRef), tx.get(configRef)]);
     if (configSnap.exists && configSnap.data().refundEnabled === false) throw new HttpsError("failed-precondition", "환불·결제 취소 기능이 현재 중지되어 있습니다.");
@@ -827,7 +838,7 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
       tx.update(requestRef, { status: "declined", declinedBy: request.auth.uid, declinedAt: FieldValue.serverTimestamp() });
       return { status: "declined" };
     }
-    const payerRef = db.doc(`users/${reversal.payerUid}`), shopRef = db.doc(`users/${reversal.shopUid}`), originalRef = db.doc(`transactions/${transactionId}`);
+    const payerRef = db.doc(`users/${reversal.payerUid}`), shopRef = db.doc(`users/${reversal.shopUid}`), originalRef = db.doc(`bank/ledger/transactions/${transactionId}`);
     const [payerSnap, shopSnap, originalSnap] = await Promise.all([tx.get(payerRef), tx.get(shopRef), tx.get(originalRef)]);
     if (!payerSnap.exists || !shopSnap.exists || !originalSnap.exists || originalSnap.data().type !== "payment") throw new HttpsError("failed-precondition", "결제 당사자 정보를 확인할 수 없습니다.");
     const amount = Number(reversal.amount);
@@ -865,7 +876,7 @@ export const submitExternalMerchantIntegration = onCall({ region: REGION, enforc
       !contact || contact.length > 100 || !purpose || purpose.length > 500 ||
       !backend || backend.length > 100 || (hasApiKey && (!publicApiKey || publicApiKey.length > 2048))) throw new HttpsError("invalid-argument", "담당자와 개발 환경 정보를 확인해 주세요.");
   if (!displayName) throw new HttpsError("invalid-argument", "연동 이름을 입력해 주세요.");
-  const requestRef = db.doc(`externalMerchantRequests/${request.auth.uid}`);
+  const requestRef = db.doc(`bank/checkout/externalMerchantRequests/${request.auth.uid}`);
   await db.runTransaction(async tx => {
     const existing = await tx.get(requestRef);
     if (existing.exists && existing.data().status === "approved") throw new HttpsError("failed-precondition", "이미 승인된 연동입니다.");
@@ -888,12 +899,12 @@ export const submitExternalMerchantIntegration = onCall({ region: REGION, enforc
 
 export const getMyExternalMerchantIntegration = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["shop", "booth"]);
-  const requestSnap = await db.doc(`externalMerchantRequests/${request.auth.uid}`).get();
+  const requestSnap = await db.doc(`bank/checkout/externalMerchantRequests/${request.auth.uid}`).get();
   if (!requestSnap.exists) return { request: null, merchant: null };
   const item = requestSnap.data();
   let merchant = null;
   if (item.merchantId) {
-    const merchantSnap = await db.doc(`externalMerchants/${item.merchantId}`).get();
+    const merchantSnap = await db.doc(`bank/checkout/externalMerchants/${item.merchantId}`).get();
     if (merchantSnap.exists) {
       const data = merchantSnap.data();
       merchant = { id: merchantSnap.id, status: data.status, displayName: data.displayName, siteUrl: data.siteUrl, callbackUrl: data.callbackUrl, returnUrl: data.returnUrl };
@@ -907,7 +918,7 @@ export const createExternalCheckout = onRequest({ region: REGION, secrets: [rese
     if (req.method !== "POST") throw new HttpsError("invalid-argument", "POST 요청만 허용됩니다.");
     const merchantId = String(req.get("x-bank-merchant") || "").trim();
     if (!/^ext_[a-f0-9]{18}$/.test(merchantId)) throw new HttpsError("permission-denied", "외부 상점 식별자를 확인하지 못했습니다.");
-    const merchantRef = db.doc(`externalMerchants/${merchantId}`), merchantSnap = await merchantRef.get();
+    const merchantRef = db.doc(`bank/checkout/externalMerchants/${merchantId}`), merchantSnap = await merchantRef.get();
     if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("permission-denied", "승인된 외부 상점이 아닙니다.");
     const merchant = merchantSnap.data();
     if (!merchant.callbackUrl || !merchant.returnUrl) throw new HttpsError("failed-precondition", "서버 연동 주소가 등록되지 않았습니다.");
@@ -918,10 +929,10 @@ export const createExternalCheckout = onRequest({ region: REGION, secrets: [rese
     const title = String(req.body?.title || "").trim().slice(0, 80);
     const amount = positiveInteger(req.body?.amount, "결제 금액");
     if (!/^[A-Za-z0-9_-]{8,160}$/.test(externalOrderId) || !title) throw new HttpsError("invalid-argument", "외부 주문 정보가 올바르지 않습니다.");
-    const configSnap = await db.doc("settings/config").get(), config = configSnap.exists ? configSnap.data() : {};
+    const configSnap = await db.doc("info/site").get(), config = configSnap.exists ? configSnap.data() : {};
     if (config.systemOpen === false || config.paymentsEnabled === false || amount < Number(config.minPayment || 1) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 허용되지 않는 결제 금액입니다.");
     const checkoutId = crypto.createHash("sha256").update(`${merchantId}:${externalOrderId}`).digest("hex");
-    const checkoutRef = db.doc(`externalCheckouts/${checkoutId}`);
+    const checkoutRef = db.doc(`bank/checkout/externalCheckouts/${checkoutId}`);
     const checkout = await db.runTransaction(async (tx) => {
       const existing = await tx.get(checkoutRef);
       if (existing.exists) {
@@ -944,7 +955,7 @@ export const getExternalCheckout = onCall({ region: REGION, enforceAppCheck: tru
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[a-f0-9]{64}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "외부 결제 요청을 찾을 수 없습니다.");
-  const snapshot = await db.doc(`externalCheckouts/${checkoutId}`).get();
+  const snapshot = await db.doc(`bank/checkout/externalCheckouts/${checkoutId}`).get();
   if (!snapshot.exists) throw new HttpsError("not-found", "외부 결제 요청을 찾을 수 없습니다.");
   const item = snapshot.data();
   if (item.status === "pending" && item.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "결제 시간이 만료되었습니다. 외부 사이트에서 다시 시도해 주세요.");
@@ -956,7 +967,7 @@ export const payExternalCheckout = onCall({ region: REGION, enforceAppCheck: tru
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[a-f0-9]{64}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "외부 결제 요청을 찾을 수 없습니다.");
-  const checkoutRef = db.doc(`externalCheckouts/${checkoutId}`), transactionRef = db.collection("transactions").doc();
+  const checkoutRef = db.doc(`bank/checkout/externalCheckouts/${checkoutId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     const checkoutSnap = await tx.get(checkoutRef);
     if (!checkoutSnap.exists) throw new HttpsError("not-found", "외부 결제 요청을 찾을 수 없습니다.");
@@ -966,7 +977,7 @@ export const payExternalCheckout = onCall({ region: REGION, enforceAppCheck: tru
       return { alreadyPaid: true, transactionId: checkout.transactionId, checkout: { id: checkoutSnap.id, ...checkout } };
     }
     if (checkout.status !== "pending" || checkout.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "결제 요청이 만료되었거나 사용할 수 없습니다.");
-    const [payerSnap, merchantSnap, externalMerchantSnap, configSnap] = await Promise.all([tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(db.doc(`users/${checkout.merchantUid}`)), tx.get(db.doc(`externalMerchants/${checkout.merchantId}`)), tx.get(db.doc("settings/config"))]);
+    const [payerSnap, merchantSnap, externalMerchantSnap, configSnap] = await Promise.all([tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(db.doc(`users/${checkout.merchantUid}`)), tx.get(db.doc(`bank/checkout/externalMerchants/${checkout.merchantId}`)), tx.get(db.doc("info/site"))]);
     if (!paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
     const config = configSnap.exists ? configSnap.data() : {};
     if (config.systemOpen === false || config.paymentsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
@@ -1015,18 +1026,18 @@ async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
   const now = Date.now();
   const expiresAt = Timestamp.fromMillis(now + topUpExpiryMs(config));
   const reuseAfter = Timestamp.fromMillis(expiresAt.toMillis() + TOPUP_LOCK_GRACE_MS);
-  const userLockRef = db.doc(`topUpUserLocks/${uid}`);
+  const userLockRef = db.doc(`bank/topup/topUpUserLocks/${uid}`);
   const start = crypto.randomInt(MIN_TOPUP_DISCOUNT, MAX_TOPUP_DISCOUNT + 1);
   for (let offset = 0; offset <= MAX_TOPUP_DISCOUNT - MIN_TOPUP_DISCOUNT; offset += 1) {
     const subsidyAmount = MIN_TOPUP_DISCOUNT + ((start - MIN_TOPUP_DISCOUNT + offset) % (MAX_TOPUP_DISCOUNT - MIN_TOPUP_DISCOUNT + 1));
     const transferAmount = cart.total - subsidyAmount;
-    const lockRef = db.doc(`topupAmountLocks/${transferAmount}`);
-    const orderRef = db.collection("topUpOrders").doc();
+    const lockRef = db.doc(`bank/topup/topupAmountLocks/${transferAmount}`);
+    const orderRef = db.collection("bank/topup/topUpOrders").doc();
     const assigned = await db.runTransaction(async (tx) => {
       if (queueRef) {
         const [queueSnap, headSnap, userLockSnap] = await Promise.all([
           tx.get(queueRef),
-          tx.get(db.collection("topUpOrderQueues").where("requestedPoints", "==", cart.total).where("status", "==", "waiting").where("expiresAt", ">", Timestamp.fromMillis(now))),
+          tx.get(db.collection("bank/topup/topUpOrderQueues").where("requestedPoints", "==", cart.total).where("status", "==", "waiting").where("expiresAt", ">", Timestamp.fromMillis(now))),
           tx.get(userLockRef),
         ]);
         if (!queueSnap.exists || queueSnap.data().status !== "waiting" || queueSnap.data().expiresAt?.toMillis?.() <= now) {
@@ -1070,24 +1081,24 @@ export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
   requireSignedIn(request);
   if (Object.prototype.hasOwnProperty.call(request.data || {}, "uid")) throw new HttpsError("invalid-argument", "일반회원 충전은 본인 계정에만 신청할 수 있습니다.");
   const cart = normalizeTopUpCart(request.data?.packageQuantities);
-  const [userSnap, configSnap] = await Promise.all([db.doc(`users/${request.auth.uid}`).get(), db.doc("settings/config").get()]);
+  const [userSnap, configSnap] = await Promise.all([db.doc(`users/${request.auth.uid}`).get(), db.doc("info/site").get()]);
   if (!userSnap.exists || userSnap.data().status !== "active" || (!autoTopupRoles.includes(normalizeRole(userSnap.data().role)) || (userSnap.data().boothSession && userSnap.data().boothSession.authTime === request.auth.token.auth_time))) throw new HttpsError("permission-denied", "일반회원 계정만 자동 충전을 신청할 수 있습니다.");
   const config = configSnap.exists ? configSnap.data() : {};
   if (config.systemOpen === false || config.topupEnabled === false || config.autoTopupEnabled !== true) throw new HttpsError("failed-precondition", "자동 계좌 충전이 현재 중지되어 있습니다.");
   const now = Date.now();
   const [activeOrder, activeQueue] = await Promise.all([
-    db.collection("topUpOrders").where("uid", "==", request.auth.uid).where("status", "==", "pending").limit(10).get(),
-    db.collection("topUpOrderQueues").where("uid", "==", request.auth.uid).where("status", "==", "waiting").limit(10).get(),
+    db.collection("bank/topup/topUpOrders").where("uid", "==", request.auth.uid).where("status", "==", "pending").limit(10).get(),
+    db.collection("bank/topup/topUpOrderQueues").where("uid", "==", request.auth.uid).where("status", "==", "waiting").limit(10).get(),
   ]);
   if (activeOrder.docs.some((item) => item.data().expiresAt?.toMillis?.() > now) || activeQueue.docs.some((item) => item.data().expiresAt?.toMillis?.() > now)) {
     throw new HttpsError("failed-precondition", "이미 처리 대기 중인 자동 충전 요청이 있습니다. 기존 요청을 완료하거나 만료 후 다시 시도해 주세요.");
   }
   const allocated = await allocateTopUpOrderV2({ uid: request.auth.uid, cart, config });
   if (allocated) return { queued: false, ...allocated };
-  const queueRef = db.collection("topUpOrderQueues").doc();
-  const counterRef = db.doc(`topUpQueueCounters/${cart.total}`);
+  const queueRef = db.collection("bank/topup/topUpOrderQueues").doc();
+  const counterRef = db.doc(`bank/topup/topUpQueueCounters/${cart.total}`);
   const queued = await db.runTransaction(async (tx) => {
-    const userLockRef = db.doc(`topUpUserLocks/${request.auth.uid}`);
+    const userLockRef = db.doc(`bank/topup/topUpUserLocks/${request.auth.uid}`);
     const [counter, userLock] = await Promise.all([tx.get(counterRef), tx.get(userLockRef)]);
     if (userLock.exists && ["pending", "queued"].includes(userLock.data().state) && userLock.data().reuseAfter?.toMillis?.() > Date.now()) {
       throw new HttpsError("failed-precondition", "이미 처리 대기 중인 자동 충전 요청이 있습니다.");
@@ -1107,8 +1118,8 @@ export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck:
   requireSignedIn(request);
   const queueId = String(request.data?.queueId || "").trim();
   if (!queueId || queueId.length > 160) throw new HttpsError("invalid-argument", "대기 요청을 찾을 수 없습니다.");
-  const queueRef = db.doc(`topUpOrderQueues/${queueId}`);
-  const [profileSnap, configSnap, queueSnap] = await Promise.all([db.doc(`users/${request.auth.uid}`).get(), db.doc("settings/config").get(), queueRef.get()]);
+  const queueRef = db.doc(`bank/topup/topUpOrderQueues/${queueId}`);
+  const [profileSnap, configSnap, queueSnap] = await Promise.all([db.doc(`users/${request.auth.uid}`).get(), db.doc("info/site").get(), queueRef.get()]);
   if (!profileSnap.exists || profileSnap.data().status !== "active" || (!autoTopupRoles.includes(normalizeRole(profileSnap.data().role)) || (profileSnap.data().boothSession && profileSnap.data().boothSession.authTime === request.auth.token.auth_time))) throw new HttpsError("permission-denied", "일반회원 계정만 자동 충전을 신청할 수 있습니다.");
   if (!queueSnap.exists || queueSnap.data().uid !== request.auth.uid) throw new HttpsError("permission-denied", "대기 요청을 확인할 수 없습니다.");
   if (queueSnap.data().status === "assigned") return { queued: false, orderId: queueSnap.data().orderId, assigned: true };
@@ -1122,7 +1133,7 @@ export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck:
   const cart = normalizeTopUpCart(queueSnap.data().packageQuantities);
   const allocated = await allocateTopUpOrderV2({ uid: request.auth.uid, cart, config, queueRef });
   if (allocated) return { queued: false, ...allocated };
-  const waiting = await db.collection("topUpOrderQueues").where("requestedPoints", "==", cart.total).where("status", "==", "waiting").orderBy("sequence").get();
+  const waiting = await db.collection("bank/topup/topUpOrderQueues").where("requestedPoints", "==", cart.total).where("status", "==", "waiting").orderBy("sequence").get();
   const activeWaiting = waiting.docs.filter((item) => item.data().expiresAt?.toMillis?.() > Date.now());
   const index = activeWaiting.findIndex((item) => item.id === queueId);
   const position = index >= 0 ? index + 1 : 1;
@@ -1141,13 +1152,13 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   const deviceId = String(raw.deviceId || "").trim(), notificationKey = String(raw.notificationKey || "").trim().slice(0, 200), sourcePackage = String(raw.sourcePackage || "").trim().slice(0, 160), nonce = String(raw.nonce || "").trim().slice(0, 120), signature = String(raw.signature || "");
   if (!deviceId || !notificationKey || !sourcePackage || !nonce || !signature) throw new HttpsError("invalid-argument", "입금 알림 정보가 완전하지 않습니다.");
   if (Math.abs(Date.now() - receivedAt) > MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "너무 오래된 알림입니다.");
-  const deviceSnap = await db.doc(`collectorDevices/${deviceId}`).get();
+  const deviceSnap = await db.doc(`bank/topup/collectorDevices/${deviceId}`).get();
   const device = deviceSnap.data();
   const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
   if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") throw new HttpsError("permission-denied", "등록되지 않은 수집기입니다.");
   const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, senderName: safeSenderName(raw.senderName), nonce };
   if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) throw new HttpsError("permission-denied", "수집기 서명을 검증하지 못했습니다.");
-  const eventId = eventHash(event), eventRef = db.doc(`depositEvents/${eventId}`), lockRef = db.doc(`topupAmountLocks/${amount}`), transactionRef = db.collection("transactions").doc();
+  const eventId = eventHash(event), eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), lockRef = db.doc(`bank/topup/topupAmountLocks/${amount}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     const [seen, lock] = await Promise.all([tx.get(eventRef), tx.get(lockRef)]);
     if (seen.exists) return { state: "duplicate" };
@@ -1160,7 +1171,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       tx.set(eventRef, { ...event, state: "review_required", reason: "no_pending_v2_amount", createdAt: FieldValue.serverTimestamp() });
       return { state: "review_required", reason: "no_pending_v2_amount" };
     }
-    const orderRef = db.doc(`topUpOrders/${lock.data().orderId}`);
+    const orderRef = db.doc(`bank/topup/topUpOrders/${lock.data().orderId}`);
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists || orderSnap.data().version !== 2 || orderSnap.data().status !== "pending" || orderSnap.data().expiresAt?.toMillis?.() <= Date.now()) {
       tx.set(eventRef, { ...event, orderId: lock.data().orderId, state: "review_required", reason: "order_expired", createdAt: FieldValue.serverTimestamp() });
@@ -1183,7 +1194,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, senderName: event.senderName });
     tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: Timestamp.fromMillis(Date.now() + PAID_NOTIFICATION_HOLD_MS), updatedAt: FieldValue.serverTimestamp() });
-    tx.set(db.doc(`topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    tx.set(db.doc(`bank/topup/topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     tx.create(transactionRef, { type: "topup", uid: order.uid, amount: Number(order.requestedPoints), cashAmount: amount, subsidyAmount: Number(order.subsidyAmount || 0), memo: "운영 계좌 입금 자동 확인", participantUids: [order.uid], processedBy: `collector:${deviceId}`, topUpOrderId: orderRef.id, depositEventId: eventId, createdAt: FieldValue.serverTimestamp() });
     tx.create(eventRef, { ...event, orderId: orderRef.id, transactionId: transactionRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", orderId: orderRef.id, transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: amount };
@@ -1197,13 +1208,13 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
 export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
   const [pending, reviewEvents] = await Promise.all([
-    db.collection("topUpOrders").where("status", "==", "pending").where("version", "==", 2).limit(100).get(),
-    db.collection("depositEvents").where("state", "==", "review_required").limit(100).get(),
+    db.collection("bank/topup/topUpOrders").where("status", "==", "pending").where("version", "==", 2).limit(100).get(),
+    db.collection("bank/topup/depositEvents").where("state", "==", "review_required").limit(100).get(),
   ]);
   const orderRefs = new Map();
   pending.docs.forEach((item) => orderRefs.set(item.id, item));
   const missingOrderIds = [...new Set(reviewEvents.docs.map((item) => String(item.data().orderId || "")).filter(Boolean))].filter((id) => !orderRefs.has(id));
-  const missingOrders = await Promise.all(missingOrderIds.map((id) => db.doc(`topUpOrders/${id}`).get()));
+  const missingOrders = await Promise.all(missingOrderIds.map((id) => db.doc(`bank/topup/topUpOrders/${id}`).get()));
   missingOrders.forEach((item) => { if (item.exists) orderRefs.set(item.id, item); });
   const userIds = [...new Set([...orderRefs.values()].map((item) => String(item.data().uid || "")).filter(Boolean))];
   const users = await Promise.all(userIds.map((uid) => db.doc(`users/${uid}`).get()));
@@ -1226,7 +1237,7 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
   const orderId = String(request.data?.orderId || "").trim();
   const confirmedAmount = positiveInteger(request.data?.confirmedAmount, "확인 금액");
   if (!orderId || orderId.length > 160) throw new HttpsError("invalid-argument", "충전 요청을 찾을 수 없습니다.");
-  const orderRef = db.doc(`topUpOrders/${orderId}`), eventRef = db.doc(`depositEvents/manual-${orderId}`), transactionRef = db.collection("transactions").doc();
+  const orderRef = db.doc(`bank/topup/topUpOrders/${orderId}`), eventRef = db.doc(`bank/topup/depositEvents/manual-${orderId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     const [orderSnap, eventSnap] = await Promise.all([tx.get(orderRef), tx.get(eventRef)]);
     if (eventSnap.exists) return { state: "already_confirmed", transactionId: eventSnap.data().transactionId || null };
@@ -1240,11 +1251,11 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     if (Number(order.transferAmount) !== confirmedAmount || order.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "입금 기한이 지났거나 은행 거래내역의 금액이 다릅니다.");
     const userRef = db.doc(`users/${order.uid}`), userSnap = await tx.get(userRef);
     if (!userSnap.exists || userSnap.data().status !== "active" || !autoTopupRoles.includes(normalizeRole(userSnap.data().role))) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
-    const lockRef = db.doc(`topupAmountLocks/${confirmedAmount}`), requestedPoints = Number(order.requestedPoints);
+    const lockRef = db.doc(`bank/topup/topupAmountLocks/${confirmedAmount}`), requestedPoints = Number(order.requestedPoints);
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + requestedPoints, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventRef.id, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "manual" });
     tx.set(lockRef, { state: "paid", orderId, transferAmount: confirmedAmount, depositEventId: eventRef.id, reuseAfter: Timestamp.fromMillis(Date.now() + PAID_NOTIFICATION_HOLD_MS), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    tx.set(db.doc(`topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderId, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    tx.set(db.doc(`bank/topup/topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderId, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     tx.create(transactionRef, { type: "topup", uid: order.uid, amount: requestedPoints, cashAmount: confirmedAmount, subsidyAmount: Number(order.subsidyAmount || 0), memo: "입금 확인 담당자 수동 대조", participantUids: [order.uid], processedBy: request.auth.uid, topUpOrderId: orderId, depositEventId: eventRef.id, createdAt: FieldValue.serverTimestamp() });
     tx.create(eventRef, { state: "manual_paid", orderId, transactionId: transactionRef.id, amount: confirmedAmount, confirmedBy: request.auth.uid, checkerName: String(checker.name || "").slice(0, 40), createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", transactionId: transactionRef.id, uid: order.uid, requestedPoints, transferAmount: confirmedAmount };
@@ -1260,21 +1271,21 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
   const checker = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
   const eventId = String(request.data?.eventId || "").trim();
   if (!/^[a-f0-9]{64}$/.test(eventId)) throw new HttpsError("invalid-argument", "입금 검토 기록을 찾을 수 없습니다.");
-  const eventRef = db.doc(`depositEvents/${eventId}`), transactionRef = db.collection("transactions").doc();
+  const eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     const eventSnap = await tx.get(eventRef);
     if (!eventSnap.exists) throw new HttpsError("not-found", "입금 검토 기록을 찾을 수 없습니다.");
     const event = eventSnap.data();
     if (event.state === "paid") return { state: "already_confirmed", transactionId: event.transactionId || null };
     if (event.state !== "review_required" || !event.orderId) throw new HttpsError("failed-precondition", "이 입금 기록은 자동으로 연결할 수 없습니다. 은행 거래내역을 보관하고 기부 부스에 문의해 주세요.");
-    const orderRef = db.doc(`topUpOrders/${event.orderId}`), orderSnap = await tx.get(orderRef);
+    const orderRef = db.doc(`bank/topup/topUpOrders/${event.orderId}`), orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "연결된 충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
     if (order.status === "paid") return { state: "already_confirmed", transactionId: order.transactionId || null };
     if (!["pending", "expired"].includes(order.status) || Number(order.transferAmount) !== Number(event.amount)) throw new HttpsError("failed-precondition", "충전 요청 상태 또는 입금 금액이 일치하지 않습니다.");
     const createdAt = order.createdAt?.toMillis?.() || 0, expiresAt = order.expiresAt?.toMillis?.() || 0, receivedAt = Number(event.receivedAt || 0);
     if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt - NOTIFICATION_CLOCK_SKEW_MS || receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
-    const userRef = db.doc(`users/${order.uid}`), lockRef = db.doc(`topupAmountLocks/${Number(event.amount)}`), userLockRef = db.doc(`topUpUserLocks/${order.uid}`);
+    const userRef = db.doc(`users/${order.uid}`), lockRef = db.doc(`bank/topup/topupAmountLocks/${Number(event.amount)}`), userLockRef = db.doc(`bank/topup/topUpUserLocks/${order.uid}`);
     const [userSnap, lockSnap, userLockSnap] = await Promise.all([tx.get(userRef), tx.get(lockRef), tx.get(userLockRef)]);
     if (!userSnap.exists || userSnap.data().status !== "active" || !autoTopupRoles.includes(normalizeRole(userSnap.data().role))) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
@@ -1296,16 +1307,16 @@ export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
   await requireActiveRole(request, ["deposit_checker", "admin1"]);
   const orderId = String(request.data?.orderId || "").trim();
   if (!orderId || orderId.length > 160) throw new HttpsError("invalid-argument", "충전 요청을 찾을 수 없습니다.");
-  const orderRef = db.doc(`topUpOrders/${orderId}`);
+  const orderRef = db.doc(`bank/topup/topUpOrders/${orderId}`);
   return db.runTransaction(async (tx) => {
-    const [orderSnap, configSnap] = await Promise.all([tx.get(orderRef), tx.get(db.doc("settings/config"))]);
+    const [orderSnap, configSnap] = await Promise.all([tx.get(orderRef), tx.get(db.doc("info/site"))]);
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
     if (order.status !== "pending") throw new HttpsError("failed-precondition", "이미 처리된 충전 요청입니다.");
     if (order.extensionCount === 1) throw new HttpsError("failed-precondition", "이 충전 요청은 이미 한 번 연장되었습니다.");
     const now = Date.now(), expiresAt = Timestamp.fromMillis(now + topUpExpiryMs(configSnap.exists ? configSnap.data() : {}));
-    const lockRef = db.doc(`topupAmountLocks/${Number(order.transferAmount)}`);
-    const userLockRef = db.doc(`topUpUserLocks/${order.uid}`);
+    const lockRef = db.doc(`bank/topup/topupAmountLocks/${Number(order.transferAmount)}`);
+    const userLockRef = db.doc(`bank/topup/topUpUserLocks/${order.uid}`);
     const [lockSnap, userLockSnap] = await Promise.all([tx.get(lockRef), tx.get(userLockRef)]);
     if (!lockSnap.exists || lockSnap.data().orderId !== orderId || lockSnap.data().state !== "reserved") throw new HttpsError("failed-precondition", "고유 입금 금액 잠금 정보를 확인할 수 없습니다.");
     tx.update(orderRef, { expiresAt, extensionCount: 1, extendedAt: FieldValue.serverTimestamp() });
@@ -1319,8 +1330,8 @@ export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
 export const expireStaleTopUpRequests = onSchedule({ region: REGION, schedule: "every 1 minutes", timeZone: "Asia/Seoul" }, async () => {
   const now = Timestamp.now();
   const [orders, queues] = await Promise.all([
-    db.collection("topUpOrders").where("status", "==", "pending").where("expiresAt", "<=", now).limit(200).get(),
-    db.collection("topUpOrderQueues").where("status", "==", "waiting").where("expiresAt", "<=", now).limit(200).get(),
+    db.collection("bank/topup/topUpOrders").where("status", "==", "pending").where("expiresAt", "<=", now).limit(200).get(),
+    db.collection("bank/topup/topUpOrderQueues").where("status", "==", "waiting").where("expiresAt", "<=", now).limit(200).get(),
   ]);
   const expireIfStillStale = async (ref, status) => db.runTransaction(async (tx) => {
     const snapshot = await tx.get(ref);
@@ -1349,12 +1360,12 @@ export const createKioskOrder = onCall({ region: REGION, enforceAppCheck: true, 
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(externalOrderId) || !title || title.length > 80) throw new HttpsError("invalid-argument", "주문번호와 주문명을 확인해 주세요.");
   const uid = request.auth.uid;
   const id = sha256(`kiosk:${uid}:${externalOrderId}`);
-  const ref = db.collection("orders").doc(id);
+  const ref = db.collection("bank/checkout/orders").doc(id);
   const order = await db.runTransaction(async tx => {
-    const [existing, application, config, account] = await tx.getAll(ref, db.doc(`externalMerchantRequests/${uid}`), db.doc("settings/config"), db.doc(`users/${uid}`));
+    const [existing, application, config, account] = await tx.getAll(ref, db.doc(`bank/checkout/externalMerchantRequests/${uid}`), db.doc("info/site"), db.doc(`users/${uid}`));
     const merchantId = application.data()?.merchantId;
     if (application.data()?.status !== "approved" || !merchantId) throw new HttpsError("permission-denied", "승인된 연동이 아닙니다.");
-    const merchant = await tx.get(db.doc(`externalMerchants/${merchantId}`));
+    const merchant = await tx.get(db.doc(`bank/checkout/externalMerchants/${merchantId}`));
     if (merchant.data()?.status !== "active" || merchant.data()?.ownerUid !== uid || account.data()?.status !== "active" || !["shop", "booth"].includes(account.data()?.role)) throw new HttpsError("permission-denied", "사용할 수 없는 상점입니다.");
     if (existing.exists) {
       const data = existing.data();
@@ -1374,7 +1385,7 @@ export const getKioskOrder = onCall({ region: REGION, enforceAppCheck: true }, a
   await requireActiveRole(request, ["shop", "booth"]);
   const id = String(request.data?.orderId || "");
   if (!/^[a-f0-9]{64}$/.test(id)) throw new HttpsError("invalid-argument", "주문을 확인해 주세요.");
-  const snapshot = await db.doc(`orders/${id}`).get();
+  const snapshot = await db.doc(`bank/checkout/orders/${id}`).get();
   const order = snapshot.data();
   if (!order || order.source !== "kiosk" || order.shopUid !== request.auth.uid) throw new HttpsError("not-found", "주문을 찾을 수 없습니다.");
   return { status: order.status === "pending" && order.expiresAt.toMillis() <= Date.now() ? "expired" : order.status, amount: order.amount, transactionId: order.status === "paid" ? order.transactionId : null };
@@ -1386,7 +1397,7 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
   await requireActiveRole(request, paymentRoles);
   const orderId = String(request.data?.orderId || "").trim();
   if (!/^[A-Za-z0-9_-]{10,}$/.test(orderId)) throw new HttpsError("invalid-argument", "주문 QR 정보를 확인할 수 없습니다.");
-  const orderRef = db.doc(`orders/${orderId}`), transactionRef = db.collection("transactions").doc();
+  const orderRef = db.doc(`bank/checkout/orders/${orderId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   return db.runTransaction(async (tx) => {
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists) throw new HttpsError("not-found", "주문을 찾을 수 없습니다.");
@@ -1396,10 +1407,10 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
       return { ok: true, alreadyPaid: true, transactionId: order.transactionId };
     }
     if (order.shopUid === request.auth.uid || order.status !== "pending" || !(order.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "주문 QR이 만료되었거나 사용할 수 없습니다.");
-    const [payerSnap, shopSnap, configSnap] = await Promise.all([tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(db.doc(`users/${order.shopUid}`)), tx.get(db.doc("settings/config"))]);
+    const [payerSnap, shopSnap, configSnap] = await Promise.all([tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(db.doc(`users/${order.shopUid}`)), tx.get(db.doc("info/site"))]);
     if (!paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
     if (order.source === "kiosk") {
-      const integration = await tx.get(db.doc(`externalMerchants/${order.merchantId}`));
+      const integration = await tx.get(db.doc(`bank/checkout/externalMerchants/${order.merchantId}`));
       if (integration.data()?.status !== "active" || integration.data()?.ownerUid !== order.shopUid) throw new HttpsError("failed-precondition", "상점 연동이 중지되었습니다.");
     }
     const config = configSnap.exists ? configSnap.data() : {};
@@ -1409,7 +1420,7 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     if (!shopSnap.exists || shopSnap.data().status !== "active" || !shopSnap.get("systemMerchant") || !["settlement","shop","booth"].includes(shopSnap.get("role"))) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
     let waitRowId;
     if (order.festivalBoothId) {
-      const boothRef = db.collection('festivalBooths').doc(order.festivalBoothId);
+      const boothRef = db.collection('info/booths/items').doc(order.festivalBoothId);
       const booth = (await tx.get(boothRef)).data();
       if (!booth || booth.merchantUid !== order.shopUid) throw new HttpsError('failed-precondition', '부스 결제 정보를 확인하세요.');
       const lines = order.items ?? [{name:order.productName,price:order.amount}];
@@ -1446,10 +1457,10 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
   if (!uid) throw new HttpsError("invalid-argument", "충전 대상을 선택해 주세요.");
   const operationId = request.data?.operationId;
   if (typeof operationId !== "string" || !/^[a-f0-9-]{36}$/i.test(operationId)) throw new HttpsError("invalid-argument","충전 화면을 새로고침하세요.");
-  const targetRef = db.doc(`users/${uid}`), transactionRef = db.collection("transactions").doc("adjust-"+sha256(request.auth.uid+"/"+operationId));
+  const targetRef = db.doc(`users/${uid}`), transactionRef = db.collection("bank/ledger/transactions").doc("adjust-"+sha256(request.auth.uid+"/"+operationId));
   return db.runTransaction(async (tx) => {
     const [actorSnap, targetSnap, configSnap] = await Promise.all([
-      tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(targetRef), tx.get(db.doc("settings/config")),
+      tx.get(db.doc(`users/${request.auth.uid}`)), tx.get(targetRef), tx.get(db.doc("info/site")),
     ]);
     const actor = actorSnap.data();
     if (actor?.status !== "active" || !creditOperatorRoles.includes(normalizeRole(actor.role))) {
@@ -1479,7 +1490,7 @@ export const retryPaymentCallback = onCall({ region: REGION, enforceAppCheck: tr
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!checkoutId) throw new HttpsError("invalid-argument", "결제 식별자를 입력해 주세요.");
   const collectionName = type === "external" ? "externalCheckouts" : "reservationCheckouts";
-  const checkoutRef = db.doc(`${collectionName}/${checkoutId}`), snapshot = await checkoutRef.get();
+  const checkoutRef = db.doc(`bank/checkout/${collectionName}/${checkoutId}`), snapshot = await checkoutRef.get();
   if (!snapshot.exists || snapshot.data().status !== "paid") throw new HttpsError("not-found", "재전송할 완료 결제를 찾을 수 없습니다.");
   const delivered = type === "external" ? await deliverExternalCallback(checkoutRef) : await deliverReservationCallback(checkoutRef);
   if (!delivered) throw new HttpsError("unavailable", "콜백 재전송에 실패했거나 다른 작업이 전송 중입니다.");
@@ -1489,7 +1500,7 @@ export const retryPaymentCallback = onCall({ region: REGION, enforceAppCheck: tr
 const festivalCategories = ['먹거리', '체험', '게임', '공연', '전시', '판매', '기타'];
 // Festival map data is separate from payment and legacy reservation records.
 export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async () => {
-  const [snapshot, config] = await Promise.all([db.collection('festivalBooths').limit(300).get(), db.doc('settings/config').get()]);
+  const [snapshot, config] = await Promise.all([db.collection('info/booths/items').limit(300).get(), db.doc('info/site').get()]);
   const festivalName = String(config.data()?.festivalName || '').trim() || '복성고 축제은행';
   return { festivalName, categories: festivalCategories, booths: snapshot.docs.filter(doc => doc.data().visible === true).map(doc => {
     const b = doc.data();
@@ -1499,7 +1510,7 @@ export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true
 export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
-  const query = admin ? db.collection('festivalBooths') : db.collection('festivalBooths').where('managerUids', 'array-contains', request.auth.uid);
+  const query = admin ? db.collection('info/booths/items') : db.collection('info/booths/items').where('managerUids', 'array-contains', request.auth.uid);
   const snapshot = await query.limit(300).get();
   if (!admin && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
   if (!admin && snapshot.empty) throw new HttpsError('permission-denied', '배정된 부스가 없습니다.');
@@ -1514,7 +1525,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(boothId) || !uid || uid.length > 128 || uid.includes('/') || typeof assigned !== 'boolean') {
     throw new HttpsError('invalid-argument', '부스와 담당자 정보를 확인하세요.');
   }
-  const boothRef = db.collection('festivalBooths').doc(boothId);
+  const boothRef = db.collection('info/booths/items').doc(boothId);
   const userRef = db.collection('users').doc(uid);
   return db.runTransaction(async tx => {
     const [booth, user] = await Promise.all([tx.get(boothRef), tx.get(userRef)]);
@@ -1581,7 +1592,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     if (!productName || productName.length > 60 || !Number.isSafeInteger(price) || price < 0 || price > 1000000 || productDescription.length > 200) throw new HttpsError('invalid-argument', '상품 이름과 가격을 확인하세요.');
     return { name: productName, price, description: productDescription };
   });
-  const ref = db.collection('festivalBooths').doc(id);
+  const ref = db.collection('info/booths/items').doc(id);
   await db.runTransaction(async tx => {
     const current = await tx.get(ref), old = current.data();
     if (!admin) {
@@ -1611,7 +1622,7 @@ export { festivalDesk } from './festival-desk.js';
 
 export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush } from './wait-alerts.js';
 
-export {auditBankWrites,auditReservationWrites} from './activity-audit.js';
+export {auditBankWrites} from './activity-audit.js';
 
 export const listActivityLogs = onCall({region:REGION,enforceAppCheck:true},async request=>{
   await requireActiveRole(request,['admin1']);

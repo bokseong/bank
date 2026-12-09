@@ -4,7 +4,7 @@ import { load, subscribe, ROLE } from "./backend.js";
 const timestamp = (iso) => { const date = new Date(iso); return { toDate: () => date, toMillis: () => date.getTime(), seconds: Math.floor(date.getTime() / 1000) }; };
 const withTimestamps = (value) => Object.fromEntries(Object.entries(value).map(([key, field]) => [key, /At$/.test(key) && typeof field === "string" ? timestamp(field) : field]));
 const COLLECTIONS = {
-  reservations: (state) => state.reservations,
+  "reservation/council/tickets": (state) => state.reservations,
   reservationEvents: (state) => state.events,
   staffProfiles: (state) => state.staff,
 };
@@ -20,7 +20,7 @@ export const query = (ref, ...constraints) => ({ ...ref, constraints });
 const sortValue = (value) => (typeof value === "string" && /At$/.test(value) ? value : value);
 function snapshotOf(ref, state) {
   if (ref.kind === "doc") {
-    let data = ref.path === "settings/event" ? state.settings : null;
+    let data = ref.path === "reservation/council/settings/event" ? state.settings : null;
     if (ref.path === 'users/mock-' + ROLE) data = { status: 'active', name: '김도영', role: { admin: 'admin1', staff: 'field_admin', member: 'booth_rep' }[ROLE], ...(ROLE === 'staff' ? { workBooth: 'council' } : {}) };
     return { metadata: { fromCache: false }, exists: () => Boolean(data), data: () => (data ? withTimestamps(data) : undefined), id: ref.path.split("/").pop() };
   }

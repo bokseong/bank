@@ -9,7 +9,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db = getFirestore();
-  const booth = db.doc('festivalBooths/refund-test');
+  const booth = db.doc('info/booths/items/refund-test');
   const payer = db.doc('users/refund-payer'), shop = db.doc('users/refund-shop');
   const rep = db.doc('users/refund-rep');
   await Promise.all([
@@ -23,7 +23,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   const refund = saleId => run(festivalDesk,rep.id,{action:'refund',boothId:booth.id,saleId});
   const line = () => activeLine(db,booth.id);
   async function pay(orderId) {
-    const ref = db.collection('orders').doc(orderId);
+    const ref = db.collection('bank/checkout/orders').doc(orderId);
     await ref.set({festivalBoothId:booth.id, shopUid:shop.id, amount:100, status:'pending',
       expiresAt:Timestamp.fromMillis(Date.now()+60000)});
     return (await run(processOrderPayment,payer.id,{orderId})).transactionId;
@@ -31,10 +31,10 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   for (const legacy of [false,true]) {
     const first = 'first-order-'+legacy, second = 'second-order-'+legacy;
     const a = await pay(first), b = await pay(second);
-    const row = booth.collection('classReservations').doc('payment-'+first);
+    const row = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-'+first);
     if (legacy) {
       await row.update({paymentCount:FieldValue.delete()});
-      await Promise.all([first,second].map(id=>db.doc('orders/'+id).update({waitRowId:FieldValue.delete()})));
+      await Promise.all([first,second].map(id=>db.doc('bank/checkout/orders/'+id).update({waitRowId:FieldValue.delete()})));
     }
     await Promise.all([refund(a),refund(a)]);
     assert.equal((await row.get()).get('paymentCount'),1);
@@ -49,14 +49,14 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   await reserve('online-after-payment');
   await refund(sale);
   assert.equal((await line()).length,1);
-  const ref = booth.collection('classReservations').doc('payment-order-before-online');
+  const ref = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-order-before-online');
   await ref.update({status:'picked_up'});
   await reserve('online-first');
   await refund(await pay('order-after-online'));
   assert.equal((await line())[0].id,'online-first');
-  await booth.collection('classReservations').doc('online-first').update({status:'picked_up'});
+  await db.doc('reservation/'+booth.id).collection('tickets').doc('online-first').update({status:'picked_up'});
   const collected = await pay('collected-order');
-  const collectedRow = booth.collection('classReservations').doc('payment-collected-order');
+  const collectedRow = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-collected-order');
   await collectedRow.update({status:'picked_up'});
   await refund(collected);
   assert.equal((await collectedRow.get()).get('status'),'picked_up');

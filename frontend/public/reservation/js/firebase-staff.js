@@ -7,4 +7,4 @@ export const auth = initializeAuth(app, {
   persistence: browserSessionPersistence,
   popupRedirectResolver: browserPopupRedirectResolver
 });
-export const db = getFirestore(app, 'reservation');
+export const db = getFirestore(app);

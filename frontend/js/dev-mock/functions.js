@@ -12,7 +12,7 @@ const HANDLERS = {
       .map(([path, user]) => ({ id: path.slice(6), name: user.name, studentId: user.studentId || "" })),
   }),
   adjustUserBalance: ({ uid, amount }) => { DB[`users/${uid}`].balance += amount; return { ok: true }; },
-  saveOperationalConfig: ({ config }) => { Object.assign(DB["settings/config"], config); return { ok: true }; },
+  saveOperationalConfig: ({ config }) => { Object.assign(DB["info/site"], config); return { ok: true }; },
 };
 export const getFunctions = () => ({});
 export const httpsCallable = (_f, name) => async (input = {}) => {

@@ -36,12 +36,12 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
   useEffect(() => {
     const q = admin
       ? query(
-          collection(db, "transactions"),
+          collection(db, "bank/ledger/transactions"),
           orderBy("createdAt", "desc"),
           limit(100),
         )
       : query(
-          collection(db, "transactions"),
+          collection(db, "bank/ledger/transactions"),
           where("participantUids", "array-contains", uid),
           orderBy("createdAt", "desc"),
           limit(30),
@@ -55,7 +55,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
   useEffect(() => {
     if (!uid) return;
     return onSnapshot(
-      query(collection(db, "cancellationRequests"), where("participantUids", "array-contains", uid), limit(30)),
+      query(collection(db, "bank/ledger/cancellationRequests"), where("participantUids", "array-contains", uid), limit(30)),
       (s) => setReversals(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))),
       () => {},
     );

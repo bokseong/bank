@@ -17,7 +17,7 @@ if (!profile.exists || !['deposit_checker', 'admin1', 'admin'].includes(profile.
 await auth.setCustomUserClaims(user.uid, { ...(user.customClaims || {}), collector: true });
 const allowedPackages = packageList.split(",").map((item) => item.trim()).filter(Boolean);
 if (!allowedPackages.length) throw new Error("최소 한 개의 은행 앱 package name을 등록해야 합니다.");
-await db.doc(`collectorDevices/${deviceId}`).set({
+await db.doc(`bank/topup/collectorDevices/${deviceId}`).set({
   uid: user.uid,
   email,
   publicKeySpki,
