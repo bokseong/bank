@@ -1,11 +1,10 @@
 import { storeWaitNotificationOwner } from './waitNotificationOwner';
-import { onAuthStateChanged, signOut } from "firebase/auth";
+import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDocFromServer, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { friendlyError } from "../domain";
-import { auth, db, functions } from "../firebase";
-import { askSignupType, base, defaultConfig, isRootAdmin, normalizeRole, requestProfileDetails } from "./shared";
+import { auth, db } from "../firebase";
+import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 
 export function useSession() {
   const [s, setS] = useState({
@@ -15,7 +14,7 @@ export function useSession() {
     config: defaultConfig,
     error: "",
   });
-  const provisioningRef = useRef(false);
+  const signupPage = location.pathname.endsWith("/signup.html");
   useEffect(
     () =>
       onAuthStateChanged(auth, async (user) => {
@@ -50,45 +49,11 @@ export function useSession() {
             });
             p = await getDocFromServer(ref);
           }
-          if (!p.exists() && !isRootAdmin(user)) {
-            if (provisioningRef.current) return;
-            provisioningRef.current = true;
-            let details = null;
-            try {
-              const signupType = await askSignupType();
-              if (auth.currentUser?.uid !== user.uid) return;
-              if (!signupType) {
-                await signOut(auth);
-                return;
-              }
-              if (!window.confirm("이용약관과 개인정보 수집·이용 안내를 확인하고 동의하시겠습니까? 동의하지 않으면 계정을 만들 수 없습니다.\n\n자세한 내용: about.html")) {
-                alert("이용약관과 개인정보 수집·이용에 동의하지 않아 로그아웃되었습니다.");
-                await signOut(auth);
-                return;
-              }
-              while (true) {
-                details = requestProfileDetails(signupType === "teacher", details?.name || "");
-                if (!details) {
-                  alert("가입 정보 입력을 취소하여 로그아웃되었습니다.");
-                  await signOut(auth);
-                  return;
-                }
-                try {
-                  await httpsCallable(functions, "provisionUserProfile")({ ...details, termsAccepted: true, privacyAccepted: true });
-                  break;
-                } catch (provisionError) {
-                  if (String(provisionError?.code || "").endsWith("already-exists")) {
-                    alert("이미 사용 중인 학번입니다. 학번을 다시 입력해 주세요.");
-                    continue;
-                  }
-                  throw provisionError;
-                }
-              }
-            } finally {
-              provisioningRef.current = false;
-            }
-            p = await getDocFromServer(ref);
-            // 신규 계정은 로그인 화면·딥링크에 남지 않도록 홈으로 한 번만 이동한다.
+          if (!p.exists() && !signupPage) {
+            window.location.replace(`${base}signup.html`);
+            return;
+          }
+          if (p.exists() && signupPage) {
             window.location.replace(`${base}index.html`);
             return;
           }
@@ -122,10 +87,10 @@ export function useSession() {
           }));
         }
       }),
-    [],
+    [signupPage],
   );
   useEffect(() => {
-    if (!s.user) return;
+    if (!s.user || signupPage) return;
     const a = onSnapshot(
       doc(db, "users", s.user.uid),
       { includeMetadataChanges: true },
@@ -161,7 +126,7 @@ export function useSession() {
       a();
       b();
     };
-  }, [s.user]);
+  }, [s.user, signupPage]);
   if (s.profile?.boothSession && s.profile.boothSession.authTime !== s.authTime) {
     return { ...s, profile: { ...s.profile, boothSession: null } };
   }

@@ -14,6 +14,7 @@ import { detectInstallEnvironment } from "../install";
 import SchoolLogo from "../logo";
 import { About } from "../pages/About";
 import { Admin } from "../pages/Admin";
+import { Signup } from "../pages/Signup";
 import { Auth } from "../pages/Auth";
 import { DepositReview } from "../pages/DepositReview";
 import { DownloadPage } from "../pages/Download";
@@ -81,6 +82,7 @@ export function AuthenticatedApp() {
       </main></WithTopBar>
     );
   if (!user) return <WithTopBar page={page}><Auth /></WithTopBar>;
+  if (page === "signup.html" && !profile) return <Signup key={user.uid} uid={user.uid} />;
   if (!profile)
     return (
       <WithTopBar page={page}><div className="loading">
