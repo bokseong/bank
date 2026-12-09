@@ -332,3 +332,15 @@ input,select{border-radius:var(--radius-button)}
 .shop-reservations ul { list-style: none; padding: 0; }
 .shop-reservations li { padding: .875rem 0; border-top: 1px solid var(--color-border); }
 .shop-reservations li button { display: block; width: 100%; margin-top: .5rem; }
+
+#booth-form label.booth-check {
+  display: flex; align-items: center; justify-content: flex-start; gap: .65rem;
+  min-height: 44px; text-align: left;
+}
+#booth-form .booth-check input[type="checkbox"] {
+  flex: 0 0 auto; width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; padding: 0;
+}
+#booth-form .booth-catalog { min-width: 0; margin: 1rem 0; padding: .75rem; border: 1px solid var(--color-border); border-radius: 10px; }
+#booth-form .booth-product-row { display: grid; gap: .5rem; margin-bottom: .875rem; padding-bottom: .75rem; border-bottom: 1px solid var(--color-border); }
+#booth-form .booth-product-row label { display: grid; gap: .25rem; margin: 0; }
+#booth-form .booth-catalog button { min-height: 44px; }

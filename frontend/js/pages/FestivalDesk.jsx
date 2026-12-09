@@ -33,12 +33,12 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
     return () => { current = false; };
   }, [role]);
   useEffect(() => {
-    if (!shopHome || !boothId || editingProducts) return;
+    if (!(shopHome || managementPage) || !isManager || !boothId || editingProducts) return;
     let current = true;
     desk('products',{boothId}).then(data => { if (current) setProducts(data.products); })
       .catch(error => { if (current) setMessage(error.message); });
     return () => { current = false; };
-  }, [shopHome, boothId, editingProducts]);
+  }, [shopHome, managementPage, isManager, boothId, editingProducts]);
   useEffect(() => {
     if (role !== 'booth_rep' || boothSession || !choice) return;
     let current = true;
@@ -113,7 +113,7 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
       {products.map((p,index)=><div className="shop-product" key={index}><div className="shop-product-heading"><strong>{p.name}</strong><span>{p.price.toLocaleString('ko-KR')}원</span></div>
         <div className="shop-tools">
         <button onClick={()=>run(async()=>{await desk('stock',{boothId,index,name:p.name,soldOut:!p.soldOut});await catalog();})}>{p.soldOut?'판매 재개':'재료 소진'}</button>
-        <button disabled={p.soldOut} onClick={()=>run(async()=>{setQr('');const order = await desk('order',{boothId,index,name:p.name});setQr({value:makeOrderQr(order),name:p.name});})}>{boothSession ? 'QR 발급' : '현장 결제 QR 발급'}</button></div></div>)}
+        <button disabled={p.soldOut || p.price < 1} onClick={()=>run(async()=>{setQr('');const order = await desk('order',{boothId,index,name:p.name});setQr({value:makeOrderQr(order),name:p.name});})}>{boothSession ? 'QR 발급' : '현장 결제 QR 발급'}</button></div></div>)}
       {qr && <div className="qr-box"><QRCodeSVG value={qr.value} size={192} title={qr.name+" 현장 결제 QR"}/><strong>{qr.name}</strong><span>구매자가 축제은행에서 스캔해 결제합니다. 발급 후 3분간 유효합니다.</span><button type="button" onClick={()=>setQr('')}>QR 닫기</button></div>}
       </section>
     </>}
@@ -140,6 +140,6 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
     </>}
     {boothSession && <button className="secondary shop-leave" onClick={()=>run(async()=>{await desk('leave');location.assign(base+'index.html');})}>일반 모드로 돌아가기</button>}
   </fieldset><p role="status">{message}</p>
-    {managementPage && isManager && boothId && <BoothEditor key={boothId} boothId={boothId}/>}
+    {managementPage && isManager && boothId && <BoothEditor key={boothId} boothId={boothId} onSaved={()=>run(catalog)}/>}
   </section>;
 }
