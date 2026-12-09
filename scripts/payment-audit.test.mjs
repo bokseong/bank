@@ -13,7 +13,7 @@ for (const [type, channel, ids] of [
     const log = new Map();
     const rtdb = { ref: path => ({ set: value => log.set(path, value) }) };
     for (const kind of ["refund", "cancellation"]) {
-      const records = { "transactions/sale": sale, "cancellationRequests/sale": { kind } };
+      const records = { "bank/ledger/transactions/sale": sale, "bank/ledger/cancellationRequests/sale": { kind } };
       const db = { collection: c => ({ doc: id => ({ get: async () => ({ data: () => records[c + "/" + id] }) }) }) };
       for (const [id, entry] of [["sale", sale], [kind, { ...sale, type: "cancellation", originalTransactionId: "sale", cancellationRequestId: "sale" }]]) {
         const snap = { id, data: () => entry };

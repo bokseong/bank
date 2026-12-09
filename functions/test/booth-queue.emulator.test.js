@@ -9,7 +9,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   initializeApp({projectId:process.env.GCLOUD_PROJECT});
   const db = getFirestore();
-  const booth = db.collection('festivalBooths').doc();
+  const booth = db.collection('info/booths/items').doc();
   const rep = db.collection('users').doc();
   const member = db.collection('users').doc();
   await Promise.all([
@@ -26,7 +26,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   assert.equal((await reserve()).status,'preparing');
   const batch = db.batch();
   for (let number = 2; number <= 11; number++) {
-    batch.set(booth.collection('classReservations').doc(String(number)),{name:'Test',number,status:'preparing'});
+    batch.set(db.doc('reservation/'+booth.id).collection('tickets').doc(String(number)),{name:'Test',number,status:'preparing'});
   }
   await batch.commit();
   const advance = (rowId,next) => call(rep.id,'advance',{rowId,next});

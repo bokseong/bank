@@ -10,7 +10,7 @@ const now = Date.now();
 const ago = (minutes) => Timestamp.fromMillis(now - minutes * 60000);
 
 export const DB = {
-  "settings/config": {
+  "info/site": {
     festivalName: "복성고 축제은행",
     announcement: "오늘 축제는 오후 4시까지 운영합니다.",
     systemOpen: true, paymentsEnabled: true, topupEnabled: true, autoTopupEnabled: true, refundEnabled: true,
@@ -42,11 +42,11 @@ const transactions = [
   { type: "adjustment", amount: 2000, uid: ME, memo: "환전소 수기 정산" },
 ];
 transactions.forEach((t, i) => {
-  DB[`transactions/t${i}`] = { memo: "", participantUids: [t.payerUid || t.uid, t.boothUid].filter(Boolean), createdAt: ago(i * 37 + 5), ...t };
+  DB[`bank/ledger/transactions/t${i}`] = { memo: "", participantUids: [t.payerUid || t.uid, t.boothUid].filter(Boolean), createdAt: ago(i * 37 + 5), ...t };
 });
 
 ["떡볶이", "순대", "어묵"].forEach((name, i) => {
-  DB[`shops/${ME}/products/p${i}`] = { name, price: [3000, 2500, 1500][i], createdAt: ago(i * 10) };
+  DB[`bank/checkout/shops/${ME}/products/p${i}`] = { name, price: [3000, 2500, 1500][i], createdAt: ago(i * 10) };
 });
 
 const order = (id, name, studentId, requestedPoints, subsidy, minutesLeft, extensionCount = 0) => ({

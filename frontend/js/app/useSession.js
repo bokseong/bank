@@ -33,7 +33,7 @@ export function useSession() {
             }));
           setS(x => ({ ...x, user: null, profile: null, loading: true, error: "" }));
           const ref = doc(db, "users", user.uid);
-          const configRef = doc(db, "settings", "config");
+          const configRef = doc(db, "info", "site");
           // 로그인 직후 로컬 Firestore 캐시가 이전 이름·운영 설정을 먼저 돌려주는
           // 경우가 있다. 첫 화면은 서버에서 확인된 값으로만 구성해 표시 깜빡임을 막는다.
           let [p, configSnapshot, token] = await Promise.all([getDocFromServer(ref), getDocFromServer(configRef), user.getIdTokenResult()]);
@@ -143,7 +143,7 @@ export function useSession() {
         if (auth.currentUser?.uid === s.user.uid) setS(x => ({ ...x, profile: null, error: "계정 권한을 확인할 수 없습니다." }));
       },
     );
-    const b = onSnapshot(doc(db, "settings", "config"), (c) => {
+    const b = onSnapshot(doc(db, "info", "site"), (c) => {
       // 초기 캐시 스냅샷이 서버에서 읽은 설정을 이전 값으로 덮어쓰지 않게 한다.
       if (c.metadata.fromCache) return;
       setS((x) => ({

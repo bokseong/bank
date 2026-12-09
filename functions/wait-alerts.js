@@ -9,9 +9,9 @@ import { normalizeRole, paymentRoles, hasBoothSession } from './bank-roles.js';
 
 const region = 'asia-northeast3';
 const digest = value => createHash('sha256').update(value).digest('hex');
-const queueDb = boothId => boothId === 'council' ? getFirestore('reservation') : getFirestore();
+const queueDb = () => getFirestore();
 async function keys() {
-  const db = getFirestore(), ref = db.doc('privateConfig/waitPush');
+  const db = getFirestore(), ref = db.doc('info/internal/privateConfig/waitPush');
   return db.runTransaction(async tx=>{
     const existing = await tx.get(ref);
     if (existing.exists) return existing.data();
@@ -40,12 +40,12 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   if (user?.status !== 'active' || !paymentRoles.includes(normalizeRole(user.role)) || hasBoothSession(user,request.auth)) {
     throw new HttpsError('permission-denied','개인 모드에서만 알림을 설정할 수 있습니다.');
   }
-  const ref=db.collection('waitAlertSettings').doc(uid), data=request.data || {};
+  const ref=db.collection('reservation/_alerts/waitAlertSettings').doc(uid), data=request.data || {};
   if (data.action==='read') return {settings:(await ref.get()).data() || {}, publicKey:(await keys()).publicKey};
   if (data.action!=='save') throw new HttpsError('invalid-argument','잘못된 작업입니다.');
   const boothId=data.boothId;
   if (boothId && (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(boothId) || ['constructor','prototype','__proto__'].includes(boothId))) throw new HttpsError('invalid-argument','잘못된 부스입니다.');
-  if (boothId && !(await ownWaits(db,getFirestore('reservation'),uid)).some(r=>r.boothId===boothId)) throw new HttpsError('failed-precondition','현재 대기 중인 부스만 설정할 수 있습니다.');
+  if (boothId && !(await ownWaits(db,getFirestore(),uid)).some(r=>r.boothId===boothId)) throw new HttpsError('failed-precondition','현재 대기 중인 부스만 설정할 수 있습니다.');
   let extra;
   try { extra=extraTimes(data.extra); } catch(e) {throw new HttpsError('invalid-argument',e.message);}
   if (typeof data.enabled !== 'boolean') throw new HttpsError('invalid-argument','알림 상태를 선택하세요.');
@@ -65,7 +65,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
       }
       settings.enabled=data.enabled;settings.extra=extra;
     }
-    if (sub) tx.set(db.collection('waitPushDevices').doc(digest(sub.endpoint)),{uid,subscription:sub});
+    if (sub) tx.set(db.collection('reservation/_alerts/waitPushDevices').doc(digest(sub.endpoint)),{uid,subscription:sub});
     tx.set(ref,settings);
     return {settings};
   });
@@ -73,9 +73,9 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
 
 async function evaluate(row, observed) {
   if (!row.uid) return;
-  const db=getFirestore(), ref=db.collection('waitAlertProgress').doc(digest(JSON.stringify([row.boothId,row.id])));
+  const db=getFirestore(), ref=db.collection('reservation/_alerts/waitAlertProgress').doc(digest(JSON.stringify([row.boothId,row.id])));
   await db.runTransaction(async tx=>{
-    const [stateDoc,settingsDoc]=await tx.getAll(ref,db.doc('waitAlertSettings/'+row.uid));
+    const [stateDoc,settingsDoc]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+row.uid));
     const pref=preference(settingsDoc.data() || {},row.boothId);
     const state=stateDoc.data() || {};
     if (state.observed > observed) return;
@@ -95,9 +95,9 @@ async function queueChanged(event,boothId) {
       ['preparing','ready','picked_up'].includes(next.status)) {
     const db = getFirestore();
     const ticket = digest(JSON.stringify([boothId,event.params.id]));
-    const delivery = db.doc(`waitAlertProgress/${ticket}/waitDeliveries/status-${next.status}`);
+    const delivery = db.doc(`reservation/_alerts/waitAlertProgress/${ticket}/waitDeliveries/status-${next.status}`);
     await db.runTransaction(async tx => {
-      const [settings, existing] = await tx.getAll(db.doc('waitAlertSettings/'+next.uid), delivery);
+      const [settings, existing] = await tx.getAll(db.doc('reservation/_alerts/waitAlertSettings/'+next.uid), delivery);
       if (!existing.exists && preference(settings.data() || {},boothId).enabled) {
         tx.create(delivery,{uid:next.uid,boothId,rowId:event.params.id,status:next.status});
       }
@@ -113,23 +113,23 @@ async function queueChanged(event,boothId) {
   const affected = appended ? rows.filter(r=>r.id===event.params.id) : rows;
   for(let i=0;i<affected.length;i+=25) await Promise.all(affected.slice(i,i+25).map(r=>evaluate(r,r.observed)));
 }
-export const classWaitChanged=onDocumentWritten({region,retry:true,document:'festivalBooths/{boothId}/classReservations/{id}'},e=>queueChanged(e,e.params.boothId));
-export const boothBatchSizeChanged=onDocumentWritten({region,retry:true,document:'festivalBooths/{boothId}'},async event=>{
+export const classWaitChanged=onDocumentWritten({region,retry:true,document:'reservation/{boothId}/tickets/{id}'},e=>e.params.boothId==='council' ? null : queueChanged(e,e.params.boothId));
+export const boothBatchSizeChanged=onDocumentWritten({region,retry:true,document:'info/booths/items/{boothId}'},async event=>{
   if (!event.data.after.exists || (event.data.before.get('batchSize') ?? 1) === (event.data.after.get('batchSize') ?? 1)) return;
   const rows=await activeLine(getFirestore(),event.params.boothId);
   for (let i=0;i<rows.length;i+=25) await Promise.all(rows.slice(i,i+25).map(row=>evaluate(row,row.observed)));
 });
-export const councilWaitChanged=onDocumentWritten({region,retry:true,database:'reservation',document:'reservations/{id}'},e=>queueChanged(e,'council'));
-export const waitPreferencesChanged=onDocumentWritten({region,retry:true,document:'waitAlertSettings/{uid}'},async e=>{
-  const rows=await ownWaits(getFirestore(),getFirestore('reservation'),e.params.uid);
+export const councilWaitChanged=onDocumentWritten({region,retry:true,document:'reservation/council/tickets/{id}'},e=>queueChanged(e,'council'));
+export const waitPreferencesChanged=onDocumentWritten({region,retry:true,document:'reservation/_alerts/waitAlertSettings/{uid}'},async e=>{
+  const rows=await ownWaits(getFirestore(),getFirestore(),e.params.uid);
   await Promise.all(rows.map(row=>evaluate(row,row.observed)));
 });
-export const sendWaitPush=onDocumentCreated({region,retry:true,document:'waitAlertProgress/{ticket}/waitDeliveries/{id}'},async e=>{
+export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reservation/_alerts/waitAlertProgress/{ticket}/waitDeliveries/{id}'},async e=>{
   const ref=e.data.ref, job=e.data.data(), db=getFirestore();
   const [settings,user,devices,source] = await Promise.all([
-    db.doc('waitAlertSettings/'+job.uid).get(),db.doc('users/'+job.uid).get(),
-    db.collection('waitPushDevices').where('uid','==',job.uid).get(),
-    job.status ? db.doc(`festivalBooths/${job.boothId}/classReservations/${job.rowId}`).get() : activeLine(queueDb(job.boothId),job.boothId)
+    db.doc('reservation/_alerts/waitAlertSettings/'+job.uid).get(),db.doc('users/'+job.uid).get(),
+    db.collection('reservation/_alerts/waitPushDevices').where('uid','==',job.uid).get(),
+    job.status ? db.doc(`reservation/${job.boothId}/tickets/${job.rowId}`).get() : activeLine(queueDb(job.boothId),job.boothId)
   ]);
   const pref=preference(settings.data() || {},job.boothId);
   if (!pref.enabled || user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;

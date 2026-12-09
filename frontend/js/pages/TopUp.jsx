@@ -11,7 +11,7 @@ export function AutoTopUp({ profile, config }) {
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
     if (!profile?.id) return undefined;
-    return onSnapshot(query(collection(db, "topUpOrders"), where("uid", "==", profile.id), orderBy("createdAt", "desc"), limit(1)), (snap) => {
+    return onSnapshot(query(collection(db, "bank/topup/topUpOrders"), where("uid", "==", profile.id), orderBy("createdAt", "desc"), limit(1)), (snap) => {
       const latest = snap.docs[0];
       if (latest) setOrder({ id: latest.id, ...latest.data() });
     }, () => setMsg("최근 충전 요청을 불러올 수 없습니다."));

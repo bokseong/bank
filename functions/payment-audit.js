@@ -15,11 +15,11 @@ export async function recordPaymentAudit(snapshot, db, rtdb) {
   let payment = entry;
   let event = entry.type;
   if (reversed) {
-    const original = await db.collection("transactions").doc(paymentCode).get();
+    const original = await db.collection("bank/ledger/transactions").doc(paymentCode).get();
     payment = original.data();
     if (!payment || !channels.has(payment.type)) throw new Error("Original payment unavailable");
     if (entry.cancellationRequestId) {
-      const request = await db.collection("cancellationRequests").doc(entry.cancellationRequestId).get();
+      const request = await db.collection("bank/ledger/cancellationRequests").doc(entry.cancellationRequestId).get();
       event = request.data()?.kind;
       if (!["refund", "cancellation"].includes(event)) throw new Error("Unknown reversal kind");
     }

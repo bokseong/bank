@@ -30,7 +30,25 @@ function details(data,fields) {
 }
 export function activityRecord(event,database) {
   const {before,after}=event.data;
-  const path=after.ref.path, parts=path.split('/'), root=parts[0], collection=parts.at(-2);
+  // Preserve the original audit categories, history keys and redaction rules.
+  const physical = after.ref.path.split('/');
+  let logical = physical;
+  const [area, group, bucket, ...rest] = physical;
+  if (area === 'reservation' && group === 'council') {
+    database = 'reservation';
+    logical = [bucket === 'tickets' ? 'reservations' : bucket, ...rest];
+  } else if (area === 'reservation' && group !== '_alerts') {
+    logical = ['festivalBooths', group, bucket === 'tickets' ? 'classReservations' : bucket, ...rest];
+  } else if (area === 'info' && group === 'site') {
+    logical = ['settings', 'config', ...physical.slice(2)];
+  } else if (area === 'info' && group === 'settings') {
+    logical = ['settings', ...rest];
+  } else if (area === 'info' && group === 'booths') {
+    logical = ['festivalBooths', ...rest];
+  } else if (area === 'bank' || area === 'info' || area === 'reservation' || (area === 'users' && group === '_directory')) {
+    logical = [bucket, ...rest];
+  }
+  const parts=logical, path=parts.join('/'), root=parts[0], collection=parts.at(-2);
   if (technical.has(root)) return null;
   const old=before.data() || {}, next=after.data() || {};
   const fields=[...new Set([...Object.keys(old),...Object.keys(next)])].filter(k=>!isDeepStrictEqual(old[k],next[k]));
@@ -69,4 +87,3 @@ async function saveChange(event,database) {
   await getDatabase().ref().update(updates);
 }
 export const auditBankWrites=onDocumentWrittenWithAuthContext({region,retry:true,document:'{path=**}'},e=>saveChange(e,'default'));
-export const auditReservationWrites=onDocumentWrittenWithAuthContext({region,retry:true,database:'reservation',document:'{path=**}'},e=>saveChange(e,'reservation'));

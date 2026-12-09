@@ -52,11 +52,11 @@ async function loadStaff(user) {
 
 function subscribeData() {
   resetSubscriptions();
-  unsubscribers.push(onSnapshot(doc(db, 'settings', 'event'), (snapshot) => {
+  unsubscribers.push(onSnapshot(doc(db, 'reservation/council/settings/event'), (snapshot) => {
     settings = snapshot.exists() ? snapshot.data() : {};
     renderSettings();
   }));
-  const activeQuery = query(collection(db, 'reservations'), where('currentStatus', 'in', ['waiting', 'called', 'held', 'preparing', 'ready']), orderBy('queueOrder'));
+  const activeQuery = query(collection(db, 'reservation/council/tickets'), where('currentStatus', 'in', ['waiting', 'called', 'held', 'preparing', 'ready']), orderBy('queueOrder'));
   unsubscribers.push(onSnapshot(activeQuery, (snapshot) => {
     reservations = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
     renderQueue();

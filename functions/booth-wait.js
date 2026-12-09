@@ -6,8 +6,8 @@ export const councilStates = [...classStates, 'called', 'held'];
 
 // Both QR settlement and online booking use this transaction and the same counter.
 export async function joinBooth(tx, ref, booth, uid, name, rowId, source) {
-  const rows = ref.collection('classReservations');
-  const row = rows.doc(rowId), ticket = ref.collection('customerTickets').doc(uid);
+  const rows = ref.firestore.doc('reservation/'+ref.id).collection('tickets');
+  const row = rows.doc(rowId), ticket = ref.firestore.doc('reservation/'+ref.id).collection('customerTickets').doc(uid);
   const [prior, current] = await tx.getAll(row, ticket);
   const result = (id, number, status) => source === 'onsite' ? {rowId:id, number, status} : {number, status};
   if (prior.exists) {
@@ -36,13 +36,13 @@ export async function joinBooth(tx, ref, booth, uid, name, rowId, source) {
 // the same booth and payment interval can have been created by such an order.
 export async function reconcileBoothRefund(tx, db, saleId, sale) {
   if (!sale.orderId) return;
-  const order = (await tx.get(db.collection('orders').doc(sale.orderId))).data();
+  const order = (await tx.get(db.collection('bank/checkout/orders').doc(sale.orderId))).data();
   if (!order?.festivalBoothId) return;
-  const booth = db.collection('festivalBooths').doc(order.festivalBoothId);
-  const ticket = booth.collection('customerTickets').doc(sale.payerUid);
+  const booth = db.collection('info/booths/items').doc(order.festivalBoothId);
+  const ticket = db.doc('reservation/'+booth.id).collection('customerTickets').doc(sale.payerUid);
   const rowId = order.waitRowId || (await tx.get(ticket)).get('rowId');
   if (!rowId) return;
-  const ref = booth.collection('classReservations').doc(rowId);
+  const ref = db.doc('reservation/'+booth.id).collection('tickets').doc(rowId);
   const row = (await tx.get(ref)).data();
   if (!row || row.uid !== sale.payerUid || !classStates.includes(row.status) ||
       row.source !== 'onsite' || row.hasReservation) return;
@@ -53,14 +53,14 @@ export async function reconcileBoothRefund(tx, db, saleId, sale) {
     remaining = Math.max(0, row.paymentCount - 1);
   } else {
     // Reconstruct the count once for an active ticket created before linkage.
-    const history = await tx.get(db.collection('transactions').where('payerUid','==',sale.payerUid));
+    const history = await tx.get(db.collection('bank/ledger/transactions').where('payerUid','==',sale.payerUid));
     remaining = 0;
     for (const doc of history.docs) {
       const other = doc.data();
       if (doc.id === saleId || other.type !== 'payment' || other.boothUid !== sale.boothUid ||
           !other.orderId || !other.createdAt || other.createdAt.valueOf() < row.createdAt.valueOf()) continue;
-      const [otherOrder, reversal] = await tx.getAll(db.collection('orders').doc(other.orderId),
-        db.collection('cancellationRequests').doc(doc.id));
+      const [otherOrder, reversal] = await tx.getAll(db.collection('bank/checkout/orders').doc(other.orderId),
+        db.collection('bank/ledger/cancellationRequests').doc(doc.id));
       if (otherOrder.get('festivalBoothId') === booth.id && reversal.get('status') !== 'approved') remaining++;
     }
   }
@@ -69,10 +69,10 @@ export async function reconcileBoothRefund(tx, db, saleId, sale) {
 
 export async function activeLine(db, boothId) {
   const council = boothId === 'council';
-  const collection = council ? db.collection('reservations') : db.doc('festivalBooths/' + boothId).collection('classReservations');
+  const collection = council ? db.collection('reservation/council/tickets') : db.doc('reservation/' + boothId).collection('tickets');
   const [snap, booth] = await Promise.all([
     collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates : classStates).get(),
-    council ? null : collection.parent.get()
+    council ? null : db.doc('info/booths/items/'+boothId).get()
   ]);
   const batchSize = council ? null : booth.get('batchSize') ?? 1;
   return snap.docs.map(doc => {
@@ -85,18 +85,18 @@ export async function activeLine(db, boothId) {
 
 export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
   const [classes, council] = await Promise.all([
-    db.collectionGroup('classReservations').where('uid','==',uid).get(),
-    councilDb.collection('reservations').where('customerUid','==',uid).get()
+    db.collectionGroup('tickets').where('uid','==',uid).get(),
+    councilDb.collection('reservation/council/tickets').where('customerUid','==',uid).get()
   ]);
   const rows = await Promise.all([...classes.docs,...council.docs].map(async doc=>{
-    const r=doc.data(), isCouncil=doc.ref.parent.id==='reservations';
+    const r=doc.data(), isCouncil=doc.ref.parent.parent.id==='council';
     const states=isCouncil ? councilStates : classStates;
     const status=isCouncil ? r.currentStatus : r.status;
     if (includeCompleted && !isCouncil && status === 'picked_up') {
       return {id:doc.id, uid, boothId:doc.ref.parent.parent.id, booth:r.boothName, number:r.number, status};
     }
     if (!states.includes(status)) return null;
-    const booth=isCouncil ? null : doc.ref.parent.parent;
+    const booth=isCouncil ? null : db.doc('info/booths/items/'+doc.ref.parent.parent.id);
     const [count,place]=await Promise.all([
       // 학생회 부스의 보류(held) 팀은 줄에서 빠져 있으므로 앞 팀 수에 넣지 않는다.
       doc.ref.parent.where(isCouncil?'currentStatus':'status','in',isCouncil ? states.filter(state=>state!=='held') : states)

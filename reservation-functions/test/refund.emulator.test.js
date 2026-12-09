@@ -11,7 +11,7 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
   assert.ok(process.env.FIREBASE_DATABASE_EMULATOR_HOST);
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
   t.after(() => getDatabase().goOffline());
-  const db = getFirestore('reservation');
+  const db = getFirestore();
   const app = express();
   app.post('/', express.json({verify(req, res, buf) { req.rawBody = buf; }}), authorizeBankRefund);
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -23,10 +23,10 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
     ['undoneOrder','waiting',null,'declined'], ['archivedOrder','picked_up',1,'declined'],
   ]) {
     const originalPaymentId = 'payment_' + id;
-    const ref = db.collection('reservations').doc(id);
+    const ref = db.collection('reservation/council/tickets').doc(id);
     await ref.set({currentStatus:status, cookingStartedAt:started, menuPrice:250,
       paymentStatus:'paid', paymentTransactionId:originalPaymentId, queueOrder:1});
-    if (id === 'undoneOrder') await db.collection('reservationEvents').add({reservationId:id,type:'cooking_start'});
+    if (id === 'undoneOrder') await db.collection('reservation/council/reservationEvents').add({reservationId:id,type:'cooking_start'});
     if (id === 'archivedOrder') {
       await getDatabase().ref('archivedPayments/' + originalPaymentId).set(id);
       await ref.delete();

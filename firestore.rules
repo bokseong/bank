@@ -4,7 +4,7 @@ service cloud.firestore {
     function signedIn(){ return request.auth != null; }
     function userPath(uid){ return /databases/$(database)/documents/users/$(uid); }
     function me(){ return get(userPath(request.auth.uid)); }
-    function config(){ return get(/databases/$(database)/documents/settings/config).data; }
+    function config(){ return get(/databases/$(database)/documents/info/site).data; }
     function rootAdmin(){ return signedIn() && request.auth.token.email == 'github.jwastro09@gmail.com' && request.auth.token.email_verified == true; }
     function roleIs(values){ return signedIn() && me().data.status == 'active' && me().data.role in values; }
     function admin1(){ return roleIs(['admin1', 'admin']); }
@@ -20,40 +20,43 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if false;
     }
-    match /studentIds/{id} { allow read, write: if false; }
-    match /profileChangeRequests/{id} { allow read, write: if false; }
-    match /transactions/{id} {
+    match /users/_directory/studentIds/{id} { allow read, write: if false; }
+    match /users/_directory/profileChangeRequests/{id} { allow read, write: if false; }
+    match /bank/ledger/transactions/{id} {
       allow create: if false;
       allow read: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
       allow update,delete: if false;
     }
-    match /orders/{id} {
+    match /bank/checkout/orders/{id} {
       allow get: if admin1() || (active() && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (signedIn() && resource.data.payerUid == request.auth.uid);
       allow list: if admin1();
       allow write: if false;
     }
-    match /topUpOrders/{id} {
+    match /bank/topup/topUpOrders/{id} {
       allow get: if depositChecker() || (signedIn() && resource.data.uid == request.auth.uid);
       allow list: if depositChecker() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create, update, delete: if false;
     }
-    match /topupAmountLocks/{id} { allow read, write: if false; }
-    match /depositEvents/{id} { allow read: if depositChecker(); allow write: if false; }
-    match /collectorDevices/{id} { allow read: if admin1(); allow write: if false; }
+    match /bank/topup/topupAmountLocks/{id} { allow read, write: if false; }
+    match /bank/topup/depositEvents/{id} { allow read: if depositChecker(); allow write: if false; }
+    match /bank/topup/collectorDevices/{id} { allow read: if admin1(); allow write: if false; }
     match /auditLogs/{id} { allow read, write: if false; }
     // 현금 환급·출금 기능은 운영하지 않는다. 기존 정산 요청도 클라이언트에서 접근할 수 없다.
-    match /refundRequests/{id} { allow read, write: if false; }
-    match /cancellationRequests/{id} {
+    match /bank/ledger/refundRequests/{id} { allow read, write: if false; }
+    match /bank/ledger/cancellationRequests/{id} {
       allow get: if signedIn() && (request.auth.uid in resource.data.participantUids || admin1());
       allow list: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
       // 요청 생성·동의·잔액 되돌리기는 App Check를 강제한 Callable Function만 수행한다.
       allow create, update, delete: if false;
     }
-    match /settings/{id} {
+    match /info/site {
       allow read: if signedIn();
        allow create, update: if false;
       allow delete: if false;
     }
+    match /reservation/council/settings/{doc} { allow read: if true; }
+    match /reservation/council/tickets/{id} { allow read: if admin1(); }
+    match /reservation/council/staffProfiles/{uid} { allow read: if admin1() || (signedIn() && request.auth.uid == uid); }
     match /{document=**} { allow read,write: if false; }
   }
 }
