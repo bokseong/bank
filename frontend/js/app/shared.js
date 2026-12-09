@@ -96,28 +96,3 @@ export function navigateBackWithAnimation(fallback = `${base}index.html`) {
   }, { once: true });
   window.setTimeout(navigate, 180);
 }
-
-export function requestProfileDetails(initialName = "", showIntro = true) {
-  const isTeacher = showIntro && window.confirm("교사로 가입하시겠습니까?\n확인: 교사 (이름만 입력)\n취소: 학생 (이름과 학번 입력)");
-  let savedName = initialName;
-  while (true) {
-    if (!savedName) {
-      const name = window.prompt("이름을 입력하세요.");
-      if (name === null) return null;
-      savedName = name.trim();
-    }
-    if (!savedName || savedName.length > 20) {
-      alert("이름은 1~20자로 입력해 주세요.");
-      savedName = "";
-      continue;
-    }
-    if (isTeacher) return {name: savedName, isTeacher: true};
-    const studentId = window.prompt("학번을 숫자로 입력하세요.");
-    if (studentId === null) return null;
-    const cleanStudentId = studentId.replace(/\D/g, "");
-    if (cleanStudentId && cleanStudentId.length <= 10)
-      return { name: savedName, studentId: cleanStudentId };
-    alert("이름(1~20자)과 학번(숫자 1~10자리)을 확인해 주세요.");
-    savedName = "";
-  }
-}
