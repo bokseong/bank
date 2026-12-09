@@ -63,6 +63,20 @@ export function AutoTopUp({ profile, config }) {
   }, [queue?.id]);
   const requestedPoints = Number(order?.requestedPoints || 0);
   const transferAmount = Number(order?.transferAmount || 0);
+  async function extendOrder() {
+    if (!order || busy) return;
+    setBusy(true);
+    try {
+      const extend = httpsCallable(functions, "extendTopUpOrderV2", { limitedUseAppCheckTokens: true });
+      const {data} = await extend({orderId:order.id});
+      setOrder(current => current?.id === order.id ? {...current, expiresAt:Timestamp.fromMillis(data.expiresAt), extensionCount:1} : current);
+      setMsg("입금 기한을 1분 연장했습니다.");
+    } catch (error) {
+      setMsg(friendlyError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
   const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
   return <>
     <section className="panel auto-topup">
@@ -89,7 +103,7 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>고유 차감액</dt><dd>{won(Number(order.subsidyAmount || 0))}</dd></div>
           <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
-        <div className="topup-actions"><button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
+        <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>1분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
         <p className="hint">어느 은행 앱에서든 평소처럼 송금하면 됩니다. 입금자명·메모는 바꾸지 마세요. 화면에 표시된 고유 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
       </>}
     </section>}

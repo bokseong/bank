@@ -555,7 +555,7 @@ function normalizeOperationalConfig(input) {
     festivalName, announcement, bankAccountLabel, bankAccountNumber, minPayment, maxPayment,
     maxTopupAmount: integer(source.maxTopupAmount, "최대 충전 금액", 1, 100000),
     qrExpirySeconds: integer(source.qrExpirySeconds, "QR 유효 시간", 60, 300),
-    topupOrderExpirySeconds: integer(source.topupOrderExpirySeconds, "충전 유효 시간", 60, 600),
+    topupOrderExpirySeconds: ORDER_TTL_MS / 1000,
     systemOpen: source.systemOpen === true, paymentsEnabled: source.paymentsEnabled === true,
     topupEnabled: source.topupEnabled === true, autoTopupEnabled: source.autoTopupEnabled === true,
     refundEnabled: source.refundEnabled === true, forcePaymentPassword: source.forcePaymentPassword === true,
@@ -1033,10 +1033,6 @@ const MAX_TOPUP_CART_TOTAL = 20000;
 // 유효 시간 동안 잠그므로, 같은 충전 총액 기준 동시 30건까지 식별할 수 있다.
 const MIN_TOPUP_DISCOUNT = 1;
 const MAX_TOPUP_DISCOUNT = 30;
-function topUpExpiryMs(config) {
-  const seconds = Number(config?.topupOrderExpirySeconds || 60);
-  return Math.min(Math.max(Number.isSafeInteger(seconds) ? seconds : 60, 60), 600) * 1000;
-}
 function normalizeTopUpCart(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpsError("invalid-argument", "상품권 수량을 확인해 주세요.");
   let total = 0;
@@ -1052,9 +1048,6 @@ function normalizeTopUpCart(raw) {
 }
 
 async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
-  const now = Date.now();
-  const expiresAt = Timestamp.fromMillis(now + topUpExpiryMs(config));
-  const reuseAfter = Timestamp.fromMillis(expiresAt.toMillis() + TOPUP_LOCK_GRACE_MS);
   const userLockRef = db.doc(`bank/topup/topUpUserLocks/${uid}`);
   const start = crypto.randomInt(MIN_TOPUP_DISCOUNT, MAX_TOPUP_DISCOUNT + 1);
   for (let offset = 0; offset <= MAX_TOPUP_DISCOUNT - MIN_TOPUP_DISCOUNT; offset += 1) {
@@ -1062,7 +1055,8 @@ async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
     const transferAmount = cart.total - subsidyAmount;
     const lockRef = db.doc(`bank/topup/topupAmountLocks/${transferAmount}`);
     const orderRef = db.collection("bank/topup/topUpOrders").doc();
-    const assigned = await db.runTransaction(async (tx) => {
+    const expiresAt = await db.runTransaction(async (tx) => {
+      const now = Date.now();
       if (queueRef) {
         const [queueSnap, headSnap, userLockSnap] = await Promise.all([
           tx.get(queueRef),
@@ -1086,6 +1080,8 @@ async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
       }
       const lock = await tx.get(lockRef);
       if (lock.exists && lock.data().reuseAfter?.toMillis?.() > now) return false;
+      const expiresAt = Timestamp.fromMillis(Date.now() + ORDER_TTL_MS);
+      const reuseAfter = Timestamp.fromMillis(expiresAt.toMillis() + TOPUP_LOCK_GRACE_MS);
       tx.set(lockRef, { orderId: orderRef.id, transferAmount, requestedPoints: cart.total, subsidyAmount, reuseAfter, state: "reserved", version: 2, updatedAt: FieldValue.serverTimestamp() });
       tx.set(orderRef, {
         version: 2, uid, packageQuantities: cart.quantities, requestedPoints: cart.total, transferAmount, subsidyAmount,
@@ -1095,9 +1091,9 @@ async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
       });
       tx.set(userLockRef, { state: "pending", itemId: orderRef.id, reuseAfter, updatedAt: FieldValue.serverTimestamp() });
       if (queueRef) tx.update(queueRef, { status: "assigned", orderId: orderRef.id, assignedAt: FieldValue.serverTimestamp() });
-      return true;
+      return expiresAt;
     });
-    if (assigned) {
+    if (expiresAt) {
       await safeRtdbLog(`audit/transactions/collector/orders/${orderRef.id}`, { event: queueRef ? "order_assigned_from_queue_v2" : "order_created_v2", uid, requestedPoints: cart.total, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), at: Date.now() });
       return { orderId: orderRef.id, requestedPoints: cart.total, packageQuantities: cart.quantities, transferAmount, subsidyAmount, expiresAt: expiresAt.toMillis(), bankAccountLabel: String(config.bankAccountLabel || "학생회 운영 계좌"), bankAccountNumber: String(config.bankAccountNumber || "") };
     }
@@ -1333,17 +1329,19 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
 // 함께 연장되어 다른 사용자에게 중복 발급되지 않는다.
 export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["deposit_checker", "admin1"]);
+  const actor = await requireActiveRole(request, [...autoTopupRoles, "deposit_checker", "admin1"]);
   const orderId = String(request.data?.orderId || "").trim();
   if (!orderId || orderId.length > 160) throw new HttpsError("invalid-argument", "충전 요청을 찾을 수 없습니다.");
   const orderRef = db.doc(`bank/topup/topUpOrders/${orderId}`);
   return db.runTransaction(async (tx) => {
-    const [orderSnap, configSnap] = await Promise.all([tx.get(orderRef), tx.get(db.doc("info/site"))]);
+    const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
+    if (order.uid !== request.auth.uid && !["deposit_checker","admin1","admin"].includes(actor.role)) throw new HttpsError("permission-denied", "본인 충전 요청만 연장할 수 있습니다.");
+    if (order.expiresAt.toMillis() <= Date.now()) throw new HttpsError("failed-precondition","입금 기한이 지났습니다.");
     if (order.status !== "pending") throw new HttpsError("failed-precondition", "이미 처리된 충전 요청입니다.");
     if (order.extensionCount === 1) throw new HttpsError("failed-precondition", "이 충전 요청은 이미 한 번 연장되었습니다.");
-    const now = Date.now(), expiresAt = Timestamp.fromMillis(now + topUpExpiryMs(configSnap.exists ? configSnap.data() : {}));
+    const expiresAt = Timestamp.fromMillis(order.expiresAt.toMillis() + ORDER_TTL_MS);
     const lockRef = db.doc(`bank/topup/topupAmountLocks/${Number(order.transferAmount)}`);
     const userLockRef = db.doc(`bank/topup/topUpUserLocks/${order.uid}`);
     const [lockSnap, userLockSnap] = await Promise.all([tx.get(lockRef), tx.get(userLockRef)]);
