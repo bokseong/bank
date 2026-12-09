@@ -307,14 +307,13 @@ input,select{border-radius:var(--radius-button)}
 .shop-home > fieldset { border: 0; padding: 0; }
 .shop-home .shop-section { border-top: 1px solid var(--color-border); padding-block: 1rem .25rem; }
 .shop-home h2 { margin: 0; font-size: 1.125rem; line-height: 1.4; }
-.shop-home .shop-links, .shop-home .shop-tools {
+.shop-home .shop-tools {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr)); gap: .5rem;
 }
-.shop-home .shop-links button { grid-column: 1 / -1; }
-.shop-home button, .shop-home .shop-links a {
+.shop-home button {
   min-height: 44px; min-width: 0; padding: .625rem .75rem; line-height: 1.35;
 }
-.shop-home .shop-links a, .shop-home .shop-tools button, .shop-home .shop-links button {
+.shell .shop-home .shop-tools button, .shell .shop-home button.secondary {
   display: grid; place-items: center; text-align: center; text-decoration: none;
   background: var(--color-primary-soft); color: var(--color-primary-dark);
   border: 1px solid var(--color-border); border-radius: var(--radius-button); font-weight: 700;
@@ -322,9 +321,14 @@ input,select{border-radius:var(--radius-button)}
 .shop-home .shop-product { display: grid; gap: .75rem; padding: .875rem; background: var(--color-bg); border: 1px solid var(--color-border-soft); border-radius: var(--radius-button); }
 .shop-home .shop-product-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem .75rem; }
 .shop-home .shop-product-heading span { color: var(--color-primary-dark); font-weight: 700; font-variant-numeric: tabular-nums; }
-.shop-home .shop-product .shop-tools button:last-child { background: var(--color-primary); color: var(--color-on-primary); }
+.shell .shop-home .shop-product .shop-tools button:last-child { background: var(--color-primary); color: var(--color-on-primary); }
 .shop-home .shop-product button:disabled { opacity: .65; }
 .shop-home .qr-box { gap: .75rem; min-height: auto; }
 .shop-home .qr-box svg { max-width: 100%; height: auto; }
 .shop-home :is(a, button):focus-visible { outline: 3px solid var(--color-primary-dark); outline-offset: 2px; }
 .shop-home > [role="status"]:empty { display: none; }
+
+.shop-home .shop-leave { margin-top: .5rem; }
+.shop-reservations ul { list-style: none; padding: 0; }
+.shop-reservations li { padding: .875rem 0; border-top: 1px solid var(--color-border); }
+.shop-reservations li button { display: block; width: 100%; margin-top: .5rem; }

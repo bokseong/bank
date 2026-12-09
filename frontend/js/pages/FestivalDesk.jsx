@@ -108,17 +108,16 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
       <section className="shop-section shop-checkout">{boothSession && <h2>현장 결제</h2>}
       <div className="shop-tools">
       {shopHome && <button type="button" aria-expanded={editingProducts} onClick={()=>{setQr('');setEditingProducts(!editingProducts);}}>{editingProducts ? '상품 편집 닫기' : '상품 등록·수정'}</button>}
-      <button onClick={()=>run(catalog)}>판매 상품 조회</button></div>
+      <button onClick={()=>run(catalog)}>{shopHome ? '목록 새로고침' : '판매 상품 조회'}</button></div>
       {editingProducts && <BoothEditor boothId={boothId} onSaved={()=>setEditingProducts(false)}/>}
       {products.map((p,index)=><div className="shop-product" key={index}><div className="shop-product-heading"><strong>{p.name}</strong><span>{p.price.toLocaleString('ko-KR')}원</span></div>
         <div className="shop-tools">
         <button onClick={()=>run(async()=>{await desk('stock',{boothId,index,name:p.name,soldOut:!p.soldOut});await catalog();})}>{p.soldOut?'판매 재개':'재료 소진'}</button>
-        <button disabled={p.soldOut} onClick={()=>run(async()=>{setQr('');const order = await desk('order',{boothId,index,name:p.name});setQr({value:makeOrderQr(order),name:p.name});})}>현장 결제 QR 발급</button></div></div>)}
+        <button disabled={p.soldOut} onClick={()=>run(async()=>{setQr('');const order = await desk('order',{boothId,index,name:p.name});setQr({value:makeOrderQr(order),name:p.name});})}>{boothSession ? 'QR 발급' : '현장 결제 QR 발급'}</button></div></div>)}
       {qr && <div className="qr-box"><QRCodeSVG value={qr.value} size={192} title={qr.name+" 현장 결제 QR"}/><strong>{qr.name}</strong><span>구매자가 축제은행에서 스캔해 결제합니다. 발급 후 3분간 유효합니다.</span><button type="button" onClick={()=>setQr('')}>QR 닫기</button></div>}
       </section>
     </>}
-    {boothSession && <div className="shop-links"><button onClick={()=>run(async()=>{await desk('leave');location.assign(base+'index.html');})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>담당 부스 예약 조회</a> {!managementPage && <a href={base+'booth-management.html'}>부스 관리</a>}</div>}
-    {boothId && (isManager || role==='field_admin') && <section className="shop-section shop-queue">{boothSession && <h2>예약 대기열</h2>}<button onClick={()=>run(queue)}>근무 부스 예약 조회</button>
+    {!boothSession && boothId && (isManager || role==='field_admin') && <section className="shop-section shop-queue"><button onClick={()=>run(queue)}>근무 부스 예약 조회</button>
     {!council && rows.some(row => row.next) && <p>앞 10팀 중에서 준비하거나 수령 처리할 팀을 선택하세요.</p>}
     {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
       {r.id && (council ? ['admin1','field_admin'].includes(role) && r.id===firstCouncilRow?.id : (isManager || role==='field_admin') && r.next) && <button onClick={()=>run(async()=>{
@@ -138,6 +137,7 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
         await desk('refund',{boothId,saleId:r.id});setSales(await desk('sales',{boothId}));
       })}>환불</button>}</p>)}</>}</section>
     </>}
+    {boothSession && <button className="secondary shop-leave" onClick={()=>run(async()=>{await desk('leave');location.assign(base+'index.html');})}>일반 모드로 돌아가기</button>}
   </fieldset><p role="status">{message}</p>
     {managementPage && isManager && boothId && <BoothEditor key={boothId} boothId={boothId}/>}
   </section>;
