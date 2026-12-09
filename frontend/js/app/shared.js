@@ -4,6 +4,7 @@ import { auth } from "../firebase";
 
 export const roles = {
     member: "일반회원",
+    teacher: "교사",
     booth_rep: "부스 대표",
     shop: "기존 정산 계정", settlement: "부스 정산 계정",
     admin1: "1급 관리자",
@@ -97,7 +98,7 @@ export function navigateBackWithAnimation(fallback = `${base}index.html`) {
 }
 
 export function requestProfileDetails(initialName = "", showIntro = true) {
-  if (showIntro) alert("처음 로그인한 계정입니다. 이름과 학번을 입력해 계정 정보를 생성해 주세요.");
+  const isTeacher = showIntro && window.confirm("교사로 가입하시겠습니까?\n확인: 교사 (이름만 입력)\n취소: 학생 (이름과 학번 입력)");
   let savedName = initialName;
   while (true) {
     if (!savedName) {
@@ -105,10 +106,16 @@ export function requestProfileDetails(initialName = "", showIntro = true) {
       if (name === null) return null;
       savedName = name.trim();
     }
+    if (!savedName || savedName.length > 20) {
+      alert("이름은 1~20자로 입력해 주세요.");
+      savedName = "";
+      continue;
+    }
+    if (isTeacher) return {name: savedName, isTeacher: true};
     const studentId = window.prompt("학번을 숫자로 입력하세요.");
     if (studentId === null) return null;
     const cleanStudentId = studentId.replace(/\D/g, "");
-    if (savedName && savedName.length <= 20 && cleanStudentId && cleanStudentId.length <= 10)
+    if (cleanStudentId && cleanStudentId.length <= 10)
       return { name: savedName, studentId: cleanStudentId };
     alert("이름(1~20자)과 학번(숫자 1~10자리)을 확인해 주세요.");
     savedName = "";

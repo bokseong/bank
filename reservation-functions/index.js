@@ -103,7 +103,7 @@ async function bankIdentity(request) {
 }
 async function customerIdentity(request) {
   const bank = await bankIdentity(request);
-  if (!['member','student','booth_rep','admin1','admin','admin2','admin3','field_admin'].includes(bank.role) ||
+  if (!['member','teacher','student','booth_rep','admin1','admin','admin2','admin3','field_admin'].includes(bank.role) ||
       (bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time)) {
     throw new HttpsError('permission-denied', '고객 예약을 이용할 수 없는 계정 또는 모드입니다.');
   }
@@ -111,7 +111,7 @@ async function customerIdentity(request) {
 }
 function ownedBy(row, user) {
   return row.customerUid ? row.customerUid === user.uid :
-    row.studentIdNormalized === String(user.studentId) && row.studentName === user.name;
+    Boolean(user.studentId) && row.studentIdNormalized === String(user.studentId) && row.studentName === user.name;
 }
 async function getProfile(request, role = 'admin', openSession = false) {
   const bank = await bankIdentity(request);
@@ -344,7 +344,7 @@ export const createReservation = checkedCall(async (request) => {
   const user = await customerIdentity(request);
   const studentId = String(user.studentId || '');
   const studentName = String(user.name || '');
-  if (!studentId || !studentName) throw new HttpsError('failed-precondition','은행 계정 정보를 확인하세요.');
+  if ((!studentId && !user.isTeacher && user.role !== 'teacher') || !studentName) throw new HttpsError('failed-precondition','은행 계정 정보를 확인하세요.');
   const token = String(request.data?.customerToken || '');
   const paymentMethod = request.data?.paymentMethod ?? 'points';
   // 현장(현금) 결제 예약은 받지 않는다. 현금은 축제은행 포인트 충전 때 내거나 부스에 직접 문의한다.
@@ -380,7 +380,8 @@ export const createReservation = checkedCall(async (request) => {
     if (pauses.all) throw new HttpsError('failed-precondition', `지금은 예약을 잠시 받지 않아요 (${pauseLabel(pauses.all)}).`);
     const pausedItem = order.items.find((item) => pauses[item.menuId]);
     if (pausedItem) throw new HttpsError('failed-precondition', `${pausedItem.name}은(는) 지금 주문할 수 없어요 (${pauseLabel(pauses[pausedItem.menuId])}).`);
-    const sameStudent = await transaction.get(db.collection('reservation/council/tickets').where('studentIdNormalized', '==', studentId));
+    const tickets = db.collection('reservation/council/tickets');
+    const sameStudent = await transaction.get(studentId ? tickets.where('studentIdNormalized', '==', studentId) : tickets.where('customerUid', '==', user.uid));
     const pending = sameStudent.docs.filter((item) => {
       const data = item.data();
       return data.currentStatus === 'payment_pending' && (now - (data.createdAt?.toMillis?.() || 0)) < 15 * 60 * 1000;
@@ -530,12 +531,13 @@ export const lookupReservation = checkedCall(async (request) => {
   let studentName;
   let recoveryCode;
   try {
-    studentId = normalizeStudentId(request.data?.studentId);
+    studentId = user.studentId ? normalizeStudentId(request.data?.studentId) : '';
     studentName = normalizeName(request.data?.studentName);
     recoveryCode = normalizeReservationAccessCode(request.data?.recoveryCode);
   }
   catch (error) { throw new HttpsError('invalid-argument', error.message); }
-  const snapshot = await db.collection('reservation/council/tickets').where('studentIdNormalized', '==', studentId).get();
+  const tickets = db.collection('reservation/council/tickets');
+  const snapshot = await (studentId ? tickets.where('studentIdNormalized', '==', studentId) : tickets.where('customerUid', '==', user.uid)).get();
   const documents = snapshot.docs
     .filter((item) => ownedBy(item.data(), user) && item.data().studentName === studentName && item.data().recoveryCodeHash === hashToken(recoveryCode))
     .sort((left, right) => (right.data().createdAt?.toMillis?.() || 0) - (left.data().createdAt?.toMillis?.() || 0));
@@ -588,7 +590,7 @@ export const getStaffSession = checkedCall(async (request) => {
 // returns other members' data or grants staff access.
 export const getMemberSession = checkedCall(async (request) => {
   const bank = await bankIdentity(request);
-  const canReserve = ['admin','admin1','field_admin','admin2','admin3','booth_rep','student','member'].includes(bank.role) &&
+  const canReserve = ['admin','admin1','field_admin','admin2','admin3','booth_rep','student','member','teacher'].includes(bank.role) &&
     !(bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time);
   return { profile: { uid: bank.uid, name:bank.name, studentId:bank.studentId || '', active:true, canReserve,
     role:['admin','admin1'].includes(bank.role) ? 'admin' : 'member' } };

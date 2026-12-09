@@ -63,12 +63,12 @@ export function useSession() {
               while (true) {
                 details = requestProfileDetails(details?.name || "", !details);
                 if (!details) {
-                  alert("이름과 학번을 입력하지 않아 로그아웃되었습니다.");
+                  alert("가입 정보 입력을 취소하여 로그아웃되었습니다.");
                   await signOut(auth);
                   return;
                 }
                 try {
-                  await httpsCallable(functions, "provisionUserProfile")({ name: details.name, studentId: details.studentId, termsAccepted: true, privacyAccepted: true });
+                  await httpsCallable(functions, "provisionUserProfile")({ ...details, termsAccepted: true, privacyAccepted: true });
                   break;
                 } catch (provisionError) {
                   if (String(provisionError?.code || "").endsWith("already-exists")) {

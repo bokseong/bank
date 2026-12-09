@@ -252,29 +252,30 @@ async function deliverExternalCallback(checkoutRef) {
 export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   requireSignedIn(request);
   const name = profileName(request.data?.name);
-  const studentId = profileStudentId(request.data?.studentId);
+  const isTeacher = request.data?.isTeacher === true;
+  const studentId = isTeacher ? "" : profileStudentId(request.data?.studentId);
   if (request.data?.termsAccepted !== true || request.data?.privacyAccepted !== true) {
     throw new HttpsError("failed-precondition", "이용약관과 개인정보 수집·이용에 동의해야 합니다.");
   }
   const userRef = db.doc(`users/${request.auth.uid}`);
-  const studentIdRef = db.doc(`users/_directory/studentIds/${studentId}`);
-  const existingStudentQuery = db.collection("users").where("studentId", "==", studentId).limit(1);
   const result = await db.runTransaction(async (tx) => {
-    const [userSnap, idSnap, existingStudentSnap] = await Promise.all([
-      tx.get(userRef),
-      tx.get(studentIdRef),
-      tx.get(existingStudentQuery),
-    ]);
-    if (userSnap.exists) return { state: "existing" };
-    if (idSnap.exists && idSnap.data().uid !== request.auth.uid) {
-      throw new HttpsError("already-exists", "이미 등록된 학번입니다. 다른 학번을 입력해 주세요.");
+    if ((await tx.get(userRef)).exists) return { state: "existing" };
+    if (!isTeacher) {
+      const registry = db.doc(`users/_directory/studentIds/${studentId}`);
+      const [registered, legacy] = await Promise.all([
+        tx.get(registry),
+        tx.get(db.collection("users").where("studentId", "==", studentId).limit(1)),
+      ]);
+      if ((registered.exists && registered.get("uid") !== request.auth.uid) || !legacy.empty) {
+        throw new HttpsError("already-exists", "이미 등록된 학번입니다. 다른 학번을 입력해 주세요.");
+      }
+      if (!registered.exists) tx.create(registry, {uid: request.auth.uid, createdAt: FieldValue.serverTimestamp()});
     }
-    const legacyOwner = existingStudentSnap.docs.find((item) => item.id !== request.auth.uid);
-    if (legacyOwner) throw new HttpsError("already-exists", "이미 등록된 학번입니다. 다른 학번을 입력해 주세요.");
     tx.create(userRef, {
       name,
       studentId,
-      role: "member",
+      isTeacher,
+      role: isTeacher ? "teacher" : "member",
       status: "active",
       balance: 0,
       termsAcceptedAt: FieldValue.serverTimestamp(),
@@ -283,12 +284,6 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
-    if (!idSnap.exists) {
-      tx.create(studentIdRef, {
-        uid: request.auth.uid,
-        createdAt: FieldValue.serverTimestamp(),
-      });
-    }
     return { state: "created" };
   });
   return { ...result, studentId };
@@ -358,7 +353,6 @@ export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: tr
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   const requestedName = profileName(request.data?.name);
-  const requestedStudentId = profileStudentId(request.data?.studentId);
   const userRef = db.doc(`users/${request.auth.uid}`);
   const requestRef = db.doc(`users/_directory/profileChangeRequests/${request.auth.uid}`);
   const result = await db.runTransaction(async (tx) => {
@@ -368,6 +362,7 @@ export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: tr
       throw new HttpsError("already-exists", "이미 처리 대기 중인 정보 수정 요청이 있습니다.");
     }
     const current = userSnap.data();
+    const requestedStudentId = current.isTeacher ? current.studentId || "" : profileStudentId(request.data?.studentId);
     if (current.name === requestedName && current.studentId === requestedStudentId) {
       throw new HttpsError("failed-precondition", "변경할 이름 또는 학번을 입력해 주세요.");
     }
@@ -427,6 +422,11 @@ export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppChe
       return { state: "rejected", reason: "target_unavailable" };
     }
     const requestedName = profileName(change.requestedName);
+    if (userSnap.get("isTeacher")) {
+      tx.update(userRef, {name: requestedName, updatedAt: FieldValue.serverTimestamp()});
+      tx.update(requestRef, {status: "approved", resolvedAt: FieldValue.serverTimestamp(), resolvedBy: request.auth.uid, resolutionReason: null});
+      return { state: "approved" };
+    }
     const requestedStudentId = profileStudentId(change.requestedStudentId);
     const currentStudentId = String(userSnap.data().studentId || "");
     const changingStudentId = currentStudentId !== requestedStudentId;
@@ -482,7 +482,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
   const role = requestedRole === "class_rep" ? "booth_rep" : requestedRole;
   const status = String(request.data?.status || "").trim();
   if (!uid || uid.length > 160 || uid === request.auth.uid) throw new HttpsError("invalid-argument", "다른 사용자 계정만 변경할 수 있습니다.");
-  if (!["member", "booth_rep", "field_admin", "admin3", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
+  if (!["member", "teacher", "booth_rep", "field_admin", "admin3", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
   const userRef = db.doc(`users/${uid}`);
@@ -803,7 +803,7 @@ async function finishReservationRefund(job) {
 
 export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "booth_rep", "student", "shop", "booth"]);
+  await requireActiveRole(request, ["member", "teacher", "booth_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim();
   const kind = request.data?.kind === "refund" ? "refund" : "cancellation";
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
@@ -824,7 +824,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
 
 export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["member", "booth_rep", "student", "shop", "booth"]);
+  await requireActiveRole(request, ["member", "teacher", "booth_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim(), approve = request.data?.approve === true;
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "환불·취소 요청을 찾을 수 없습니다.");
   const requestRef = db.doc(`bank/ledger/cancellationRequests/${transactionId}`), reversalTxRef = db.collection("bank/ledger/transactions").doc(), configRef = db.doc("info/site");

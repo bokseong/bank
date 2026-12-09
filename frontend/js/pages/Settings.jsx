@@ -29,12 +29,12 @@ export function ProfileChangeRequestForm({ profile }) {
     }
   }
   return <section className="password-reset-section">
-    <h3>이름·학번 수정 요청</h3>
+    <h3>{profile.isTeacher ? "이름 수정 요청" : "이름·학번 수정 요청"}</h3>
     <p>오타가 있으면 수정 요청을 제출하세요. 관리자가 승인하기 전에는 현재 정보가 유지됩니다.</p>
     {!open && <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(true)}>정보 수정 요청</button>}
     {open && <form onSubmit={submit} className="profile-change-form">
       <label>이름<input required maxLength="20" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-      <label>학번<input required inputMode="numeric" maxLength="10" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value.replace(/\D/g, "") })} /></label>
+      {!profile.isTeacher && <label>학번<input required inputMode="numeric" maxLength="10" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value.replace(/\D/g, "") })} /></label>}
       <button disabled={busy}>{busy ? "요청 전송 중…" : "관리자 승인 요청"}</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => { setOpen(false); setForm({ name: profile.name || "", studentId: profile.studentId || "" }); }}>취소</button>
     </form>}

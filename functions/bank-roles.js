@@ -4,15 +4,15 @@ export function normalizeRole(role) {
   return aliases.get(role) ?? role;
 }
 
-export const paymentRoles = Object.freeze(['member', 'booth_rep', 'admin1', 'field_admin', 'admin3']);
-export const autoTopupRoles = Object.freeze(['member', 'booth_rep']);
+export const paymentRoles = Object.freeze(['member', 'teacher', 'booth_rep', 'admin1', 'field_admin', 'admin3']);
+export const autoTopupRoles = Object.freeze(['member', 'teacher', 'booth_rep']);
 export const creditOperatorRoles = Object.freeze(['admin1', 'field_admin', 'admin3']);
 
 export function canCreditRole(actor, recipient) {
   const operator = normalizeRole(actor);
   const target = normalizeRole(recipient);
   return creditOperatorRoles.includes(operator) &&
-    (['member', 'booth_rep'].includes(target) ||
+    (['member', 'teacher', 'booth_rep'].includes(target) ||
      (operator === 'admin1' && creditOperatorRoles.includes(target)));
 }
 

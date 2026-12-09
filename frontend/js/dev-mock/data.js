@@ -18,7 +18,7 @@ export const DB = {
     bankAccountLabel: "학생회 운영 계좌", bankAccountNumber: "3333-01-1234567",
   },
   [`users/${ME}`]: {
-    name: ROLE === "shop" ? "2학년 3반 떡볶이" : "김도영", studentId: "20317",
+    name: ROLE === "shop" ? "2학년 3반 떡볶이" : "김도영", studentId: ROLE === "teacher" ? "" : "20317", isTeacher: ROLE === "teacher",
     role: ROLE, status: "active", balance: 12500, createdAt: ago(9000),
     // 2급 관리자는 학생회 부스 현장 담당으로 배정된 상태로 보여 준다.
     ...(ROLE === "field_admin" ? { workBooth: "council" } : {}),

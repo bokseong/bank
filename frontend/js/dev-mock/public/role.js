@@ -3,7 +3,7 @@
 const KEY = "dev-mock-role";
 
 // 은행 등급(frontend/js/app/shared.js의 roles)과 같은 순서·이름을 쓴다.
-export const ROLES = [["member", "일반회원"], ["booth_rep", "부스 대표"], ["shop", "상점"], ["admin1", "1급 관리자"], ["field_admin", "2급 관리자"], ["admin3", "3급 관리자"], ["deposit_checker", "입금 확인"]];
+export const ROLES = [["member", "일반회원"], ["teacher", "교사"], ["booth_rep", "부스 대표"], ["shop", "상점"], ["admin1", "1급 관리자"], ["field_admin", "2급 관리자"], ["admin3", "3급 관리자"], ["deposit_checker", "입금 확인"]];
 const valid = (role) => ROLES.some(([value]) => value === role);
 // 예전 미리보기 주소와 저장값(?role=admin|staff|out|admin2|class_rep)도 새 등급으로 바꿔 받는다.
 const LEGACY = { admin: "admin1", staff: "field_admin", out: "member", admin2: "admin3", class_rep: "booth_rep", student: "member", booth: "shop" };
