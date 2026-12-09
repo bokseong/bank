@@ -12,6 +12,7 @@ import SchoolLogo from "../logo";
 export function Signup() {
   const [form, setForm] = useState({
       name: "",
+      isTeacher: false,
       studentId: "",
       email: "",
       password: "",
@@ -25,14 +26,15 @@ export function Signup() {
   async function createProfile() {
     await httpsCallable(functions, "provisionUserProfile")({
       name: form.name.trim(),
-      studentId: form.studentId.trim(),
+      isTeacher: form.isTeacher,
+      ...(form.isTeacher ? {} : {studentId: form.studentId.trim()}),
       termsAccepted: form.termsAccepted,
       privacyAccepted: form.privacyAccepted,
     });
   }
   function validIdentity() {
-    if (!form.name.trim() || !form.studentId.trim()) {
-      setError("이름과 학번을 입력해 주세요.");
+    if (!form.name.trim() || (!form.isTeacher && !form.studentId.trim())) {
+      setError(form.isTeacher ? "이름을 입력해 주세요." : "이름과 학번을 입력해 주세요.");
       return false;
     }
     if (!form.termsAccepted || !form.privacyAccepted) {
@@ -95,7 +97,7 @@ export function Signup() {
           복성고 축제은행
         </div>
         <h1>
-          학생 계정
+          축제은행 계정
           <br />
           회원가입
         </h1>
@@ -107,6 +109,13 @@ export function Signup() {
         <h2>회원가입</h2>
         <p>본인의 정확한 정보를 입력하세요.</p>
         <label>
+          가입 유형
+          <select value={form.isTeacher ? "teacher" : "student"} onChange={e => setForm({...form, isTeacher:e.target.value === "teacher"})}>
+            <option value="student">학생</option>
+            <option value="teacher">교사</option>
+          </select>
+        </label>
+        <label>
           이름
           <input
             required
@@ -115,7 +124,7 @@ export function Signup() {
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
         </label>
-        <label>
+        {!form.isTeacher && <label>
           학번
           <input
             required
@@ -126,7 +135,7 @@ export function Signup() {
               setForm({ ...form, studentId: e.target.value.replace(/\D/g, "") })
             }
           />
-        </label>
+        </label>}
         <div className="legal-consent">
           <label className="consent-row">
             <input

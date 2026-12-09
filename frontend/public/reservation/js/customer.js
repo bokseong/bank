@@ -76,7 +76,7 @@ async function initialize() {
     }
     await loadSettings();
     if (session?.reservationId && session?.token) startTokenPolling();
-    else if (session?.studentId && session?.studentName) startRecoveredPolling();
+    else if (session?.studentName && session?.recoveryCode) startRecoveredPolling();
     else showLanding();
   } catch (error) {
     showLanding();
