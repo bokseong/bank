@@ -1,9 +1,10 @@
-// 부스 지도(frontend/public/festival/maps/floor1~5.svg, rooms.json)를 배치 데이터에서 만든다.
+// 부스 지도(frontend/public/festival/maps/floor{층}.svg, rooms.json)를 배치 데이터에서 만든다.
 // 실행: node scripts/festival-map.mjs
 //
 // 배치 데이터는 scripts/festival-map-plan.json이다. 층마다 블록 목록이 있고, 블록 하나가 칸 하나다.
 //   t: room(방·누르면 부스 정보) facility(화장실·E/V 등) stairs(계단) corridor(복도) bridge(연결복도)
-//      void(들어갈 수 없는 곳·옥상) garden(정원) garden-below(아래층 정원 자리) label(글자만)
+//      void(부스를 두지 않는 실·들어갈 수 없는 곳) garden(정원) garden-below(아래층 정원 자리) label(글자만)
+//      building(건물 테두리, text가 건물 이름)
 //   x, y, w, h: 그림 좌표. 그림은 가로로 그리고(위가 후관동, 아래가 본관동),
 //               지도 화면(festival/app.js)이 90도 돌려 휴대폰 세로 화면에 맞춘다.
 //   room은 id(부스 위치 roomId와 맞아야 함), name(장소 이름), kind(class·special·etc·council)를 가진다.
@@ -15,7 +16,7 @@ const PLAN = fileURLToPath(new URL('./festival-map-plan.json', import.meta.url))
 const OUT = fileURLToPath(new URL('../frontend/public/festival/maps/', import.meta.url));
 const ROOM_ID = /^[a-z0-9][a-z0-9_-]{0,59}$/;
 const KINDS = ['class', 'special', 'etc', 'council'];
-const TYPES = ['room', 'facility', 'stairs', 'corridor', 'bridge', 'void', 'garden', 'garden-below', 'label'];
+const TYPES = ['room', 'facility', 'stairs', 'corridor', 'bridge', 'void', 'garden', 'garden-below', 'label', 'building'];
 
 const round = (n) => Math.round(n * 10) / 10;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -51,6 +52,8 @@ function svgFor(floor, blocks) {
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${round(minX)} ${round(minY)} ${round(maxX - minX)} ${round(maxY - minY)}" font-family="Pretendard, 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif">`);
   out.push(`<title>순천복성고 ${floor}층 축제 지도</title>`);
+  // 건물 테두리는 맨 아래에 깔고, 이름은 휴대폰 화면에서 테두리 위쪽 띠에 오도록 그림의 왼쪽 끝에 둔다.
+  out.push(`<g id="buildings">${of('building').map((b) => `<g class="building">${rect(b, ' rx="3"')}${text(b.x + 6, b.y + b.h / 2, lines(b).join(' '), ' font-size="6"')}</g>`).join('')}</g>`);
   out.push(`<g id="plains">${of('corridor', 'bridge', 'void', 'garden', 'garden-below').map((b) => {
     const list = lines(b);
     // 정원은 휴대폰에서 세로로 긴 띠라 글자를 띠 방향으로 둔다(x·y 속성이 없으면 지도 화면이 글자를 돌리지 않는다).
@@ -59,13 +62,13 @@ function svgFor(floor, blocks) {
       : stacked(b, list, b.t === 'bridge' ? 4.8 : 5);
     return `<g class="plain ${b.t}">${rect(b)}${label}</g>`;
   }).join('')}</g>`);
-  out.push(`<g id="facilities">${of('facility').map((b) => `<g class="facility">${rect(b, ' rx="1"')}${text(b.x + b.w / 2, b.y + b.h / 2, lines(b).join(' '), ' font-size="4.5"')}</g>`).join('')}</g>`);
+  out.push(`<g id="facilities">${of('facility').map((b) => `<g class="facility">${rect(b, ' rx="1"')}${stacked(b, lines(b), 4.5)}</g>`).join('')}</g>`);
   out.push(`<g id="stairs">${of('stairs').map((b) => {
     const steps = [];
     for (let y = b.y + 4; y < b.y + b.h - 2; y += 4) steps.push(`<line x1="${round(b.x + 2)}" x2="${round(b.x + b.w - 2)}" y1="${round(y)}" y2="${round(y)}" />`);
     return `<g class="stairs" aria-label="계단">${rect(b)}${steps.join('')}</g>`;
   }).join('')}</g>`);
-  out.push(`<g id="rooms">${of('room').map((b) => `<g id="room-${esc(b.id)}" class="room ${b.kind}" data-room="${esc(b.id)}" data-name="${esc(b.name)}" data-floor="${floor}">${rect(b, ' rx="1.5"')}${text(b.x + b.w / 2, b.y + b.h / 2, lines(b, b.name).join(' '), ' font-size="7"')}</g>`).join('')}</g>`);
+  out.push(`<g id="rooms">${of('room').map((b) => `<g id="room-${esc(b.id)}" class="room ${b.kind}" data-room="${esc(b.id)}" data-name="${esc(b.name)}" data-floor="${floor}">${rect(b, ' rx="1.5"')}${stacked(b, lines(b, b.name), 7)}</g>`).join('')}</g>`);
   out.push(`<g id="labels">${of('label').map((b) => text(b.x + b.w / 2, b.y + b.h / 2, lines(b).join(' '), ` class="map-label${b.strong ? ' strong' : ''}" font-size="${b.strong ? 6 : 4.5}"`)).join('')}</g>`);
   out.push('</svg>');
   return out.join('\n') + '\n';
@@ -74,7 +77,8 @@ function svgFor(floor, blocks) {
 const plan = JSON.parse(readFileSync(PLAN, 'utf8'));
 check(plan);
 const rooms = [];
-for (const floor of [1, 2, 3, 4, 5]) {
+const floors = Object.keys(plan.floors).map(Number).sort((a, b) => a - b);
+for (const floor of floors) {
   const blocks = plan.floors[floor] || [];
   if (!blocks.length) throw Error(`${floor}층 배치가 비어 있습니다.`);
   writeFileSync(OUT + `floor${floor}.svg`, svgFor(floor, blocks));
@@ -83,4 +87,4 @@ for (const floor of [1, 2, 3, 4, 5]) {
   rooms.push(...ordered.map((b) => ({ floor, id: b.id, name: b.name, kind: b.kind, x: round(b.x), y: round(b.y), w: round(b.w), h: round(b.h) })));
 }
 writeFileSync(OUT + 'rooms.json', JSON.stringify(rooms, null, 2) + '\n');
-console.log(`지도 5개 층, 장소 ${rooms.length}곳을 만들었습니다.`);
+console.log(`지도 ${floors.length}개 층, 장소 ${rooms.length}곳을 만들었습니다.`);

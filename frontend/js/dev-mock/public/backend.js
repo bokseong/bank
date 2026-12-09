@@ -68,13 +68,13 @@ function initialState() {
     booths: [
       { id: "tteok-23", name: "2학년 3반 떡볶이", floor: 1, roomId: "av", visible: true, breakActive: false, description: "매콤달콤 떡볶이와 어묵을 팝니다.", products: [{ name: "떡볶이", price: 3000, description: "1인분" }, { name: "어묵", price: 1000, description: "2꼬치" }], managerUids: ["mock-member"] },
       { id: "escape", name: "과학동아리 방탈출", floor: 1, roomId: "steam", visible: true, breakActive: true, description: "10분 안에 탈출하세요.", products: [{ name: "참가권", price: 2000, description: "" }], managerUids: [] },
-      { id: "photo", name: "포토존", floor: 1, roomId: "sotong", visible: true, breakActive: false, description: "즉석 사진 인화", products: [], managerUids: [] },
+      { id: "photo", name: "포토존", floor: 1, roomId: "club1", visible: true, breakActive: false, description: "즉석 사진 인화", products: [], managerUids: [] },
       { id: "cafe-11", name: "1학년 1반 카페", floor: 2, roomId: "c1-1", visible: true, breakActive: false, description: "", products: [{ name: "아이스티", price: 1500, description: "" }], managerUids: [] },
       { id: "slush", name: "1학년 4반 슬러시", floor: 2, roomId: "c1-4", visible: true, breakActive: false, description: "", products: [{ name: "슬러시", price: 1500, description: "" }], managerUids: [] },
-      { id: "concert", name: "밴드부 공연", floor: 3, roomId: "hall", visible: true, breakActive: false, description: "오후 2시 공연", products: [], managerUids: [] },
+      { id: "concert", name: "밴드부 공연", floor: 1, roomId: "multi-bokseong", visible: true, breakActive: false, description: "오후 2시 공연", products: [], managerUids: [] },
       { id: "game-31", name: "3학년 1반 게임존", floor: 4, roomId: "c3-1", visible: true, breakActive: false, description: "", products: [{ name: "게임 1판", price: 1000, description: "" }], managerUids: [] },
-      { id: "gallery", name: "미술부 전시", floor: 5, roomId: "art", visible: true, breakActive: false, description: "", products: [], managerUids: [] },
-      { id: "draft", name: "준비 중인 부스", floor: 5, roomId: "music", visible: false, breakActive: false, description: "", products: [], managerUids: [] },
+      { id: "gallery", name: "미술부 전시", floor: 3, roomId: "fusion", visible: true, breakActive: false, description: "", products: [], managerUids: [] },
+      { id: "draft", name: "준비 중인 부스", floor: 4, roomId: "phys", visible: false, breakActive: false, description: "", products: [], managerUids: [] },
     ],
   };
 }
