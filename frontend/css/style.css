@@ -33,6 +33,9 @@
   --tile-purple: #7a3ee0;
   --tile-soft-bg: #eef2f8;
   --tile-yellow: #f0a400;
+  --staff-panel-bg: #123d8a;
+  --staff-panel-text: #fff;
+  --staff-panel-muted: #c9dafb;
   /* 학생회를 찾아라 빙고 */
   --bingo-council: #e5482b;
   --bingo-ok: #11a84f;
@@ -262,6 +265,13 @@ input,select{border-radius:var(--radius-button)}
 .home-link-tile strong{font-size:13px;font-weight:700;line-height:1.3;text-align:center;word-break:keep-all}
 .tile-blue{background:var(--tile-blue)}.tile-red{background:var(--tile-red)}.tile-green{background:var(--tile-green)}.tile-purple{background:var(--tile-purple)}
 .tile-soft,.tile-soft-blue{background:var(--tile-soft-bg);color:var(--tile-blue)}.tile-soft-yellow{background:var(--tile-soft-bg);color:var(--tile-yellow)}
+/* 홈 운영 메뉴: 관리자·담당자 전용 타일을 진한 남색 판에 따로 모은다 */
+.home-staff{margin-top:18px;padding:14px 12px 18px;border-radius:var(--radius-card);background:var(--staff-panel-bg);color:var(--staff-panel-text)}
+.home-staff h2{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 4px;font-size:15px;font-weight:800}
+.home-staff h2 svg{width:18px;height:18px}
+.home-staff h2 small{margin-left:auto;font-size:12px;font-weight:600;color:var(--staff-panel-muted)}
+.home-staff .home-links{margin-top:14px}
+.home-staff .home-link-tile{color:var(--staff-panel-text)}
 /* 홈 오른쪽 아래 떠 있는 QR 결제 버튼(누르면 홈 맨 위에서 카메라를 연다) */
 .qr-shortcut{position:fixed;right:22px;bottom:calc(22px + env(safe-area-inset-bottom));z-index:60;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--color-primary);color:var(--color-on-primary);border:1px solid var(--color-primary-deep);box-shadow:0 10px 28px #123d8a45;text-decoration:none;transition:transform .18s ease,background .18s ease}
 .qr-shortcut:active{background:var(--color-primary-deep);transform:scale(.94)}

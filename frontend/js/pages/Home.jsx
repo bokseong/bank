@@ -46,11 +46,11 @@ export function HomeDashboard({ profile, config = {} }) {
   // 카메라는 사용자가 명시적으로 시작 버튼을 누른 뒤에만 권한을 요청한다.
   const [scanning, setScanning] = useState(false);
   const destinations = isAdmin1(profile)
-    ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 입금 알림과 충전 요청을 확인합니다." }, { href: "history.html", icon: History, title: "거래 내역", description: "전체 결제 기록을 조회합니다." }, { href: "admin.html", icon: ShieldCheck, title: "관리자 페이지", description: "계정 권한, 가입 승인과 운영 설정을 관리합니다." }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "대상 계정을 선택해 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
+    ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 입금 알림과 충전 요청을 확인합니다.", staff: true }, { href: "history.html", icon: History, title: "거래 내역", description: "전체 결제 기록을 조회합니다." }, { href: "admin.html", icon: ShieldCheck, title: "관리자 페이지", description: "계정 권한, 가입 승인과 운영 설정을 관리합니다.", staff: true }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "대상 계정을 선택해 포인트를 충전합니다.", staff: true }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
     : ["field_admin", "admin3"].includes(profile.role)
-      ? [{ href: "history.html", icon: History, title: "거래 내역", description: "본인이 참여한 거래를 조회합니다." }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "일반회원·부스 대표에게 포인트를 충전합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
+      ? [{ href: "history.html", icon: History, title: "거래 내역", description: "본인이 참여한 거래를 조회합니다." }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "일반회원·부스 대표에게 포인트를 충전합니다.", staff: true }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
       : isDepositChecker(profile)
-        ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 거래내역을 대조하여 보류 충전을 확정합니다." }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
+        ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 거래내역을 대조하여 보류 충전을 확정합니다.", staff: true }, { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." }]
         : [
             { href: "history.html", icon: History, title: "거래 내역", description: "내 결제 기록을 조회합니다." },
             { href: "topup.html", icon: Banknote, title: "포인트 충전", description: "고유 입금 금액을 발급받아 본인 계정에 충전합니다." },
@@ -58,11 +58,11 @@ export function HomeDashboard({ profile, config = {} }) {
           ];
   const tiles = [
     ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id)
-      ? [{href:"booth-management.html", icon:Store, title:"부스 관리"}] : []),
-    ...(creditOperatorRoles.includes(profile.role) && config.bingoEnabled !== false ? [{ href: "bingo-officer.html", icon: Sparkles, title: "내 학생회 QR" }] : []),
+      ? [{href:"booth-management.html", icon:Store, title:"부스 관리", staff: true}] : []),
+    ...(creditOperatorRoles.includes(profile.role) && config.bingoEnabled !== false ? [{ href: "bingo-officer.html", icon: Sparkles, title: "내 학생회 QR", staff: true }] : []),
     { href: "festival/", icon: Map, title: "부스 지도" },
     ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스 예약" }] : []),
-    ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:CookingPot, title:"학생회 예약 운영실"}] : []),
+    ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:CookingPot, title:"학생회 예약 운영실", staff: true}] : []),
     ...(canPay ? [{ href: "reservations.html", icon: ListOrdered, title: "내 대기 현황" }] : []),
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),
@@ -70,6 +70,14 @@ export function HomeDashboard({ profile, config = {} }) {
   // 색이 진한 타일을 앞줄에, 연한 타일을 뒷줄에 모아 줄마다 색감이 섞이지 않게 한다(같은 묶음 안에서는 원래 순서 유지).
   const isSoftTile = (href) => (tileColors[href] || "soft").startsWith("soft");
   tiles.sort((a, b) => isSoftTile(a.href) - isSoftTile(b.href));
+  // 운영(관리자·담당자) 전용 메뉴는 일반 메뉴와 섞이지 않게 따로 묶어 보여 준다.
+  const staffTiles = tiles.filter((tile) => tile.staff), memberTiles = tiles.filter((tile) => !tile.staff);
+  const renderTile = ({ href, icon: Icon, title }) => (
+    <a className="home-link-tile" href={`${base}${href}`} key={href}>
+      <span className={`home-tile-icon tile-${tileColors[href] || "soft"}`}><Icon aria-hidden="true" /></span>
+      <strong>{title}</strong>
+    </a>
+  );
   return (
     <>
       <section className="home-head">
@@ -83,14 +91,13 @@ export function HomeDashboard({ profile, config = {} }) {
         </div>
       </section>
       {canPay && config.bingoEnabled !== false && <BingoCard uid={profile.id} />}
-      <section className="home-links" aria-label="주요 메뉴">
-        {tiles.map(({ href, icon: Icon, title }) => (
-          <a className="home-link-tile" href={`${base}${href}`} key={href}>
-            <span className={`home-tile-icon tile-${tileColors[href] || "soft"}`}><Icon aria-hidden="true" /></span>
-            <strong>{title}</strong>
-          </a>
-        ))}
-      </section>
+      {staffTiles.length > 0 && (
+        <section className="home-staff" aria-labelledby="home-staff-title">
+          <h2 id="home-staff-title"><ShieldCheck aria-hidden="true" />운영 메뉴<small>권한이 있는 계정에만 보여요</small></h2>
+          <div className="home-links">{staffTiles.map(renderTile)}</div>
+        </section>
+      )}
+      <section className="home-links" aria-label="주요 메뉴">{memberTiles.map(renderTile)}</section>
       <PosterCarousel posters={posters} />
       {canPay && !scanning && (
         <a
