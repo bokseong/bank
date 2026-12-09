@@ -4,6 +4,10 @@
       "rules": "firestore.rules",
       "indexes": "firestore.indexes.json",
       "database": "(default)"
+    },
+    {
+      "database": "reservation",
+      "rules": "reservation-firestore.rules"
     }
   ],
   "database": {
