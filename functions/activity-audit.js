@@ -32,6 +32,7 @@ export function activityRecord(event,database) {
   const {before,after}=event.data;
   // Preserve the original audit categories, history keys and redaction rules.
   const physical = after.ref.path.split('/');
+  if (physical.length === 2 && physical[0] === 'info' && physical[1] === 'internal') return null;
   let logical = physical;
   const [area, group, bucket, ...rest] = physical;
   if (area === 'reservation' && group === 'council') {

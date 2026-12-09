@@ -1,3 +1,4 @@
+import { onInit } from 'firebase-functions/v2';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -22,6 +23,16 @@ function checkedCall(options, handler) {
 }
 
 const db = getFirestore();
+// During the production cutover old revisions drain before the new layout opens.
+// onInit retries on failure and only caches a successful check per instance.
+onInit(async () => {
+  if (process.env.K_SERVICE && process.env.GCLOUD_PROJECT === 'hs-bokseong') {
+    const layout = await db.doc('info/internal').get();
+    if (layout.get('layoutReady') !== true) {
+      throw new HttpsError('unavailable', '데이터 이전 점검 중입니다. 잠시 후 다시 시도해 주세요.');
+    }
+  }
+});
 const QUEUED = ['waiting', 'called', 'held'];
 const ACTIVE = [...QUEUED, 'preparing', 'ready'];
 // 줄에 서 있는 상태. 보류(held)는 줄에서 빠져 따로 모아 두고 아무 때나 처리한다.

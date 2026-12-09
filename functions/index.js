@@ -1,3 +1,4 @@
+import { onInit } from 'firebase-functions/v2';
 import { classStates, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
@@ -17,6 +18,16 @@ import { recordPaymentAudit } from "./payment-audit.js";
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
 initializeApp({ databaseURL: "https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app" });
 const db = getFirestore();
+// During the production cutover old revisions drain before the new layout opens.
+// onInit retries on failure and only caches a successful check per instance.
+onInit(async () => {
+  if (process.env.K_SERVICE && process.env.GCLOUD_PROJECT === 'hs-bokseong') {
+    const layout = await db.doc('info/internal').get();
+    if (layout.get('layoutReady') !== true) {
+      throw new HttpsError('unavailable', '데이터 이전 점검 중입니다. 잠시 후 다시 시도해 주세요.');
+    }
+  }
+});
 const rtdb = getDatabase();
 const REGION = "asia-northeast3";
 export const logPaymentTransaction = onDocumentCreated({
