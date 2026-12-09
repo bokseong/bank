@@ -13,17 +13,17 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   const rep = db.collection('users').doc();
   const member = db.collection('users').doc();
   await Promise.all([
-    booth.set({name:'Test',visible:true,managerUids:[rep.id],breakActive:true}),
+    booth.set({name:'Test',visible:true,managerUids:[rep.id],products:[{name:'체험',price:0}],breakActive:true}),
     rep.set({role:'booth_rep',status:'active',boothSession:{boothId:booth.id,authTime:1}}),
     member.set({name:'Test',role:'member',status:'active'}),
   ]);
   const call = (uid, action, data = {}) => festivalDesk.run({
     auth:{uid,token:{auth_time:1}}, data:{boothId:booth.id,action,...data},
   });
-  const reserve = () => call(member.id,'reserve',{operationId:'first'});
+  const reserve = () => call(member.id,'reserve',{operationId:'first',items:[{index:0,name:'체험',price:0,quantity:1}]});
   await assert.rejects(reserve, {code:'failed-precondition'});
   await call(rep.id,'rest',{minutes:0});
-  assert.equal((await reserve()).status,'preparing');
+  assert.equal((await reserve()).status,'waiting');
   const batch = db.batch();
   for (let number = 2; number <= 11; number++) {
     batch.set(db.doc('reservation/'+booth.id).collection('tickets').doc(String(number)),{name:'Test',number,status:'preparing'});
@@ -36,7 +36,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   await advance('10','ready');
   await advance('10','picked_up');
   const remaining = await eligible();
-  assert.equal(remaining[0].status,'preparing');
+  assert.equal(remaining[0].status,'waiting');
   assert.equal(remaining.at(-1).number,11);
   await advance('11','ready');
 });

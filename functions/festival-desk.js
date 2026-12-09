@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
 import { profileRef } from './profile-path.js';
-import { classStates, joinBooth, ownWaits, reconcileBoothRefund } from './booth-wait.js';
+import { classStates, createBookingTicket, ownWaits, reconcileBoothRefund } from './booth-wait.js';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
@@ -31,7 +32,15 @@ export const festivalDesk = onCall(options, async request => {
     }
     if (action === 'own') {
       if (session || !paymentRoles.includes(role)) deny();
-      const rows = await ownWaits(db, getFirestore(), auth.uid, true);
+      const [rows, unpaid] = await Promise.all([
+        ownWaits(db, db, auth.uid, true),
+        db.collection('bank/checkout/orders').where('bookingUid','==',auth.uid).where('status','==','pending').get()
+      ]);
+      for (const doc of unpaid.docs) {
+        const order = doc.data();
+        if (order.expiresAt.toMillis() > Date.now()) rows.push({id:doc.id,boothId:order.festivalBoothId,
+          booth:order.shopName,menu:order.productName,shopId:order.shopUid,status:'payment_pending'});
+      }
       return {rows};
     }
     if (action === 'choices') {
@@ -77,32 +86,72 @@ export const festivalDesk = onCall(options, async request => {
       return {};
     }
     const reservations = db.doc('reservation/'+boothId).collection('tickets');
-    if (action === 'reserve') {
-      if (session || !paymentRoles.includes(role) || !booth.visible) deny();
-      if (booth.breakActive || booth.breakUntil > Date.now()) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
-      return joinBooth(tx, ref, booth, auth.uid, user.name, id(input.operationId), 'reservation');
+    const booking = action === 'reserve';
+    if (booking || action === 'catalog') {
+      if (session || !paymentRoles.includes(role) || !booth.visible || user.withdrawalId) deny();
+      const paused = booth.breakActive || booth.breakUntil > Date.now();
+      if (action === 'catalog') return {
+        boothName:booth.name, acceptingNow:!paused,
+        menus:(booth.products || []).map((p,index)=>({id:String(index), name:p.name, price:p.price,
+          description:p.description || '', paused:p.soldOut ? {label:'품절'} : null}))
+      };
+      if (paused) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
+    }
+    if (action === 'cancelPending') {
+      if (session || !paymentRoles.includes(role)) deny();
+      const order = db.collection('bank/checkout/orders').doc(id(input.rowId));
+      const pendingOrder = (await tx.get(order)).data();
+      if (!pendingOrder || pendingOrder.bookingUid !== auth.uid || pendingOrder.festivalBoothId !== boothId) deny();
+      if (pendingOrder.status === 'cancelled') return {};
+      if (pendingOrder.status !== 'pending') throw new HttpsError('failed-precondition','결제 상태를 다시 확인하세요.');
+      const guard = db.doc('reservation/'+boothId).collection('bookingLimits').doc(auth.uid);
+      const limits = (await tx.get(guard)).data();
+      if (limits) tx.update(guard,{pending:limits.pending.filter(entry=>entry.id !== order.id)});
+      tx.update(order,{status:'cancelled'});
+      return {};
+    }
+    if (action === 'cancelFree') {
+      if (session || !paymentRoles.includes(role)) deny();
+      const row = reservations.doc(id(input.rowId));
+      const ticket = (await tx.get(row)).data();
+      if (!ticket || ticket.uid !== auth.uid) deny();
+      if (!ticket.free || !['waiting','held'].includes(ticket.status)) throw new HttpsError('failed-precondition','취소 가능한 무료 예약만 선택하세요.');
+      tx.update(row,{status:'cancelled',handledBy:auth.uid});
+      return {};
     }
     const scope = boothStaffScope(user, auth, booth, boothId);
-    if (!scope) deny();
+    if (!booking && !scope) deny();
     if (action === 'queue') {
       const rows = await tx.get(reservations.orderBy('number'));
       let activeCount = 0;
       return {rows: rows.docs.map(doc => {
-        const {name, number, status} = doc.data();
+        const {name, number, status, menu, source, missedAt} = doc.data();
         const eligible = classStates.includes(status) && ++activeCount <= processingWindow;
-        return {id:doc.id, name, number, status:status === 'waiting' ? 'preparing' : status, next:eligible ? nextStatus[status] : null};
+        const bookingRow = source === 'boothReservation';
+        const held = bookingRow && status === 'held';
+        const grace = bookingRow && status === 'no_show' && Date.now() - missedAt?.toMillis() <= 60000;
+        const alternatives = bookingRow && scope !== 'worker' && (held || eligible) ? (held ? ['no_show'] : ['held','no_show']) : [];
+        return {id:doc.id, name, number, alternatives, menu:menu || '', status, next:held || grace ? 'picked_up' : eligible ? (status === 'waiting' ? 'picked_up' : nextStatus[status]) : null};
       })};
     }
     if (action === 'advance') {
       const row = reservations.doc(id(input.rowId));
       const old = (await tx.get(row)).data();
-      const next = nextStatus[old?.status];
-      if (!next || next !== input.next) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
-      const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(processingWindow));
-      if (!front.docs.some(doc => doc.id === row.id)) throw new HttpsError('failed-precondition','현재 대기열의 앞 10팀까지 상태를 변경할 수 있습니다.');
-      tx.update(row,{status:next,handledBy:auth.uid}); return {};
+      const next = old?.status === 'waiting' ? 'picked_up' : nextStatus[old?.status];
+      const requested = input.next;
+      const bookingRow = old?.source === 'boothReservation';
+      const held = bookingRow && old.status === 'held';
+      const grace = bookingRow && old.status === 'no_show' && Date.now() - old.missedAt?.toMillis() <= 60000;
+      const extra = bookingRow && scope !== 'worker' && ((requested === 'held' && old.status === 'waiting') ||
+        (requested === 'no_show' && (held || old.status === 'waiting')));
+      if (!(next && next === requested) && !extra && !((held || grace) && requested === 'picked_up')) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
+      if (!held && !grace) {
+        const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(processingWindow));
+        if (!front.docs.some(doc => doc.id === row.id)) throw new HttpsError('failed-precondition','앞 10팀까지 처리할 수 있습니다.');
+      }
+      tx.update(row,{status:requested,handledBy:auth.uid,...(requested === 'no_show' ? {missedAt:FieldValue.serverTimestamp()} : {})}); return {};
     }
-    if (scope === 'worker') deny();
+    if (!booking && scope === 'worker') deny();
     if (action === 'products') return { products:booth.products || [] };
     if (action === 'stock') {
       const index = input.index;
@@ -114,34 +163,56 @@ export const festivalDesk = onCall(options, async request => {
       if (!Number.isInteger(input.minutes) || input.minutes < 0 || input.minutes > 1440) throw new HttpsError('invalid-argument','0~1440분을 입력하세요.');
       tx.update(ref,{breakActive:false,breakUntil:Date.now()+input.minutes*60000});return {};
     }
-    if (action === 'order') {
+    if (action === 'order' || booking) {
+      const orders = db.collection('bank/checkout/orders');
+      const key = booking ? createHash('sha256').update(JSON.stringify([auth.uid, boothId, id(input.operationId)])).digest('hex') : null;
+      const order = booking ? orders.doc(key) : orders.doc();
+      const prior = booking ? (await tx.get(order)).data() : null;
+      if (prior) return prior.bookingResult;
+      const guard = booking ? db.doc('reservation/'+boothId).collection('bookingLimits').doc(auth.uid) : null;
+      const recent = guard ? (await tx.get(guard)).data() : null;
+      const now = Date.now();
+      const pending = (recent?.pending || []).filter(entry => entry.until > now);
+      if (booking && now - (recent?.lastAt || 0) < 15000) throw new HttpsError('resource-exhausted','15초 뒤 다시 예약하세요.');
+
       const requested = input.items === undefined ? [{index:input.index,name:input.name,quantity:1}] : input.items;
-      if (!Array.isArray(requested) || !requested.length || requested.length > 30) throw new HttpsError('invalid-argument','결제할 상품을 선택하세요.');
+      if (!Array.isArray(requested) || !requested.length || requested.length > (booking ? 10 : 30)) throw new HttpsError('invalid-argument','결제할 상품을 선택하세요.');
       if (booth.breakActive || booth.breakUntil > Date.now()) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
       const indices = new Set();
       let amount = 0, quantity = 0;
       const items = requested.map(line => {
-        if (!Number.isInteger(line?.index) || indices.has(line.index) || !Number.isSafeInteger(line.quantity) || line.quantity < 1) {
+        if (!Number.isInteger(line?.index) || indices.has(line.index) || !Number.isSafeInteger(line.quantity) || line.quantity < 1 || (booking && line.quantity > 10)) {
           throw new HttpsError('invalid-argument','상품과 수량을 확인하세요.');
         }
         indices.add(line.index);
         const product = booth.products?.[line.index];
-        if (!product || product.name !== line.name || product.soldOut || !Number.isSafeInteger(product.price) || product.price < 1 ||
-            (line.price !== undefined && line.price !== product.price)) {
+        if (!product || product.name !== line.name || product.soldOut || !Number.isSafeInteger(product.price) || product.price < (booking ? 0 : 1) ||
+            ((booking || line.price !== undefined) && line.price !== product.price)) {
           throw new HttpsError('failed-precondition','상품 정보를 새로고침하고 다시 선택하세요.');
         }
         amount += product.price * line.quantity;
         quantity += line.quantity;
         return {name:product.name,price:product.price,quantity:line.quantity};
       });
+      if (booking && (quantity > 30 || amount > 500000)) throw new HttpsError('invalid-argument','한 예약의 수량 또는 금액 한도를 넘었습니다.');
       const config = (await tx.get(db.doc('info/site'))).data() || {};
+      if (booking && config.systemOpen === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
+      if (booking && amount === 0) {
+        const result = createBookingTicket(tx, ref, booth, auth.uid, user.name, order.id, items);
+        tx.create(order,{source:'boothReservation',bookingUid:auth.uid,festivalBoothId:boothId,items,amount,status:'free',bookingResult:result,createdAt:FieldValue.serverTimestamp()});
+        tx.set(guard,{lastAt:now,pending});
+        return result;
+      }
+      if (booking && pending.length >= 3) throw new HttpsError('resource-exhausted','미결제 예약은 최대 3건입니다.');
       if (!Number.isSafeInteger(amount) || amount < (config.minPayment || 1) || amount > (config.maxPayment || 1000000)) {
         throw new HttpsError('failed-precondition','합계가 결제 가능 금액 범위를 벗어났습니다.');
       }
       const productName = items.length === 1 ? items[0].name : items[0].name + ' 외 ' + (items.length - 1) + '종';
       const merchantUid = await assignSettlement(tx, db, ref, booth);
-      const order = db.collection('bank/checkout/orders').doc();
-      tx.create(order,{shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+180000)});
+      const result = {orderId:order.id,shopId:merchantUid};
+      const until = now + (booking ? 15 : 3) * 60000;
+      if (booking) tx.set(guard,{lastAt:now,pending:[...pending,{id:order.id,until}]});
+      tx.create(order,{...(booking ? {source:'boothReservation',bookingUid:auth.uid,bookingResult:result} : {}),shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(until)});
       return {orderId:order.id,shopId:merchantUid};
     }
     const accounts = [...new Set([booth.merchantUid,...(booth.legacyMerchantUids || [])].filter(Boolean))];

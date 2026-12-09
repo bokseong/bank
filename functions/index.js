@@ -1,7 +1,7 @@
 import {assignSettlement} from './booth-settlement.js';
 import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
-import { classStates, joinBooth, reconcileBoothRefund } from './booth-wait.js';
+import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { ROOT_ADMIN_EMAIL, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
@@ -354,7 +354,7 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
       if (!profile.exists) return {state:'already_deleted'};
       if (profile.get('withdrawalId') !== attempt.id || profile.get('status') !== 'active' ||
           profile.get('balance') !== 0 || !orders.empty || !reversals.empty) throw new HttpsError('failed-precondition','잔액과 처리 중인 거래·충전 요청을 확인해 주세요.');
-      if (bookings.docs.some(d=>classStates.includes(d.get('status')))) throw new HttpsError('failed-precondition','부스 대기표를 먼저 완료하거나 취소해 주세요.');
+      if (bookings.docs.some(d=>[...classStates,'held'].includes(d.get('status')))) throw new HttpsError('failed-precondition','부스 대기표를 먼저 완료하거나 취소해 주세요.');
       const studentId = String(profile.get('studentId') || '');
       const registry = /^\d{1,10}$/.test(studentId) ? await tx.get(db.doc('users/_directory/studentIds/'+studentId)) : null;
       if (registry?.get('uid') === uid) tx.delete(registry.ref);
@@ -1431,6 +1431,7 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists) throw new HttpsError("not-found", "주문을 찾을 수 없습니다.");
     const order = orderSnap.data();
+    if (order.bookingUid && order.bookingUid !== request.auth.uid) throw new HttpsError('permission-denied','본인 예약만 결제할 수 있습니다.');
     if (order.status === "paid") {
       if (order.payerUid !== request.auth.uid) throw new HttpsError("already-exists", "이미 다른 사용자가 결제한 주문입니다.");
       return { ok: true, alreadyPaid: true, transactionId: order.transactionId };
@@ -1454,10 +1455,18 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
       if (!booth || booth.merchantUid !== order.shopUid) throw new HttpsError('failed-precondition', '부스 결제 정보를 확인하세요.');
       const lines = order.items ?? [{name:order.productName,price:order.amount}];
       const available = lines.every(line => booth.products?.some(item => item.name === line.name && item.price === line.price && !item.soldOut));
-      if (booth.acceptIssuedQr === false && (booth.breakActive || booth.breakUntil > Date.now() || !available)) {
-        throw new HttpsError("failed-precondition","휴식 또는 품절로 기존 QR 결제가 마감되었습니다.");
+      if (order.source === 'boothReservation') {
+        if (!booth.visible || booth.breakActive || booth.breakUntil > Date.now() || payerSnap.get('withdrawalId')) throw new HttpsError('failed-precondition','지금은 예약을 확정할 수 없습니다.');
+        const guard = db.doc('reservation/'+boothRef.id).collection('bookingLimits').doc(request.auth.uid);
+        const limits = (await tx.get(guard)).data();
+        waitRowId = createBookingTicket(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), orderId, lines).rowId;
+        if (limits) tx.update(guard,{pending:limits.pending.filter(entry=>entry.id !== orderId)});
+      } else {
+        if (booth.acceptIssuedQr === false && (booth.breakActive || booth.breakUntil > Date.now() || !available)) {
+          throw new HttpsError("failed-precondition","휴식 또는 품절로 기존 QR 결제가 마감되었습니다.");
+        }
+        ({rowId:waitRowId} = await joinBooth(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), 'payment-' + orderId, 'onsite'));
       }
-      ({rowId:waitRowId} = await joinBooth(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), 'payment-' + orderId, 'onsite'));
     }
     tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(shopSnap.ref, { balance: Number(shopSnap.data().balance || 0) + amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });

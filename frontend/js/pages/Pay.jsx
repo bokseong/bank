@@ -85,6 +85,7 @@ export function Pay({ profile, config }) {
         return;
       }
       await httpsCallable(functions, "processOrderPayment", { limitedUseAppCheckTokens: true })({ orderId: invoice.id });
+      if (invoice.source === "boothReservation") { location.assign(base + "reservations.html"); return; }
       setInvoice(null);
       setMsg("결제가 완료되었습니다.");
     } catch (e) {

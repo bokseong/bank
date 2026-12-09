@@ -15,7 +15,7 @@ export function CouncilWaits({ rows, alerts, onSave }) {
     <h2>학생회 부스 대기 알림</h2>
     <ul aria-live="polite">{rows.map(row => <li key={row.id}>
       <strong>예약 {row.number}</strong>{row.menu && <> · {row.menu}</>}
-      <p>{row.ahead === 0 ? '내 차례입니다. 학생회 부스에서 수령해 주세요.'
+      <p>{row.status === 'held' ? '보류 중입니다. 부스 담당자에게 문의하세요.' : row.ahead === 0 ? '내 차례입니다. 학생회 부스에서 수령해 주세요.'
         : row.ahead === 1 ? '앞에 1팀 남았습니다. 수령을 준비해 주세요.' : `앞에 ${row.ahead}팀이 있습니다.`}</p>
     </li>)}</ul>
     {alerts && <WaitAlerts boothId="council" config={alerts} onSave={onSave}/>}
@@ -41,12 +41,12 @@ export function ReservationLookup({ profile }) {
   const [choices, setChoices] = useState([]);
   const [updating,setUpdating] = useState(false);
   const [updateError,setUpdateError] = useState('');
-  async function advance(row) {
+  async function advance(row, next = row.next, action = 'advance') {
     if (updating) return;
     setUpdating(true);
     setUpdateError('');
     try {
-      await httpsCallable(functions,'festivalDesk')({action:'advance',boothId:managerBooth,rowId:row.id,next:row.next});
+      await httpsCallable(functions,'festivalDesk')({action,boothId:row.boothId || scope,rowId:row.id,next});
     } catch (error) {
       setUpdateError(error.message || '예약 상태를 변경하지 못했습니다.');
     } finally {
@@ -119,12 +119,19 @@ export function ReservationLookup({ profile }) {
       : !otherRows.length ? null : <ul>{visibleRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
         <strong>{row.booth || row.name}</strong> · {row.number} · {row.status === 'preparing' && row.boothId !== 'council' && scope !== 'council' ? '예약 준비 중' : labels[row.status] || row.status}
         {row.menu && <> · {row.menu}</>}
-        {managerBooth && row.next && <button disabled={updating} onClick={()=>advance(row)}>{labels[row.next]} 처리</button>}
+        {scope && scope !== 'council' && row.next && <button disabled={updating} onClick={()=>advance(row)}>{labels[row.next]} 처리</button>}
+        {scope && row.alternatives?.map(next=><button key={next} disabled={updating} onClick={()=>advance(row,next)}>{labels[next]} 처리</button>)}
+        {personal && row.free && <button disabled={updating} onClick={()=>advance(row,null,'cancelFree')}>무료 예약 취소</button>}
+        {personal && row.status === 'held' && <p>보류 중입니다. 부스 담당자에게 문의하세요.</p>}
         {personal && row.status === 'ready' && <p>부스에서 수령해 주세요.</p>}
-        {personal && row.status !== 'ready' && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
+        {personal && row.status === 'payment_pending' && <>
+          <a href={base+'payment.html?'+new URLSearchParams({orderId:row.id,shopId:row.shopId})}>예약 결제하기</a>
+          <button disabled={updating} onClick={()=>advance(row,null,'cancelPending')}>미결제 예약 취소</button>
+        </>}
+        {personal && !['ready','held','payment_pending'].includes(row.status) && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
         {personal && row.batchSize > 1 && <p>한 번에 {row.batchSize}팀 입장 · 알림을 켜면 앞에 {row.batchSize}팀 남았을 때 알려드려요.</p>}
         {personal && row.location && <p>{row.location}</p>}
-        {personal && alerts && <WaitAlerts boothId={row.boothId} config={alerts} onSave={saveSettings}/>}
+        {personal && row.status !== 'payment_pending' && alerts && <WaitAlerts boothId={row.boothId} config={alerts} onSave={saveSettings}/>}
       </li>)}</ul>}
     {completed.length > 0 && <section><h2>수령 완료</h2><ul>{completed.map(row =>
       <li key={JSON.stringify([row.boothId,row.id])}>{row.booth} · {row.number}번 · 수령 완료</li>
