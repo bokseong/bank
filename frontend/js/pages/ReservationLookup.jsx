@@ -88,6 +88,9 @@ export function ReservationLookup({ profile }) {
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
   const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
   const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;
+  const visibleRows = managerBooth && otherRows
+    ? [...otherRows.filter(row => row.next), ...otherRows.filter(row => !row.next)]
+    : otherRows;
   return <section className={managerBooth ? "panel shop-home shop-reservations" : "panel"}>
     <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
     {personal && <p className="notice">
@@ -109,11 +112,12 @@ export function ReservationLookup({ profile }) {
     {choiceError && <p role="alert">{choiceError}</p>}
     {council.length > 0 && <CouncilWaits rows={council} alerts={alerts} onSave={saveSettings}/>}
     {!managerBooth && (!council.length || otherRows?.length > 0) && <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>}
+    {managerBooth && otherRows?.some(row => row.next) && <p>대기 중인 앞 10팀은 순서와 관계없이 선택해 처리할 수 있습니다.</p>}
     {!current ? <p role="status">예약을 불러오는 중입니다.</p>
       : current.error ? <p role="alert">{current.error}</p>
       : !council.length && !otherRows?.length ? <p>현재 대기 중인 팀이 없습니다.</p>
-      : !otherRows.length ? null : <ul>{otherRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
-        <strong>{row.booth || row.name}</strong> · {row.number} · {labels[row.status] || row.status}
+      : !otherRows.length ? null : <ul>{visibleRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
+        <strong>{row.booth || row.name}</strong> · {row.number} · {row.status === 'preparing' && row.boothId !== 'council' && scope !== 'council' ? '예약 준비 중' : labels[row.status] || row.status}
         {row.menu && <> · {row.menu}</>}
         {managerBooth && row.next && <button disabled={updating} onClick={()=>advance(row)}>{labels[row.next]} 처리</button>}
         {personal && row.status === 'ready' && <p>부스에서 수령해 주세요.</p>}

@@ -8,7 +8,7 @@ import { base, googleProvider, githubProvider } from '../app/shared';
 import { makeOrderQr } from '../qr';
 
 const desk = async (action, data = {}) => (await httpsCallable(functions, 'festivalDesk')({action, ...data})).data;
-const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'준비 중', ready:'준비 완료', picked_up:'수령 완료', cancelled:'취소'};
+const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'예약 준비 중', ready:'준비 완료', picked_up:'수령 완료', cancelled:'취소'};
 const advance = {waiting:'preparing', called:'preparing', held:'preparing', preparing:'ready', ready:'picked_up'};
 
 export function FestivalDesk({profile, managementPage = false, shopHome = false}) {
@@ -129,7 +129,8 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
     {isManager && boothId && <>
       <section className="shop-section">{boothSession && <h2>부스 운영</h2>}
       <label>휴식 시간(분, 0은 영업 재개)<input type="number" min="0" max="1440" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
-      <button onClick={()=>run(async()=>{await desk('rest',{boothId,minutes});setMessage('적용했습니다.');})}>휴식 적용</button></section>
+      <button onClick={()=>run(async()=>{await desk('rest',{boothId,minutes});setMessage('적용했습니다.');})}>휴식 적용</button>
+      <button className="secondary" onClick={()=>run(async()=>{await desk('rest',{boothId,minutes:0});setMessage('영업을 시작했습니다.');})}>영업 시작</button></section>
       <section className="shop-section">
       <button onClick={()=>run(async()=>setSales(await desk('sales',{boothId})))}>판매 내역·순매출</button>
       {sales && <><p>순매출 {sales.balance}원</p>{sales.rows.map(r=><p key={r.id}>{r.memo} · {r.amount}원 {r.type==='payment' && <button onClick={()=>run(async()=>{
