@@ -4,7 +4,7 @@ import { base } from '../app/shared';
 import { functions } from '../firebase';
 import { friendlyError } from '../domain';
 
-export function BoothEditor({boothId}) {
+export function BoothEditor({boothId, onSaved}) {
   const container = useRef(null);
   const [message, setMessage] = useState('부스 정보를 불러오는 중입니다.');
   const [failed, setFailed] = useState(false);
@@ -45,7 +45,10 @@ export function BoothEditor({boothId}) {
         status.textContent = '저장 중입니다…';
         try {
           await httpsCallable(functions,'saveFestivalBooth',{limitedUseAppCheckTokens:true})(editor.boothValues(form));
-          if (current) status.textContent = '저장했습니다.';
+          if (current) {
+            status.textContent = '저장했습니다.';
+            onSaved?.();
+          }
         } catch (error) {
           if (current) status.textContent = friendlyError(error);
         } finally { if (current) button.disabled = false; }

@@ -298,3 +298,7 @@ input,select{border-radius:var(--radius-button)}
 .booth-management #admin-fields > label { display: block; margin-block: .75rem; }
 .booth-management #booth-form textarea { display: block; width: 100%; min-height: 5rem; padding: .75rem; border: 1px solid var(--color-border); border-radius: var(--radius-button); font: inherit; color: inherit; background: transparent; }
 .booth-management #batch-help { font-size: .875rem; }
+
+.shop-home > fieldset { display: grid; gap: .75rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.shop-home > fieldset > p { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.shop-home > fieldset > h2 { margin-bottom: 0; }
