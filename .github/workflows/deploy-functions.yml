@@ -1,0 +1,62 @@
+name: Deploy Cloud Functions
+
+# main에 functions/ 또는 reservation-functions/ 변경이 들어오면 Cloud Functions(은행·예약)를 배포한다.
+# 필요한 저장소 Secret: FIREBASE_SERVICE_ACCOUNT (hs-bokseong 프로젝트 서비스 계정 키 JSON 전체)
+# 규칙 파일(firestore.rules 등)은 배포하지 않는다.
+on:
+  push:
+    branches: [main]
+    paths:
+      - functions/**
+      - reservation-functions/**
+      - firebase.json
+      - .github/workflows/deploy-functions.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 배포가 겹치지 않게 하나씩 차례로 실행한다(진행 중인 배포는 취소하지 않는다).
+concurrency:
+  group: deploy-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: 서비스 계정 Secret 확인
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::저장소 Settings > Secrets and variables > Actions에 FIREBASE_SERVICE_ACCOUNT를 등록해야 배포할 수 있습니다."
+            exit 1
+          fi
+      - name: 의존성 설치
+        run: |
+          npm ci
+          npm ci --prefix functions
+          npm ci --prefix reservation-functions
+      - name: 배포 전 확인
+        run: |
+          node --check functions/index.js
+          node --check reservation-functions/index.js
+          npm test
+          npm run test:reservation
+      - name: Functions 배포
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          # 저장소에 없는 함수를 지워야 하는 배포는 --force 없이 멈춘다(실수로 지우지 않도록).
+          npx --yes firebase-tools deploy --only functions --project hs-bokseong --non-interactive
+      - name: 키 파일 지우기
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
