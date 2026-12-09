@@ -31,16 +31,6 @@ export const festivalDesk = onCall(options, async request => {
       const rows = await ownWaits(db, getFirestore('reservation'), auth.uid, true);
       return {rows};
     }
-    if (action === 'assign') {
-      if (role !== 'admin1') deny();
-      const uid = id(input.uid), target = db.collection('users').doc(uid);
-      const assignee = (await tx.get(target)).data();
-      if (assignee?.role !== 'field_admin' || assignee.status !== 'active') deny();
-      const boothId = input.boothId ? id(input.boothId) : '';
-      if (boothId && boothId !== 'council' && !(await tx.get(db.collection('festivalBooths').doc(boothId))).exists) deny();
-      tx.update(target, { workBooth: boothId || FieldValue.delete() });
-      return {};
-    }
     if (action === 'choices') {
       if (!['admin1','booth_rep'].includes(role)) deny();
       const booths = db.collection('festivalBooths');
