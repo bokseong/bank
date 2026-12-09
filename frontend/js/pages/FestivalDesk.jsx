@@ -1,5 +1,5 @@
 import { BoothEditor } from '../components/BoothEditor';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { QRCodeSVG } from 'qrcode.react';
@@ -18,6 +18,10 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
   const [message,setMessage] = useState(''), [busy,setBusy] = useState(false), [qr,setQr] = useState('');
   const [editingProducts,setEditingProducts] = useState(false);
   const [challenge,setChallenge] = useState('');
+  const [challengeAttempt,retryChallenge] = useState(0);
+  const [challengeFailed,setChallengeFailed] = useState(false);
+  const preparing = useRef(Promise.resolve());
+  const entering = useRef(false);
   const [password,setPassword] = useState(''), [minutes,setMinutes] = useState(10);
   const boothId = boothSession?.boothId || (role === 'field_admin' ? profile.workBooth : choice);
   const isManager = !!boothSession || role === 'admin1';
@@ -35,22 +39,54 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
       .catch(error => { if (current) setMessage(error.message); });
     return () => { current = false; };
   }, [shopHome, boothId, editingProducts]);
+  useEffect(() => {
+    if (role !== 'booth_rep' || boothSession || !choice) return;
+    let current = true;
+    let readyTimer, refreshTimer;
+    setChallenge('');
+    setChallengeFailed(false);
+    // Serialize booth changes so a slow request cannot overwrite the selected booth's challenge.
+    preparing.current = preparing.current.then(async () => {
+      if (!current) return;
+      await desk('challenge', {boothId:choice});
+      if (!current) return;
+      // Firebase auth_time uses whole seconds. Make the next sign-in provably newer.
+      readyTimer = setTimeout(() => setChallenge(choice), 1000);
+      refreshTimer = setTimeout(() => {
+        if (!entering.current) retryChallenge(n => n + 1);
+      }, 240000);
+    }).catch(error => {
+      if (current) { setChallengeFailed(true); setMessage(error.message); }
+    });
+    return () => { current = false; clearTimeout(readyTimer); clearTimeout(refreshTimer); };
+  }, [role, boothSession, choice, challengeAttempt]);
+
   async function run(work) {
     if (busy) return;
     setBusy(true); setMessage('');
     try { await work(); } catch (e) { setMessage(e.message); } finally { setBusy(false); }
   }
   async function enter() {
-    if (challenge !== boothId) { await desk('challenge',{boothId}); setChallenge(boothId); return; }
-    const user = auth.currentUser, provider = user.providerData[0]?.providerId;
-    if (provider === 'password') {
-      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email,password));
+    if (entering.current || challenge !== boothId) return;
+    entering.current = true;
+    try {
+      const user = auth.currentUser, provider = user?.providerData[0]?.providerId;
+      if (provider === 'password') {
+        await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email,password));
+      } else if (provider === 'google.com' || provider === 'github.com') {
+        await reauthenticateWithPopup(user,provider === 'google.com' ? googleProvider : githubProvider);
+      } else throw new Error('이 계정의 로그인 방식은 재인증을 지원하지 않습니다.');
+      await user.getIdToken(true);
+      await desk('enter',{boothId});
+      location.assign(base+'index.html');
+    } catch (error) {
+      setChallenge('');
+      retryChallenge(n => n + 1);
+      throw error;
+    } finally {
       setPassword('');
-    } else if (provider === 'google.com' || provider === 'github.com') {
-      await reauthenticateWithPopup(user,provider === 'google.com' ? googleProvider : githubProvider);
-    } else throw new Error('이 계정의 로그인 방식은 재인증을 지원하지 않습니다.');
-    await user.getIdToken(true);
-    try { await desk('enter',{boothId}); location.assign(base+'index.html'); } finally { setChallenge(''); }
+      entering.current = false;
+    }
   }
   async function queue() { setRows((await desk('queue',{boothId})).rows); }
   const council = boothId === 'council';
@@ -63,7 +99,11 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
     {managementPage && choices?.length === 0 && <p>관리할 부스가 없습니다.</p>}
     {role==='booth_rep' && !boothSession && choice && <>
       {auth.currentUser?.providerData[0]?.providerId==='password' && <label>재인증 비밀번호<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
-      <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 대표 상점 모드 전환'}</button></>}
+      {challengeFailed
+        ? <button onClick={()=>{setMessage('');retryChallenge(n=>n+1);}}>인증 준비 다시 시도</button>
+        : <button disabled={challenge!==choice || (auth.currentUser?.providerData[0]?.providerId==='password' && !password)} onClick={()=>run(enter)}>
+            {busy ? '본인 인증 중…' : challenge===choice ? '상점 모드로 전환' : '인증 준비 중…'}
+          </button>}</>}
     {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.assign(base+'index.html');})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>담당 부스 예약 조회</a> {!managementPage && <a href={base+'booth-management.html'}>부스 관리</a>}</>}
     {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
     {!council && rows.some(row => row.next) && <p>앞 10팀 중에서 준비하거나 수령 처리할 팀을 선택하세요.</p>}
