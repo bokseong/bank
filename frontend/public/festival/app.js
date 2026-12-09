@@ -81,21 +81,27 @@ async function renderMap() {
   setupZoom($('#map').querySelector('svg'));
   // Text is counter-rotated; its available horizontal width is the room's original height.
   for (const node of $('#map').querySelectorAll('.room, .facility')) {
-    const rect = node.querySelector('rect'), text = node.querySelector('text');
-    if (!rect || !text || typeof text.getComputedTextLength !== 'function') continue;
-    const x = Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2;
-    const y = Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2;
-    text.setAttribute('x', x); text.setAttribute('y', y);
-    text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central');
-    text.setAttribute('transform', `rotate(-90 ${x} ${y})`);
-    const available = Math.max(1, Number(rect.getAttribute('height')) - 3);
-    const size = parseFloat(getComputedStyle(text).fontSize);
-    const maxSize = Math.min(Number(rect.getAttribute('width')) - 3, available / Math.max(1, [...text.textContent.trim()].length));
-    if (Number.isFinite(size) && maxSize > 0 && size > maxSize) text.setAttribute('font-size', maxSize);
-    if (text.getComputedTextLength() > available) {
-      text.setAttribute('textLength', available);
-      text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-    }
+    const rect = node.querySelector('rect'), texts = [...node.querySelectorAll(':scope > text')];
+    if (!rect || !texts.length || typeof texts[0].getComputedTextLength !== 'function') continue;
+    const w = Number(rect.getAttribute('width')), h = Number(rect.getAttribute('height'));
+    const cx = Number(rect.getAttribute('x')) + w / 2, y = Number(rect.getAttribute('y')) + h / 2;
+    const available = Math.max(1, h - 3);
+    const longest = Math.max(1, ...texts.map(t => [...t.textContent.trim()].length));
+    // 여러 줄이면 휴대폰 화면에서 위아래로 쌓이도록 그림의 x 방향으로 나눠 놓는다.
+    const maxSize = Math.min((w - 3) / texts.length - (texts.length > 1 ? 2 : 0), available / longest);
+    texts.forEach((text, i) => {
+      const size = parseFloat(getComputedStyle(text).fontSize);
+      const fit = Number.isFinite(size) && maxSize > 0 && size > maxSize ? maxSize : size;
+      if (fit !== size) text.setAttribute('font-size', fit);
+      const x = cx + (i - (texts.length - 1) / 2) * (fit + 2);
+      text.setAttribute('x', x); text.setAttribute('y', y);
+      text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central');
+      text.setAttribute('transform', `rotate(-90 ${x} ${y})`);
+      if (text.getComputedTextLength() > available) {
+        text.setAttribute('textLength', available);
+        text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+      }
+    });
   }
   const byRoom = new Map(), numbers = boothNumbers();
   for (const b of booths.filter(item => item.floor === floor)) { const id = canonicalRoom(b.roomId, b.floor); byRoom.set(id, [...(byRoom.get(id) || []), b]); }
@@ -113,8 +119,8 @@ async function renderMap() {
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
   renderFloorBooths(numbers);
-  // 건물처럼 위에서부터 5층 → 1층으로 쌓는다.
-  $('#floors').innerHTML = [5,4,3,2,1].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
+  // 건물처럼 위에서부터 4층 → 1층으로 쌓는다(5층은 축제에 쓰지 않아 지도에서 뺐다).
+  $('#floors').innerHTML = [4,3,2,1].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
 }
 // 지도 아래에 이 층 부스를 번호 순으로 보여 준다. 지도의 번호 배지와 같은 번호다.
 function renderFloorBooths(numbers) {
@@ -161,7 +167,7 @@ const filter = { q: '', floor: 0, open: false, category: '' };
 let categories = [];
 const chip = (attrs, label, pressed) => `<button type="button" class="chip" ${attrs} aria-pressed="${pressed}">${label}</button>`;
 function renderListTools() {
-  $('#list-floors').innerHTML = [0, 1, 2, 3, 4, 5].map(n => chip(`data-floor="${n}"`, n ? n + '층' : '전체 층', filter.floor === n)).join('');
+  $('#list-floors').innerHTML = [0, 1, 2, 3, 4].map(n => chip(`data-floor="${n}"`, n ? n + '층' : '전체 층', filter.floor === n)).join('');
   $('#list-extra').innerHTML = chip('data-open', '운영 중만', filter.open)
     + (categories.length ? '<span class="chip-row__sep" aria-hidden="true"></span>' + categories.map(name => chip(`data-category="${esc(name)}"`, esc(name), filter.category === name)).join('') : '');
 }
