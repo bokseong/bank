@@ -343,6 +343,31 @@ export const getPublicSettings = checkedCall(async () => {
   };
 });
 
+export const issueCouncilOnsiteOrder = checkedCall({consumeAppCheckToken:true}, async request => {
+  if (request.app?.alreadyConsumed) throw new HttpsError('permission-denied','요청을 다시 시작해 주세요.');
+  await getProfile(request, 'field');
+  const order = normalizeOrderItems(request.data?.items);
+  return db.runTransaction(async tx => {
+    const [settings, policy, config, merchant] = await tx.getAll(SETTINGS_REF, db.doc('reservation/council/settings/onsiteQr'), db.doc('info/site'), db.doc('users/reservation-system'));
+    const pauses = activePauses(settings.get('pauses'));
+    if (policy.get('onsiteQrEnabled') !== true || settings.get('breakActive') === true || pauses.all ||
+        order.items.some(item=>pauses[item.menuId]) || config.get('systemOpen') === false || config.get('paymentsEnabled') === false ||
+        order.totalPrice < (config.get('minPayment') || 1) || order.totalPrice > (config.get('maxPayment') || 1000000)) {
+      throw new HttpsError('failed-precondition','현재 선택한 상품은 현장 QR 결제를 받을 수 없습니다.');
+    }
+    if (!merchant.exists) {
+      tx.create(merchant.ref,{name:'복성고 학생회 부스',studentId:'SYSTEM',role:'settlement',status:'active',balance:0,systemMerchant:true,
+        createdAt:FieldValue.serverTimestamp()});
+    }
+    const ref = db.collection('bank/checkout/orders').doc();
+    tx.create(ref,{source:'councilOnsite',shopUid:merchant.id,shopName:'복성고 학생회 부스',status:'pending',
+      items:order.items,quantity:order.itemCount,amount:order.totalPrice,productName:order.menuName,
+      createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+3*60000)});
+    const query = new URLSearchParams({orderId:ref.id,shopId:merchant.id});
+    return {orderId:ref.id,shopId:merchant.id,paymentUrl:`https://bokseong.github.io/bank/payment.html?${query}`};
+  });
+});
+
 export const createReservation = checkedCall(async (request) => {
   const user = await customerIdentity(request);
   const studentId = String(user.studentId || '');
@@ -385,11 +410,15 @@ export const createReservation = checkedCall(async (request) => {
     if (pausedItem) throw new HttpsError('failed-precondition', `${pausedItem.name}은(는) 지금 주문할 수 없어요 (${pauseLabel(pauses[pausedItem.menuId])}).`);
     const tickets = db.collection('reservation/council/tickets');
     const sameStudent = await transaction.get(studentId ? tickets.where('studentIdNormalized', '==', studentId) : tickets.where('customerUid', '==', user.uid));
-    const pending = sameStudent.docs.filter((item) => {
-      const data = item.data();
-      return data.currentStatus === 'payment_pending' && (now - (data.createdAt?.toMillis?.() || 0)) < 15 * 60 * 1000;
+    const unpaid = sameStudent.docs.filter(item => item.get('currentStatus') === 'payment_pending');
+    const checkouts = unpaid.length ? await transaction.getAll(...unpaid.map(item => db.doc(`bank/checkout/reservationCheckouts/${item.id}`))) : [];
+    const pending = unpaid.filter((item,index) => {
+      const checkout = checkouts[index].data();
+      return checkout
+        ? checkout.status === 'pending' && eventTimeMillis(checkout.expiresAt, 0) > now
+        : now - eventTimeMillis(item.get('createdAt'), 0) < 5 * 60 * 1000;
     });
-    if (pending.length >= 3) throw new HttpsError('resource-exhausted', '미결제 예약은 최대 3건까지 만들 수 있습니다. 기존 예약을 결제하거나 15분 뒤 다시 시도해 주세요.');
+    if (pending.length >= 3) throw new HttpsError('resource-exhausted', '미결제 예약은 최대 3건까지 만들 수 있습니다. 기존 예약을 결제하거나 기한이 지날 때까지 기다려 주세요.');
     const recent = sameStudent.docs.some((item) => now - (item.data().createdAt?.toMillis?.() || 0) < 15 * 1000);
     if (recent) throw new HttpsError('resource-exhausted', '연속 예약은 15초 뒤에 다시 시도해 주세요.');
     const active = paymentMethod === 'onsite' ? await transaction.get(db.collection('reservation/council/tickets').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder')) : null;
@@ -434,12 +463,6 @@ export const startReservationPayment = checkedCall({ secrets: [reservationPaymen
   const settings = await ensureSettings();
   const now = Date.now();
   if (settings.acceptingReservations !== true || now < eventTimeMillis(settings.reservationStartAt, Number.MAX_SAFE_INTEGER) || now > eventTimeMillis(settings.reservationEndAt, 0)) throw new HttpsError('failed-precondition', '현재는 결제를 시작할 수 없습니다.');
-  if (now - eventTimeMillis(reservation.createdAt, 0) > 15 * 60 * 1000) {
-    await reservationRef.set({ currentStatus: 'expired', paymentStatus: 'expired', expiredAt: FieldValue.serverTimestamp() }, { merge: true });
-    throw new HttpsError('failed-precondition', '결제 가능 시간이 지났습니다. 새로 예약해 주세요.');
-  }
-  // Always ask bank to validate the checkout.  Its endpoint renews an expired
-  // unpaid checkout while remaining idempotent for a current checkout.
   const payload = JSON.stringify({ reservationId, reservationNo: reservation.reservationNo, amount: Number(reservation.menuPrice), menuName: String(reservation.menuName || '').slice(0, 80) });
   const timestamp = String(Date.now());
   let response;
@@ -464,7 +487,6 @@ export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets
     const reservationId = String(input.reservationId || '').trim(), checkoutId = String(input.checkoutId || '').trim(), transactionId = String(input.bankTransactionId || '').trim();
     const amount = Number(input.amount);
     if (!/^[A-Za-z0-9_-]{8,160}$/.test(reservationId) || !/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId) || !/^[A-Za-z0-9_-]{8,160}$/.test(transactionId) || !Number.isSafeInteger(amount) || amount <= 0) throw new HttpsError('invalid-argument', '결제 확인 정보가 올바르지 않습니다.');
-    const queueNo = await allocateNumber('queue', 'Q');
     const eventNo = await allocateNumber('reservationEvent', 'H');
     await db.runTransaction(async (transaction) => {
       const ref = db.doc(`reservation/council/tickets/${reservationId}`), snapshot = await transaction.get(ref);
@@ -478,7 +500,10 @@ export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets
       if (!existingTransaction.empty) throw new HttpsError('already-exists', '이미 처리된 결제 거래입니다.');
       if (reservation.currentStatus !== 'payment_pending' || reservation.paymentCheckoutId !== checkoutId || Number(reservation.menuPrice) !== amount) throw new HttpsError('failed-precondition', '예약 결제 상태가 일치하지 않습니다.');
       const active = await transaction.get(db.collection('reservation/council/tickets').where('currentStatus', 'in', IN_LINE).orderBy('queueOrder'));
-      const queueOrder = Number(queueNo.split('-')[1]);
+      const counterRef = db.doc('reservation/council/counters/queue');
+      const counter = await transaction.get(counterRef);
+      const queueOrder = (counter.get('value') || 0) + 1;
+      transaction.set(counterRef,{value:queueOrder},{merge:true});
       const currentStatus = 'waiting';
       const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'payment_confirmed', actorType: 'system', actorUid: null, actorName: '축제은행', operationId: `bank-${transactionId}`, undoable: false });
       transaction.update(ref, { currentStatus, queueOrder, teamsAhead: active.size, queueIndexAtCreation: active.size, requiredCookUids: [], completedCookUids: [], cookingStartedAt: null, paymentStatus: 'paid', paymentTransactionId: transactionId, paidAt: FieldValue.serverTimestamp(), lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() });
@@ -572,7 +597,8 @@ export const cancelOwnReservation = checkedCall(async (request) => {
     if (!snapshot.exists) throw new HttpsError('not-found', '예약이 없습니다.');
     const reservation = snapshot.data();
     if (!ownedBy(reservation, user) || reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 취소할 수 있습니다.');
-    if (reservation.paymentStatus === 'paid') throw new HttpsError('failed-precondition', '결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.');
+    const checkout = await transaction.get(db.doc(`bank/checkout/reservationCheckouts/${id}`));
+    if (checkout.get('status') === 'paid' || reservation.paymentStatus === 'paid') throw new HttpsError('failed-precondition', '결제 완료 예약은 환불 확인이 필요해 온라인에서 취소할 수 없습니다.');
     if (!QUEUED.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '조리가 시작되기 전 예약만 취소할 수 있습니다.');
     const previousSnapshot = snapshotState(reservation);
     await normalizeQueue(transaction, { removeId: id });
