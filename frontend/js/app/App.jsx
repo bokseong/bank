@@ -89,9 +89,13 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main>
     );
-  if (profile.role === 'booth_rep' && profile.boothSession && !['reservations.html','booth-management.html'].includes(page)) return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
+  const shopMode = profile.role === "booth_rep" && !!profile.boothSession;
   let content;
-  if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
+  if (shopMode && !["reservations.html", "booth-management.html", "booth.html"].includes(page)) {
+    content = page === "index.html"
+      ? <FestivalDesk key={profile.boothSession.boothId} profile={profile} shopHome />
+      : <AccessDenied />;
+  } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
   else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role)
     ? <FestivalDesk key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId])} profile={profile} managementPage/> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
@@ -109,8 +113,11 @@ export function AuthenticatedApp() {
   else if (page === "payment.html" && paymentRoles.includes(profile.role))
     content = <Pay profile={profile} config={config} />;
   else content = <AccessDenied />;
-  const tabs =
-    autoTopupRoles.includes(profile.role)
+  const tabs = shopMode ? [
+    ["index.html", Building2, "홈"],
+    ["reservations.html", ClipboardCheck, "부스 예약"],
+    ["booth-management.html", Settings, "부스 관리"],
+  ] : autoTopupRoles.includes(profile.role)
       ? [
           ["index.html", Building2, "홈"],
           ["reservation/", Utensils, "학생회 부스"],

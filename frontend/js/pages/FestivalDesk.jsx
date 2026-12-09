@@ -11,11 +11,12 @@ const desk = async (action, data = {}) => (await httpsCallable(functions, 'festi
 const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'준비 중', ready:'준비 완료', picked_up:'수령 완료', cancelled:'취소'};
 const advance = {waiting:'preparing', called:'preparing', held:'preparing', preparing:'ready', ready:'picked_up'};
 
-export function FestivalDesk({profile, managementPage = false}) {
+export function FestivalDesk({profile, managementPage = false, shopHome = false}) {
   const {role, boothSession} = profile;
   const [choices,setChoices] = useState(null), [choice,setChoice] = useState('');
   const [rows,setRows] = useState([]), [products,setProducts] = useState([]), [sales,setSales] = useState(null);
   const [message,setMessage] = useState(''), [busy,setBusy] = useState(false), [qr,setQr] = useState('');
+  const [editingProducts,setEditingProducts] = useState(false);
   const [challenge,setChallenge] = useState('');
   const [password,setPassword] = useState(''), [minutes,setMinutes] = useState(10);
   const boothId = boothSession?.boothId || (role === 'field_admin' ? profile.workBooth : choice);
@@ -27,6 +28,13 @@ export function FestivalDesk({profile, managementPage = false}) {
     }).catch(e => { if (current) setMessage(e.message); });
     return () => { current = false; };
   }, [role]);
+  useEffect(() => {
+    if (!shopHome || !boothId || editingProducts) return;
+    let current = true;
+    desk('products',{boothId}).then(data => { if (current) setProducts(data.products); })
+      .catch(error => { if (current) setMessage(error.message); });
+    return () => { current = false; };
+  }, [shopHome, boothId, editingProducts]);
   async function run(work) {
     if (busy) return;
     setBusy(true); setMessage('');
@@ -42,21 +50,21 @@ export function FestivalDesk({profile, managementPage = false}) {
       await reauthenticateWithPopup(user,provider === 'google.com' ? googleProvider : githubProvider);
     } else throw new Error('이 계정의 로그인 방식은 재인증을 지원하지 않습니다.');
     await user.getIdToken(true);
-    try { await desk('enter',{boothId}); location.reload(); } finally { setChallenge(''); }
+    try { await desk('enter',{boothId}); location.assign(base+'index.html'); } finally { setChallenge(''); }
   }
   async function queue() { setRows((await desk('queue',{boothId})).rows); }
   const council = boothId === 'council';
   const firstCouncilRow = council && rows.find(row => advance[row.status]);
   async function catalog() { setProducts((await desk('products',{boothId})).products); }
   if (['shop','deposit_checker'].includes(role)) return null;
-  return <section className={managementPage ? "panel booth-management" : "panel"}>{managementPage ? <h1>부스 관리</h1> : <h2>{boothSession ? '부스 대표 상점 모드' : '부스 운영'}</h2>}<fieldset disabled={busy}>
+  return <section className={shopHome ? "panel booth-management shop-home" : managementPage ? "panel booth-management" : "panel"}>{shopHome ? <h1>{choices?.find(b => b.id === boothId)?.name || '담당 부스'} 상점 홈</h1> : managementPage ? <h1>부스 관리</h1> : <h2>{boothSession ? '부스 대표 상점 모드' : '부스 운영'}</h2>}<fieldset disabled={busy}>
     {['booth_rep','admin1'].includes(role) && !boothSession && <label>담당 부스<select value={choice} onChange={e=>{setChoice(e.target.value);setChallenge('');setRows([]);setProducts([]);setSales(null);setQr('');}}>
       {choices?.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
     {managementPage && choices?.length === 0 && <p>관리할 부스가 없습니다.</p>}
     {role==='booth_rep' && !boothSession && choice && <>
       {auth.currentUser?.providerData[0]?.providerId==='password' && <label>재인증 비밀번호<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
       <button onClick={()=>run(enter)}>{challenge===choice?'본인 인증 후 전환':'부스 대표 상점 모드 전환'}</button></>}
-    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.reload();})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>내 대기 현황</a> {!managementPage && <a href={base+'booth-management.html'}>부스 관리</a>}</>}
+    {boothSession && <><button onClick={()=>run(async()=>{await desk('leave');location.assign(base+'index.html');})}>일반 모드로 돌아가기</button> <a href={base+'reservations.html'}>담당 부스 예약 조회</a> {!managementPage && <a href={base+'booth-management.html'}>부스 관리</a>}</>}
     {boothId && (isManager || role==='field_admin') && <button onClick={()=>run(queue)}>근무 부스 예약 조회</button>}
     {!council && rows.some(row => row.next) && <p>앞 10팀 중에서 준비하거나 수령 처리할 팀을 선택하세요.</p>}
     {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
@@ -66,11 +74,14 @@ export function FestivalDesk({profile, managementPage = false}) {
         await queue();
       })}>{boothId==='council' ? '수령 완료' : statusText[r.next]}</button>}</p>)}
     {isManager && boothId && <>
+      {shopHome && <h2>현장 결제</h2>}
+      {shopHome && <button type="button" aria-expanded={editingProducts} onClick={()=>{setQr('');setEditingProducts(!editingProducts);}}>{editingProducts ? '상품 편집 닫기' : '상품 등록·수정'}</button>}
+      {editingProducts && <BoothEditor boothId={boothId} onSaved={()=>setEditingProducts(false)}/>}
       <button onClick={()=>run(catalog)}>판매 상품 조회</button>
       {products.map((p,index)=><p key={index}>{p.name} · {p.price}원
         <button onClick={()=>run(async()=>{await desk('stock',{boothId,index,name:p.name,soldOut:!p.soldOut});await catalog();})}>{p.soldOut?'판매 재개':'재료 소진'}</button>
-        <button disabled={p.soldOut} onClick={()=>run(async()=>setQr(makeOrderQr(await desk('order',{boothId,index,name:p.name}))))}>주문 QR</button></p>)}
-      {qr && <QRCodeSVG value={qr}/>}
+        <button disabled={p.soldOut} onClick={()=>run(async()=>{setQr('');const order = await desk('order',{boothId,index,name:p.name});setQr({value:makeOrderQr(order),name:p.name});})}>현장 결제 QR 발급</button></p>)}
+      {qr && <div className="qr-box"><QRCodeSVG value={qr.value} size={192} title={qr.name+" 현장 결제 QR"}/><strong>{qr.name}</strong><span>구매자가 축제은행에서 스캔해 결제합니다. 발급 후 3분간 유효합니다.</span><button type="button" onClick={()=>setQr('')}>QR 닫기</button></div>}
       <label>휴식 시간(분, 0은 영업 재개)<input type="number" min="0" max="1440" value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
       <button onClick={()=>run(async()=>{await desk('rest',{boothId,minutes});setMessage('적용했습니다.');})}>휴식 적용</button>
       <button onClick={()=>run(async()=>setSales(await desk('sales',{boothId})))}>판매 내역·순매출</button>
