@@ -5,7 +5,7 @@ import { httpsCallable } from 'firebase/functions';
 import { QRCodeSVG } from 'qrcode.react';
 import { auth, functions } from '../firebase';
 import { base, googleProvider, githubProvider } from '../app/shared';
-import { makeOrderQr } from '../qr';
+import { makePaymentUrl } from '../qr';
 
 const desk = async (action, data = {}) => (await httpsCallable(functions, 'festivalDesk')({action, ...data})).data;
 const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'예약 준비 중', ready:'준비 완료', picked_up:'수령 완료', cancelled:'취소'};
@@ -24,6 +24,18 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
   const entering = useRef(false);
   const [password,setPassword] = useState(''), [minutes,setMinutes] = useState(10);
   const boothId = boothSession?.boothId || (role === 'field_admin' ? profile.workBooth : choice);
+  const [quantities,setQuantities] = useState({});
+  const productKey = (p,index) => JSON.stringify([boothId,index,p.name,p.price]);
+  const items = products.map((p,index) => ({
+    index,name:p.name,price:p.price,quantity:Number(quantities[productKey(p,index)] || 0),
+  })).filter(line => line.quantity > 0 && !products[line.index].soldOut && line.price > 0);
+  const total = items.reduce((sum,line) => sum + line.price * line.quantity, 0);
+  async function issuePaymentQr() {
+    setQr('');
+    const order = await desk('order',{boothId,items});
+    setQr({value:makePaymentUrl(order),name:total.toLocaleString('ko-KR')+'원'});
+    setQuantities({});
+  }
   const isManager = !!boothSession || role === 'admin1';
   useEffect(() => {
     let current = true;
@@ -113,7 +125,14 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
       {products.map((p,index)=><div className="shop-product" key={index}><div className="shop-product-heading"><strong>{p.name}</strong><span>{p.price.toLocaleString('ko-KR')}원</span></div>
         <div className="shop-tools">
         <button onClick={()=>run(async()=>{await desk('stock',{boothId,index,name:p.name,soldOut:!p.soldOut});await catalog();})}>{p.soldOut?'판매 재개':'재료 소진'}</button>
-        <button disabled={p.soldOut || p.price < 1} onClick={()=>run(async()=>{setQr('');const order = await desk('order',{boothId,index,name:p.name});setQr({value:makeOrderQr(order),name:p.name});})}>{boothSession ? 'QR 발급' : '현장 결제 QR 발급'}</button></div></div>)}
+        <label>수량<input type="number" min="0" step="1" inputMode="numeric" disabled={p.soldOut || p.price < 1}
+          value={quantities[productKey(p,index)] ?? ''} placeholder="0" onChange={event=>{
+            const value=event.target.value;
+            setQr('');
+            setQuantities(prev=>({...prev,[productKey(p,index)]:value}));
+          }}/></label></div></div>)}
+      {products.length > 0 && <button disabled={!items.length || items.some(line=>!Number.isSafeInteger(line.quantity))}
+        onClick={()=>run(issuePaymentQr)}>{total.toLocaleString('ko-KR')}원 결제 QR 발급</button>}
       {qr && <div className="qr-box"><QRCodeSVG value={qr.value} size={192} title={qr.name+" 현장 결제 QR"}/><strong>{qr.name}</strong><span>구매자가 축제은행에서 스캔해 결제합니다. 발급 후 3분간 유효합니다.</span><button type="button" onClick={()=>setQr('')}>QR 닫기</button></div>}
       </section>
     </>}

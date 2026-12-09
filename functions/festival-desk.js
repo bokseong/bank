@@ -109,15 +109,37 @@ export const festivalDesk = onCall(options, async request => {
       tx.update(ref,{breakActive:false,breakUntil:Date.now()+input.minutes*60000});return {};
     }
     if (action === 'order') {
-      const item = booth.products?.[input.index];
-      if (!item || item.name !== input.name || !Number.isSafeInteger(item.price) || item.price < 1 || item.soldOut || booth.breakActive || booth.breakUntil>Date.now()) throw new HttpsError('failed-precondition','현재 판매할 수 없는 상품입니다.');
+      const requested = input.items === undefined ? [{index:input.index,name:input.name,quantity:1}] : input.items;
+      if (!Array.isArray(requested) || !requested.length || requested.length > 30) throw new HttpsError('invalid-argument','결제할 상품을 선택하세요.');
+      if (booth.breakActive || booth.breakUntil > Date.now()) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
+      const indices = new Set();
+      let amount = 0, quantity = 0;
+      const items = requested.map(line => {
+        if (!Number.isInteger(line?.index) || indices.has(line.index) || !Number.isSafeInteger(line.quantity) || line.quantity < 1) {
+          throw new HttpsError('invalid-argument','상품과 수량을 확인하세요.');
+        }
+        indices.add(line.index);
+        const product = booth.products?.[line.index];
+        if (!product || product.name !== line.name || product.soldOut || !Number.isSafeInteger(product.price) || product.price < 1 ||
+            (line.price !== undefined && line.price !== product.price)) {
+          throw new HttpsError('failed-precondition','상품 정보를 새로고침하고 다시 선택하세요.');
+        }
+        amount += product.price * line.quantity;
+        quantity += line.quantity;
+        return {name:product.name,price:product.price,quantity:line.quantity};
+      });
+      const config = (await tx.get(db.doc('settings/config'))).data() || {};
+      if (!Number.isSafeInteger(amount) || amount < (config.minPayment || 1) || amount > (config.maxPayment || 1000000)) {
+        throw new HttpsError('failed-precondition','합계가 결제 가능 금액 범위를 벗어났습니다.');
+      }
+      const productName = items.length === 1 ? items[0].name : items[0].name + ' 외 ' + (items.length - 1) + '종';
       const merchant = booth.merchantUid ? db.collection('users').doc(booth.merchantUid) : db.collection('users').doc();
       if (!booth.merchantUid) {
         tx.create(merchant,{name:booth.name,role:'settlement',status:'active',balance:0,systemMerchant:true});
         tx.update(ref,{merchantUid:merchant.id});
       }
       const order = db.collection('orders').doc();
-      tx.create(order,{shopUid:merchant.id,shopName:booth.name,festivalBoothId:boothId,productName:item.name,quantity:1,amount:item.price,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+180000)});
+      tx.create(order,{shopUid:merchant.id,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+180000)});
       return {orderId:order.id,shopId:merchant.id};
     }
     const accounts = [...new Set([booth.merchantUid,...(booth.legacyMerchantUids || [])].filter(Boolean))];

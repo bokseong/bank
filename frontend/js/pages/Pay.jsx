@@ -121,7 +121,9 @@ export function Pay({ profile, config }) {
                 <span>결제 금액</span>
                 <strong>{won((externalCheckout || reservationCheckout || invoice).amount)}</strong>
               </div>
-              <p>{externalCheckout ? `주문: ${externalCheckout.title}` : reservationCheckout ? `예약 메뉴: ${reservationCheckout.menuName}` : `상품: ${invoice.productName} ${invoice.quantity}개`}</p>
+              {invoice?.items && !externalCheckout && !reservationCheckout
+                ? <ul>{invoice.items.map((item,index)=><li key={index}>{item.name} · {won(item.price)} × {item.quantity}개</li>)}</ul>
+                : <p>{externalCheckout ? `주문: ${externalCheckout.title}` : reservationCheckout ? `예약 메뉴: ${reservationCheckout.menuName}` : `상품: ${invoice.productName} ${invoice.quantity}개`}</p>}
               <button disabled={busy}>
                 {busy ? "결제 처리 중…" : `${won((externalCheckout || reservationCheckout || invoice).amount)} 결제`}
               </button>
