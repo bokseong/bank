@@ -259,3 +259,20 @@ dialog #detail-map { display: block; margin-top: 12px; }
 .top-bar-back:active { background: var(--color-primary-soft); }
 .top-bar-back:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .top-bar-title { margin: 0; color: var(--color-text); font-size: 17px; font-weight: 800; letter-spacing: -.02em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 층별 배치표로 다시 그린 지도(scripts/festival-map.mjs): 복도·계단·정원·건물 이름 */
+:root { --map-corridor: #f3f6fb; --map-void: #e6eaf1; --map-void-text: #6b7891; --map-stairs: #ffffff; --map-stairs-line: #9aa6ba; --map-garden: #dff1d6; --map-garden-stroke: #7fb069; --map-garden-text: #2f5d1f; --map-label: #18284a; --map-building: #7d8fb3; --map-building-text: #40527a; }
+.map .plain rect { fill: var(--map-corridor); stroke: none; }
+.map .plain.void rect { fill: var(--map-void); }
+.map .plain text { fill: var(--map-void-text); font-weight: 700; }
+.map .plain.garden rect { fill: var(--map-garden); stroke: var(--map-garden-stroke); stroke-width: .8; stroke-dasharray: 2 2; rx: 8px; }
+.map .plain.garden text { fill: var(--map-garden-text); }
+.map .plain.garden-below rect { fill: none; stroke: var(--map-garden-stroke); stroke-width: .6; stroke-dasharray: 2 2; rx: 8px; }
+.map .plain.garden-below text { fill: var(--map-garden-text); font-weight: 500; }
+.map .stairs rect { fill: var(--map-stairs); stroke: var(--map-stairs-line); stroke-width: .5; }
+.map .stairs line { stroke: var(--map-stairs-line); stroke-width: .4; }
+.map .map-label { fill: var(--map-label); font-weight: 600; }
+.map .map-label.strong { font-weight: 800; }
+.map .plain.void rect { stroke: var(--map-room-stroke); stroke-width: .5; }
+.map .building rect { fill: none; stroke: var(--map-building); stroke-width: .8; stroke-dasharray: 3 2; }
+.map .building text { fill: var(--map-building-text); font-weight: 800; }
+.map #buildings { pointer-events: none; }
