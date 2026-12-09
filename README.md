@@ -69,4 +69,8 @@ npm.cmd run test:reservation
 npm.cmd run build
 ```
 
-빌드 결과는 `dist/`에 생성됩니다. 데모용 Firebase 에뮬레이터를 사용하는 백엔드 회귀 테스트는 [은행·부스 테스트](functions/test/)와 [학생회 예약 테스트](reservation-functions/test/)에 있습니다. `main`에 반영되면 GitHub Actions가 웹 테스트와 빌드를 거쳐 Pages를 배포합니다. Firebase 백엔드 배포는 별도입니다.
+빌드 결과는 `dist/`에 생성됩니다. 데모용 Firebase 에뮬레이터를 사용하는 백엔드 회귀 테스트는 [은행·부스 테스트](functions/test/)와 [학생회 예약 테스트](reservation-functions/test/)에 있습니다. `main`에 반영되면 GitHub Actions가 웹 테스트와 빌드를 거쳐 Pages를 배포합니다.
+
+[Functions 자동 배포](.github/workflows/deploy-functions.yml)는 PR에서 단위 테스트와 Firebase 에뮬레이터 회귀 테스트를 실행합니다. main에 함수 코드·firebase.json·워크플로 변경이 들어오거나 Actions에서 main을 직접 실행하면 테스트 통과 후 hs-bokseong에 은행·예약 Functions를 배포합니다.
+
+배포 인증은 GitHub OIDC와 Google Cloud Workload Identity Federation을 사용합니다. 배포 계정은 github-functions-deploy이며, bank 저장소의 main 배포 워크플로에만 계정 사용을 허용합니다. JSON 비공개 키는 필요 없습니다. 워크플로는 함수 삭제 또는 새 재시도 정책에 확인이 필요하면 중단됩니다. 새 재시도 트리거는 대상 함수만 지정해 일회성으로 승인한 후 자동 배포를 다시 실행합니다. Firestore·RTDB 규칙과 인덱스는 별도로 배포합니다.

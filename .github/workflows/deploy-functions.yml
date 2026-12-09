@@ -1,0 +1,83 @@
+name: Deploy Cloud Functions
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'functions/**'
+      - 'reservation-functions/**'
+      - 'reservation-tests/**'
+      - 'firebase.json'
+      - 'firestore.rules'
+      - 'database.rules.json'
+      - 'package*.json'
+      - '.github/workflows/deploy-functions.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'functions/**'
+      - 'reservation-functions/**'
+      - 'firebase.json'
+      - '.github/workflows/deploy-functions.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix functions
+          npm ci --prefix reservation-functions
+      - name: Run tests
+        env:
+          RESERVATION_PAYMENT_SHARED_SECRET: emulator-test-only
+        run: |
+          node --check functions/index.js
+          node --check reservation-functions/index.js
+          npm test
+          npm run test:reservation
+          ./node_modules/.bin/firebase emulators:exec --only auth,firestore,database --project demo-festival-bank 'node --test --test-force-exit --test-concurrency=1 functions/test/*.emulator.test.js reservation-functions/test/*.emulator.test.js'
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-functions-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Prepare Firebase CLI and Functions
+        run: |
+          npm ci
+          npm ci --prefix functions
+          npm ci --prefix reservation-functions
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: projects/923295250107/locations/global/workloadIdentityPools/github-functions/providers/bank-main
+          service_account: github-functions-deploy@hs-bokseong.iam.gserviceaccount.com
+      - name: Deploy Functions
+        run: ./node_modules/.bin/firebase deploy --only functions --project hs-bokseong --non-interactive
