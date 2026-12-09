@@ -13,13 +13,13 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   const payer = db.doc('users/refund-payer'), shop = db.doc('users/refund-shop');
   const rep = db.doc('users/refund-rep');
   await Promise.all([
-    booth.set({name:'Test', merchantUid:shop.id, managerUids:[rep.id], visible:true}),
+    booth.set({name:'Test', merchantUid:shop.id, managerUids:[rep.id], products:[{name:'free',price:0}],visible:true}),
     payer.set({name:'Test', role:'member', status:'active', balance:1000}),
     shop.set({role:'settlement',systemMerchant:true, status:'active', balance:0}),
     rep.set({role:'booth_rep', status:'active', boothSession:{boothId:booth.id,authTime:1}})
   ]);
   const run = (fn, uid, data) => fn.run({auth:{uid,token:{auth_time:1}},data});
-  const reserve = operationId => run(festivalDesk,payer.id,{action:'reserve',boothId:booth.id,operationId});
+  const reserve = operationId => run(festivalDesk,payer.id,{action:'reserve',boothId:booth.id,operationId,items:[{index:0,name:'free',price:0,quantity:1}]});
   const refund = saleId => run(festivalDesk,rep.id,{action:'refund',boothId:booth.id,saleId});
   const line = () => activeLine(db,booth.id);
   async function pay(orderId) {
@@ -49,12 +49,8 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   await reserve('online-after-payment');
   await refund(sale);
   assert.equal((await line()).length,1);
-  const ref = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-order-before-online');
-  await ref.update({status:'picked_up'});
-  await reserve('online-first');
-  await refund(await pay('order-after-online'));
-  assert.equal((await line())[0].id,'online-first');
-  await db.doc('reservation/'+booth.id).collection('tickets').doc('online-first').update({status:'picked_up'});
+  const [free] = await line();
+  await db.doc('reservation/'+booth.id).collection('tickets').doc(free.id).update({status:'picked_up'});
   const collected = await pay('collected-order');
   const collectedRow = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-collected-order');
   await collectedRow.update({status:'picked_up'});

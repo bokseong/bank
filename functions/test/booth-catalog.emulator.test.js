@@ -10,7 +10,7 @@ test('saved booth products supply the catalog and QR order price', async () => {
   const id = 'catalog-test';
   const auth = {uid:'catalog-rep',token:{auth_time:1}};
   await db.doc('users/'+auth.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:id,authTime:1}});
-  await db.doc('info/booths/items/'+id).set({managerUids:[auth.uid]});
+  await db.doc('info/booths/items/'+id).set({managerUids:[auth.uid],floor:2,roomId:'c1-1'});
   const product = {name:'음료',price:1200,description:'주스'};
   await saveFestivalBooth.run({auth,data:{id,name:'카페',products:[product]}});
   const desk = (action,fields={}) => festivalDesk.run({auth,data:{action,boothId:id,...fields}});
@@ -34,6 +34,47 @@ test('saved booth products supply the catalog and QR order price', async () => {
   const results = await Promise.all([pay(),pay()]);
   assert.equal(results[0].transactionId,results[1].transactionId);
   assert.equal((await payer.get()).get('balance'),1100);
-  assert.equal((await db.doc('users/'+first.shopId).get()).get('balance'),3900);
+  assert.equal((await db.doc('users/booth-2111').get()).get('balance'),3900);
   assert.equal((await db.collection('reservation/'+id+'/tickets').get()).size,1);
+  const admin = {uid:'catalog-admin',token:{}};
+  await db.doc('users/'+admin.uid).set({role:'admin1',status:'active'});
+  const move = roomId => saveFestivalBooth.run({auth:admin,data:{id,name:'카페',products:[product,snack],roomId,floor:1}});
+  await move('club1');
+  assert.equal((await db.doc('users/booth-131').get()).get('balance'),3900);
+  assert.equal((await db.doc('users/booth-2111').get()).exists,false);
+  await db.doc('users/booth-132').set({role:'settlement',balance:40});
+  await assert.rejects(move('club2'),{code:'already-exists'});
+  await desk('refund',{saleId:results[0].transactionId});
+  assert.equal((await db.doc('users/booth-131').get()).get('balance'),0);
+  assert.equal((await payer.get()).get('balance'),5000);
+
+});
+
+test('room codes follow the portrait map from west to east within each building and floor', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const {boothProfileId} = await import('../booth-settlement.js');
+  const read = path => readFile(new URL(path,import.meta.url),'utf8').then(JSON.parse);
+  const rooms = await read('../../frontend/public/festival/maps/rooms.json');
+  const {floors} = await read('../../scripts/festival-map-plan.json');
+  const seen = new Set();
+  for (const [floor, shapes] of Object.entries(floors)) {
+    for (const building of shapes.filter(s => s.t === 'building')) {
+      const wing = {'본관동':1,'후관동':2,'복성관':3}[building.text];
+      const spaces = rooms.filter(room => {
+        const x = room.x + room.w/2, y = room.y + room.h/2;
+        return room.floor === Number(floor) && x >= building.x && x <= building.x + building.w &&
+          y >= building.y && y <= building.y + building.h;
+      }).sort((a,b) => (a.x+a.w/2)-(b.x+b.w/2) || b.y-a.y);
+      let ordinal = 0;
+      for (const room of spaces) {
+        const suffix = room.kind === 'class' ? room.id.slice(1).replace('-','') : String(ordinal++);
+        const id = boothProfileId({floor:room.floor,roomId:room.id});
+        assert.equal(id,'booth-'+floor+wing+suffix);
+        assert.ok(!seen.has(id));
+        seen.add(id);
+      }
+      assert.ok(ordinal <= 10);
+    }
+  }
+  assert.equal(seen.size,rooms.length);
 });

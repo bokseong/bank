@@ -49,16 +49,10 @@ function detail(b) {
       $('#detail-body').append(paragraph);
     }
   }
-  const bookingId = crypto.randomUUID();
-  $('#class-reserve').onclick = async event => {
-    const button = event.currentTarget, result = $('#class-result');
-    button.disabled = true;
-    try {
-      const response = await httpsCallable(functions,'festivalDesk')({action:'reserve',boothId:b.id,operationId:bookingId});
-      const {number, status} = response.data;
-      const label = {waiting:'예약 준비 중', preparing:'예약 준비 중', ready:'준비 완료', picked_up:'수령 완료', cancelled:'취소'}[status];
-      result.textContent = '예약 번호 ' + number + '번' + (label ? ' · ' + label : '');
-    } catch(error) { result.textContent = error.message; button.disabled = false; }
+  $('#class-reserve').onclick = () => {
+    const target = new URL('../reservation/reserve.html', location.href);
+    if (b.id !== 'council') target.searchParams.set('booth', b.id);
+    location.assign(target);
   };
   $('#detail').showModal();
 }

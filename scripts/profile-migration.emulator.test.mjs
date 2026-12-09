@@ -18,10 +18,17 @@ test('legacy UID profiles keep balances and stable UID after migration and retry
   await duplicate.set({role:'field_admin',studentId:'8234'});
   await assert.rejects(run('--apply'), /문서 ID 충돌/);
   await duplicate.delete();
+  const shop = db.doc('users/migration-merchant');
+  const booth = db.doc('info/booths/items/migration-booth');
+  await shop.set({role:'settlement',systemMerchant:true,balance:728,status:'active'});
+  await booth.set({roomId:'av',floor:1,merchantUid:shop.id});
   await run();
   assert.equal((await old.get()).exists,true);
   await run('--apply');
   assert.equal((await old.get()).exists,false);
+  assert.equal((await shop.get()).exists,false);
+  assert.equal((await db.doc('users/booth-120').get()).get('balance'),728);
+  assert.equal((await booth.get()).get('merchantUid'),shop.id);
   const result = await db.doc('users/admin2-8234').get();
   assert.equal(result.get('uid'),uid);
   assert.equal(result.get('balance'),123);

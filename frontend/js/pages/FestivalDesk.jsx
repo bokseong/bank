@@ -9,7 +9,6 @@ import { makePaymentUrl } from '../qr';
 
 const desk = async (action, data = {}) => (await httpsCallable(functions, 'festivalDesk')({action, ...data})).data;
 const statusText = {waiting:'대기', called:'호출', held:'보류', preparing:'예약 준비 중', ready:'준비 완료', picked_up:'수령 완료', cancelled:'취소'};
-const advance = {waiting:'preparing', called:'preparing', held:'preparing', preparing:'ready', ready:'picked_up'};
 
 export function FestivalDesk({profile, managementPage = false, shopHome = false}) {
   const {role, boothSession} = profile;
@@ -102,7 +101,7 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
   }
   async function queue() { setRows((await desk('queue',{boothId})).rows); }
   const council = boothId === 'council';
-  const firstCouncilRow = council && rows.find(row => advance[row.status]);
+  const councilFront = council && new Set(rows.filter(row => row.status !== 'held').slice(0,10).map(row => row.id));
   async function catalog() { setProducts((await desk('products',{boothId})).products); }
   if (['shop','deposit_checker'].includes(role)) return null;
   return <section className={shopHome ? "panel booth-management shop-home" : managementPage ? (boothSession ? "panel booth-management shop-home" : "panel booth-management") : "panel"}>{shopHome ? <h1>{choices?.find(b => b.id === boothId)?.name || '담당 부스'} 상점 홈</h1> : managementPage ? <h1>부스 관리</h1> : <h2>{boothSession ? '부스 대표 상점 모드' : '부스 운영'}</h2>}<fieldset disabled={busy}>
@@ -139,7 +138,7 @@ export function FestivalDesk({profile, managementPage = false, shopHome = false}
     {!boothSession && boothId && (isManager || role==='field_admin') && <section className="shop-section shop-queue"><button onClick={()=>run(queue)}>근무 부스 예약 조회</button>
     {!council && rows.some(row => row.next) && <p>앞 10팀 중에서 준비하거나 수령 처리할 팀을 선택하세요.</p>}
     {rows.map((r,i)=><p key={r.id || i}>{r.booth || r.name} · {r.number}번 · {r.menu} {statusText[r.status] || r.status}
-      {r.id && (council ? ['admin1','field_admin'].includes(role) && r.id===firstCouncilRow?.id : (isManager || role==='field_admin') && r.next) && <button onClick={()=>run(async()=>{
+      {r.id && (council ? ['admin1','field_admin'].includes(role) && (r.status === 'held' || councilFront.has(r.id)) : (isManager || role==='field_admin') && r.next) && <button onClick={()=>run(async()=>{
         if(boothId==='council') await httpsCallable(functions,'staffAction')({reservationId:r.id,action:'pickup',operationId:crypto.randomUUID()});
         else await desk('advance',{boothId,rowId:r.id,next:r.next});
         await queue();

@@ -31,7 +31,7 @@ service cloud.firestore {
       allow update,delete: if false;
     }
     match /bank/checkout/orders/{id} {
-      allow get: if admin1() || (active() && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (signedIn() && resource.data.payerUid == request.auth.uid);
+      allow get: if admin1() || (active() && resource.data.get('bookingUid',request.auth.uid) == request.auth.uid && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (signedIn() && resource.data.payerUid == request.auth.uid);
       allow list: if admin1();
       allow write: if false;
     }

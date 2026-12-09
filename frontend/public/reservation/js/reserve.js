@@ -7,7 +7,10 @@ import { availableMenuItems, findMenu, formatPrice } from './menu.js';
 
 const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
 const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1:' + bankAuth.currentUser?.uid;
-const getPublicSettings = httpsCallable(functions, 'getPublicSettings');
+const boothId = new URLSearchParams(location.search).get('booth');
+const desk = httpsCallable(functions,'festivalDesk');
+const getPublicSettings = boothId ? () => desk({action:'catalog',boothId}) : httpsCallable(functions,'getPublicSettings');
+let bookingOperation = operationId();
 const createReservation = httpsCallable(functions, 'createReservation');
 const startReservationPayment = httpsCallable(functions, 'startReservationPayment');
 let settings = null;
@@ -26,8 +29,13 @@ function isConnectionError(error) {
 }
 
 function renderReservationScreen() {
-  const menus = Array.isArray(settings?.menus) && settings.menus.length ? settings.menus : availableMenuItems();
+  const menus = Array.isArray(settings?.menus) && settings.menus.length ? settings.menus : boothId ? [] : availableMenuItems();
   availableMenus = menus;
+  if (boothId && settings?.boothName) {
+    qs('.top-bar-title').textContent = settings.boothName + ' 예약';
+    document.title = qs('.top-bar-title').textContent;
+    qs('.top-bar-back').href = '../festival/';
+  }
   // 직원이 멈춘 메뉴는 담은 것에서도 뺀다.
   menus.filter((menu) => menu.paused).forEach((menu) => selectedItems.delete(menu.id));
   renderMenus();
@@ -95,7 +103,7 @@ function updateSummary() {
   const label = qs('#step-next-label');
   if (!settings?.acceptingNow && !settings?.backendUnavailable) { label.textContent = '지금은 예약을 받지 않아요'; next.disabled = true; return; }
   if (!count) { label.textContent = '메뉴를 담아 주세요'; next.disabled = true; return; }
-  label.textContent = currentStep === 1 ? `${formatPrice(total)} 주문하기` : `${formatPrice(total)} 포인트로 결제하기`;
+  label.textContent = currentStep === 1 ? `${formatPrice(total)} 주문하기` : total === 0 ? '무료 예약하기' : `${formatPrice(total)} 포인트로 결제하기`;
   next.disabled = false;
 }
 
@@ -124,8 +132,13 @@ function renderMenus() {
 
 function changeQuantity(menuId, delta) {
   if (availableMenus.find((menu) => menu.id === menuId)?.paused) return;
+  bookingOperation = operationId();
   const current = selectedItems.get(menuId) || 0;
   const next = Math.max(0, Math.min(10, current + delta));
+  if (delta > 0 && ((!current && selectedItems.size >= 10) || [...selectedItems.values()].reduce((sum,n)=>sum+n,0) >= 30)) {
+    showToast('한 예약에는 최대 10종류, 총 30개까지 담을 수 있어요.');
+    return;
+  }
   if (next === 0) selectedItems.delete(menuId);
   else selectedItems.set(menuId, next);
   renderMenus();
@@ -148,6 +161,13 @@ async function initialize() {
     settings = { ...response.data, backendUnavailable: false };
     renderReservationScreen();
   } catch {
+    if (boothId) {
+      settings = { acceptingNow:false, menus:[] };
+      renderReservationScreen();
+      qs('#reserve-state').textContent = '부스 상품을 불러오지 못했습니다. 새로고침해 주세요.';
+      show(qs('#reserve-state'), true);
+      return;
+    }
     settings = { acceptingNow: true, backendUnavailable: true, menus: availableMenuItems() };
     renderReservationScreen();
     showToast(CONNECTION_WAIT_MESSAGE, 5000);
@@ -194,6 +214,14 @@ async function submitReservation() {
   try {
     if (settings?.backendUnavailable && !(await reconnectBackend())) return;
     if (!settings?.acceptingNow) { showToast('현재 새 예약 접수가 중지되었습니다.'); return; }
+    if (boothId) {
+      const lines = orderItems().map(item => ({index:Number(item.id),name:item.name,price:item.price,quantity:item.quantity}));
+      const {data} = await desk({action:'reserve',boothId,items:lines,operationId:bookingOperation});
+      const target = new URL(data.orderId ? '../payment.html' : '../reservations.html', location.href);
+      if (data.orderId) target.search = new URLSearchParams({orderId:data.orderId,shopId:data.shopId});
+      location.assign(target);
+      return;
+    }
     const response = await createReservation({ items, customerToken: token, paymentMethod: 'points', operationId: operationId() });
     rememberReservation({ reservationId: response.data.reservation.id, token, reservationNo: response.data.reservation.reservationNo, menuName: response.data.reservation.menuName });
     const payment = await startReservationPayment({ reservationId: response.data.reservation.id, customerToken: token });
@@ -218,7 +246,7 @@ qs('#reserve-form').addEventListener('submit', (event) => {
 function confirmOrder() {
   if (paymentInProgress) return;
   const total = orderItems().reduce((sum, item) => sum + item.price * item.quantity, 0);
-  qs('#order-dialog-text').textContent = `합계 ${formatPrice(total)}을 축제은행 포인트로 결제해요.`;
+  qs('#order-dialog-text').textContent = total === 0 ? '포인트 차감 없이 대기열에 등록해요.' : `합계 ${formatPrice(total)}을 축제은행 포인트로 결제해요.`;
   qs('#order-dialog').returnValue = ''; // Esc로 닫으면 이전 값이 남으므로 비운다.
   qs('#order-dialog').showModal();
 }

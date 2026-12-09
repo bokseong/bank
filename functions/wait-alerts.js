@@ -106,7 +106,7 @@ async function queueChanged(event,boothId) {
   }
   const orderKey=boothId==='council'?'queueOrder':'number';
   const statusKey=boothId==='council'?'currentStatus':'status';
-  const active = boothId === 'council' ? councilStates : classStates;
+  const active = boothId === 'council' ? councilStates.filter(state=>state!=='held') : classStates;
   if (prev && next && prev[orderKey]===next[orderKey] &&
       active.includes(prev[statusKey])===active.includes(next[statusKey])) return;
   const rows=await activeLine(queueDb(boothId),boothId);

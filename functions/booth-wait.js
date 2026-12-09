@@ -32,6 +32,16 @@ export async function joinBooth(tx, ref, booth, uid, name, rowId, source) {
   return result(rowId, number, 'preparing');
 }
 
+// One confirmed reservation is one team, even when the same person orders twice.
+export function createBookingTicket(tx, ref, booth, uid, name, rowId, items) {
+  const number = (booth.lastNumber || 0) + 1;
+  const row = ref.firestore.doc('reservation/'+ref.id).collection('tickets').doc(rowId);
+  const menu = items.map(item => item.name+' ×'+item.quantity).join(', ');
+  tx.create(row,{uid,name,boothName:booth.name,number,status:'waiting',source:'boothReservation',free:items.every(item=>item.price === 0),items,menu,createdAt:FieldValue.serverTimestamp()});
+  tx.update(ref,{lastNumber:number});
+  return {rowId,number,status:'waiting'};
+}
+
 // Older orders did not record their ticket. Only an active onsite ticket from
 // the same booth and payment interval can have been created by such an order.
 export async function reconcileBoothRefund(tx, db, saleId, sale) {
@@ -44,6 +54,13 @@ export async function reconcileBoothRefund(tx, db, saleId, sale) {
   if (!rowId) return;
   const ref = db.doc('reservation/'+booth.id).collection('tickets').doc(rowId);
   const row = (await tx.get(ref)).data();
+  if (order.source === 'boothReservation') {
+    if (row?.uid !== sale.payerUid || row.source !== 'boothReservation' || !['waiting','called','held'].includes(row.status)) {
+      throw new HttpsError('failed-precondition','대기 또는 보류 중인 예약만 환불할 수 있습니다.');
+    }
+    tx.update(ref,{status:'cancelled'});
+    return;
+  }
   if (!row || row.uid !== sale.payerUid || !classStates.includes(row.status) ||
       row.source !== 'onsite' || row.hasReservation) return;
   if (!order.waitRowId && (!sale.createdAt || !row.createdAt || sale.createdAt.valueOf() < row.createdAt.valueOf())) return;
@@ -71,7 +88,7 @@ export async function activeLine(db, boothId) {
   const council = boothId === 'council';
   const collection = council ? db.collection('reservation/council/tickets') : db.doc('reservation/' + boothId).collection('tickets');
   const [snap, booth] = await Promise.all([
-    collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates : classStates).get(),
+    collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates.filter(state=>state!=='held') : classStates).get(),
     council ? null : db.doc('info/booths/items/'+boothId).get()
   ]);
   const batchSize = council ? null : booth.get('batchSize') ?? 1;
@@ -95,7 +112,7 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
     if (includeCompleted && !isCouncil && status === 'picked_up') {
       return {id:doc.id, uid, boothId:doc.ref.parent.parent.id, booth:r.boothName, number:r.number, status};
     }
-    if (!states.includes(status)) return null;
+    if (!states.includes(status) && status !== 'held') return null;
     const booth=isCouncil ? null : db.doc('info/booths/items/'+doc.ref.parent.parent.id);
     const [count,place]=await Promise.all([
       // 학생회 부스의 보류(held) 팀은 줄에서 빠져 있으므로 앞 팀 수에 넣지 않는다.
@@ -104,7 +121,7 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
       booth?.get()
     ]);
     return {id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
-      number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status:!isCouncil && status === 'waiting' ? 'preparing' : status,
+      number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status, free:r.free === true, ...(r.menu ? {menu:r.menu} : {}),
       batchSize:isCouncil ? null : place?.get('batchSize') ?? 1,
       observed:count.readTime.toMillis(), location:place?.get('floor') ? place.get('floor')+'층' : ''};
   }));

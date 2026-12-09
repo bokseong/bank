@@ -4,6 +4,7 @@ import { normalizeRole } from './bank-roles.js';
 export const routeRef = (db, uid) => db.collection('users/_directory/profileIds').doc(uid);
 
 export function profileId(uid, data) {
+  if (data.systemMerchant && data.boothProfileId) return data.boothProfileId;
   if (data.systemMerchant || ['settlement', 'shop', 'booth'].includes(data.role)) return uid;
   const studentId = String(data.studentId || '');
   const number = /^\d{1,10}$/.test(studentId) ? studentId : '';
