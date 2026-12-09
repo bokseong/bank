@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
-import {saveFestivalBooth, festivalDesk} from '../index.js';
+import {saveFestivalBooth, festivalDesk, processOrderPayment} from '../index.js';
 
 test('saved booth products supply the catalog and QR order price', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
@@ -19,4 +19,21 @@ test('saved booth products supply the catalog and QR order price', async () => {
   const order = (await db.doc('orders/'+orderId).get()).data();
   assert.equal(order.productName,product.name);
   assert.equal(order.amount,1200);
+  const snack = {name:'과자',price:500,description:''};
+  await saveFestivalBooth.run({auth,data:{id,name:'카페',products:[product,snack],acceptIssuedQr:false}});
+  const items = [product,snack].map((p,index)=>({index,name:p.name,price:p.price,quantity:index+2}));
+  const first = await desk('order',{items});
+  const second = await desk('order',{items});
+  assert.notEqual(first.orderId,second.orderId);
+  const payer = db.doc('users/cart-payer');
+  await payer.set({name:'Test',role:'member',status:'active',balance:5000});
+  const pay = () => processOrderPayment.run({auth:{uid:payer.id,token:{}},data:{orderId:first.orderId}});
+  await desk('stock',{index:1,name:snack.name,soldOut:true});
+  await assert.rejects(pay,{code:'failed-precondition'});
+  await desk('stock',{index:1,name:snack.name,soldOut:false});
+  const results = await Promise.all([pay(),pay()]);
+  assert.equal(results[0].transactionId,results[1].transactionId);
+  assert.equal((await payer.get()).get('balance'),1100);
+  assert.equal((await db.doc('users/'+first.shopId).get()).get('balance'),3900);
+  assert.equal((await db.collection('festivalBooths/'+id+'/classReservations').get()).size,1);
 });

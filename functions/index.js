@@ -1412,8 +1412,9 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
       const boothRef = db.collection('festivalBooths').doc(order.festivalBoothId);
       const booth = (await tx.get(boothRef)).data();
       if (!booth || booth.merchantUid !== order.shopUid) throw new HttpsError('failed-precondition', '부스 결제 정보를 확인하세요.');
-      const product = booth.products?.find(item => item.name === order.productName && item.price === order.amount && !item.soldOut);
-      if (booth.acceptIssuedQr === false && (booth.breakActive || booth.breakUntil > Date.now() || !product)) {
+      const lines = order.items ?? [{name:order.productName,price:order.amount}];
+      const available = lines.every(line => booth.products?.some(item => item.name === line.name && item.price === line.price && !item.soldOut));
+      if (booth.acceptIssuedQr === false && (booth.breakActive || booth.breakUntil > Date.now() || !available)) {
         throw new HttpsError("failed-precondition","휴식 또는 품절로 기존 QR 결제가 마감되었습니다.");
       }
       ({rowId:waitRowId} = await joinBooth(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), 'payment-' + orderId, 'onsite'));
