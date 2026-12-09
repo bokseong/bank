@@ -33,6 +33,15 @@
   --tile-purple: #7a3ee0;
   --tile-soft-bg: #eef2f8;
   --tile-yellow: #f0a400;
+  /* 학생회를 찾아라 빙고 */
+  --bingo-council: #e5482b;
+  --bingo-ok: #11a84f;
+  --bingo-rare-start: #fffdf3;
+  --bingo-line-bg: #fff7d9;
+  --bingo-line-stamp: #b97f00;
+  --bingo-line-border: #e2a400;
+  --bingo-stamp-bg: #ffffffb3;
+  --bingo-dim: #18284acc;
   /* 홈 홍보 포스터 */
   --poster-overlay: #0a142899;
   --poster-dot: #b9c6dd;
@@ -126,8 +135,8 @@ html.dark-theme .home-shell nav a.active{background:var(--color-primary-soft);co
 .shell .icon{background:var(--color-primary-soft);color:var(--color-primary-strong)}
 .shell .plus,.shell .admin-row>svg,.shell .cart-total strong,.shell .topup-amount strong,.shell .invoice-amount strong{color:var(--color-primary)}
 .shell .secondary,.shell .logout{background:var(--color-primary-soft);color:var(--color-primary-dark)}
-.shell button:not(.secondary):not(.logout):not(.danger):not(.floating-back),.about-home-button,.site-footer .about-button{background:var(--color-primary);color:#fff}
-.shell button:not(.secondary):not(.logout):not(.danger):not(.floating-back):hover,.about-home-button:hover,.site-footer .about-button:hover{background:var(--color-primary-deep)}
+.shell button:not(.secondary):not(.logout):not(.danger):not(.floating-back):not(.top-bar-back):not(.plain),.about-home-button,.site-footer .about-button{background:var(--color-primary);color:#fff}
+.shell button:not(.secondary):not(.logout):not(.danger):not(.floating-back):not(.top-bar-back):not(.plain):hover,.about-home-button:hover,.site-footer .about-button:hover{background:var(--color-primary-deep)}
 .school-logo{width:32px;height:32px;object-fit:contain;flex:none;border-radius:50%}.mark .school-logo{width:30px;height:30px}.brand .school-logo{width:30px;height:30px}
 .shell input:focus,.shell select:focus{border-color:var(--color-primary);box-shadow:0 0 0 3px #1f63d633}
 .shell .topup-amount,.shell .qr-box{background:var(--color-bg)}
@@ -344,3 +353,120 @@ input,select{border-radius:var(--radius-button)}
 #booth-form .booth-product-row { display: grid; gap: .5rem; margin-bottom: .875rem; padding-bottom: .75rem; border-bottom: 1px solid var(--color-border); }
 #booth-form .booth-product-row label { display: grid; gap: .25rem; margin: 0; }
 #booth-form .booth-catalog button { min-height: 44px; }
+
+/* 하위 화면 공통 상단 막대: ‹ 뒤로가기 + 가운데 화면 이름 (시안 형식) */
+.top-bar,.shell header.top-bar{position:sticky;top:0;z-index:30;height:56px;display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:4px;padding:0 6px;padding-top:env(safe-area-inset-top);box-sizing:content-box;background:#fff;border-bottom:1px solid var(--color-border-soft);box-shadow:none}
+.top-bar h1{margin:0;text-align:center;font-size:17px;font-weight:800;letter-spacing:-.02em;color:var(--color-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-bar .top-bar-back{width:44px;height:44px;padding:0;border:0;border-radius:12px;display:grid;place-items:center;background:transparent;color:var(--color-primary-deep)}
+.top-bar .top-bar-back svg{width:28px;height:28px;stroke-width:2.4}
+.top-bar .top-bar-back:active{background:var(--color-primary-soft)}
+.top-bar .top-bar-back:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
+.top-bar+.loading,.top-bar+.pending,.top-bar+main.loading{min-height:calc(100vh - 57px)}
+.tile-yellow{background:var(--tile-yellow)}
+.loading-inline{padding:40px 0;text-align:center;color:var(--color-text-muted)}
+
+/* 홈 빙고 카드 */
+.bingo-card{position:relative;overflow:hidden;display:flex;align-items:center;gap:14px;margin-top:14px;padding:16px;min-height:76px;background:#fff;border:2px solid var(--color-accent);border-radius:var(--radius-card);color:var(--color-text);text-decoration:none}
+.bingo-card-tag{position:absolute;top:0;right:0;padding:3px 9px;border-bottom-left-radius:10px;background:var(--color-accent);color:var(--color-accent-text);font-size:11px;font-weight:800}
+.bingo-mini{flex:none;display:grid;grid-template-columns:repeat(3,16px);gap:3px}
+.bingo-mini i{width:16px;height:16px;border-radius:4px;background:var(--color-border-soft)}
+.bingo-mini i.on{background:var(--color-primary)}
+.bingo-mini i.line{background:var(--color-accent)}
+.bingo-card-text{display:flex;flex-direction:column;min-width:0}
+.bingo-card-text strong{font-size:17px}
+.bingo-card-text small{margin-top:4px;font-size:13px;color:var(--color-text-muted)}
+.bingo-card-go{flex:none;margin-left:auto;width:24px;height:24px;color:var(--color-primary)}
+
+/* 빙고판 */
+.bingo-page{max-width:480px;margin:0 auto}
+.bingo-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:12px}
+.bingo-head h2{margin:0;font-size:22px;letter-spacing:-.5px}
+.bingo-head p{margin:4px 0 0;font-size:13px;color:var(--color-text-muted)}
+.bingo-ticket{flex:none;padding:8px 11px;border-radius:12px;background:var(--color-accent);color:var(--color-accent-text);text-align:center;font-weight:800;line-height:1.15}
+.bingo-ticket small{display:block;font-size:11px;font-weight:700}
+.bingo-ticket strong{font-size:22px}
+.bingo-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.bingo-cell{position:relative;overflow:hidden;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 6px;text-align:center;background:#fff;border:1.5px solid var(--color-border);border-radius:14px}
+.bingo-emo{font-size:30px;line-height:1}
+.bingo-name{margin-top:6px;font-size:12.5px;font-weight:700;line-height:1.3;word-break:keep-all}
+.bingo-kind{position:absolute;top:6px;left:7px;font-size:10px;font-weight:800;color:var(--color-text-muted)}
+.bingo-cell.kind-council{border-color:var(--bingo-council);border-style:dashed}
+.bingo-cell.kind-council .bingo-kind{color:var(--bingo-council)}
+.bingo-cell.kind-rare{border:2px solid var(--color-accent);background:linear-gradient(160deg,var(--bingo-rare-start),var(--color-accent-soft))}
+.bingo-cell.kind-rare .bingo-kind{color:var(--color-accent-text)}
+.bingo-cell.done{background:var(--color-primary-soft);border:1.5px solid var(--color-primary)}
+.bingo-cell.done .bingo-emo,.bingo-cell.done .bingo-name{opacity:.22}
+.bingo-stamp{position:absolute;z-index:2;inset:0;margin:auto;width:70px;height:70px;display:grid;place-items:center;border:3px solid var(--color-primary);border-radius:50%;background:var(--bingo-stamp-bg);color:var(--color-primary);font-size:14px;font-weight:900;letter-spacing:-.5px;transform:rotate(-12deg)}
+.bingo-cell.done.in-line{background:var(--bingo-line-bg);border-color:var(--color-accent)}
+.bingo-cell.done.in-line .bingo-stamp{border-color:var(--bingo-line-border);color:var(--bingo-line-stamp)}
+.bingo-legend{display:flex;flex-wrap:wrap;gap:12px;margin:12px 2px 0;font-size:12px;color:var(--color-text-muted)}
+.bingo-legend span{display:flex;align-items:center;gap:5px}
+.bingo-legend i{display:inline-block;width:12px;height:12px;border-radius:3px}
+.bingo-legend .legend-council{border:1.5px dashed var(--bingo-council)}
+.bingo-legend .legend-line{background:var(--color-accent)}
+.bingo-legend .legend-done{background:var(--color-primary-soft);border:1px solid var(--color-primary)}
+.bingo-panel{margin-top:14px;padding:16px;background:#fff;border:1px solid var(--color-border-soft);border-radius:16px}
+.bingo-panel h3{margin:0 0 10px;font-size:15px}
+.bingo-reward{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--color-border-soft);font-size:14px}
+.bingo-panel h3+.bingo-reward{border-top:0;padding-top:0}
+.bingo-reward b{color:var(--color-primary-deep)}
+.bingo-reward .ok{color:var(--bingo-ok);font-weight:800}
+.bingo-reward .no{color:var(--color-text-muted)}
+.bingo-hint{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.55}
+.bingo-hint>span:first-child{font-size:18px}
+.shell .bingo-scan{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;margin-top:14px;padding:15px;border-radius:var(--radius-button);font-size:16px;font-weight:800}
+.bingo-scan svg{width:20px;height:20px}
+.bingo-foot{margin:10px 0 0;text-align:center;font-size:12px;color:var(--color-text-muted)}
+
+/* 학생회 QR 결과 */
+.bingo-dim{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:22px;padding-bottom:calc(22px + env(safe-area-inset-bottom));background:var(--bingo-dim)}
+.bingo-meet{position:relative;width:100%;max-width:360px;padding:26px 20px 20px;border-radius:22px;background:#fff;text-align:center}
+.bingo-meet-big{position:relative;margin-top:-62px;font-size:68px;line-height:1;filter:drop-shadow(0 6px 10px #0003)}
+.bingo-meet h2{margin:14px 0 4px;font-size:24px;letter-spacing:-.6px}
+.bingo-meet p{margin:0;color:var(--color-text-muted);font-size:14px;line-height:1.6}
+.bingo-meet-who{display:inline-block;margin-top:12px;padding:6px 12px;border-radius:30px;background:var(--color-primary-soft);color:var(--color-primary-deep);font-size:13px;font-weight:700}
+.bingo-meet-progress{margin-top:16px;padding:11px;border:1px solid var(--color-accent);border-radius:12px;background:var(--color-accent-soft);color:var(--color-accent-text);font-size:14px;font-weight:700}
+.bingo-meet button{width:100%;min-height:48px;margin-top:10px;padding:14px;border:0;border-radius:12px;font-size:15px;font-weight:800}
+.shell .bingo-meet .bingo-ghost{background:var(--color-primary-soft);color:var(--color-text)}
+.bingo-confetti{position:absolute;inset:0;overflow:hidden;border-radius:22px;pointer-events:none}
+.bingo-confetti i{position:absolute;width:8px;height:12px;border-radius:2px;opacity:.9}
+
+/* 임원 화면 */
+.bingo-officer{max-width:420px;margin:0 auto;text-align:center}
+.bingo-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:30px;background:var(--color-primary-soft);color:var(--color-primary-deep);font-size:13px;font-weight:800}
+.bingo-officer h2{margin:12px 0 2px;font-size:26px}
+.bingo-officer-sub{margin:0;color:var(--color-text-muted);font-size:14px}
+.bingo-qr{position:relative;width:236px;height:236px;margin:18px auto 0;padding:16px;display:grid;place-items:center;background:#fff;border:1px solid var(--color-border-soft);border-radius:18px}
+.bingo-qr svg{display:block;width:100%;height:100%}
+.bingo-qr-center{position:absolute;inset:0;margin:auto;width:46px;height:46px;display:grid;place-items:center;border-radius:12px;background:#fff;font-size:32px;line-height:1}
+.bingo-qr.off{background:var(--color-bg)}
+.bingo-qr-off{padding:8px 12px;border:1px solid var(--color-border-soft);border-radius:12px;background:#fff;color:var(--color-text-muted);font-size:15px;font-weight:800}
+.bingo-timer{width:236px;margin:14px auto 0;text-align:center;font-size:13px;color:var(--color-text-muted)}
+.bingo-timer b{color:var(--color-primary-deep)}
+.bingo-timer-bar{height:6px;margin-bottom:7px;overflow:hidden;border-radius:6px;background:var(--color-border-soft)}
+.bingo-timer-bar i{display:block;height:100%;border-radius:6px;background:var(--color-primary);transition:width 1s linear}
+.bingo-switch{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:16px 0 0;padding:14px 16px;text-align:left;background:#fff;border:1px solid var(--color-border-soft);border-radius:16px;font-weight:400}
+.bingo-switch>span{display:flex;flex-direction:column}
+.bingo-switch strong{font-size:15px}
+.bingo-switch small{color:var(--color-text-muted);font-size:12.5px}
+.bingo-switch input{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:52px;height:30px;margin:0;padding:0;border:0;border-radius:30px;background:var(--color-border);cursor:pointer;box-shadow:none}
+.bingo-switch input::before{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s ease}
+.bingo-switch input:checked{background:var(--bingo-ok)}
+.bingo-switch input:checked::before{left:25px}
+.bingo-switch input:disabled{opacity:.5}
+.bingo-switch input:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
+.bingo-stat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.bingo-stat div{padding:12px;text-align:left;background:#fff;border:1px solid var(--color-border-soft);border-radius:14px}
+.bingo-stat span{font-size:12px;color:var(--color-text-muted)}
+.bingo-stat strong{display:block;margin-top:2px;font-size:22px}
+.bingo-setup{text-align:left}
+.bingo-setup label{margin:14px 0 4px}
+.bingo-setup small{color:var(--color-text-muted);font-size:12.5px}
+.bingo-characters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.shell .bingo-characters button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;padding:10px;border:1.5px solid var(--color-border);border-radius:12px;background:#fff;color:var(--color-text);font-weight:700}
+.shell .bingo-characters button span{font-size:20px}
+.shell .bingo-characters button.selected{border-color:var(--color-primary);background:var(--color-primary-soft);color:var(--color-primary-deep)}
+.bingo-entrants{text-align:left}
+.bingo-entrants ol{margin:8px 0 12px;padding:0;list-style:none;max-height:360px;overflow:auto}
+.bingo-entrants li{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--color-border-soft);font-size:14px}
+.bingo-entrants-sum{margin:0;font-size:13px;color:var(--color-text-muted)}

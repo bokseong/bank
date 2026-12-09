@@ -1,8 +1,11 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
-import { Banknote, Map, ClipboardCheck, ListOrdered, CookingPot, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { Banknote, Map, Sparkles, ClipboardCheck, ListOrdered, CookingPot, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState, useEffect } from "react";
-import { base, paymentRoles, isAdmin1, isDepositChecker } from "../app/shared";
+import { base, paymentRoles, creditOperatorRoles, isAdmin1, isDepositChecker } from "../app/shared";
+import { isBingoToken } from "../app/bingo";
+import { BingoCard } from "./Bingo";
+import { parseOrderQr } from "../qr";
 import { detectInstallEnvironment } from "../install";
 import { posters } from "../app/posters";
 import { PosterCarousel } from "../components/PosterCarousel";
@@ -22,9 +25,13 @@ const tileColors = {
   "points.html": "soft-yellow",
   "booth.html": "green",
   "download.html": "soft-blue",
+  "bingo-officer.html": "yellow",
 };
 
-export function HomeDashboard({ profile }) {
+// 홈 QR 버튼은 결제 QR과 학생회 빙고 QR을 모두 읽는다.
+const parseHomeQr = (text) => (isBingoToken(text) ? { bingo: String(text).trim() } : parseOrderQr(text));
+
+export function HomeDashboard({ profile, config = {} }) {
   const [assignedUid, setAssignedUid] = useState(null);
   useEffect(() => {
     let current = true;
@@ -52,6 +59,7 @@ export function HomeDashboard({ profile }) {
   const tiles = [
     ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id)
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리"}] : []),
+    ...(creditOperatorRoles.includes(profile.role) && config.bingoEnabled !== false ? [{ href: "bingo-officer.html", icon: Sparkles, title: "내 학생회 QR" }] : []),
     { href: "festival/", icon: Map, title: "부스 지도" },
     ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스 예약" }] : []),
     ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:CookingPot, title:"학생회 예약 운영실"}] : []),
@@ -74,6 +82,7 @@ export function HomeDashboard({ profile }) {
           </div>
         </div>
       </section>
+      {canPay && config.bingoEnabled !== false && <BingoCard uid={profile.id} />}
       <section className="home-links" aria-label="주요 메뉴">
         {tiles.map(({ href, icon: Icon, title }) => (
           <a className="home-link-tile" href={`${base}${href}`} key={href}>
@@ -96,7 +105,11 @@ export function HomeDashboard({ profile }) {
       )}
       {scanning && (
         <div className="qr-modal" role="dialog" aria-modal="true" aria-label="결제 QR 스캔" onClick={(event) => event.target === event.currentTarget && setScanning(false)}>
-          <Scanner onClose={() => setScanning(false)} onRead={(qr) => { location.href = `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`; }} />
+          <Scanner title="QR 찍기" parse={parseHomeQr} onClose={() => setScanning(false)} onRead={(qr) => {
+            location.href = qr.bingo
+              ? `${base}bingo.html?claim=${encodeURIComponent(qr.bingo)}`
+              : `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`;
+          }} />
         </div>
       )}
     </>

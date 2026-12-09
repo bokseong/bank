@@ -634,7 +634,7 @@ export const staffAction = checkedCall(async (request) => {
     // 보류·수령·미수령·취소 모두 줄에서 빠지므로 남은 팀의 '앞 N팀'을 다시 매긴다.
     if (ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationId });
     const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type, actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, previousSnapshot, lateSeconds, memo: action === 'cancel' ? '직원 취소' : null, undoable: action !== 'pickup' });
-    if (action === 'pickup') transaction.create(db.doc(`reservation/council/pickupArchives/${reservationId}`), { operationId });
+    if (action === 'pickup') transaction.create(db.doc(`reservation/council/pickupArchives/${reservationId}`), { operationId, customerUid: reservation.customerUid || null });
     updates.lastEventId = added.id;
     transaction.update(ref, updates);
     transaction.set(operationRef, { reservationId, result: { ok: true }, createdAt: FieldValue.serverTimestamp() });

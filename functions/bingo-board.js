@@ -1,0 +1,168 @@
+// "학생회를 찾아라" 빙고판의 순수 로직. Firestore에 의존하지 않아 테스트에서 바로 불러 쓴다.
+import crypto from "node:crypto";
+
+export const BINGO_QR_WINDOW_MS = 30 * 1000;
+export const BINGO_QR_PREFIX = "BINGO1";
+
+// 임원이 고를 수 있는 캐릭터. rare는 레어 칸(산타 선생님)이다.
+export const BINGO_CHARACTERS = {
+  santa: { name: "산타", emoji: "🎅", rare: false },
+  rudolph: { name: "루돌프", emoji: "🦌", rare: false },
+  snowman: { name: "눈사람", emoji: "⛄", rare: false },
+  teacher: { name: "산타 선생님", emoji: "👨‍🏫", rare: true },
+};
+
+const CATEGORY_CELLS = {
+  먹거리: { emoji: "🍡", label: "먹거리 부스에서 결제", kindLabel: "부스" },
+  체험: { emoji: "🎯", label: "체험 부스 1곳", kindLabel: "부스" },
+  게임: { emoji: "🎮", label: "게임 부스 1곳", kindLabel: "부스" },
+  기부: { emoji: "💝", label: "기부 부스 들르기", kindLabel: "기부" },
+  전시: { emoji: "🖼️", label: "전시 부스 1곳", kindLabel: "부스" },
+  판매: { emoji: "🛍️", label: "판매 부스에서 결제", kindLabel: "부스" },
+  공연: { emoji: "🎤", label: "공연 부스 1곳", kindLabel: "부스" },
+  기타: { emoji: "🎪", label: "기타 부스 1곳", kindLabel: "부스" },
+};
+const DEFAULT_BOOTH_POOL = [
+  { category: "먹거리" }, { category: "체험" }, { category: "게임" }, { category: "기부" }, { floor: 2 }, { floor: 3 },
+];
+
+export const BINGO_LINES = [
+  [0, 1, 2], [3, 4, 5], [6, 7, 8],
+  [0, 3, 6], [1, 4, 7], [2, 5, 8],
+  [0, 4, 8], [2, 4, 6],
+];
+
+export function boothCell(condition) {
+  if (condition.category) {
+    const info = CATEGORY_CELLS[condition.category] || CATEGORY_CELLS.기타;
+    return { id: `cat-${condition.category}`, kind: "booth", category: condition.category, ...info };
+  }
+  return { id: `floor-${condition.floor}`, kind: "booth", floor: condition.floor, emoji: "🏫", label: `${condition.floor}층 부스에서 결제`, kindLabel: "부스" };
+}
+
+export function characterCell(key) {
+  const character = BINGO_CHARACTERS[key];
+  return {
+    id: `meet-${key}`, kind: character.rare ? "rare" : "council", character: key, emoji: character.emoji,
+    label: `${character.name} 만나기`, kindLabel: character.rare ? "레어 ★" : "학생회",
+  };
+}
+
+export function councilBoothCell() {
+  return { id: "council-booth", kind: "councilBooth", emoji: "🍢", label: "학생회 먹거리 받기", kindLabel: "학생회 부스" };
+}
+
+// 결제가 가능한 부스들에서 칸 후보를 만든다. 부스 정보가 부족하면 기본 후보로 채운다.
+export function boothPool(booths) {
+  const seen = new Set();
+  const pool = [];
+  const add = (condition) => {
+    const key = condition.category ? `c:${condition.category}` : `f:${condition.floor}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    pool.push(condition);
+  };
+  for (const booth of booths) {
+    if (!booth?.merchantUid) continue;
+    if (CATEGORY_CELLS[booth.category]) add({ category: booth.category });
+    const floor = Number(booth.floor);
+    if (Number.isInteger(floor) && floor >= 1 && floor <= 9) add({ floor });
+  }
+  if (pool.length < 4) DEFAULT_BOOTH_POOL.forEach(add);
+  return pool;
+}
+
+function shuffle(items, random) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// 3×3 판을 만든다. 학생회 3칸과 레어 1칸이 한 줄을 다 차지하지 않게 해서
+// 모든 줄에 부스 칸(부스 결제 또는 학생회 부스)이 하나 이상 들어가게 한다.
+export function createBoardCells(booths, random = Math.random) {
+  const pool = shuffle(boothPool(booths), random).slice(0, 4);
+  const people = ["santa", "rudolph", "snowman", "teacher"].map(characterCell);
+  const places = [...pool.map(boothCell), councilBoothCell()];
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const order = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8], random);
+    const personSlots = new Set(order.slice(0, 4));
+    if (BINGO_LINES.some((line) => line.every((index) => personSlots.has(index)))) continue;
+    const shuffledPeople = shuffle(people, random);
+    const shuffledPlaces = shuffle(places, random);
+    return Array.from({ length: 9 }, (_, index) => (personSlots.has(index) ? shuffledPeople.shift() : shuffledPlaces.shift()));
+  }
+  // 200번 안에 못 찾는 경우는 사실상 없지만, 조건을 만족하는 고정 배치로 마무리한다.
+  const fixed = [people[0], places[0], people[1], places[1], places[2], places[3], people[2], places[4], people[3]];
+  return fixed;
+}
+
+export function completedLines(cells, done) {
+  return BINGO_LINES.filter((line) => line.every((index) => cells[index] && done?.[cells[index].id]));
+}
+
+export function ticketsFor(lineCount) {
+  if (lineCount >= 3) return 3;
+  return lineCount >= 1 ? 1 : 0;
+}
+
+export function boardSummary(cells, done) {
+  const doneCount = cells.filter((cell) => done?.[cell.id]).length;
+  const lines = completedLines(cells, done).length;
+  return { doneCount, lines, tickets: ticketsFor(lines), complete: doneCount === cells.length };
+}
+
+// 결제한 부스의 분류·층에 맞는 아직 안 채운 칸들.
+export function matchingBoothCells(cells, done, booth) {
+  if (!booth) return [];
+  const floor = Number(booth.floor);
+  return cells.filter((cell) => cell.kind === "booth" && !done?.[cell.id] && (
+    (cell.category && cell.category === booth.category) || (cell.floor && cell.floor === floor)
+  ));
+}
+
+// 다음 빙고까지 가장 적게 남은 줄. 스캔 결과 모달의 "빙고까지 N칸!"에 쓴다.
+export function nearestLine(cells, done) {
+  let best = null;
+  for (const line of BINGO_LINES) {
+    const missing = line.map((index) => cells[index]).filter((cell) => !done?.[cell.id]);
+    if (!missing.length) continue;
+    if (!best || missing.length < best.length) best = missing;
+  }
+  return best ? { remaining: best.length, labels: best.map((cell) => cell.label) } : null;
+}
+
+export function bingoWindow(now = Date.now()) {
+  return Math.floor(now / BINGO_QR_WINDOW_MS);
+}
+
+function signWindow(seed, uid, window) {
+  return crypto.createHmac("sha256", seed).update(`${uid}:${window}`).digest("base64url").slice(0, 22);
+}
+
+export function makeBingoToken(seed, uid, now = Date.now()) {
+  const window = bingoWindow(now);
+  return { token: `${BINGO_QR_PREFIX}:${uid}:${window}:${signWindow(seed, uid, window)}`, expiresAt: (window + 1) * BINGO_QR_WINDOW_MS };
+}
+
+export function parseBingoToken(token) {
+  const parts = String(token || "").trim().split(":");
+  if (parts.length !== 4 || parts[0] !== BINGO_QR_PREFIX) return null;
+  const [, uid, windowText, signature] = parts;
+  const window = Number(windowText);
+  if (!uid || uid.length > 128 || uid.includes("/") || !Number.isSafeInteger(window) || !/^[\w-]{22}$/.test(signature)) return null;
+  return { uid, window, signature };
+}
+
+// 화면에 떠 있는 QR과 바로 직전 QR까지 받는다(바뀌는 순간 찍어도 실패하지 않게).
+export function verifyBingoToken(seed, parsed, now = Date.now()) {
+  if (!seed || !parsed) return false;
+  const current = bingoWindow(now);
+  if (parsed.window !== current && parsed.window !== current - 1) return false;
+  const expected = Buffer.from(signWindow(seed, parsed.uid, parsed.window));
+  const actual = Buffer.from(parsed.signature);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}

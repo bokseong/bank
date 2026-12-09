@@ -2,14 +2,17 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { parseOrderQr } from "../qr";
 
-export function Scanner({ onRead, onClose }) {
+// parse로 읽을 QR 종류를 고른다(기본: 결제 주문 QR).
+export function Scanner({ onRead, onClose, parse = parseOrderQr, title = "결제 QR 스캔" }) {
   const video = useRef(null),
     controls = useRef(null),
     onReadRef = useRef(onRead),
+    parseRef = useRef(parse),
     [error, setError] = useState("");
   useEffect(() => {
     onReadRef.current = onRead;
-  }, [onRead]);
+    parseRef.current = parse;
+  }, [onRead, parse]);
   useEffect(() => {
     let live = true;
     // QR 스캐너 라이브러리(약 400KB)는 스캐너를 열 때만 불러온다.
@@ -23,7 +26,7 @@ export function Scanner({ onRead, onClose }) {
           controls.current = ctl;
           if (result && live) {
             try {
-              const qr = parseOrderQr(result.getText());
+              const qr = parseRef.current(result.getText());
               live = false;
               ctl.stop();
               onReadRef.current(qr);
@@ -55,7 +58,7 @@ export function Scanner({ onRead, onClose }) {
   return (
     <div className="scanner">
       <div className="scanner-head">
-        <h3>결제 QR 스캔</h3>
+        <h3>{title}</h3>
         <button type="button" className="secondary scanner-close" onClick={onClose} aria-label="닫기">
           <X />
         </button>

@@ -480,7 +480,7 @@ async function reload() {
   await renderMap(); renderList(); await ensureAppCheck();
   const data = (await listBooths()).data;
   const name = typeof data.festivalName === 'string' && data.festivalName.trim() ? data.festivalName.trim() : '복성고 축제은행';
-  $('#site-name').textContent = name;
+  if ($('#site-name')) $('#site-name').textContent = name;
   document.title = `부스 지도 · ${name}`;
   categories = (data.categories || []).filter(name => typeof name === 'string' && name);
   booths = data.booths || [];

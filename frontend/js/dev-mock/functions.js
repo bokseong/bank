@@ -1,6 +1,7 @@
 // 미리보기 전용 가짜 Cloud Functions. 화면에 필요한 응답만 흉내 낸다.
 import { CALLS, DB } from "./data.js";
 import { notifyChange } from "./firestore.js";
+import { BINGO_HANDLERS } from "./bingo.js";
 
 const HANDLERS = {
   updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
@@ -12,6 +13,7 @@ const HANDLERS = {
       .map(([path, user]) => ({ id: path.slice(6), name: user.name, studentId: user.studentId || "" })),
   }),
   adjustUserBalance: ({ uid, amount }) => { DB[`users/${uid}`].balance += amount; return { ok: true }; },
+  ...BINGO_HANDLERS,
   saveOperationalConfig: ({ config }) => { Object.assign(DB["info/site"], config); return { ok: true }; },
 };
 export const getFunctions = () => ({});
