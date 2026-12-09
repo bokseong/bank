@@ -1,3 +1,4 @@
+import { profileAccess } from '../profile-access.js';
 import {createBoothForm, fillBoothForm, boothValues} from './booth-editor.js';
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261117-1';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261117-1';
@@ -541,7 +542,7 @@ onAuthStateChanged(auth, async user => {
   if (!user) return;
   const token = await user.getIdTokenResult();
   if (revision !== authRevision) return;
-  stopBankProfile = onSnapshot(doc(getFirestore(), 'users', user.uid), { includeMetadataChanges: true }, snapshot => {
+  stopBankProfile = profileAccess(getFirestore(), user.uid, {doc,onSnapshot}).watch( snapshot => {
     if (revision === authRevision && !snapshot.metadata.fromCache) updateBankShortcuts(snapshot.data(), token.claims.auth_time);
   }, () => { if (revision === authRevision) updateBankShortcuts(null); });
   try {

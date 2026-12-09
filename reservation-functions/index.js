@@ -97,7 +97,10 @@ async function ensureSettings() {
 
 async function bankIdentity(request) {
   const user = requireAuth(request);
-  const data = (await getFirestore().doc('users/' + user.uid).get()).data();
+  const db = getFirestore();
+  const route = await db.collection('users/_directory/profileIds').doc(user.uid).get();
+  const snap = await db.collection('users').doc(route.get('profileId') || user.uid).get();
+  const data = (snap.get('uid') || snap.id) === user.uid ? snap.data() : null;
   if (data?.status !== 'active') throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
   return { ...data, role: data.role === 'class_rep' ? 'booth_rep' : data.role, uid: user.uid };
 }

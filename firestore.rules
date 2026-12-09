@@ -2,24 +2,27 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn(){ return request.auth != null; }
-    function userPath(uid){ return /databases/$(database)/documents/users/$(uid); }
+    function route(uid){ return /databases/$(database)/documents/users/_directory/profileIds/$(uid); }
+    function profileId(uid){ return exists(route(uid)) ? get(route(uid)).data.profileId : uid; }
+    function userPath(uid){ return /databases/$(database)/documents/users/$(profileId(uid)); }
     function me(){ return get(userPath(request.auth.uid)); }
     function config(){ return get(/databases/$(database)/documents/info/site).data; }
-    function rootAdmin(){ return signedIn() && request.auth.token.email == 'github.jwastro09@gmail.com' && request.auth.token.email_verified == true; }
-    function roleIs(values){ return signedIn() && me().data.status == 'active' && me().data.role in values; }
+    function roleIs(values){ return signedIn() && me().data.get('uid',request.auth.uid) == request.auth.uid && me().data.status == 'active' && me().data.role in values; }
     function admin1(){ return roleIs(['admin1', 'admin']); }
     function depositChecker(){ return roleIs(['deposit_checker', 'admin1', 'admin']); }
-    function active(){ return signedIn() && me().data.status == 'active' && config().systemOpen == true; }
+    function active(){ return signedIn() && me().data.get('uid',request.auth.uid) == request.auth.uid && me().data.status == 'active' && config().systemOpen == true; }
     match /users/{uid} {
       // 일반 회원 생성·탈퇴는 Callable Function에서 학번 레지스트리와 함께 처리한다.
-      allow create: if rootAdmin() && uid == request.auth.uid && request.resource.data.role == 'admin1' && request.resource.data.status == 'active' && request.resource.data.balance == 0;
-      allow get: if signedIn() && (uid == request.auth.uid || admin1());
+      allow create: if false;
+      allow get: if signedIn() && ((uid == profileId(request.auth.uid) &&
+        (resource == null || resource.data.get('uid', uid) == request.auth.uid)) || admin1());
       // 잔액 변경은 Callable Function의 Admin SDK 트랜잭션에서만 수행한다.
       // 관리자 권한·상태 변경도 Callable Function과 감사 로그를 통해서만 수행한다.
       allow list: if admin1();
       allow update: if false;
       allow delete: if false;
     }
+    match /users/_directory/profileIds/{uid} { allow get: if signedIn() && (uid == request.auth.uid || admin1()); }
     match /users/_directory/studentIds/{id} { allow read, write: if false; }
     match /users/_directory/profileChangeRequests/{id} { allow read, write: if false; }
     match /bank/ledger/transactions/{id} {

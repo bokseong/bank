@@ -1,9 +1,11 @@
+import { profileAccess } from '../../public/profile-access.js';
+import { httpsCallable } from 'firebase/functions';
 import { storeWaitNotificationOwner } from './waitNotificationOwner';
 import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDocFromServer, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { doc, getDocFromServer, onSnapshot } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { friendlyError } from "../domain";
-import { auth, db } from "../firebase";
+import { auth, db, functions } from "../firebase";
 import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 
 export function useSession() {
@@ -31,23 +33,15 @@ export function useSession() {
               error: "",
             }));
           setS(x => ({ ...x, user: null, profile: null, loading: true, error: "" }));
-          const ref = doc(db, "users", user.uid);
+          const access = profileAccess(db, user.uid, {doc, onSnapshot});
           const configRef = doc(db, "info", "site");
           // 로그인 직후 로컬 Firestore 캐시가 이전 이름·운영 설정을 먼저 돌려주는
           // 경우가 있다. 첫 화면은 서버에서 확인된 값으로만 구성해 표시 깜빡임을 막는다.
-          let [p, configSnapshot, token] = await Promise.all([getDocFromServer(ref), getDocFromServer(configRef), user.getIdTokenResult()]);
+          let [p, configSnapshot, token] = await Promise.all([access.get(getDocFromServer), getDocFromServer(configRef), user.getIdTokenResult()]);
           if (auth.currentUser?.uid !== user.uid) return;
           if (!p.exists() && isRootAdmin(user)) {
-            await setDoc(ref, {
-              name: user.displayName || "최상위 관리자",
-              studentId: "ADMIN",
-              role: "admin1",
-              status: "active",
-              balance: 0,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            p = await getDocFromServer(ref);
+            await httpsCallable(functions, 'provisionUserProfile')({bootstrapRoot:true});
+            p = await access.get(getDocFromServer);
           }
           if (!p.exists() && !signupPage) {
             window.location.replace(`${base}signup.html`);
@@ -69,7 +63,7 @@ export function useSession() {
               : defaultConfig,
             profile: p.exists()
               ? {
-                  id: p.id,
+                  id: user.uid,
                   ...p.data(),
                   role: normalizeRole(p.data().role),
                 }
@@ -91,9 +85,7 @@ export function useSession() {
   );
   useEffect(() => {
     if (!s.user || signupPage) return;
-    const a = onSnapshot(
-      doc(db, "users", s.user.uid),
-      { includeMetadataChanges: true },
+    const a = profileAccess(db, s.user.uid, {doc,onSnapshot}).watch(
       (p) => {
         if (p.metadata.fromCache || auth.currentUser?.uid !== s.user.uid) return;
         if (!p.exists()) {
@@ -104,7 +96,7 @@ export function useSession() {
           ...x,
           error: "",
           profile: {
-            id: p.id,
+            id: s.user.uid,
             ...p.data(),
             role: normalizeRole(p.data().role),
           },

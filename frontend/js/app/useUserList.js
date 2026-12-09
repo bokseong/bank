@@ -1,4 +1,5 @@
-import { collection, doc, getDoc, getDocs, orderBy, query } from "firebase/firestore";
+import { profileAccess } from '../../public/profile-access.js';
+import { collection, doc, getDoc, getDocs, orderBy, query, onSnapshot } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
 import { db } from "../firebase";
 
@@ -13,13 +14,13 @@ export function useUserList(enabled, field, onError) {
     setLoading(true);
     try {
       const snap = await getDocs(query(collection(db, "users"), orderBy(field, field === "createdAt" ? "desc" : "asc")));
-      setUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setUsers(snap.docs.map((d) => ({ id: d.data().uid || d.id, ...d.data() })));
     } catch { errorRef.current?.(); } finally { setLoading(false); }
   }
   // 한 사용자만 다시 읽어 목록에 반영한다(권한·잔액 변경 직후).
   async function refreshUser(uid) {
     try {
-      const snap = await getDoc(doc(db, "users", uid));
+      const snap = await profileAccess(db, uid, {doc,onSnapshot}).get(getDoc);
       setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { id: uid, ...snap.data() } : u)) : list.filter((u) => u.id !== uid));
     } catch { /* 다음 새로고침 때 반영된다. */ }
   }

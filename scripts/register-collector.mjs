@@ -10,8 +10,9 @@ if (!email || !deviceId || !publicKeySpki || !packageList || packageList.trim() 
 initializeApp({ credential: applicationDefault(), projectId: "hs-bokseong" });
 const auth = getAuth(), db = getFirestore();
 const user = await auth.getUserByEmail(email);
-const profile = await db.doc(`users/${user.uid}`).get();
-if (!profile.exists || !['deposit_checker', 'admin1', 'admin'].includes(profile.data().role) || profile.data().status !== 'active') {
+const route = await db.collection('users/_directory/profileIds').doc(user.uid).get();
+const profile = await db.collection('users').doc(route.get('profileId') || user.uid).get();
+if (!profile.exists || (profile.get("uid") || profile.id) !== user.uid || !['deposit_checker', 'admin1', 'admin'].includes(profile.data().role) || profile.data().status !== 'active') {
   throw new Error('수집기 계정은 활성 상태의 입금 확인 담당자 또는 1급 관리자여야 합니다.');
 }
 await auth.setCustomUserClaims(user.uid, { ...(user.customClaims || {}), collector: true });
