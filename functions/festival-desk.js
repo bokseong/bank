@@ -1,3 +1,4 @@
+import {assignSettlement} from './booth-settlement.js';
 import { profileRef } from './profile-path.js';
 import { classStates, joinBooth, ownWaits, reconcileBoothRefund } from './booth-wait.js';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -56,9 +57,12 @@ export const festivalDesk = onCall(options, async request => {
       if (!old || old.systemMerchant || normalizeRole(old.role) !== 'shop' || uid === 'reservation-system') deny();
       const linked = await tx.get(db.collection('info/booths/items').where('merchantUid','==',uid));
       if (linked.docs.some(doc => doc.id !== boothId)) throw new HttpsError('failed-precondition','이미 다른 부스에 연결된 계정입니다.');
+      if (!booth.merchantUid) {
+        await assignSettlement(tx, db, ref, booth, await tx.get(account));
+        return {};
+      }
       tx.update(account,{role:'settlement', systemMerchant:true, settlementBoothId:boothId});
-      tx.update(ref,booth.merchantUid && booth.merchantUid !== uid
-        ? {legacyMerchantUids:FieldValue.arrayUnion(uid)} : {merchantUid:uid});
+      if (booth.merchantUid !== uid) tx.update(ref,{legacyMerchantUids:FieldValue.arrayUnion(uid)});
       return {};
     }
     if (action === 'challenge' || action === 'enter') {
@@ -135,14 +139,10 @@ export const festivalDesk = onCall(options, async request => {
         throw new HttpsError('failed-precondition','합계가 결제 가능 금액 범위를 벗어났습니다.');
       }
       const productName = items.length === 1 ? items[0].name : items[0].name + ' 외 ' + (items.length - 1) + '종';
-      const merchant = booth.merchantUid ? db.collection('users').doc(booth.merchantUid) : db.collection('users').doc();
-      if (!booth.merchantUid) {
-        tx.create(merchant,{name:booth.name,role:'settlement',status:'active',balance:0,systemMerchant:true});
-        tx.update(ref,{merchantUid:merchant.id});
-      }
+      const merchantUid = await assignSettlement(tx, db, ref, booth);
       const order = db.collection('bank/checkout/orders').doc();
-      tx.create(order,{shopUid:merchant.id,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+180000)});
-      return {orderId:order.id,shopId:merchant.id};
+      tx.create(order,{shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+180000)});
+      return {orderId:order.id,shopId:merchantUid};
     }
     const accounts = [...new Set([booth.merchantUid,...(booth.legacyMerchantUids || [])].filter(Boolean))];
     if (action === 'sales') {
@@ -158,15 +158,15 @@ export const festivalDesk = onCall(options, async request => {
       if (sale?.type !== 'payment' || !accounts.includes(sale.boothUid)) deny();
       const job = db.collection('bank/ledger/cancellationRequests').doc(saleRef.id), existing = (await tx.get(job)).data();
       if (existing?.status === 'approved') return {};
-      const merchant = db.collection('users').doc(sale.boothUid), payer = await profileRef(db, sale.payerUid, tx);
+      const merchant = await profileRef(db, sale.boothUid, tx), payer = await profileRef(db, sale.payerUid, tx);
       const [m,p,config] = await tx.getAll(merchant,payer,db.doc('info/site'));
       if (!p.exists || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
       await reconcileBoothRefund(tx, db, saleRef.id, sale);
       const refund = db.collection('bank/ledger/transactions').doc();
       tx.update(merchant,{balance:FieldValue.increment(-sale.amount),lastTransactionId:refund.id});
       tx.update(payer,{balance:FieldValue.increment(sale.amount),lastTransactionId:refund.id});
-      tx.set(job,{transactionId:saleRef.id,kind:'refund',shopUid:merchant.id,payerUid:sale.payerUid,amount:sale.amount,participantUids:[merchant.id,sale.payerUid],status:'approved',reversalTransactionId:refund.id,consentedBy:auth.uid,createdAt:FieldValue.serverTimestamp()},{merge:true});
-      tx.create(refund,{type:'refund',originalTransactionId:saleRef.id,boothUid:merchant.id,boothName:booth.name,payerUid:sale.payerUid,amount:sale.amount,participantUids:[merchant.id,sale.payerUid],processedBy:auth.uid,createdAt:FieldValue.serverTimestamp()});
+      tx.set(job,{transactionId:saleRef.id,kind:'refund',shopUid:sale.boothUid,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],status:'approved',reversalTransactionId:refund.id,consentedBy:auth.uid,createdAt:FieldValue.serverTimestamp()},{merge:true});
+      tx.create(refund,{type:'refund',originalTransactionId:saleRef.id,boothUid:sale.boothUid,boothName:booth.name,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],processedBy:auth.uid,createdAt:FieldValue.serverTimestamp()});
       return {};
     }
     throw new HttpsError('invalid-argument','알 수 없는 작업입니다.');

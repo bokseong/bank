@@ -1,3 +1,4 @@
+import {assignSettlement} from './booth-settlement.js';
 import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
 import { classStates, joinBooth, reconcileBoothRefund } from './booth-wait.js';
@@ -1635,6 +1636,8 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       const roomId = String(input.roomId || '').trim(), floor = Number(input.floor);
       if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
       settings = { roomId, floor, visible: input.visible === true };
+      if (old?.merchantUid && (roomId !== old.roomId || floor !== old.floor))
+        await assignSettlement(tx, db, ref, {...old,roomId,floor});
     }
     if (input.acceptIssuedQr !== undefined) {
       if (typeof input.acceptIssuedQr !== 'boolean') throw new HttpsError('invalid-argument','기존 QR 접수 여부를 선택하세요.');
