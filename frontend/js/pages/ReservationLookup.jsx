@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
-import { WaitAlerts, alertSettings } from '../components/WaitAlerts';
+import { WaitAlerts, alertSettings, COUNCIL_ARRIVE_AHEAD } from '../components/WaitAlerts';
 import { functions } from '../firebase';
 import { base } from '../app/shared';
 
@@ -16,7 +16,8 @@ export function CouncilWaits({ rows, alerts, onSave }) {
     <ul aria-live="polite">{rows.map(row => <li key={row.id}>
       <strong>예약 {row.number}</strong>{row.menu && <> · {row.menu}</>}
       <p>{row.ahead === 0 ? '내 차례입니다. 학생회 부스에서 수령해 주세요.'
-        : row.ahead === 1 ? '앞에 1팀 남았습니다. 수령을 준비해 주세요.' : `앞에 ${row.ahead}팀이 있습니다.`}</p>
+        : row.ahead <= COUNCIL_ARRIVE_AHEAD ? `앞에 ${row.ahead}팀 남았습니다. 학생회 부스로 와서 기다려 주세요.`
+        : `앞에 ${row.ahead}팀이 있습니다. 앞에 ${COUNCIL_ARRIVE_AHEAD}팀이 남으면 부스로 와 주세요.`}</p>
     </li>)}</ul>
     {alerts && <WaitAlerts boothId="council" config={alerts} onSave={onSave}/>}
   </section>;

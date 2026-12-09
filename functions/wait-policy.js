@@ -10,6 +10,15 @@ export function preference(settings, boothId) {
   return {enabled: booth?.enabled ?? settings.enabled ?? false, extra: booth?.extra ?? settings.extra ?? []};
 }
 
+// 학생회 부스 예약자는 앞에 이만큼의 팀이 남으면 부스로 와서 기다린다(손님 화면·푸시 안내 기준).
+export const COUNCIL_ARRIVE_AHEAD = 10;
+
+// 기본 알림(앞 1팀·내 차례) 말고 더 보내는 안내 시점. 학생회 부스는 '와서 기다릴 때',
+// 반 부스는 한 번에 여러 팀이 들어가면 그 팀 수만큼 남았을 때.
+export function reminderPoint(row) {
+  return row.boothId === 'council' ? COUNCIL_ARRIVE_AHEAD : row.batchSize;
+}
+
 export function alertThresholds(extra, batchSize) {
   const thresholds = new Set([0, 1, ...extra]);
   if (Number.isSafeInteger(batchSize) && batchSize > 1) thresholds.add(batchSize);

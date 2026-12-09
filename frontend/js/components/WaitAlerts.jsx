@@ -5,6 +5,9 @@ import { detectInstallEnvironment } from '../install';
 import { auth, functions } from '../firebase';
 import { base } from '../app/shared';
 
+// 학생회 부스 예약자는 앞에 이만큼의 팀이 남으면 부스로 와서 기다린다(functions/wait-policy.js와 같은 값).
+export const COUNCIL_ARRIVE_AHEAD = 10;
+
 export const alertSettings = async data => (await httpsCallable(functions,'waitAlertSettings')(data)).data;
 
 async function subscribe(publicKey) {
@@ -55,7 +58,7 @@ export function WaitAlerts({boothId, config, onSave}) {
     {enabled && (!boothId || !settings.enabled) && <button type="button" className="secondary" onClick={()=>save(true,extra)}>이 기기 알림 연결</button>}
     {boothId && override && <button type="button" className="secondary"
       onClick={()=>save(Boolean(settings.enabled),settings.extra || [],true)}>전체 설정 따르기</button>}
-    <p>기본 알림 · 앞에 1팀 남을 때, 내 차례가 될 때</p>
+    <p>기본 알림 · {boothId==='council' && `앞에 ${COUNCIL_ARRIVE_AHEAD}팀 남을 때(부스로 와서 대기), `}앞에 1팀 남을 때, 내 차례가 될 때</p>
     {extra.map(n=><button type="button" className="secondary" key={n} aria-label={n+'팀 전 알림 삭제'}
       onClick={()=>save(enabled,extra.filter(value=>value!==n))}>{n}팀 전 ×</button>)}
     <label>추가 알림을 받을 앞 팀 수<input type="number" min="2" step="1" value={number}

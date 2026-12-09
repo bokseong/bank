@@ -16,12 +16,15 @@ describe('내 대기 현황',()=>{
     expect(html).toContain('href="/bank/download.html">PWA 다운로드 페이지 바로가기</a>');
   });
   it('학생회 예약별 차례를 표시하고 부스 알림 설정은 한 번만 제공한다',()=>{
-    const rows=[{id:'a',number:'R-1',ahead:0},{id:'b',number:'R-2',ahead:1}];
+    const rows=[{id:'a',number:'R-1',ahead:0},{id:'b',number:'R-2',ahead:1},{id:'c',number:'R-3',ahead:10},{id:'d',number:'R-4',ahead:11}];
     const html=renderToStaticMarkup(React.createElement(CouncilWaits,{rows,alerts:{settings:{}}}));
     expect(html).toContain('예약 R-1');
     expect(html).toContain('예약 R-2');
     expect(html).toContain('내 차례입니다');
-    expect(html).toContain('앞에 1팀 남았습니다');
+    expect(html).toContain('앞에 1팀 남았습니다. 학생회 부스로 와서 기다려 주세요.');
+    expect(html).toContain('앞에 10팀 남았습니다. 학생회 부스로 와서 기다려 주세요.');
+    expect(html).toContain('앞에 11팀이 있습니다. 앞에 10팀이 남으면 부스로 와 주세요.');
+    expect(html).toContain('앞에 10팀 남을 때(부스로 와서 대기)');
     expect(html.match(/학생회 대기 푸시 알림/g)).toHaveLength(1);
   });
   it('알림 설정은 두 기본 시점과 직접 입력하는 추가 시점을 표시한다',()=>{

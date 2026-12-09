@@ -71,7 +71,8 @@ export async function activeLine(db, boothId) {
   const council = boothId === 'council';
   const collection = council ? db.collection('reservations') : db.doc('festivalBooths/' + boothId).collection('classReservations');
   const [snap, booth] = await Promise.all([
-    collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates : classStates).get(),
+    // 학생회 부스의 보류(held) 팀은 줄에서 빠져 있으므로 앞 팀 수를 매기는 줄에 넣지 않는다.
+    collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates.filter(state => state !== 'held') : classStates).get(),
     council ? null : collection.parent.get()
   ]);
   const batchSize = council ? null : booth.get('batchSize') ?? 1;

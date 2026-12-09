@@ -4,7 +4,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { activeLine, ownWaits, classStates, councilStates } from './booth-wait.js';
-import { alertThresholds, dueTimes, extraTimes, preference } from './wait-policy.js';
+import { alertThresholds, dueTimes, extraTimes, preference, reminderPoint } from './wait-policy.js';
 import { normalizeRole, paymentRoles, hasBoothSession } from './bank-roles.js';
 
 const region = 'asia-northeast3';
@@ -80,7 +80,7 @@ async function evaluate(row, observed) {
     const state=stateDoc.data() || {};
     if (state.observed > observed) return;
     if (!pref.enabled && !stateDoc.exists) return;
-    const due=pref.enabled ? dueTimes(row.ahead,state.ahead,pref.extra,state.sent || [],row.batchSize) : [];
+    const due=pref.enabled ? dueTimes(row.ahead,state.ahead,pref.extra,state.sent || [],reminderPoint(row)) : [];
     if (!due.length && state.ahead === (pref.enabled ? row.ahead : null)) return;
     tx.set(ref,{observed,ahead:pref.enabled ? row.ahead : null,sent:[...(state.sent || []),...due]});
     if (due.length) {
@@ -105,7 +105,8 @@ async function queueChanged(event,boothId) {
   }
   const orderKey=boothId==='council'?'queueOrder':'number';
   const statusKey=boothId==='council'?'currentStatus':'status';
-  const active = boothId === 'council' ? councilStates : classStates;
+  // 보류(held)로 바뀌거나 보류에서 돌아오면 줄이 바뀌므로 남은 팀을 다시 확인한다.
+  const active = boothId === 'council' ? councilStates.filter(state => state !== 'held') : classStates;
   if (prev && next && prev[orderKey]===next[orderKey] &&
       active.includes(prev[statusKey])===active.includes(next[statusKey])) return;
   const rows=await activeLine(queueDb(boothId),boothId);
@@ -140,10 +141,13 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'waitAle
     message = {booth:reservation.boothName,status:job.status,number:reservation.number};
   } else {
     const row=source.find(r=>r.id===job.rowId && r.uid===job.uid);
-    const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;
-    const stillTimely = row && (row.ahead === job.ahead || (batchReminder && row.ahead > 1 && row.ahead < job.ahead));
-    if (!stillTimely || !alertThresholds(pref.extra,row.batchSize).includes(job.threshold)) return;
-    message = {booth:row.booth,ahead:row.ahead,batchReminder};
+    const reminder = row ? reminderPoint(row) : null;
+    const isReminder = reminder > 1 && job.threshold === reminder;
+    const batchReminder = isReminder && row.boothId !== 'council';
+    const arriveReminder = isReminder && row.boothId === 'council';
+    const stillTimely = row && (row.ahead === job.ahead || (isReminder && row.ahead > 1 && row.ahead < job.ahead));
+    if (!stillTimely || !alertThresholds(pref.extra,reminder).includes(job.threshold)) return;
+    message = {booth:row.booth,ahead:row.ahead,batchReminder,arriveReminder};
   }
   const pair=await keys();
   for(const device of devices.docs) {

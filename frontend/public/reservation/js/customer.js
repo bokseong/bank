@@ -18,6 +18,10 @@ let settings = null;
 let recoveredTimer = null;
 let recoveredReservations = [];
 let noShowTimer = null;
+// 앞에 이만큼의 팀이 남으면 부스로 와서 기다리도록 안내한다(은행 functions/wait-policy.js의 COUNCIL_ARRIVE_AHEAD와 같은 값).
+const ARRIVE_AHEAD = 10;
+// 화면을 보는 중 '와서 기다릴 때'가 되면 한 번 진동·안내한다. 예약별로 직전 앞 팀 수를 기억한다.
+const lastAhead = new Map();
 
 function readSessions() {
   try {
@@ -206,9 +210,19 @@ function renderReservation(reservation, recovered) {
     label.textContent = '보류 중'; value.textContent = '부스로 와 주세요'; help.textContent = '직원에게 예약번호를 말하면 바로 받을 수 있어요.';
   } else if (['called','preparing','ready','waiting'].includes(status)) {
     const ahead = Number(reservation.teamsAhead ?? 0);
-    label.textContent = '수령 대기';
-    value.textContent = ahead ? `앞에 ${ahead}팀` : '내 차례';
-    help.textContent = ahead ? '차례가 되면 부스로 와 주세요.' : '지금 부스로 와 주세요.';
+    const before = lastAhead.get(reservation.id);
+    lastAhead.set(reservation.id, ahead);
+    if (!ahead) {
+      label.textContent = '내 차례'; value.textContent = '내 차례'; help.textContent = '지금 부스로 와 주세요.'; panel.dataset.tone = 'arrive';
+    } else if (ahead <= ARRIVE_AHEAD) {
+      label.textContent = '부스로 와 주세요'; value.textContent = `앞에 ${ahead}팀`; help.textContent = '부스 앞에서 기다려 주세요. 곧 차례예요.'; panel.dataset.tone = 'arrive';
+    } else {
+      label.textContent = '수령 대기'; value.textContent = `앞에 ${ahead}팀`; help.textContent = `앞에 ${ARRIVE_AHEAD}팀이 남으면 부스로 와서 기다려 주세요.`;
+    }
+    if (before > ARRIVE_AHEAD && ahead <= ARRIVE_AHEAD) {
+      navigator.vibrate?.([200, 100, 200]);
+      showToast(ahead ? `앞에 ${ahead}팀 남았어요. 부스로 와서 기다려 주세요.` : '내 차례예요. 지금 부스로 와 주세요.', 6000);
+    }
   } else if (status === 'no_show') {
     const missedAt = new Date(reservation.missedAt);
     const grace = Number(settings?.noShowGraceSeconds || 60);
