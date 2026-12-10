@@ -94,8 +94,9 @@ function festivalDesk({ action, boothId, ...input }) {
   if (action === "stock") { booths[boothId].products[input.index].soldOut = input.soldOut; return {}; }
   if (action === "rest") { Object.assign(booths[boothId], { breakActive: false, breakUntil: Date.now() + input.minutes * 60000 }); return {}; }
   if (action === "order") return { orderId: "mockOrder0000001", shopId: "mockShop00000001" };
-  if (action === "sales") { const rows = sales[boothId] || []; return { rows, balance: rows.reduce((sum, r) => sum + (r.type === "refund" ? -r.amount : r.amount), 0) }; }
-  if (action === "refund") { const row = sales[boothId].find((r) => r.id === input.saleId); sales[boothId].push({ id: `s${Date.now()}`, type: "refund", amount: row.amount, memo: `${row.memo} 환불` }); return {}; }
+  if (action === "refundInbox") return {rows:[]};
+  if (action === "sales") { const rows = sales[boothId] || []; const from=input.after ? rows.findIndex(r=>r.id===input.after)+1 : 0; return { rows:rows.slice(from,from+15),count:rows.filter(r=>r.type==='payment').length,next:rows.length>from+15 ? rows[from+14].id:null, balance: rows.reduce((sum, r) => sum + (r.type === "refund" ? -r.amount : r.amount), 0) }; }
+  if (action === "refund") { const row = sales[boothId].find((r) => r.id === input.saleId); if(row.refundStatus==='approved') return {status:'already_refunded'}; row.refundStatus='approved'; sales[boothId].push({ id: `s${Date.now()}`, type: "refund", amount: row.amount, memo: `${row.memo} 환불` }); return {status:"refunded"}; }
   return {};
 }
 

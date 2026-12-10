@@ -217,7 +217,12 @@ export function Admin({ config, profile }) {
   const [form, setForm] = useState(config),
     [msg, setMsg] = useState(""),
     [section, setSection] = useState("general"),
-    [counts, setCounts] = useState(null);
+    [counts, setCounts] = useState(null),
+    [directory, setDirectory] = useState(null);
+  async function showDirectory() {
+    try { setDirectory((await httpsCallable(functions,'listVisibleMembers')({})).data.members); }
+    catch (error) { setMsg(friendlyError(error)); }
+  }
   const canManage = isAdmin1(profile);
   // 계정 표는 '권한 관리' 탭을 열 때만 읽는다.
   const { users, loading, reload, refreshUser } = useUserList(canManage && section === "roles", "createdAt", () => setMsg("계정 목록을 불러올 수 없습니다."));
@@ -276,6 +281,10 @@ export function Admin({ config, profile }) {
         </div>
         {!canManage && <p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p>}
       </section>
+      {!canManage && <section className="panel"><h3>회원 조회</h3>
+        <button type="button" className="secondary" onClick={showDirectory}>회원 목록 조회</button>
+        {directory && <ul>{directory.map((u,i)=><li key={i}>{u.studentId} {u.name} · {roles[u.role] || u.role}</li>)}</ul>}
+      </section>}
       {msg && <p className="notice">{msg}</p>}
       {canManage && section === "audit" && <ActivityLogPanel />}
       {section === "general" && canManage && <>

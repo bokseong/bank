@@ -18,7 +18,7 @@ test('기존 상점 연결은 잔액을 한 번만 집계하고 과거 결제를
     put('users/link-new',{role:'settlement',systemMerchant:true,balance:10}),
     put('info/booths/items/link-a',{name:'A',merchantUid:'link-new',managerUids:['link-rep']}),
     put('info/booths/items/link-b',{name:'B'}),
-    put('bank/ledger/transactions/link-sale',{type:'payment',amount:100,boothUid:'link-old',payerUid:'link-payer'})
+    put('bank/ledger/transactions/link-sale',{createdAt:new Date(),type:'payment',amount:100,boothUid:'link-old',payerUid:'link-payer'})
   ]);
   const link=(actor,booth)=>run(actor,'linkMerchant',booth,{uid:'link-old'});
   await assert.rejects(link('link-rep','link-a'),{code:'permission-denied'});

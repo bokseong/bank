@@ -13,25 +13,25 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener('push', event => {
   if (!event.data) return;
-  const {uid, booth, ahead, tag, batchReminder, status, number} = event.data.json();
+  const {uid, booth, ahead, tag, batchReminder, status, number, refund} = event.data.json();
   const statusBody = {preparing:'예약이 접수되어 준비 중입니다.', ready:'준비가 완료되었습니다. 부스에서 수령해 주세요.', picked_up:'수령이 완료되었습니다.'}[status];
-  if (!statusBody && (!Number.isSafeInteger(ahead) || ahead < 0)) return;
+  if (!refund && !statusBody && (!Number.isSafeInteger(ahead) || ahead < 0)) return;
   event.waitUntil((async()=>{
     const cache=await caches.open('festival-wait-owner');
     const account=await cache.match(new URL('wait-notification-account',self.registration.scope));
     if (!uid || (await account?.text())!==uid) return;
     await self.registration.showNotification(String(booth), {
-      body: statusBody ? number+'번 · '+statusBody : ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.' + (batchReminder ? ' 입장을 준비해 주세요.' : ''),
+      body: refund ? '새 환불 요청이 있습니다. 부스 관리에서 확인해 주세요.' : statusBody ? number+'번 · '+statusBody : ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.' + (batchReminder ? ' 입장을 준비해 주세요.' : ''),
       icon: new URL('icons/app-icon-192.png', self.registration.scope).href,
       badge: new URL('icons/notification-badge.png', self.registration.scope).href,
-      tag, data: {wait:true}
+      tag, data: {wait:true,refund:!!refund}
     });
   })());
 });
 self.addEventListener('notificationclick', event => {
   if (!event.notification.data?.wait) return;
   event.notification.close();
-  const url = new URL('reservations.html',self.registration.scope).href;
+  const url = new URL(event.notification.data.refund ? 'booth-management.html' : 'reservations.html',self.registration.scope).href;
   event.waitUntil(self.clients.matchAll({type:'window'}).then(windows => {
     const existing=windows.find(client=>client.url===url);
     return existing ? existing.focus() : self.clients.openWindow(url);

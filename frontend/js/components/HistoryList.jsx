@@ -56,7 +56,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
   useEffect(() => {
     if (!uid) return;
     return onSnapshot(
-      query(collection(db, "bank/ledger/cancellationRequests"), where("participantUids", "array-contains", uid), limit(30)),
+      query(collection(db, "bank/ledger/cancellationRequests"), where("participantUids", "array-contains", uid), orderBy("createdAt","desc"), limit(100)),
       (s) => setReversals(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))),
       () => {},
     );
@@ -123,7 +123,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
                 ? <button className="secondary" onClick={() => refundReservation(x.id)}>환불 처리 상태 다시 확인</button>
                 : <small>{({ approved: "환불 완료", declined: "환불 불가 · 조리 시작 또는 종료" })[reversal.status]}</small>)
               : <button className="secondary" onClick={() => refundReservation(x.id)}>예약 포인트 환불</button>)}
-            {canCancel && x.type === "payment" && !reversal && <span className="transaction-actions"><button className="secondary" onClick={() => requestCancellation(x.id, "refund")}>환불 요청</button><button className="secondary" onClick={() => requestCancellation(x.id, "cancellation")}>결제 취소 요청</button></span>}
+            {canCancel && x.payerUid === uid && x.type === "payment" && !reversal && <span className="transaction-actions"><button className="secondary" onClick={() => requestCancellation(x.id, "refund")}>환불 요청</button><button className="secondary" onClick={() => requestCancellation(x.id, "cancellation")}>결제 취소 요청</button></span>}
             {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && isRequester && <small className="consent-state">{label} · 상대방 동의 대기</small>}
             {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && !isRequester && <span className="transaction-actions"><button onClick={() => respondToCancellation(reversal, true)}>동의</button><button className="danger" onClick={() => respondToCancellation(reversal, false)}>거절</button></span>}
             {canCancel && x.type === "payment" && reversal?.status === "approved" && <small className="consent-state">{label} · 처리 완료</small>}
