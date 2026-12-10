@@ -127,7 +127,7 @@ function noShowRows() {
 }
 
 function historyList() {
-  return historyRows.length ? historyRows.map((item) => `<article class="q-row"><div class="q-row__info"><strong>${escapeHtml(item.reservationNo)} <span>${statusText(item.type)}</span></strong><small>${formatDateTime(item.occurredAt)} · ${escapeHtml(item.actorNameSnapshot || '')}</small></div>${item.undoable ? `<button type="button" class="q-btn" data-admin-undo="${escapeHtml(item.id)}">되돌리기</button>` : ''}</article>`).join('') : '<div class="empty-state">기록이 없습니다.</div>';
+  return historyRows.length ? historyRows.map((item) => `<article class="q-row"><div class="q-row__info"><strong>${escapeHtml(item.reservationNo)} <span>${statusText(item.type)}</span></strong><small>${new Date(item.occurredAtKst || item.occurredAt).toLocaleString('ko-KR', {timeZone:'Asia/Seoul'})} KST · ${escapeHtml(item.actorNameSnapshot || '처리자 미확인')}${item.actorUid ? ' · UID '+escapeHtml(item.actorUid) : ''}</small></div>${item.undoable ? `<button type="button" class="q-btn" data-admin-undo="${escapeHtml(item.id)}">되돌리기</button>` : ''}</article>`).join('') : '<div class="empty-state">기록이 없습니다.</div>';
 }
 
 function renderBoard() {

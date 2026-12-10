@@ -1,3 +1,4 @@
+import {withAuditDetails} from './audit-details.js';
 import {festivalCategories, publicBoothCategory} from './booth-categories.js';
 import {assignSettlement, boothProfileId} from './booth-settlement.js';
 import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
@@ -121,7 +122,7 @@ function callbackRetryDelayMs(attempts) {
 }
 async function safeRtdbLog(path, value) {
   try {
-    await rtdb.ref(path).set(value);
+    await rtdb.ref(path).set(await withAuditDetails(db,value));
   } catch (error) {
     // RTDB 로그는 운영 감사에 유용하지만, Firestore 거래가 성공한 뒤 이를 이유로
     // 사용자에게 실패 응답을 반환하면 재시도 혼란과 중복 작업을 유발한다.
@@ -130,7 +131,10 @@ async function safeRtdbLog(path, value) {
 }
 async function safeRtdbUpdate(path, value) {
   try {
-    await rtdb.ref(path).update(value);
+    const details = await withAuditDetails(db,value);
+    // Keep the original requester on reversal logs while recording the responder.
+    if (!details.userUid) { delete details.userUid; delete details.userName; }
+    await rtdb.ref(path).update(details);
   } catch (error) {
     logger.error("operational log update failed", { path, error: String(error.message || error) });
   }
@@ -1267,7 +1271,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     tx.create(eventRef, { ...event, orderId: orderRef.id, transactionId: transactionRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", orderId: orderRef.id, transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: amount };
   });
-  await safeRtdbLog(`audit/transactions/collector/deposits/${eventId}`, { ...result, amount, deviceId, receivedAt, at: Date.now() });
+  await safeRtdbLog(`audit/transactions/collector/deposits/${eventId}`, { ...result, actorUid:request.auth.uid, amount, deviceId, receivedAt, at: Date.now() });
   return { eventId, ...result };
 });
 
@@ -1778,7 +1782,7 @@ export const listActivityLogs = onCall({region:REGION,enforceAppCheck:true},asyn
 
 async function recordAuditRead(uid,collection) {
   const at=Date.now();
-  await rtdb.ref('audit/operations/entries/'+at+'-'+crypto.randomUUID()).set({at,action:'audit_read',actorUid:uid,collection});
+  await rtdb.ref('audit/operations/entries/'+at+'-'+crypto.randomUUID()).set(await withAuditDetails(db,{at,action:'audit_read',actorUid:uid,collection}));
 }
 
 // ── 학생회를 찾아라 빙고 ─────────────────────────────────────────────

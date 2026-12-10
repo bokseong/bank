@@ -35,8 +35,9 @@ function ActivityLogPanel() {
     {error && <p role="alert">{error}</p>}
     {rows?.length === 0 && <p>해당 기록이 없습니다.</p>}
     {rows?.map(row => <details key={row.id}>
-      <summary>{new Date(row.at).toLocaleString("ko-KR")} · {auditActions[row.action] || row.action} · {auditCategories[row.collection] || row.collection}</summary>
-      {row.actorUid && <p>처리자 UID · {row.actorUid}</p>}
+      <summary>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })} KST · {auditActions[row.action] || row.action} · {auditCategories[row.collection] || row.collection}</summary>
+      {(row.actorName || row.actorUid) && <p>처리자 · {row.actorName || "이름 미확인"}{row.actorUid && <> · UID {row.actorUid}</>}</p>}
+      {row.userUid && row.userUid !== row.actorUid && <p>대상 사용자 · {row.userName || "이름 미확인"} · UID {row.userUid}</p>}
       {row.fields?.length > 0 && <p>변경 항목 · {row.fields.join(", ")}</p>}
       {Object.keys({...row.before, ...row.after}).map(field =>
         <div key={field}>{field} · {String(row.before?.[field] ?? "—")} → {String(row.after?.[field] ?? "—")}</div>)}
@@ -87,7 +88,7 @@ export function PaymentRecoveryAdmin() {
   return <section className="panel"><h2>결제 처리 확인</h2>
     <p>처리 중인 예약 환불, 실패한 결제 알림과 최근 거래 100건의 로그 누락을 확인합니다.</p>
     <button type="button" className="secondary" disabled={busy} onClick={load}>상태 확인</button>
-    {rows.map(row => <div className="external-merchant-row" key={row.kind + row.id}><div><b>{labels[row.kind]}</b><small>{row.id}</small>{row.at > 0 && <small>{new Date(row.at).toLocaleString("ko-KR")}</small>}{row.error && <small>{row.error}</small>}</div><button type="button" disabled={busy} onClick={() => retry(row)}>다시 처리</button></div>)}
+    {rows.map(row => <div className="external-merchant-row" key={row.kind + row.id}><div><b>{labels[row.kind]}</b><small>{row.id}</small>{row.at > 0 && <small>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })}</small>}{row.error && <small>{row.error}</small>}</div><button type="button" disabled={busy} onClick={() => retry(row)}>다시 처리</button></div>)}
     {message && <p role="status">{message}</p>}
   </section>;
 }

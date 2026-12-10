@@ -1,3 +1,5 @@
+import { auditName, auditTimeKst } from './audit-details.js';
+
 const channels = new Map([
   ["payment", "booth"],
   ["reservation_payment", "reservation"],
@@ -29,6 +31,8 @@ export async function recordPaymentAudit(snapshot, db, rtdb) {
   if (!payerUid || !boothUid || !Number.isSafeInteger(entry.amount) || entry.amount <= 0) {
     throw new Error("Invalid payment ledger entry");
   }
+  const at = entry.createdAt.toMillis();
+  const payerName = await auditName(db, payerUid);
   const log = {
     transactionId: snapshot.id,
     paymentCode,
@@ -36,11 +40,13 @@ export async function recordPaymentAudit(snapshot, db, rtdb) {
     event,
     amount: entry.amount,
     payerUid,
+    payerName,
     boothUid,
     boothName,
     fromUid: reversed ? boothUid : payerUid,
     toUid: reversed ? payerUid : boothUid,
-    at: entry.createdAt.toMillis(),
+    at,
+    atKst: auditTimeKst(at),
   };
   for (const key of ["orderId", "checkoutId", "reservationId", "externalOrderId"]) {
     if (payment[key]) log[key] = payment[key];
