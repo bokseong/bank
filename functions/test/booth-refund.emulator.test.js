@@ -10,12 +10,12 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db = getFirestore();
   const booth = db.doc('info/booths/items/refund-test');
-  const payer = db.doc('users/refund-payer'), shop = db.doc('users/refund-shop');
+  const payer = db.doc('users/refund-payer'), shop = db.doc('users/booth-2113');
   const rep = db.doc('users/refund-rep');
   await Promise.all([
-    booth.set({name:'Test', merchantUid:shop.id, managerUids:[rep.id], products:[{name:'free',price:0}],visible:true}),
+    booth.set({name:'Test',floor:2,roomId:'c1-3', merchantUid:shop.id, managerUids:[rep.id], products:[{name:'free',price:0}],visible:true}),
     payer.set({name:'Test', role:'member', status:'active', balance:1000}),
-    shop.set({role:'settlement',systemMerchant:true, status:'active', balance:0}),
+    shop.set({role:'settlement',systemMerchant:true,settlementBoothId:booth.id, status:'active', balance:0}),
     rep.set({role:'booth_rep', status:'active', boothSession:{boothId:booth.id,authTime:1}})
   ]);
   const run = (fn, uid, data) => fn.run({auth:{uid,token:{auth_time:1}},data});
@@ -46,7 +46,8 @@ test('booth refunds remove only the last onsite entitlement from the active queu
     assert.equal((await shop.get()).get('balance'),0);
   }
   const sale = await pay('order-before-online');
-  await reserve('online-after-payment');
+  const booking = await reserve('online-after-payment');
+  await run(processOrderPayment,payer.id,{orderId:booking.orderId});
   await refund(sale);
   assert.equal((await line()).length,1);
   const [free] = await line();
