@@ -26,7 +26,7 @@ describe('내 대기 현황',()=>{
   });
   it('알림 설정은 두 기본 시점과 직접 입력하는 추가 시점을 표시한다',()=>{
     const html=renderToStaticMarkup(React.createElement(WaitAlerts,{config:{settings:{enabled:true,extra:[17,6]}}}));
-    expect(html).toContain('앞에 1팀 남을 때, 내 차례가 될 때');
+    expect(html).toContain('앞에 한 팀이 남았을 때와 내 차례가 되었을 때');
     expect(html).toContain('17팀 전');
     expect(html).toContain('type="number"');
   });
