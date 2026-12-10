@@ -44,6 +44,12 @@
   --bm-chip-bg: #ffffff2e;
   --bm-q-later-bg: #eef2f8;
   --bm-shadow: #0a142814;
+  /* 내 대기 현황 */
+  --wt-now-bg: #fff4cc;
+  --wt-now-border: #f0a400;
+  --wt-now-text: #5c4300;
+  --wt-soon-bg: #e8f0ff;
+  --wt-pay-bg: #fff0ed;
   /* 홈 QR 결제 버튼 */
   --qr-shortcut-bg: #ffc62b;
   --qr-shortcut-active: #f2b600;
@@ -696,3 +702,59 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .bm-q--later{min-height:40px;background:var(--bm-q-later-bg)}
 .bm-q--later .bm-q__info small{color:var(--color-text-muted)}
 .bm-qlist__divider{margin:6px 0 2px;color:var(--color-text-muted);font-size:12px;font-weight:700;text-align:center}
+
+/* 내 대기 현황(개인 화면): 예약마다 카드 한 장, 큰 상태 문구, 알림 설정은 접어 둔다. */
+.wt{max-width:560px;margin:0 auto;padding:4px 0 24px}
+.wt-title{font-size:22px;margin:4px 2px 12px}
+.shell:not(.home-shell) .wt-title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.wt-scope{display:grid;gap:6px;margin:0 0 12px;font-size:14px;font-weight:700;color:var(--color-text-muted)}
+.wt-bar{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border:1px solid var(--color-border-soft);border-radius:16px;background:var(--color-surface)}
+.wt-bar>span{flex:1;display:grid;font-size:17px;font-weight:800;color:var(--color-text)}
+.wt-bar small{font-size:13px;font-weight:600;color:var(--color-text-muted)}
+.shell .wt .wt-btn{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:44px;margin:0;padding:0 16px;border-radius:12px;border:1px solid transparent;font-size:15px;font-weight:800;text-decoration:none}
+.shell .wt .wt-btn--primary{background:var(--color-primary);color:var(--color-on-primary)}
+.shell .wt .wt-btn--ghost{background:var(--color-surface);border-color:var(--color-border);color:var(--color-text)}
+.shell .wt .wt-btn:disabled{opacity:.5}
+.wt-group{margin-top:20px}
+.wt-group h2{margin:0 4px 8px;font-size:15px;font-weight:800;color:var(--color-text-muted)}
+.wt-list{list-style:none;display:grid;gap:10px;margin:0;padding:0}
+.wt-card{padding:14px 16px;border:1px solid var(--color-border-soft);border-left:6px solid var(--color-border);border-radius:16px;background:var(--color-surface)}
+.wt-card__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.wt-card__booth{display:grid;min-width:0}
+.wt-card__booth b{font-size:17px;line-height:1.35}
+.wt-card__booth small{font-size:13px;color:var(--color-text-muted);font-weight:600}
+.wt-card__no{flex:none;padding:4px 10px;border-radius:999px;background:var(--color-bg);color:var(--color-text);font-size:13px;font-weight:800}
+.wt-card__state{margin-top:10px}
+.wt-card__state strong{display:block;font-size:28px;line-height:1.2;font-weight:900;color:var(--color-primary-dark);letter-spacing:-.5px}
+.wt-card__state p{margin:2px 0 0;font-size:15px;font-weight:600;color:var(--color-text)}
+.wt-card__menu{margin:8px 0 0;font-size:14px;color:var(--color-text-muted)}
+.wt-card__note{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--color-bg);font-size:13px;color:var(--color-text-muted)}
+.wt-card__actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.wt-card__actions .wt-btn{flex:1}
+.wt-card--now{border-color:var(--wt-now-border);background:var(--wt-now-bg)}
+.wt-card--now .wt-card__state strong{color:var(--wt-now-text)}
+.wt-card--now .wt-card__no{background:var(--color-surface)}
+.wt-card--soon{border-left-color:var(--color-primary);background:var(--wt-soon-bg)}
+.wt-card--soon .wt-card__no{background:var(--color-surface)}
+.wt-card--wait{border-left-color:var(--color-primary)}
+.wt-card--pay{border-left-color:var(--color-danger)}
+.wt-card--pay .wt-card__state strong{color:var(--color-danger)}
+.wt-card--held{border-left-color:var(--color-text-muted)}
+.wt-card--held .wt-card__state strong{color:var(--color-text-muted)}
+.wt-alert{margin-top:12px;border-top:1px solid var(--color-border-soft);padding-top:4px}
+.wt-group>.wt-alert{border:1px solid var(--color-border-soft);border-radius:14px;background:var(--color-surface);padding:4px 14px}
+.wt-alert summary{min-height:44px;display:flex;align-items:center;font-size:15px;font-weight:700;color:var(--color-primary-dark);cursor:pointer}
+.wt-alert fieldset{min-width:0;margin:0 0 10px;padding:0;border:0}
+.wt-alert legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.wt-alert fieldset p{margin:8px 0;font-size:14px;color:var(--color-text-muted)}
+.wt-alert fieldset label{display:grid;gap:6px;margin-top:8px;font-size:14px;font-weight:700}
+.shell .wt .wt-alert fieldset button{width:auto;min-height:44px;margin:4px 6px 0 0;padding:0 14px;font-size:14px}
+.wt-empty{display:grid;justify-items:center;gap:6px;margin:0;padding:26px 18px;border:1px dashed var(--color-border);border-radius:16px;background:var(--color-surface);text-align:center;color:var(--color-text-muted)}
+.wt-empty b{font-size:17px;color:var(--color-text)}
+.wt-empty .wt-btn{margin-top:8px}
+.wt-done{list-style:none;display:grid;gap:6px;margin:0;padding:0}
+.wt-done li{display:flex;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;background:var(--color-surface);border:1px solid var(--color-border-soft);font-size:14px}
+.wt-done span{color:var(--color-text-muted);font-weight:700;white-space:nowrap}
+.wt-tip{margin:10px 2px 0;font-size:13px;line-height:1.55;color:var(--color-text-muted)}
+.wt-tip a{color:var(--color-primary-dark);font-weight:700}
+.wt-message{margin:10px 0 0;padding:12px 14px;border-radius:12px;background:var(--color-danger-soft);color:var(--color-danger);font-weight:700;font-size:14px}

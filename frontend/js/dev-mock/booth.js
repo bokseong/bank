@@ -52,7 +52,19 @@ const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep"
 const view = (b) => ({ ...b, products: b.products.map((p) => ({ ...p })) });
 const nextOf = { waiting: "picked_up", preparing: "ready", ready: "picked_up" };
 
+// 내 대기 현황(개인 화면)에 보이는 예약. ?waits=none 이면 빈 화면을 본다.
+const ownRows = [
+  { id: "c1", boothId: "council", booth: "학생회 부스", number: "A-017", menu: "떡볶이", ahead: 3, status: "waiting" },
+  { id: "w1", boothId: "tteok-23", booth: "2학년 3반 떡볶이", number: 14, menu: "떡볶이 1 · 음료 1", ahead: 0, status: "waiting", batchSize: 1, location: "3층" },
+  { id: "w2", boothId: "cafe-11", booth: "1학년 1반 카페", number: 8, menu: "아이스티", ahead: 5, status: "waiting", batchSize: 2, location: "2층", free: true },
+  { id: "w3", boothId: "haunted-22", booth: "2학년 2반 귀신의 집", number: 21, status: "ready", ahead: 0, batchSize: 4, location: "3층" },
+  { id: "o1", boothId: "tteok-23", booth: "2학년 3반 떡볶이", menu: "순대 1", shopId: "shop-tteok", status: "payment_pending" },
+  { id: "d1", boothId: "cafe-11", booth: "1학년 1반 카페", number: 3, status: "picked_up" },
+];
+
 function festivalDesk({ action, boothId, ...input }) {
+  if (action === "own") return { rows: new URLSearchParams(location.search).get("waits") === "none" ? [] : ownRows.filter((r) => r.status !== "cancelled") };
+  if (action === "cancelFree" || action === "cancelPending") { const row = ownRows.find((r) => r.id === input.rowId); if (row) row.status = "cancelled"; return {}; }
   if (action === "choices") return { booths: ROLE === "admin1" ? Object.values(booths).map(({ id, name }) => ({ id, name })) : ROLE === "booth_rep" ? [{ id: "tteok-23", name: booths["tteok-23"].name }] : [] };
   if (action === "challenge" || action === "leave") return {};
   if (action === "enter") { location.search = "?role=booth_rep&mode=booth"; return {}; }
