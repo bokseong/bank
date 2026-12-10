@@ -1,7 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { isAdmin1, canCreditRole, normalizeRole, roles } from "../app/shared";
+import { isAdmin1, canCreditRole, displayRole, roles } from "../app/shared";
 import { useUserList } from "../app/useUserList";
 import { friendlyError, validAmount, won } from "../domain";
 import { functions } from "../firebase";
@@ -63,7 +63,7 @@ export function PointControl({ profile, config }) {
       setSearch(e.target.value);
       setForm({ ...form, uid: "" });
     }} placeholder="예: 홍길동 또는 10101" /></label>
-    <label>대상 계정<select required value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })}><option value="">선택하세요</option>{visibleUsers.map((u) => <option key={u.id} value={u.id}>{u.name} · {u.studentId || "학번 없음"}{fullAccess && ` · ${roles[normalizeRole(u.role)] || u.role} · ${won(u.balance)}`}</option>)}</select></label>
+    <label>대상 계정<select required value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })}><option value="">선택하세요</option>{visibleUsers.map((u) => <option key={u.id} value={u.id}>{u.name} · {u.studentId || "학번 없음"}{fullAccess && ` · ${roles[displayRole(u)] || u.role} · ${won(u.balance)}`}</option>)}</select></label>
     <label>충전 금액<input required inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, "") })} placeholder="예: 1000" /></label>
     <label>사유<input maxLength="80" value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="예: 환전소 수기 정산" /></label>
     <button disabled={submitting}>충전 확인 및 저장</button>

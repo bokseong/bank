@@ -80,7 +80,7 @@ export function AutoTopUp({ profile, config }) {
   const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
   return <>
     <section className="panel auto-topup">
-      <h2>일반회원 상품권 구매·자동 충전</h2>
+      <h2>상품권 구매·자동 충전</h2>
       <p><b>{profile.name}</b> 본인 계정에만 충전됩니다. 입금자명을 바꾸지 않아도 됩니다. 시스템이 발급한 <b>정확한 입금 금액</b>을 학생회 계좌로 송금하면, 운영 기기의 은행 입금 알림과 자동으로 대조해 선택한 포인트를 지급합니다.</p>
       {!enabled && <p className="error">자동 계좌 충전이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요.</p>}
       <form onSubmit={createOrder}>

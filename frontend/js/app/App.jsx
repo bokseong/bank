@@ -25,7 +25,7 @@ import { UserSettings } from "../pages/Settings";
 import { AccountWaitNotifications } from "../components/WaitAlerts";
 
 import { AutoTopUp } from "../pages/TopUp";
-import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
+import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { useSession } from "./useSession";
 
 export function App() {
@@ -181,7 +181,7 @@ export function AuthenticatedApp() {
             {config.festivalName}
           </a>
           <div>
-            <span className="header-user">{profile.name || "사용자"}님</span>
+            <span className="header-user">{profile.name || "사용자"}님{displayRole(profile) === "teacher" && " · 교사"}</span>
             <button className="logout" onClick={() => signOut(auth)}>
               <LogOut />
               로그아웃
