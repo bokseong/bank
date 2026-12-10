@@ -276,3 +276,16 @@ dialog #detail-map { display: block; margin-top: 12px; }
 .map .building rect { fill: none; stroke: var(--map-building); stroke-width: .8; stroke-dasharray: 3 2; }
 .map .building text { fill: var(--map-building-text); font-weight: 800; }
 .map #buildings { pointer-events: none; }
+/* 가온 중앙정원: 포토부스·빙고 추첨 안내를 여는 행사 장소 */
+:root { --map-spot-badge: #e5482b; --map-spot-stroke: #3f7a2a; }
+.map .plain.garden.event-spot { cursor: pointer; }
+.map .plain.garden.event-spot rect { stroke: var(--map-spot-stroke); stroke-width: 1.4; stroke-dasharray: none; }
+.map .plain.garden.event-spot:focus-visible rect { stroke: var(--map-found); stroke-width: 2.5; }
+.map .plain.garden.event-spot.is-found rect { stroke: var(--map-found); stroke-width: 3; animation: map-found 1s ease-in-out 3; }
+.map .booth-badge.spot-badge circle { fill: var(--map-spot-badge); r: 6.5; }
+.map .booth-badge.spot-badge text { font-size: 4.2px; }
+.spot-events { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 10px; }
+.spot-events li { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--map-garden); }
+.spot-events li > span:first-child { font-size: 26px; }
+.spot-events b { display: block; font-size: 17px; }
+.spot-events small { color: var(--map-garden-text); font-size: 14px; }

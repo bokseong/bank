@@ -14,6 +14,19 @@ const saveBooth = httpsCallable(functions, 'saveFestivalBooth', { limitedUseAppC
 const getCouncilSettings = httpsCallable(functions, 'getPublicSettings');
 // 학생회 부스는 부스 목록(info/booths)이 아니라 예약 시스템에서 운영하므로 1층 연수실에 따로 붙인다.
 const COUNCIL_ROOM = { roomId: 'training', floor: 1 };
+// 가온 중앙정원(1층)은 결제 부스가 아니라 학생회 행사 장소라 지도에 고정으로 안내한다.
+const GARDEN = {
+  id: 'garden', floor: 1, name: '가온 중앙정원',
+  events: [
+    { emoji: '📸', name: '포토부스', when: '축제 내내 운영 · 무료' },
+    { emoji: '🎁', name: '빙고 추첨', when: '점심시간 (정확한 시간은 정해지면 알려 드려요)' },
+  ],
+  keywords: ['포토', '사진', '추첨', '빙고', '경품', '정원'],
+};
+function gardenDetail() {
+  $('#detail-body').innerHTML = `<h2>${esc(GARDEN.name)}</h2><p>1층 · 학생회 행사 장소</p><ul class="spot-events">${GARDEN.events.map(e => `<li><span aria-hidden="true">${e.emoji}</span><span><b>${esc(e.name)}</b><small>${esc(e.when)}</small></span></li>`).join('')}</ul>`;
+  $('#detail').showModal();
+}
 async function councilBooth() {
   const s = await getCouncilSettings().then(r => r.data, () => null);
   return {
@@ -110,9 +123,17 @@ async function renderMap() {
       }
     });
   }
+  const garden = floor === GARDEN.floor && $('#map').querySelector('.plain.garden');
+  if (garden) {
+    garden.classList.add('event-spot'); garden.dataset.room = GARDEN.id;
+    garden.setAttribute('tabindex', '0'); garden.setAttribute('role', 'button'); garden.setAttribute('aria-label', `${GARDEN.name}: ${GARDEN.events.map(e => e.name).join(', ')}`);
+    addBoothBadge(garden, GARDEN.events.map(e => e.emoji).join(''));
+    garden.querySelector('.booth-badge')?.setAttribute('class', 'booth-badge spot-badge');
+    garden.addEventListener('click', gardenDetail); garden.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gardenDetail(); } });
+  }
   const byRoom = new Map(), numbers = boothNumbers();
   for (const b of booths.filter(item => item.floor === floor)) { const id = canonicalRoom(b.roomId, b.floor); byRoom.set(id, [...(byRoom.get(id) || []), b]); }
-  for (const node of $('#map').querySelectorAll('[data-room]')) {
+  for (const node of $('#map').querySelectorAll('[data-room]:not(.event-spot)')) {
     const choices = byRoom.get(node.getAttribute('data-room')) || [];
     if (choices.length) { node.dataset.booth = choices[0].id; addBoothBadge(node, choices.map(b => numbers.get(b.id)).join('·')); }
     node.setAttribute('tabindex','0'); node.setAttribute('role','button'); node.setAttribute('aria-label', choices.length ? choices.map(b => b.name).join(', ') + ' 부스' : node.getAttribute('data-name') + ' 장소');
@@ -387,6 +408,9 @@ function searchMap(query) {
     seen.add(key);
     hits.push({ type: 'place', room: r, floor: r.floor, label: r.name, meta: `${r.floor}층 · 학교 공간`, score: 3 });
   }
+  if ([GARDEN.name, ...GARDEN.keywords, ...GARDEN.events.map(e => e.name)].some(word => has(word, q))) {
+    hits.push({ type: 'spot', room: GARDEN, floor: GARDEN.floor, label: GARDEN.name, meta: '1층 · ' + GARDEN.events.map(e => e.name).join(' · '), score: 1 });
+  }
   return hits.sort((a, b) => a.score - b.score || a.floor - b.floor);
 }
 let searchHits = [];
@@ -420,9 +444,10 @@ async function showOnMap(hit) {
 }
 function showPick(hit) {
   const pick = $('#map-pick');
-  pick.innerHTML = `<span class="map-pick__text"><b>${esc(hit.label)}</b><small>${esc(hit.type === 'booth' ? `${hit.booth.floor}층 ${roomName(hit.booth)}${hit.booth.breakActive ? ' · 휴식 중' : ''}` : hit.meta)}</small></span>${hit.type === 'booth' ? '<button type="button" id="pick-detail">자세히</button>' : ''}<button type="button" id="pick-close" class="map-pick__close" aria-label="닫기">✕</button>`;
+  pick.innerHTML = `<span class="map-pick__text"><b>${esc(hit.label)}</b><small>${esc(hit.type === 'booth' ? `${hit.booth.floor}층 ${roomName(hit.booth)}${hit.booth.breakActive ? ' · 휴식 중' : ''}` : hit.meta)}</small></span>${hit.type === 'booth' || hit.type === 'spot' ? '<button type="button" id="pick-detail">자세히</button>' : ''}<button type="button" id="pick-close" class="map-pick__close" aria-label="닫기">✕</button>`;
   pick.hidden = false;
   if (hit.type === 'booth') $('#pick-detail').onclick = () => detail(hit.booth);
+  if (hit.type === 'spot') $('#pick-detail').onclick = gardenDetail;
   $('#pick-close').onclick = hidePick;
 }
 function hidePick() {
