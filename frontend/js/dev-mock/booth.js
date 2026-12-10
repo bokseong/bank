@@ -24,7 +24,7 @@ const names = ["이서연", "박도윤", "최지우", "정하준", "윤서윤", 
 const menus = ["떡볶이 2", "순대 1", "떡볶이 1 · 음료 1", "튀김 세트", "떡볶이 1"];
 const queues = {
   "tteok-23": [
-    ...names.map((name, i) => ({ id: `q${i + 1}`, number: 12 + i, name, menu: menus[i % menus.length], status: i === 0 ? "ready" : i === 1 ? "preparing" : "waiting", source: "boothReservation" })),
+    ...names.map((name, i) => ({ id: `q${i + 1}`, number: 12 + i, name, menu: menus[i % menus.length], status: i === 0 ? "ready" : i === 1 ? "preparing" : "waiting", source: i < 2 ? "onsite" : "boothReservation" })),
     { id: "h1", number: 9, name: "강서아", menu: "떡볶이 1", status: "held", source: "boothReservation" },
     { id: "n1", number: 7, name: "문태윤", menu: "순대 1", status: "no_show", source: "boothReservation", missedAt: Date.now() - 20000 },
     { id: "n2", number: 5, name: "서하은", menu: "떡볶이 2", status: "no_show", source: "boothReservation", missedAt: Date.now() - 300000 },
@@ -78,7 +78,7 @@ function festivalDesk({ action, boothId, ...input }) {
       const eligible = ["waiting", "preparing", "ready"].includes(r.status) && ++active <= 10;
       const held = r.status === "held";
       const grace = r.status === "no_show" && Date.now() - r.missedAt <= 60000;
-      return { ...r, next: held || grace ? "picked_up" : eligible ? nextOf[r.status] : null, alternatives: scopeOf(boothId) === "worker" ? [] : held ? ["no_show"] : eligible ? ["held", "no_show"] : [] };
+      return { ...r, onsite:r.source === "onsite", next: held || grace ? "picked_up" : eligible ? nextOf[r.status] : null, alternatives: scopeOf(boothId) === "worker" ? [] : held ? ["no_show"] : eligible ? ["held", "no_show"] : [] };
     }) };
   }
   if (action === "advance") { const row = queues[boothId].find((r) => r.id === input.rowId); row.status = input.next; if (input.next === "no_show") row.missedAt = Date.now(); return {}; }

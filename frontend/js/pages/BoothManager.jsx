@@ -453,7 +453,7 @@ function QueueTab({ boothId, council, scope }) {
         {position ? <span className="bm-q__pos">{position}</span> : null}
         <span className="bm-q__info">
           <b>{label(r)} <span>{r.name || '예약'}</span></b>
-          <small>{sub || r.menu}{r.status === 'preparing' || r.status === 'ready' ? ` · ${statusText[r.status]}` : ''}</small>
+          <small>{[r.onsite && '현장 결제', sub || r.menu, ['preparing','ready'].includes(r.status) && statusText[r.status]].filter(Boolean).join(' · ')}</small>
         </span>
         {wait ? (
           <span className="bm-q__pending">
