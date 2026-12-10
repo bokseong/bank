@@ -5,7 +5,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
 import { processOrderPayment, createPaymentReversalRequest, respondPaymentReversal,
-  requestReservationRefund, settleReservationRefund, listPaymentAudit, createKioskOrder, getKioskOrder, payExternalCheckout,
+  requestReservationRefund, settleReservationRefund, listPaymentAudit,
   listPaymentRecovery, retryPaymentRecovery, payReservationCheckout, ingestDepositNotificationV2, listPendingTopUpOrdersV2 } from "../bank/index.js";
 
 test("collector roles and unregistered app notifications require review", async () => {
@@ -36,12 +36,6 @@ test("QR settlement, mutual refunds, reservation decisions and audit access", as
   const balance = async uid => (await db.doc("users/" + uid).get()).get("balance");
   await Promise.all([user("payer", "member", 1000), user("shop", "shop", 0),
     user("other", "member", 1000), user("admin", "admin2", 0), user("reservation-system", "booth", 1000)]);
-  await db.doc("bank/checkout/externalMerchantRequests/shop").set({ status: "approved", merchantId: "ext_kiosk" });
-  await db.doc("bank/checkout/externalMerchants/ext_kiosk").set({ status: "active", ownerUid: "shop" });
-  const kioskRequest = { orderId: "external_123", title: "축제 주문", amount: 100 };
-  await assert.rejects(run(createKioskOrder, "shop", kioskRequest), {code:"permission-denied"});
-  await db.doc("bank/checkout/externalCheckouts/" + "a".repeat(64)).set({status: "paid", payerUid: "payer"});
-  await assert.rejects(run(payExternalCheckout, "other", {checkoutId: "a".repeat(64)}), {code: "already-exists"});
   await db.doc("bank/checkout/reservationCheckouts/reservation123").set({status: "paid", payerUid: "payer"});
   await assert.rejects(run(payReservationCheckout, "other", {checkoutId: "reservation123"}), {code: "already-exists"});
   await user("payer", "member", 1000);

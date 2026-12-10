@@ -199,14 +199,6 @@ const handlers = {
     s.pauses = pauses;
     return {};
   },
-  manageBreak({ action, reason, minutes }, state) {
-    needAdmin();
-    const s = state.settings;
-    if (action === "start") Object.assign(s, { breakActive: true, breakReason: reason || "재료 준비", breakPlannedEndAt: later(Number(minutes) || 10) });
-    else if (action === "extend") s.breakPlannedEndAt = new Date(new Date(s.breakPlannedEndAt || now()).getTime() + (Number(minutes) || 5) * 60000).toISOString();
-    else Object.assign(s, { breakActive: false, breakReason: "", breakPlannedEndAt: null });
-    return {};
-  },
   updateSettings({ operationId, ...values }, state) { needAdmin(); Object.assign(state.settings, values); return {}; },
   exportCsv({ type }, state) {
     needStaff();

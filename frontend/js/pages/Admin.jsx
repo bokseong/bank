@@ -84,7 +84,7 @@ export function PaymentRecoveryAdmin() {
       setMessage(`처리 결과: ${result.data.status}`);
     } catch (error) { setMessage(friendlyError(error)); setBusy(false); }
   }
-  const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", external: "외부 결제 알림 실패", audit: "최근 결제 로그 누락" };
+  const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", audit: "최근 결제 로그 누락" };
   return <section className="panel"><h2>결제 처리 확인</h2>
     <p>처리 중인 예약 환불, 실패한 결제 알림과 최근 거래 100건의 로그 누락을 확인합니다.</p>
     <button type="button" className="secondary" disabled={busy} onClick={load}>상태 확인</button>

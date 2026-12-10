@@ -816,29 +816,6 @@ export const updateSettings = checkedCall(async (request) => {
   return { ok: true };
 });
 
-export const manageBreak = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin');
-  const action = String(request.data?.action || '');
-  parseOperationId(request.data?.operationId);
-  const settings = await ensureSettings();
-  const now = Timestamp.now();
-  let update;
-  if (action === 'start') {
-    const reason = String(request.data?.reason || '').trim().slice(0, 30);
-    const minutes = Math.max(1, Math.min(60, Number(request.data?.minutes) || 10));
-    if (!reason) throw new HttpsError('invalid-argument', '쉬는 시간 사유를 입력해 주세요.');
-    update = { breakActive: true, breakReason: reason, breakStartedAt: now, breakPlannedEndAt: Timestamp.fromMillis(now.toMillis() + minutes * 60000), breakEndedAt: null };
-  } else if (action === 'extend') {
-    if (!settings.breakActive) throw new HttpsError('failed-precondition', '현재 쉬는 시간이 아닙니다.');
-    update = { breakPlannedEndAt: Timestamp.fromMillis(settings.breakPlannedEndAt.toMillis() + 5 * 60000) };
-  } else if (action === 'end') {
-    if (!settings.breakActive) throw new HttpsError('failed-precondition', '현재 쉬는 시간이 아닙니다.');
-    update = { breakActive: false, breakEndedAt: now };
-  } else throw new HttpsError('invalid-argument', '지원하지 않는 쉬는 시간 작업입니다.');
-  await SETTINGS_REF.set({ ...update, operationKind: 'break_' + action, updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  return { ok: true };
-});
-
 // 운영실 설정 탭: 공지, 접수 중지(부스 전체 또는 메뉴별, 시간 지정 또는 영구)
 export const manageBooth = checkedCall(async (request) => {
   const profile = await getProfile(request, 'admin');
