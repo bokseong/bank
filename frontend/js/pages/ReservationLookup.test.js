@@ -8,10 +8,10 @@ vi.mock('../firebase',()=>({functions:{}}));
 vi.mock('../app/shared',()=>({base:'/bank/'}));
 
 describe('내 대기 현황',()=>{
-  it('개인 화면을 열면 체험 대기 부스와 조회 상태를 표시한다',()=>{
+  it('개인 화면을 열면 조회 상태와 알림 안내를 표시한다',()=>{
     const html=renderToStaticMarkup(React.createElement(ReservationLookup,{profile:{role:'member'}}));
     expect(html).toContain('내 대기 현황');
-    expect(html).toContain('체험 대기 중인 부스');
+    expect(html).toContain('예약을 불러오는 중입니다.');
     expect(html).toContain('아이폰·아이패드 알림 안내');
     expect(html).toContain('href="/bank/download.html">PWA 다운로드 페이지 바로가기</a>');
   });

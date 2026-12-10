@@ -10,15 +10,43 @@ const labels = {
   held: '보류', expired: '만료', no_show: '미수령',
 };
 
+// 시안 A(티켓형): 지금 가야 하는 예약 하나를 티켓으로 크게, 나머지는 한 줄씩.
+const urgent = (row) => row.status === 'ready' || (row.ahead === 0 && !['held', 'payment_pending'].includes(row.status));
+const rank = (row) => (urgent(row) ? 0 : row.status === 'held' ? 2 : 1);
+const rowKey = (row, index) => JSON.stringify([row.boothId, row.id || index]);
+const boothName = (row) => (row.boothId === 'council' ? '학생회 부스' : row.booth);
+const numberText = (row) => (row.boothId === 'council' ? `예약 ${row.number}` : `${row.number}번`);
+
+// 줄을 펼치면 보이는 안내 문구. 화면이 읽는 사람에게 다음 할 일을 말해 준다.
+function waitText(row) {
+  const council = row.boothId === 'council';
+  if (row.status === 'held') return '보류 중입니다. 부스 담당자에게 문의하세요.';
+  if (urgent(row)) return council ? '내 차례입니다. 학생회 부스에서 수령해 주세요.' : row.status === 'ready' ? '준비됐어요. 부스에서 번호를 보여 주세요.' : '내 차례입니다. 부스로 와서 번호를 보여 주세요.';
+  if (row.ahead === 1) return '앞에 1팀 남았습니다. 수령을 준비해 주세요.';
+  return `앞에 ${row.ahead}팀이 있습니다.`;
+}
+
+function Badge({ row }) {
+  if (row.status === 'held') return <span className="wt-badge wt-badge--held"><b>보류</b></span>;
+  if (urgent(row)) return <span className="wt-badge wt-badge--now"><small>{row.status === 'ready' ? '준비' : '지금'}</small><b>{row.status === 'ready' ? '완료' : '차례'}</b></span>;
+  return <span className="wt-badge"><small>앞에</small><b>{row.ahead}팀</b></span>;
+}
+
+// 한 줄: 누르면 안내 문구, 취소, 이 부스 알림 설정이 펼쳐진다.
+function WaitRow({ row, children }) {
+  const sub = [row.number && numberText(row), row.menu, row.location, row.batchSize > 1 && `${row.batchSize}팀씩 입장`].filter(Boolean).join(' · ');
+  return <li><details className="wt-row">
+    <summary><Badge row={row}/><span className="wt-row__body"><b>{boothName(row)}</b><small>{sub}</small></span>
+      <svg className="wt-row__chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </summary>
+    <div className="wt-row__more"><p>{waitText(row)}</p>{children}</div>
+  </details></li>;
+}
+
 export function CouncilWaits({ rows, alerts, onSave }) {
-  return <section aria-label="학생회 부스 대기 알림">
-    <h2>학생회 부스 대기 알림</h2>
-    <ul aria-live="polite">{rows.map(row => <li key={row.id}>
-      <strong>예약 {row.number}</strong>{row.menu && <> · {row.menu}</>}
-      <p>{row.status === 'held' ? '보류 중입니다. 부스 담당자에게 문의하세요.' : row.ahead === 0 ? '내 차례입니다. 학생회 부스에서 수령해 주세요.'
-        : row.ahead === 1 ? '앞에 1팀 남았습니다. 수령을 준비해 주세요.' : `앞에 ${row.ahead}팀이 있습니다.`}</p>
-    </li>)}</ul>
-    {alerts && <WaitAlerts boothId="council" config={alerts} onSave={onSave}/>}
+  return <section className="wt-group" aria-label="학생회 부스 대기 알림">
+    <ul className="wt-list" aria-live="polite">{rows.map(row => <WaitRow key={row.id} row={{ ...row, boothId: 'council' }}/>)}</ul>
+    {alerts && <details className="wt-alert"><summary>학생회 부스 알림 설정</summary><WaitAlerts boothId="council" config={alerts} onSave={onSave}/></details>}
   </section>;
 }
 
@@ -91,22 +119,88 @@ export function ReservationLookup({ profile }) {
   const visibleRows = managerBooth && otherRows
     ? [...otherRows.filter(row => row.next), ...otherRows.filter(row => !row.next)]
     : otherRows;
-  return <section className={managerBooth ? "panel shop-home shop-reservations" : "panel"}>
-    <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
-    {personal && <p className="notice">
-      <strong>아이폰·아이패드 알림 안내</strong> · 푸시 알림을 받으려면 웹 앱(PWA)을 홈 화면에 추가하고, 추가한 아이콘으로 앱을 열어 알림을 허용하세요.{' '}
-      <a href={base + 'download.html'}>PWA 다운로드 페이지 바로가기</a>
-    </p>}
-    {personal && alerts && <WaitAlerts config={alerts} onSave={saveSettings}/>}
-    {personal && alertError && <p role="alert">알림 설정을 불러오지 못했습니다. 새로고침해 주세요.</p>}
-    {(workBooth || profile.role === 'admin1') && <label>조회 대상
+  const scopePicker = (workBooth || profile.role === 'admin1') && <label className={personal ? 'wt-scope' : undefined}>조회 대상
       <select value={scope} onChange={event => setScope(event.target.value)}>
         <option value="">내 예약</option>
         {workBooth && <option value={workBooth}>현재 근무 부스</option>}
         {profile.role === 'admin1' && <option value="council">학생회 부스</option>}
         {choices.map(booth => <option key={booth.id} value={booth.id}>{booth.name}</option>)}
       </select>
-    </label>}
+    </label>;
+  if (personal) {
+    const lines = [...council, ...(otherRows || [])];
+    const pending = lines.filter(row => row.status === 'payment_pending');
+    const queue = lines.filter(row => row.status !== 'payment_pending').sort((a, b) => rank(a) - rank(b) || (a.ahead ?? 99) - (b.ahead ?? 99));
+    const hero = queue.find(urgent);
+    const rest = queue.filter(row => row !== hero);
+    const extras = (row) => <>
+      {row.batchSize > 1 && <p>한 번에 {row.batchSize}팀씩 입장해요. 알림을 켜면 앞에 {row.batchSize}팀 남았을 때 알려드려요.</p>}
+      {row.free && <button type="button" className="plain wt-btn wt-btn--ghost" disabled={updating} onClick={()=>advance(row,null,'cancelFree')}>무료 예약 취소</button>}
+      {row.boothId !== 'council' && alerts && <details className="wt-alert"><summary>이 부스 알림 설정</summary><WaitAlerts boothId={row.boothId} config={alerts} onSave={saveSettings}/></details>}
+    </>;
+    return <section className="wt">
+      <h1 className="wt-title">내 대기 현황</h1>
+      {scopePicker}
+      <div className="wt-bar">
+        <p role="status">{!current ? '예약을 불러오는 중입니다.' : current.error ? '조회하지 못했어요' : <>지금 기다리는 곳 <b>{queue.length}곳</b> · 30초마다 갱신</>}</p>
+        <button type="button" className="plain wt-refresh" onClick={() => setRevision(value => value + 1)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>새로고침
+        </button>
+      </div>
+      {updateError && <p className="wt-message" role="alert">{updateError}</p>}
+      {choiceError && <p className="wt-message" role="alert">{choiceError}</p>}
+      {current?.error && <p className="wt-message" role="alert">{current.error}</p>}
+
+      {hero && <section className="wt-ticket" aria-live="polite">
+        <div className="wt-ticket__top">
+          <div className="wt-ticket__meta"><span className="wt-ticket__tag">지금 가세요</span>{hero.location && <span>{hero.location}</span>}</div>
+          <strong className="wt-ticket__booth">{boothName(hero)}</strong>
+          <span className="wt-ticket__big">{hero.status === 'ready' ? '준비 완료' : '내 차례'}</span>
+          <p>{waitText(hero)}</p>
+        </div>
+        <div className="wt-ticket__stub">
+          <span><small>예약 번호</small><b>{hero.number}</b></span>
+          {hero.menu && <span className="wt-ticket__menu">{hero.menu}</span>}
+        </div>
+        {(hero.free || hero.batchSize > 1 || (hero.boothId !== 'council' && alerts)) && <details className="wt-ticket__more"><summary>예약 취소 · 알림 설정</summary><div>{extras(hero)}</div></details>}
+      </section>}
+
+      {pending.map((row, index) => <section key={rowKey(row, index)} className="wt-pay">
+        <p><b>결제를 마쳐야 예약돼요</b><small>{[row.booth, row.menu].filter(Boolean).join(' · ')}</small></p>
+        <div>
+          <a className="wt-btn wt-btn--primary" href={base+'payment.html?'+new URLSearchParams({orderId:row.id,shopId:row.shopId})}>예약 결제하기</a>
+          <button type="button" className="plain wt-btn wt-btn--danger" disabled={updating} onClick={()=>advance(row,null,'cancelPending')}>취소</button>
+        </div>
+      </section>)}
+
+      {rest.length > 0 && <section className="wt-group"><h2>{hero ? '기다리는 중' : '체험 대기 중인 부스'}</h2>
+        <ul className="wt-list">{rest.map((row, index) => <WaitRow key={rowKey(row, index)} row={row}>{extras(row)}</WaitRow>)}</ul>
+      </section>}
+
+      {current && !current.error && !lines.length && <div className="wt-empty"><b>기다리는 예약이 없어요</b><span>부스 지도에서 체험을 예약하면 여기에서 내 차례를 볼 수 있어요.</span><a className="wt-btn wt-btn--primary" href={base + 'festival/'}>부스 지도 보기</a></div>}
+
+      {completed.length > 0 && <section className="wt-group"><h2>오늘 받은 것</h2><ul className="wt-done">{completed.map(row =>
+        <li key={JSON.stringify([row.boothId,row.id])}><b>{row.booth}</b><span>{row.number}번 · 수령 완료</span></li>
+      )}</ul></section>}
+
+      <details className="wt-alert wt-alert--box">
+        <summary><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          차례 알림 {alerts ? (alerts.settings?.enabled === false ? '꺼짐' : '켜짐') : ''} · 설정</summary>
+        <div>
+          {alerts && <WaitAlerts config={alerts} onSave={saveSettings}/>}
+          {alerts && council.length > 0 && <WaitAlerts boothId="council" config={alerts} onSave={saveSettings}/>}
+          {alertError && <p className="wt-message" role="alert">알림 설정을 불러오지 못했습니다. 새로고침해 주세요.</p>}
+          <p className="wt-tip">
+            <strong>아이폰·아이패드 알림 안내</strong> · 푸시 알림을 받으려면 웹 앱(PWA)을 홈 화면에 추가하고, 추가한 아이콘으로 앱을 열어 알림을 허용하세요.{' '}
+            <a href={base + 'download.html'}>PWA 다운로드 페이지 바로가기</a>
+          </p>
+        </div>
+      </details>
+    </section>;
+  }
+  return <section className={managerBooth ? "panel shop-home shop-reservations" : "panel"}>
+    <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
+    {scopePicker}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
     {updateError && <p role="alert">{updateError}</p>}
     {choiceError && <p role="alert">{choiceError}</p>}
@@ -121,17 +215,6 @@ export function ReservationLookup({ profile }) {
         {row.menu && <> · {row.menu}</>}
         {scope && scope !== 'council' && row.next && <button disabled={updating} onClick={()=>advance(row)}>{labels[row.next]} 처리</button>}
         {scope && row.alternatives?.map(next=><button key={next} disabled={updating} onClick={()=>advance(row,next)}>{labels[next]} 처리</button>)}
-        {personal && row.free && <button disabled={updating} onClick={()=>advance(row,null,'cancelFree')}>무료 예약 취소</button>}
-        {personal && row.status === 'held' && <p>보류 중입니다. 부스 담당자에게 문의하세요.</p>}
-        {personal && row.status === 'ready' && <p>부스에서 수령해 주세요.</p>}
-        {personal && row.status === 'payment_pending' && <>
-          <a href={base+'payment.html?'+new URLSearchParams({orderId:row.id,shopId:row.shopId})}>예약 결제하기</a>
-          <button disabled={updating} onClick={()=>advance(row,null,'cancelPending')}>미결제 예약 취소</button>
-        </>}
-        {personal && !['ready','held','payment_pending'].includes(row.status) && <p>{row.ahead === 0 ? '내 차례입니다' : '앞에 '+row.ahead+'팀'}</p>}
-        {personal && row.batchSize > 1 && <p>한 번에 {row.batchSize}팀 입장 · 알림을 켜면 앞에 {row.batchSize}팀 남았을 때 알려드려요.</p>}
-        {personal && row.location && <p>{row.location}</p>}
-        {personal && row.status !== 'payment_pending' && alerts && <WaitAlerts boothId={row.boothId} config={alerts} onSave={saveSettings}/>}
       </li>)}</ul>}
     {completed.length > 0 && <section><h2>수령 완료</h2><ul>{completed.map(row =>
       <li key={JSON.stringify([row.boothId,row.id])}>{row.booth} · {row.number}번 · 수령 완료</li>
