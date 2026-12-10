@@ -8,7 +8,21 @@ import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBo
 
 const options = { region: 'asia-northeast3', enforceAppCheck: true };
 const processingWindow = 10;
-const nextStatus = {waiting:'ready', preparing:'ready', ready:'picked_up'};
+const nextStatus = {waiting:'picked_up', preparing:'ready', ready:'picked_up'};
+function queueActions(row, scope) {
+  const {source, status} = row;
+  const onsite = source === 'onsite';
+  const booking = source === 'boothReservation';
+  if (onsite || booking) {
+    if (status === 'held') return {next:'picked_up', alternatives:scope === 'worker' ? [] : ['no_show']};
+    if (status === 'no_show' && Date.now() - row.missedAt?.toMillis() <= 60000) {
+      return {next:'picked_up', alternatives:[]};
+    }
+  }
+  const next = nextStatus[status] || null;
+  const canSetAside = scope !== 'worker' && (onsite || (booking && status === 'waiting'));
+  return {next, alternatives:next && canSetAside ? ['held','no_show'] : []};
+}
 const deny = () => { throw new HttpsError('permission-denied', '이 작업을 할 권한이 없습니다.'); };
 function id(value) {
   if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value)) throw new HttpsError('invalid-argument', '대상을 선택하세요.');
@@ -144,27 +158,20 @@ export const festivalDesk = onCall(options, async request => {
       const rows = await tx.get(reservations.orderBy('number'));
       let activeCount = 0;
       return {rows: rows.docs.map(doc => {
-        const {name, number, status, menu, source, missedAt} = doc.data();
-        const eligible = classStates.includes(status) && ++activeCount <= processingWindow;
-        const bookingRow = source === 'boothReservation';
-        const held = bookingRow && status === 'held';
-        const grace = bookingRow && status === 'no_show' && Date.now() - missedAt?.toMillis() <= 60000;
-        const alternatives = bookingRow && scope !== 'worker' && (held || eligible) ? (held ? ['no_show'] : ['held','no_show']) : [];
-        return {id:doc.id, name, number, alternatives, menu:menu || '', status, missedAt:missedAt?.toMillis?.() || null, next:held || grace ? 'picked_up' : eligible ? (status === 'waiting' ? 'picked_up' : nextStatus[status]) : null};
+        const row = doc.data();
+        const {name, number, status, menu, missedAt} = row;
+        const outsideWindow = classStates.includes(status) && ++activeCount > processingWindow;
+        const actions = outsideWindow ? {next:null, alternatives:[]} : queueActions(row, scope);
+        return {id:doc.id, name, number, ...actions, menu:menu || '', onsite:row.source === 'onsite', status, missedAt:missedAt?.toMillis?.() || null};
       })};
     }
     if (action === 'advance') {
       const row = reservations.doc(id(input.rowId));
       const old = (await tx.get(row)).data();
-      const next = old?.status === 'waiting' ? 'picked_up' : nextStatus[old?.status];
       const requested = input.next;
-      const bookingRow = old?.source === 'boothReservation';
-      const held = bookingRow && old.status === 'held';
-      const grace = bookingRow && old.status === 'no_show' && Date.now() - old.missedAt?.toMillis() <= 60000;
-      const extra = bookingRow && scope !== 'worker' && ((requested === 'held' && old.status === 'waiting') ||
-        (requested === 'no_show' && (held || old.status === 'waiting')));
-      if (!(next && next === requested) && !extra && !((held || grace) && requested === 'picked_up')) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
-      if (!held && !grace) {
+      const {next, alternatives} = queueActions(old || {}, scope);
+      if (!requested || (requested !== next && !alternatives.includes(requested))) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
+      if (classStates.includes(old.status)) {
         const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(processingWindow));
         if (!front.docs.some(doc => doc.id === row.id)) throw new HttpsError('failed-precondition','앞 10팀까지 처리할 수 있습니다.');
       }

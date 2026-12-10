@@ -61,7 +61,7 @@ export async function reconcileBoothRefund(tx, db, saleId, sale) {
     tx.update(ref,{status:'cancelled'});
     return;
   }
-  if (!row || row.uid !== sale.payerUid || !classStates.includes(row.status) ||
+  if (!row || row.uid !== sale.payerUid || ![...classStates,'held','no_show'].includes(row.status) ||
       row.source !== 'onsite' || row.hasReservation) return;
   if (!order.waitRowId && (!sale.createdAt || !row.createdAt || sale.createdAt.valueOf() < row.createdAt.valueOf())) return;
 

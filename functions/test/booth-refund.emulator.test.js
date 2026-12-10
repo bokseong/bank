@@ -56,4 +56,18 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   await collectedRow.update({status:'picked_up'});
   await refund(collected);
   assert.equal((await collectedRow.get()).get('status'),'picked_up');
+  for (const next of ['held','no_show']) {
+    const orderId = 'onsite-' + next;
+    const before = (await payer.get()).get('balance');
+    const saleId = await pay(orderId);
+    const rowId = 'payment-' + orderId;
+    const move = status => run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId,next:status});
+    await move(next);
+    assert.equal((await payer.get()).get('balance'),before - 100);
+    assert.deepEqual(await line(),[]);
+    await refund(saleId);
+    assert.equal((await payer.get()).get('balance'),before);
+    assert.equal((await db.doc('reservation/'+booth.id+'/tickets/'+rowId).get()).get('status'),'cancelled');
+    await assert.rejects(move('picked_up'),{code:'failed-precondition'});
+  }
 });
