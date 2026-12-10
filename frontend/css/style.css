@@ -678,7 +678,7 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .bm-enter h2{font-size:19px}
 
 /* 부스 관리: 예약 대기열(학생회 운영실과 같은 모양) */
-.bm-board__switch{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:14px;background:var(--color-bg)}
+.bm-board__switch{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;border-radius:14px;background:var(--color-bg)}
 .shell .bm .bm-board__switch button{width:100%;min-height:44px;margin:0;padding:0 2px;border:0;border-radius:10px;background:transparent;color:var(--color-text-muted);font-size:15px;font-weight:800;white-space:nowrap}
 .shell .bm .bm-board__switch button.on{background:var(--color-surface);color:var(--color-primary-dark);box-shadow:0 1px 4px var(--bm-shadow)}
 .bm-board .bm-sub{margin:8px 2px}
@@ -698,7 +698,6 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .shell .bm .bm-qbtn--undo{border-color:var(--color-primary);background:var(--color-surface);color:var(--color-primary-dark)}
 .bm-q.is-pending{border-style:dashed;background:var(--color-bg)}
 .bm-q.is-pending .bm-q__info{opacity:.5}
-.bm-q__pending{flex:none;display:flex;align-items:center;gap:6px;color:var(--color-text-muted);font-size:13px;font-weight:700}
 .bm-q--later{min-height:40px;background:var(--bm-q-later-bg)}
 .bm-q--later .bm-q__info small{color:var(--color-text-muted)}
 .bm-qlist__divider{margin:6px 0 2px;color:var(--color-text-muted);font-size:12px;font-weight:700;text-align:center}

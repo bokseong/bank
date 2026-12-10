@@ -1,5 +1,5 @@
 // 미리보기 전용: 은행 '부스 관리' 화면이 부르는 서버 기능(festivalDesk, listManagedFestivalBooths, saveFestivalBooth 등)을 흉내 낸다.
-// 부스 대표는 주소에 ?role=booth_rep&mode=booth 를 붙이면 '부스 모드'로 들어간 상태로 보인다.
+// 부스 대표(또는 1관리자)는 주소에 ?role=booth_rep&mode=booth 를 붙이면 '부스 모드'로 들어간 상태로 보인다.
 import { ROLE } from "./public/role.js";
 
 const CATEGORIES = ["먹거리", "체험", "게임", "판매", "전시", "공연", "기부", "기타"];
@@ -36,6 +36,7 @@ const councilQueue = [
   { id: "r5", number: 5, reservationNo: "A-005", name: "최지우", menu: "오뎅", status: "waiting" },
   { id: "r2", number: 2, reservationNo: "A-002", name: "정하준", menu: "오뎅", status: "held" },
 ];
+const councilHistory = [];
 const sales = {
   "tteok-23": [
     { id: "s1", type: "payment", amount: 6000, memo: "떡볶이 2" },
@@ -46,7 +47,7 @@ const sales = {
 };
 let councilQr = true;
 const fail = (message) => Object.assign(new Error(message), { code: "functions/permission-denied" });
-const inBoothMode = () => ROLE === "booth_rep" && new URLSearchParams(location.search).get("mode") === "booth";
+const inBoothMode = () => ["booth_rep", "admin1"].includes(ROLE) && new URLSearchParams(location.search).get("mode") === "booth";
 export const MOCK_BOOTH_SESSION = inBoothMode() ? { boothId: "tteok-23", authTime: 1 } : null;
 const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep" && inBoothMode() && boothId === "tteok-23" ? "manager" : ROLE === "field_admin" && boothId === "council" ? "worker" : null);
 const view = (b) => ({ ...b, products: b.products.map((p) => ({ ...p })) });
@@ -67,7 +68,7 @@ function festivalDesk({ action, boothId, ...input }) {
   if (action === "cancelFree" || action === "cancelPending") { const row = ownRows.find((r) => r.id === input.rowId); if (row) row.status = "cancelled"; return {}; }
   if (action === "choices") return { booths: ROLE === "admin1" ? Object.values(booths).map(({ id, name }) => ({ id, name })) : ROLE === "booth_rep" ? [{ id: "tteok-23", name: booths["tteok-23"].name }] : [] };
   if (action === "challenge" || action === "leave") return {};
-  if (action === "enter") { location.search = "?role=booth_rep&mode=booth"; return {}; }
+  if (action === "enter") { location.search = `?role=${ROLE}&mode=booth`; return {}; }
   if (!scopeOf(boothId)) throw fail("이 작업을 할 권한이 없습니다.");
   if (action === "onsiteQrSettings") return { enabled: boothId === "council" ? councilQr : booths[boothId].onsiteQrEnabled !== false };
   if (action === "setOnsiteQrEnabled") { if (boothId === "council") councilQr = input.enabled; else booths[boothId].onsiteQrEnabled = input.enabled; return { enabled: input.enabled }; }
@@ -78,10 +79,17 @@ function festivalDesk({ action, boothId, ...input }) {
       const eligible = ["waiting", "preparing", "ready"].includes(r.status) && ++active <= 10;
       const held = r.status === "held";
       const grace = r.status === "no_show" && Date.now() - r.missedAt <= 60000;
-      return { ...r, onsite:r.source === "onsite", next: held || grace ? "picked_up" : eligible ? nextOf[r.status] : null, alternatives: scopeOf(boothId) === "worker" ? [] : held ? ["no_show"] : eligible ? ["held", "no_show"] : [] };
+      const undo = r.undo && Date.now() - r.handledAt <= 600000 ? { handledAt: r.handledAt, previous: r.undo.status } : {};
+      return { ...r, undo: undefined, ...undo, onsite:r.source === "onsite", next: held || grace ? "picked_up" : eligible ? nextOf[r.status] : null, alternatives: scopeOf(boothId) === "worker" ? [] : held ? ["no_show"] : eligible ? ["held", "no_show"] : [] };
     }) };
   }
-  if (action === "advance") { const row = queues[boothId].find((r) => r.id === input.rowId); row.status = input.next; if (input.next === "no_show") row.missedAt = Date.now(); return {}; }
+  if (action === "advance") { const row = queues[boothId].find((r) => r.id === input.rowId); row.undo = { status: row.status, missedAt: row.missedAt || null }; row.handledAt = Date.now(); row.status = input.next; if (input.next === "no_show") row.missedAt = Date.now(); return {}; }
+  if (action === "undo") {
+    const row = queues[boothId].find((r) => r.id === input.rowId);
+    if (!row?.undo || row.status !== input.status) throw Object.assign(new Error("이미 바뀐 예약이에요. 새로고침하세요."), { code: "functions/failed-precondition" });
+    Object.assign(row, { status: row.undo.status, missedAt: row.undo.missedAt, undo: null, handledAt: null });
+    return {};
+  }
   if (action === "products") return { products: booths[boothId].products };
   if (action === "stock") { booths[boothId].products[input.index].soldOut = input.soldOut; return {}; }
   if (action === "rest") { Object.assign(booths[boothId], { breakActive: false, breakUntil: Date.now() + input.minutes * 60000 }); return {}; }
@@ -114,7 +122,21 @@ export const BOOTH_HANDLERS = {
   issueCouncilOnsiteOrder: () => ({ orderId: "mockCouncil00001", shopId: "mockShop00000001" }),
   staffAction: ({ reservationId, action }) => {
     const row = councilQueue.find((r) => r.id === reservationId);
-    if (row) { row.status = { pickup: "picked_up", hold: "held", no_show: "no_show" }[action]; if (action === "no_show") row.missedAt = Date.now(); }
+    if (row) {
+      const previous = { status: row.status, missedAt: row.missedAt };
+      row.status = { pickup: "picked_up", hold: "held", no_show: "no_show" }[action]; if (action === "no_show") row.missedAt = Date.now();
+      councilHistory.forEach((h) => { if (h.reservationId === row.id) h.undoable = false; });
+      councilHistory.unshift({ id: `e${Date.now()}`, type: action, reservationId: row.id, reservationNo: row.reservationNo, occurredAt: Date.now(), actorNameSnapshot: "김도영", undoable: action !== "pickup", previous });
+    }
     return {};
+  },
+  recentReservationHistory: () => ({ rows: councilHistory.map(({ previous, ...h }) => h) }),
+  undoReservationEvent: ({ eventId }) => {
+    const event = councilHistory.find((h) => h.id === eventId && h.undoable);
+    if (!event) throw Object.assign(new Error("가장 최근 상태 변경 기록만 되돌릴 수 있습니다."), { code: "functions/failed-precondition" });
+    Object.assign(councilQueue.find((r) => r.id === event.reservationId), event.previous);
+    event.undoable = false;
+    councilHistory.unshift({ id: `e${Date.now()}`, type: "undo", reservationId: event.reservationId, reservationNo: event.reservationNo, occurredAt: Date.now(), actorNameSnapshot: "김도영", undoable: false });
+    return { ok: true };
   },
 };
