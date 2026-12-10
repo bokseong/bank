@@ -155,6 +155,11 @@ html.dark-theme .home-shell nav a.active{background:var(--color-primary-soft);co
 .shell .icon{background:var(--color-primary-soft);color:var(--color-primary-strong)}
 .shell .plus,.shell .admin-row>svg,.shell .cart-total strong,.shell .topup-amount strong,.shell .invoice-amount strong{color:var(--color-primary)}
 .shell .secondary,.shell .logout{background:var(--color-primary-soft);color:var(--color-primary-dark)}
+.wait-alert-actions{display:flex;flex-wrap:wrap;gap:8px}
+.wait-alert-actions>button,.wait-alert-actions>a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 14px;font-size:1rem;line-height:1.5}
+.wait-alert-actions>a{gap:6px;font-weight:700;text-decoration:none}
+.wait-alert-actions>a:hover{text-decoration:underline}
+.wait-alert-actions>a:focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
 .shell button:not(.secondary):not(.logout):not(.danger):not(.floating-back):not(.top-bar-back):not(.plain),.about-home-button,.site-footer .about-button{background:var(--color-primary);color:#fff}
 .shell button:not(.secondary):not(.logout):not(.danger):not(.floating-back):not(.top-bar-back):not(.plain):hover,.about-home-button:hover,.site-footer .about-button:hover{background:var(--color-primary-deep)}
 .school-logo{width:32px;height:32px;object-fit:contain;flex:none;border-radius:50%}.mark .school-logo{width:30px;height:30px}.brand .school-logo{width:30px;height:30px}
