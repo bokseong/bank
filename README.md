@@ -50,6 +50,72 @@
 
 로그인에는 Firebase Authentication을 사용합니다. Firestore는 계정·거래·예약 등 현재 운영 상태를 관리하고, Realtime Database는 거래·예약·운영 변경 감사 기록을 보관합니다. 웹은 GitHub Pages로 제공하며 Cloud Functions가 권한 확인과 상태 변경을 처리합니다.
 
+## 데이터베이스 경로 안내
+
+Firestore는 `(default)` 데이터베이스 하나를 사용합니다. `users`, `bank`, `reservation`, `info`, `bingo`는 그 안의 최상위 컬렉션입니다. 아래 중괄호는 문서마다 달라지는 ID를 뜻합니다. **현재 잔액**은 사용자 프로필의 `balance`, **금액이 바뀐 내역**은 Firestore 거래 원장, **처리 당시의 감사 기록**은 Realtime Database(RTDB)에서 확인합니다.
+
+### Firestore · 계정, 부스, 행사 설정
+
+| 경로 | 저장 내용 |
+| --- | --- |
+| `users/{profileId}` | 이름, 학번, 교사 여부, 로그인 UID, 역할, 계정 상태, 현재 잔액. 일반 부스 정산 계정도 이 컬렉션에 있으며 학생회 예약 정산 계정은 `users/reservation-system`입니다. |
+| `users/_directory/profileIds/{uid}` | 로그인 UID에 해당하는 현재 프로필 문서 ID. 거래에 기록된 UID로 계정을 찾을 때 사용합니다. |
+| `users/_directory/studentIds/{학번}` | 학번을 등록한 계정의 UID. 가입·학번 변경 시 중복을 확인하는 색인입니다. |
+| `users/_directory/profileChangeRequests/{id}` | 프로필 변경 신청, 요청한 값과 처리 상태 |
+| `info/site` | 사이트 이름·공지, 운영 여부, 결제·충전 한도와 정책 |
+| `info/booths/items/{boothId}` | 부스 이름·소개·지도 위치, 상품 목록과 가격, 담당자·정산 계정 연결, 휴식·품절·현장 QR 정책, 마지막 대기 번호 |
+| `info/internal` 및 하위 `privateConfig` | 서버가 확인하는 데이터 이전 완료 상태와 푸시 발송용 내부 설정 |
+| `bingo/state/boards/{uid}`, `bingo/state/officers/{uid}`, `bingo/state/pickups/{uid}` | 참가자 빙고판, 학생회 임원 상태, 수령 확인 기록. 임원 문서의 `meets/{uid}`에는 만난 참가자를 기록합니다. |
+
+학생 프로필 ID는 학번, 교사는 `t-{uid}`, 학번이 있는 학생 관리자는 `admin{등급}-{학번}`입니다. 일반 부스의 주 정산 프로필 ID는 `booth-{지도 위치 코드}`입니다. 기존 보조 정산 계정은 기존 ID를 유지하며, 거래와 예약은 UID로 연결합니다. [프로필 ID 코드](functions/profile-path.js) · [부스 정산 계정 코드](functions/booth-settlement.js)
+
+### Firestore · 충전, 결제, 정산
+
+| 경로 | 저장 내용 |
+| --- | --- |
+| `bank/topup/topUpOrders/{id}` | 자동 충전 신청자, 요청 포인트, 실제 송금할 고유 금액, 입금 기한, 처리 상태 |
+| `bank/topup/depositEvents/{id}`, `bank/topup/collectorDevices/{id}` | 수신·수동 확인한 입금 건과 대조 결과, 입금 확인 앱의 등록 기기 정보 |
+| `bank/topup/topUpOrderQueues/{id}`, `bank/topup/topUpQueueCounters/{금액}` | 고유 금액 배정을 기다리는 충전 요청과 요청 금액별 대기 순번 |
+| `bank/topup/topUpUserLocks/{uid}`, `bank/topup/topupAmountLocks/{금액}` | 사용자별 진행 중인 충전 건과 고유 금액의 배정·재사용 상태 |
+| `bank/checkout/orders/{orderId}` | 부스 QR 결제·일반 부스 유료 예약 주문. 상품, 수량, 금액, 부스, 만료 시각과 결제 상태를 저장합니다. |
+| `bank/checkout/reservationCheckouts/{reservationId}` | 학생회 예약의 포인트 결제 상태와 예약 서버에 결제 결과를 전달한 상태 |
+| `bank/ledger/transactions/{transactionId}` | 충전·결제·환불로 확정된 포인트 증감 원장. 거래 종류에 따라 금액, 당사자 UID, 처리 시각, 주문 ID와 원거래 ID를 기록합니다. |
+| `bank/ledger/cancellationRequests/{transactionId}` | 원거래에 대한 취소 요청과 동의·처리 상태 |
+
+기존 외부 상점 연동과 관련된 경로도 코드와 이전 매핑에 남아 있습니다. `bank/checkout` 아래의 `externalMerchantRequests`, `externalMerchants`, `externalCheckouts`, `externalMerchantSettlements`, `shops`는 상점 신청·연동·결제·정산 자료에 해당합니다. `bank/ledger/refundRequests`는 과거 정산 요청 경로입니다. 현재 부스 결제 취소는 위 표의 `cancellationRequests`와 `transactions`에서 확인합니다. [이전 경로 대응표](scripts/firestore-layout.json)
+
+### Firestore · 예약과 대기 알림
+
+| 경로 | 저장 내용 |
+| --- | --- |
+| `reservation/{boothId}/tickets/{ticketId}` | 일반·동아리 부스의 대기표. 예약자, 대기 번호, 온라인·현장 접수 구분, 준비·수령 상태를 저장합니다. |
+| `reservation/{boothId}/customerTickets/{uid}`, `reservation/{boothId}/bookingLimits/{uid}` | 해당 사용자의 부스 대기표 연결과 중복 예약을 관리하는 상태 |
+| `reservation/council/tickets/{reservationId}` | 학생회 예약의 메뉴·수량, 예약자, 결제 상태, 대기 순서와 수령 상태 |
+| `reservation/council/settings/event`, `reservation/council/settings/onsiteQr` | 학생회 예약 운영 설정과 현장 QR 접수 정책 |
+| `reservation/council/counters/{id}`, `reservation/council/operations/{id}` | 번호 발급 카운터와 요청 재시도 시 같은 처리를 반복하지 않도록 저장하는 작업 결과 |
+| `reservation/council/bankAccess/{uid}`, `reservation/council/staffProfiles/{uid}` | 은행 계정의 예약 접근 상태와 기존 예약 운영자 프로필 |
+| `reservation/council/paymentSessions/{reservationId}`, `reservation/council/pickupArchives/{reservationId}` | 예약 결제 세션과 수령 완료 후 RTDB 보관 작업. 완료된 수령 내역은 아래 RTDB의 `pickups`에서 확인합니다. |
+| `reservation/_alerts/waitAlertSettings/{uid}`, `reservation/_alerts/waitPushDevices/{id}` | 사용자별 전체·부스별 알림 설정, 추가 알림 시점, 등록 기기의 푸시 구독 정보 |
+| `reservation/_alerts/waitAlertProgress/{id}` | 대기표별 마지막 관측 순번과 알림 진행 상태. 하위 `waitDeliveries/{id}`는 발송 작업, 그 아래 `devices/{id}`는 기기별 처리 상태입니다. |
+
+과거 학생회 예약·운영 이력은 `reservation/council/reservationEvents`와 `reservation/council/operationEvents`에서도 읽습니다. 이전 예약에 남은 `tickets/{reservationId}/notificationTokens`는 수령 보관 시 정리합니다. [학생회 예약 코드](reservation-functions/index.js) · [부스 대기열](functions/booth-wait.js) · [푸시 처리](functions/wait-alerts.js)
+
+### Realtime Database · 감사 기록과 수령 보관
+
+| 경로 | 저장 내용 |
+| --- | --- |
+| `/audit/operations/entries/{key}` | 계정·권한·부스·운영 설정의 변경과 관리자의 감사 로그 열람 이력 |
+| `/audit/transactions/entries/{key}`, `/audit/reservations/entries/{key}` | 거래·충전 관련 문서의 변경과 예약 관련 변경 기록 |
+| `/audit/transactions/payments/{transactionId}`, `/audit/transactions/reversals/{transactionId}` | 원장 ID로 찾는 결제·환불 감사 기록과 취소 요청·응답 결과 |
+| `/audit/transactions/collector/{종류}/{id}` | 입금 확인 처리 이력. 종류는 `orders`(충전 요청), `queues`(대기), `deposits`(입금 대조), `manualConfirmations`·`reviewConfirmations`(담당자 확인)입니다. |
+| `/audit/reservations/history/{eventId}`, `/audit/operations/history/{key}` | 학생회 예약 상태 전환과 운영 조치 이력 |
+| `/audit/reservations/pickups/{reservationId}`, `/archivedPayments/{transactionId}` | 수령 완료 시 보관한 예약·결제·수령 시각과 처리 이력, 거래 ID로 보관된 예약을 찾는 색인 |
+| `/audit/operations/externalMerchants/{uid}` | 외부 상점 연동 신청 처리 이력 |
+
+감사 기록에는 확인 가능한 경우 처리자·대상자의 UID와 이름, 한국 시각(KST)이 함께 저장됩니다. 예전 `/paymentLogs`와 `/logs`도 과거 기록 조회에 사용됩니다. [변경 감사 코드](functions/activity-audit.js) · [결제 감사 코드](functions/payment-audit.js)
+
+운영 콘솔에는 업무별 경로 안내 `info/internal/sections/{업무}`와 이전 학번 색인의 보관본 `info/internal/legacyStudentIds/{학번}`도 있습니다. 이 두 경로는 별도 운영 정리 도구가 관리합니다. 현재 학번 등록 여부는 `users/_directory/studentIds`에서 확인합니다. 예전 최상위 `settings`에는 보존한 설정이 남아 있으며, 현재 사이트가 적용하는 설정은 `info/site`에 있습니다. [업무별 경로 목록](scripts/firestore-sections.json) · [운영 정리 절차](scripts/firestore-migration.md)
+
 ## 로컬에서 실행하기
 
 저장소 루트에서 PowerShell을 엽니다. 웹 빌드의 GitHub Actions 환경은 Node.js 24이며, Cloud Functions의 런타임은 Node.js 22입니다. 화면을 둘러보려면 모의 데이터를 사용하는 개발 서버를 실행하고 터미널에 표시된 주소를 엽니다.
