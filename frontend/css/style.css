@@ -379,6 +379,24 @@ input,select{border-radius:var(--radius-button)}
 .shop-reservations li { padding: .875rem 0; border-top: 1px solid var(--color-border); }
 .shop-reservations li button { display: block; width: 100%; margin-top: .5rem; }
 
+#booth-form .booth-id-heading { display: flex; align-items: center; gap: .5rem; }
+#booth-form .booth-id-heading label { margin: 0; }
+#booth-form .booth-id-help-button {
+  display: inline-grid; place-items: center;
+  width: 32px; height: 32px; min-height: 0; margin: 0; padding: 0;
+  border: 1px solid var(--color-border); border-radius: 50%;
+  background: var(--color-primary-soft); color: var(--color-text);
+}
+#booth-form .booth-id-help-button:hover,
+#booth-form .booth-id-help-button:focus-visible { border-color: var(--color-primary); }
+#booth-form .booth-id-help {
+  margin-block: .5rem; padding: .625rem .75rem;
+  border: 1px solid var(--color-border); border-radius: 10px;
+  background: var(--color-primary-soft); color: var(--color-text);
+  font-size: .875rem;
+}
+#booth-form .booth-id-help p { margin: 0; }
+#booth-form .booth-id-help p + p { margin-top: .375rem; }
 #booth-form label.booth-check {
   display: flex; align-items: center; justify-content: flex-start; gap: .65rem;
   min-height: 44px; text-align: left;

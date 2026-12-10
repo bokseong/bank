@@ -1,7 +1,23 @@
 // The map and the dedicated management page use the same form and payload.
 export function createBoothForm(container) {
-  container.innerHTML = `<form id="booth-form" hidden><h3>부스 정보</h3><label>부스 ID <input name="id" required pattern="[A-Za-z0-9_\\-]+"></label><div id="admin-fields"><label>장소 <select name="room"></select></label><label class="booth-check"><input type="checkbox" name="visible"> 지도에 공개</label></div><label>부스 이름 <input name="name" maxlength="60" required></label><label>카테고리 <select name="category"><option value="">미분류</option></select></label><label>부스 바로가기 링크 (선택)<input type="url" name="shortcutUrl" maxlength="2048" placeholder="https://example.com"></label><label>소개 <textarea name="description" maxlength="500"></textarea></label><fieldset class="booth-catalog"><legend>판매 상품</legend><div data-products></div><button type="button" data-add-product>상품 추가</button></fieldset><label>한 번에 입장·처리하는 팀 수<input type="number" name="batchSize" min="1" step="1" value="1" required aria-describedby="batch-help"></label><p id="batch-help">한 번에 5팀을 받으면 앞에 5팀이 남았을 때 대기 알림을 보냅니다.</p><label class="booth-check"><input type="checkbox" name="breakActive"> 휴식 중 (새 예약 중지)</label><label class="booth-check"><input type="checkbox" name="acceptIssuedQr"> 휴식·품절 전에 발급한 유효한 QR 결제 받기</label><p id="form-message" role="status" aria-live="polite"></p><button type="submit">저장</button></form>`;
+  container.innerHTML = `<form id="booth-form" hidden><h3>부스 정보</h3><div class="booth-id-field">
+    <div class="booth-id-heading"><label for="booth-id">부스 ID</label>
+      <button type="button" class="booth-id-help-button" aria-label="부스 ID 규칙" aria-controls="booth-id-help" aria-expanded="false">?</button>
+    </div>
+    <input id="booth-id" name="id" required pattern="[A-Za-z0-9_\\-]+">
+    <div id="booth-id-help" class="booth-id-help" hidden>
+      <p>1~80자로 입력하세요. 첫 글자는 영문 또는 숫자이며, 이후에는 영문, 숫자, 하이픈(-), 밑줄(_)을 사용할 수 있습니다.</p>
+      <p>장소 기준 ID 예시. 2학년 8반은 <code>class-2-8</code>, 1층 시청각실은 <code>room-1-av</code>입니다.</p>
+    </div>
+  </div><div id="admin-fields"><label>장소 <select name="room"></select></label><label class="booth-check"><input type="checkbox" name="visible"> 지도에 공개</label></div><label>부스 이름 <input name="name" maxlength="60" required></label><label>카테고리 <select name="category"><option value="">미분류</option></select></label><label>부스 바로가기 링크 (선택)<input type="url" name="shortcutUrl" maxlength="2048" placeholder="https://example.com"></label><label>소개 <textarea name="description" maxlength="500"></textarea></label><fieldset class="booth-catalog"><legend>판매 상품</legend><div data-products></div><button type="button" data-add-product>상품 추가</button></fieldset><label>한 번에 입장·처리하는 팀 수<input type="number" name="batchSize" min="1" step="1" value="1" required aria-describedby="batch-help"></label><p id="batch-help">한 번에 5팀을 받으면 앞에 5팀이 남았을 때 대기 알림을 보냅니다.</p><label class="booth-check"><input type="checkbox" name="breakActive"> 휴식 중 (새 예약 중지)</label><label class="booth-check"><input type="checkbox" name="acceptIssuedQr"> 휴식·품절 전에 발급한 유효한 QR 결제 받기</label><p id="form-message" role="status" aria-live="polite"></p><button type="submit">저장</button></form>`;
   const form = container.querySelector('form');
+  const helpButton = form.querySelector('.booth-id-help-button');
+  const help = form.querySelector('#booth-id-help');
+  helpButton.onclick = () => {
+    const show = help.hidden;
+    help.hidden = !show;
+    helpButton.setAttribute('aria-expanded', String(show));
+  };
   form.querySelector('[data-add-product]').onclick = () => {
     const row = appendProduct(form, {});
     row.querySelector('input').focus();

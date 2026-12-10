@@ -17,7 +17,7 @@ export function BoothEditor({boothId, onSaved}) {
       setMessage('부스 정보를 불러오는 중입니다.');
       const [{data}, editor] = await Promise.all([
         httpsCallable(functions, 'listManagedFestivalBooths')(),
-        import(/* @vite-ignore */ base + 'festival/booth-editor.js')
+        import(/* @vite-ignore */ base + 'festival/booth-editor.js?v=20261210-id-help')
       ]);
       const booth = data.booths.find(item => item.id === boothId);
       if (!current) return;
