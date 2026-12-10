@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { storeWaitNotificationOwner } from '../app/waitNotificationOwner';
 import { detectInstallEnvironment } from '../install';
@@ -15,8 +15,11 @@ async function subscribe(publicKey, askPermission = true) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     throw new Error('이 브라우저에서는 푸시 알림을 지원하지 않습니다.');
   }
+  if (Notification.permission === 'denied') throw new Error('이 사이트의 알림이 차단되어 있습니다.');
   if (!publicKey) throw new Error('이 환경에서는 기기 알림을 연결할 수 없습니다.');
-  if (Notification.permission !== 'granted' && (!askPermission || await Notification.requestPermission() !== 'granted')) throw new Error('브라우저 설정에서 알림을 허용해 주세요.');
+  if (Notification.permission !== 'granted' && (!askPermission || await Notification.requestPermission() !== 'granted')) {
+    throw new Error('알림을 허용하지 않았습니다. 버튼을 눌러 다시 시도할 수 있습니다.');
+  }
   await navigator.serviceWorker.register(base+'sw.js',{scope:base});
   const worker=await navigator.serviceWorker.ready;
   const bytes=Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
@@ -25,6 +28,24 @@ async function subscribe(publicKey, askPermission = true) {
   if (auth.currentUser?.uid !== uid) throw new Error('로그인 계정이 변경되었습니다.');
   await storeWaitNotificationOwner(uid);
   return subscription.toJSON();
+}
+
+function PermissionHelp({dialog}) {
+  const ios = typeof window !== 'undefined' && detectInstallEnvironment().ios;
+  return <dialog ref={dialog} aria-label="알림 권한 다시 허용하기">
+    <h3>알림 권한 다시 허용하기</h3>
+    <p>{ios ? '기기의 설정 → 알림에서 홈 화면에 추가한 축제은행을 선택하고 알림을 허용하세요.'
+      : '브라우저의 사이트 설정에서 이 사이트의 알림을 ‘허용’ 또는 ‘묻기’로 바꿔 주세요.'}</p>
+    <p>돌아와서 알림 연결 버튼을 다시 눌러 주세요.</p>
+    <button type="button" onClick={()=>dialog.current.close()}>닫기</button>
+  </dialog>;
+}
+
+function showPermissionError(error, dialog, setMessage) {
+  if (window.Notification?.permission === 'denied') {
+    setMessage('이 사이트의 알림이 차단되어 있습니다.');
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+  } else setMessage(error.message);
 }
 
 async function connectDevice(uid, publicKey, askPermission) {
@@ -38,6 +59,7 @@ export function AccountWaitNotifications({uid, settingsPage}) {
   const [message,setMessage] = useState('');
   const [connected,setConnected] = useState(false);
   const [busy,setBusy] = useState(false);
+  const permissionHelp = useRef(null);
   const enabled = config?.settings.enabled ?? true;
   const publicKey = config?.publicKey;
   const {ios,standalone} = detectInstallEnvironment();
@@ -70,25 +92,25 @@ export function AccountWaitNotifications({uid, settingsPage}) {
     finally { setBusy(false); }
   }
   async function allow() {
+    if (busy) return;
     setBusy(true); setMessage('');
     try { setConnected((await connectDevice(uid, publicKey, true)).connected); }
-    catch (error) { setMessage(error.message); }
+    catch (error) { setConnected(false); showPermissionError(error, permissionHelp, setMessage); }
     finally { setBusy(false); }
   }
-  if (!settingsPage && (!config || !enabled || connected)) return null;
+  if (!settingsPage && !enabled) return null;
   if (!config && !message) return null;
   return <section className="panel" aria-label="예약 대기 알림">
     <h2>예약 대기 알림</h2>
     {settingsPage && config && <label className="switch-row">전체 푸시 알림
       <input type="checkbox" checked={enabled} onChange={toggle} disabled={busy}/></label>}
-    {config && enabled && (connected ? <p>이 기기는 사이트를 닫아도 대기 알림을 받을 수 있습니다.</p>
-      : ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
+    {config && enabled && (ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
       : !supported ? <p>이 브라우저에서는 푸시 알림을 지원하지 않습니다.</p>
-      : Notification.permission === 'denied' ? <p>이 기기에서 받으려면 브라우저의 사이트 설정에서 알림을 허용하세요.</p>
-      : <><p>부스 차례가 다가오면 사이트를 닫아도 알려드립니다.</p>
-        <button type="button" disabled={busy} onClick={allow}>이 기기에서 알림 받기</button></>)}
+      : <><p>{connected && Notification.permission === 'granted' ? '이 기기는 사이트를 닫아도 대기 알림을 받을 수 있습니다.' : '부스 차례가 다가오면 사이트를 닫아도 알려드립니다.'}</p>
+        <button type="button" disabled={busy} onClick={allow}>{connected && Notification.permission === 'granted' ? '알림 연결 확인' : '이 기기에서 알림 받기'}</button></>)}
     {!settingsPage && <a href={base+'settings.html'}>알림 설정</a>}
     {message && <p role="status">{message}</p>}
+    <PermissionHelp dialog={permissionHelp}/>
   </section>;
 }
 
@@ -98,6 +120,7 @@ export function WaitAlerts({boothId, config, onSave}) {
   const enabled=override?.enabled ?? settings.enabled ?? true;
   const extra=override?.extra ?? settings.extra ?? [];
   const [number,setNumber]=useState('');
+  const permissionHelp = useRef(null);
   const [busy,setBusy]=useState(false), [message,setMessage]=useState('');
   async function save(nextEnabled,nextExtra,inherit=false) {
     if (busy) return;
@@ -106,7 +129,7 @@ export function WaitAlerts({boothId, config, onSave}) {
       const subscription=nextEnabled ? await subscribe(publicKey) : null;
       const result=await alertSettings({action:'save',boothId,enabled:nextEnabled,extra:nextExtra,inherit,subscription});
       onSave(result.settings);setNumber('');
-    } catch(error) {setMessage(error.message);}
+    } catch(error) {if (nextEnabled && !inherit) showPermissionError(error, permissionHelp, setMessage); else setMessage(error.message);}
     finally {setBusy(false);}
   }
   function add() {
@@ -128,5 +151,6 @@ export function WaitAlerts({boothId, config, onSave}) {
       onChange={e=>setNumber(e.target.value)}/></label>
     <button type="button" className="secondary" onClick={add}>시점 추가</button>
     {message && <p role="status">{message}</p>}
+    <PermissionHelp dialog={permissionHelp}/>
   </fieldset>;
 }
