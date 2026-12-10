@@ -55,4 +55,29 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   assert.equal(updated.find(row=>row.number===11).status,'picked_up');
   assert.ok(updated.find(row=>row.number===2).missedAt);
   assert.deepEqual(updated.find(row=>row.number===3).alternatives,['no_show']);
+
+  // 가장 최근 처리만, 화면에 보인 상태 그대로일 때 되돌린다.
+  assert.equal(updated.find(row=>row.number===3).previous,'preparing');
+  await assert.rejects(call(rep.id,'undo',{rowId:'3',status:'no_show'}),{code:'failed-precondition'});
+  await call(rep.id,'undo',{rowId:'3',status:'held'});
+  const restored = (await call(rep.id,'queue')).rows.find(row=>row.number===3);
+  assert.equal(restored.status,'preparing');
+  assert.equal(restored.previous,undefined);
+  await assert.rejects(call(rep.id,'undo',{rowId:'3',status:'preparing'}),{code:'failed-precondition'});
+  await call(rep.id,'undo',{rowId:'2',status:'no_show'});
+  const back = (await call(rep.id,'queue')).rows.find(row=>row.number===2);
+  assert.equal(back.status,'preparing');
+  assert.equal(back.missedAt,null);
+  // 현장 관리자는 본인이 누른 처리만 되돌린다.
+  await assert.rejects(call(worker.id,'undo',{rowId:'11',status:'picked_up'}),{code:'failed-precondition'});
+
+  // 1관리자도 본인 인증 뒤 아무 부스나 부스 모드로 들어갈 수 있다.
+  const admin = db.collection('users').doc();
+  await admin.set({role:'admin1',status:'active'});
+  const adminCall = (time, action) => festivalDesk.run({auth:{uid:admin.id,token:{auth_time:time}}, data:{boothId:booth.id,action}});
+  await adminCall(1,'challenge');
+  await assert.rejects(adminCall(1,'enter'),{code:'failed-precondition'});
+  await adminCall(Math.ceil(Date.now()/1000)+1,'enter');
+  assert.equal((await admin.get()).data().boothSession.boothId,booth.id);
+  await assert.rejects(call(member.id,'challenge'),{code:'permission-denied'});
 });

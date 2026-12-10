@@ -111,7 +111,8 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main></WithTopBar>
     );
-  const shopMode = profile.role === "booth_rep" && !!profile.boothSession;
+  // 부스 대표와 1관리자는 부스 모드로 들어가면 부스 관리 화면만 쓴다.
+  const shopMode = ["booth_rep", "admin1"].includes(profile.role) && !!profile.boothSession;
   let content;
   if (shopMode && !["reservations.html", "booth-management.html", "booth.html"].includes(page)) {
     content = page === "index.html"

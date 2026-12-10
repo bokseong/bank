@@ -1,6 +1,7 @@
 // 부스 관리: 부스 선택 → 부스 카드(상태·휴식) → 탭(판매·예약·부스 정보·매출).
 // 누가 무엇을 하는지:
 // - 1관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
+//   부스 대표처럼 한 부스의 부스 모드로 들어가 쓸 수도 있다.
 // - 부스 관리자(booth_rep): 배정된 부스만. '부스 모드'(비밀번호 재로그인)로 들어가야 관리할 수 있다.
 // - 현장 관리자(field_admin): 근무 부스의 판매·예약 탭만.
 // 서버(functions/bank/festival-desk.js, saveFestivalBooth)가 같은 규칙으로 다시 확인한다.
@@ -33,6 +34,8 @@ async function loadBooths(profile) {
   if (role === 'admin1' || (role === 'booth_rep' && boothSession)) {
     const data = await call('listManagedFestivalBooths');
     const booths = data.booths || [];
+    // 1관리자가 부스 모드로 들어가면 그 부스 하나만 부스 관리자처럼 다룬다.
+    if (role === 'admin1' && boothSession) return { admin: false, categories: data.categories || [], booths: booths.filter((b) => b.id === boothSession.boothId) };
     return { admin: !!data.admin, categories: data.categories || [], booths: role === 'admin1' ? [...booths, COUNCIL] : booths };
   }
   if (role === 'booth_rep') return { admin: false, categories: [], booths: (await desk('choices')).booths || [] };
@@ -86,7 +89,7 @@ export function BoothManager({ profile }) {
   const scope = role === 'admin1' ? 'admin'
     : role === 'booth_rep' ? (session?.boothId === boothId ? 'manager' : 'locked')
     : role === 'field_admin' && profile.workBooth === boothId ? 'worker' : null;
-  const canPick = (role === 'admin1' || (role === 'booth_rep' && !session)) && data.booths.length > 1;
+  const canPick = (role === 'admin1' || role === 'booth_rep') && !session && data.booths.length > 1;
   return (
     <section className="bm">
       <h1 className="bm-title">부스 관리</h1>
@@ -102,6 +105,7 @@ export function BoothManager({ profile }) {
           scope={scope} rooms={rooms} categories={data.categories} admin={data.admin}
           onChanged={(savedId) => { if (savedId) { setCreating(false); setBoothId(savedId); } reload(); }} />
       )}
+      {booth && role === 'admin1' && !session && !creating && !council && <AdminBoothMode key={boothId} boothId={boothId} boothName={booth.name} />}
       {session && <LeaveBoothMode />}
     </section>
   );
@@ -175,6 +179,13 @@ function EnterBoothMode({ boothId, boothName }) {
       {message && <p className="bm-message" role="status">{message}</p>}
     </div>
   );
+}
+
+// 1관리자는 관리 화면에서 바로 부스를 다룰 수 있지만, 부스 대표처럼 부스 모드로 바꿔 쓸 수도 있다.
+function AdminBoothMode({ boothId, boothName }) {
+  const [open, setOpen] = useState(false);
+  if (open) return <EnterBoothMode boothId={boothId} boothName={boothName} />;
+  return <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--block bm-leave" onClick={() => setOpen(true)}>이 부스를 부스 모드로 열기</button>;
 }
 
 function LeaveBoothMode() {
@@ -370,46 +381,61 @@ function PaymentQrSheet({ qr, onClose }) {
 }
 
 // 예약 관리: 학생회 운영실 대기열과 같은 방식이다.
-// 앞 10팀은 순서 없이 처리하고, 누른 처리는 5초 뒤에 보내며 그 안에 되돌릴 수 있다.
+// 앞 10팀은 순서 없이 처리하고, 누른 처리는 바로 서버로 보낸다.
+// 되돌리기 어려운 처리(미수령, 학생회 수령)는 먼저 확인 창을 띄우고, 잘못 누른 처리는 '기록'에서 되돌린다.
 const PROCESS_WINDOW = 10;
-const UNDO_MS = 5000;
 const GRACE_MS = 60000;
 const IN_LINE = ['waiting', 'called', 'preparing', 'ready'];
 const SHORT_LABELS = { picked_up: '수령', ready: '준비 완료', held: '보류', no_show: '미수령' };
 const DONE_LABELS = { picked_up: '수령 완료', ready: '준비 완료', held: '보류', no_show: '미수령' };
 const COUNCIL_ACTIONS = { picked_up: 'pickup', held: 'hold', no_show: 'no_show' };
+const HISTORY_TYPES = { pickup: '수령 완료', hold: '보류', no_show: '미수령', cancel: '취소', undo: '되돌림', cooking_start: '조리 시작', cooking_complete: '조리 완료' };
 const BOARD_HELP = {
-  queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리 · 5초 안에 되돌리기`,
+  queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리 · 잘못 누르면 기록에서 되돌려요`,
   held: '보류한 팀은 줄에서 빠져 여기 모여요',
   no_show: '1분 안에 오면 수령으로 바꿀 수 있어요',
+  history: '최근 10분 처리 · 팀마다 가장 최근 처리만 되돌려요',
+  councilHistory: '최근 처리 기록 · 수령은 되돌릴 수 없어요',
 };
+const clock = (ms) => new Date(ms).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul' });
 
 function QueueTab({ boothId, council, scope }) {
   const [rows, setRows] = useState(null);
   const [view, setView] = useState('queue');
-  const [pending, setPending] = useState({});
+  const [busy, setBusy] = useState({});
   const [message, setMessage] = useState('');
+  const [history, setHistory] = useState(null);
   const [, tick] = useState(0);
-  const timers = useRef({});
   const canDecide = scope !== 'worker';
+  // 학생회 기록은 학생회 예약 서버의 운영 기록을 쓰고, 1관리자만 볼 수 있다.
+  const showHistory = !council || scope === 'admin';
   async function load() {
     const result = await desk('queue', { boothId });
     setRows(result.rows || []);
+  }
+  async function loadHistory() {
+    if (!council) return;
+    setHistory((await call('recentReservationHistory')).rows || []);
   }
   useEffect(() => {
     load().catch((error) => setMessage(friendlyError(error)));
     // 다른 직원이 처리한 내용도 보이게 15초마다 새로 읽는다.
     const poll = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000);
-    const clock = setInterval(() => tick((n) => n + 1), 1000);
-    return () => { clearInterval(poll); clearInterval(clock); Object.values(timers.current).forEach(clearTimeout); timers.current = {}; };
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => { clearInterval(poll); clearInterval(timer); };
   }, [boothId]);
+  useEffect(() => {
+    if (view === 'history') loadHistory().catch((error) => setMessage(friendlyError(error)));
+  }, [view, boothId]);
 
   const all = rows || [];
   const line = all.filter((r) => IN_LINE.includes(r.status));
   const held = all.filter((r) => r.status === 'held');
   const missed = all.filter((r) => r.status === 'no_show' && r.missedAt).sort((a, b) => b.missedAt - a.missedAt).slice(0, 20);
+  const handled = all.filter((r) => r.handledAt).sort((a, b) => b.handledAt - a.handledAt);
   const graceLeft = (r) => Math.ceil((GRACE_MS - (Date.now() - r.missedAt)) / 1000);
   const label = (r) => (council && r.reservationNo ? r.reservationNo : `${r.number}번`);
+  const who = (r) => `${label(r)} ${r.name || ''}`.trim();
 
   // 줄마다 누를 수 있는 처리. 부스는 서버가 알려 준 처리만, 학생회는 운영실과 같은 규칙으로 정한다.
   function actionsFor(r, index) {
@@ -422,53 +448,66 @@ function QueueTab({ boothId, council, scope }) {
     if (r.status === 'no_show' && graceLeft(r) <= 0) return [];
     return [r.next, ...(r.alternatives || [])].filter(Boolean);
   }
+  // 되돌리기 어려운 처리만 한 번 더 묻는다.
+  function confirmText(r, next) {
+    if (next === 'no_show') return `${who(r)}을(를) 미수령 처리할까요?\n1분 안에 오면 미수령 탭에서 수령으로 바꿀 수 있어요.`;
+    if (council && next === 'picked_up') return `${who(r)}을(를) 수령 완료로 처리할까요?\n학생회 예약은 수령 처리를 되돌릴 수 없어요.`;
+    return '';
+  }
 
-  async function send(r, next) {
-    try {
-      if (council) await call('staffAction', { reservationId: r.id, action: COUNCIL_ACTIONS[next], operationId: crypto.randomUUID() });
-      else await desk('advance', { boothId, rowId: r.id, next });
-      setMessage(`${label(r)} ${r.name || ''} ${DONE_LABELS[next]} 처리했어요.`.replace(/\s+/g, ' '));
-    } catch (error) { setMessage(friendlyError(error)); }
-    setPending((prev) => { const copy = { ...prev }; delete copy[r.id]; return copy; });
-    load().catch((error) => setMessage(friendlyError(error)));
-  }
-  function start(r, next) {
-    if (pending[r.id]) return;
+  async function run(id, work, done) {
+    if (busy[id]) return;
+    setBusy((prev) => ({ ...prev, [id]: true }));
     setMessage('');
-    setPending((prev) => ({ ...prev, [r.id]: { next, at: Date.now() + UNDO_MS } }));
-    timers.current[r.id] = setTimeout(() => { delete timers.current[r.id]; send(r, next); }, UNDO_MS);
+    try { await work(); setMessage(done); } catch (error) { setMessage(friendlyError(error)); }
+    setBusy((prev) => { const copy = { ...prev }; delete copy[id]; return copy; });
+    load().catch((error) => setMessage(friendlyError(error)));
+    if (view === 'history') loadHistory().catch(() => {});
   }
-  function undo(id) {
-    clearTimeout(timers.current[id]);
-    delete timers.current[id];
-    setPending((prev) => { const copy = { ...prev }; delete copy[id]; return copy; });
+  function act(r, next) {
+    const ask = confirmText(r, next);
+    if (ask && !window.confirm(ask)) return;
+    run(r.id, () => (council
+      ? call('staffAction', { reservationId: r.id, action: COUNCIL_ACTIONS[next], operationId: crypto.randomUUID() })
+      : desk('advance', { boothId, rowId: r.id, next })), `${who(r)} ${DONE_LABELS[next]} 처리했어요.`);
+  }
+  function undoBooth(r) {
+    if (!window.confirm(`${who(r)}의 '${DONE_LABELS[r.status] || statusText[r.status]}' 처리를 되돌릴까요?\n'${statusText[r.previous] || r.previous}' 상태로 돌아가요.`)) return;
+    run(r.id, () => desk('undo', { boothId, rowId: r.id, status: r.status }), `${who(r)}을(를) ${statusText[r.previous] || r.previous} 상태로 되돌렸어요.`);
+  }
+  function undoCouncil(h) {
+    if (!window.confirm(`${h.reservationNo}의 '${HISTORY_TYPES[h.type] || h.type}' 처리를 되돌릴까요?\n원래 기록은 지워지지 않아요.`)) return;
+    run(h.id, () => call('undoReservationEvent', { eventId: h.id, operationId: crypto.randomUUID() }), `${h.reservationNo}을(를) 되돌렸어요.`);
   }
 
   // 매초 다시 그리므로 컴포넌트가 아닌 함수로 그린다(버튼이 새로 만들어지지 않게).
   function row(r, { position = null, actions = [], sub = '' } = {}) {
-    const wait = pending[r.id];
-    const later = !wait && actions.length === 0 && position;
+    const later = actions.length === 0 && position;
+    const sending = !!busy[r.id];
     return (
-      <li key={r.id} className={`bm-q${wait ? ' is-pending' : ''}${later ? ' bm-q--later' : ''}`}>
+      <li key={r.id} className={`bm-q${sending ? ' is-pending' : ''}${later ? ' bm-q--later' : ''}`}>
         {position ? <span className="bm-q__pos">{position}</span> : null}
         <span className="bm-q__info">
           <b>{label(r)} <span>{r.name || '예약'}</span></b>
           <small>{[r.onsite && '현장 결제', sub || r.menu, ['preparing','ready'].includes(r.status) && statusText[r.status]].filter(Boolean).join(' · ')}</small>
         </span>
-        {wait ? (
-          <span className="bm-q__pending">
-            <span>{SHORT_LABELS[wait.next]} <b>{Math.max(1, Math.ceil((wait.at - Date.now()) / 1000))}</b>초</span>
-            <button type="button" className="plain bm-qbtn bm-qbtn--undo" onClick={() => undo(r.id)}>되돌리기</button>
-          </span>
-        ) : actions.length > 0 && (
+        {actions.length > 0 && (
           <span className="bm-q__actions">
             {actions.map((next, i) => (
-              <button key={next} type="button" className={`plain bm-qbtn${i === 0 ? ' bm-qbtn--main' : ''}`} aria-label={`${label(r)} ${DONE_LABELS[next]}`} onClick={() => start(r, next)}>
+              <button key={next} type="button" disabled={sending} className={`plain bm-qbtn${i === 0 ? ' bm-qbtn--main' : ''}`} aria-label={`${label(r)} ${DONE_LABELS[next]}`} onClick={() => act(r, next)}>
                 {SHORT_LABELS[next] || next}
               </button>
             ))}
           </span>
         )}
+      </li>
+    );
+  }
+  function historyRow(key, title, sub, onUndo, sending) {
+    return (
+      <li key={key} className={`bm-q${sending ? ' is-pending' : ''}`}>
+        <span className="bm-q__info"><b>{title}</b><small>{sub}</small></span>
+        {onUndo && <span className="bm-q__actions"><button type="button" disabled={sending} className="plain bm-qbtn bm-qbtn--undo" onClick={onUndo}>되돌리기</button></span>}
       </li>
     );
   }
@@ -483,6 +522,19 @@ function QueueTab({ boothId, council, scope }) {
         {missed.map((r) => { const left = graceLeft(r); return row(r, { actions: actionsFor(r), sub: `${r.menu ? `${r.menu} · ` : ''}${left > 0 ? `${left}초 남음` : '만료됨'}` }); })}
       </ul>
     ) : <p className="bm-empty">미수령 팀이 없어요.</p>;
+  } else if (view === 'history') {
+    if (council) {
+      list = history === null ? <p className="bm-note">기록을 불러오는 중이에요…</p>
+        : history.length ? <ul className="bm-qlist">{history.slice(0, 30).map((h) => historyRow(h.id,
+          <>{h.reservationNo} <span>{HISTORY_TYPES[h.type] || h.type}</span></>,
+          `${clock(h.occurredAt)} · ${h.actorNameSnapshot || '처리자 미확인'}`, h.undoable ? () => undoCouncil(h) : null, !!busy[h.id]))}</ul>
+        : <p className="bm-empty">처리 기록이 없어요.</p>;
+    } else {
+      list = handled.length ? <ul className="bm-qlist">{handled.map((r) => historyRow(r.id,
+        <>{label(r)} <span>{r.name || '예약'}</span></>,
+        `${clock(r.handledAt)} · ${statusText[r.previous] || r.previous} → ${DONE_LABELS[r.status] || statusText[r.status]}`, () => undoBooth(r), !!busy[r.id]))}</ul>
+        : <p className="bm-empty">최근 10분 안에 처리한 팀이 없어요.</p>;
+    }
   } else {
     const front = line.slice(0, PROCESS_WINDOW);
     const rest = line.slice(PROCESS_WINDOW);
@@ -495,18 +547,19 @@ function QueueTab({ boothId, council, scope }) {
     ) : <p className="bm-empty">지금 기다리는 팀이 없어요.</p>;
   }
 
-  const counts = { queue: line.length, held: held.length, no_show: missed.filter((r) => graceLeft(r) > 0).length };
+  const counts = { queue: line.length, held: held.length, no_show: missed.filter((r) => graceLeft(r) > 0).length, history: council ? null : handled.length };
+  const views = [['queue', '대기열'], ['held', '보류'], ['no_show', '미수령'], ...(showHistory ? [['history', '기록']] : [])];
   return (
     <div className="bm-panel">
       <div className="bm-card bm-board">
         <div className="bm-board__switch" role="tablist" aria-label="보기 선택">
-          {[['queue', '대기열'], ['held', '보류'], ['no_show', '미수령']].map(([key, text]) => (
+          {views.map(([key, text]) => (
             <button key={key} type="button" role="tab" aria-selected={view === key} className={`plain${view === key ? ' on' : ''}`} onClick={() => setView(key)}>
-              {text} <b>{rows ? counts[key] : '·'}</b>
+              {text} {counts[key] !== null && <b>{rows ? counts[key] : '·'}</b>}
             </button>
           ))}
         </div>
-        <p className="bm-sub">{BOARD_HELP[view]}</p>
+        <p className="bm-sub">{BOARD_HELP[council && view === 'history' ? 'councilHistory' : view]}</p>
         {list}
         {!canDecide && <p className="bm-note">보류·미수령 처리는 부스 관리자가 해요.</p>}
       </div>
