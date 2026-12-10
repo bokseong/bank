@@ -17,7 +17,7 @@ export function BoothEditor({boothId, onSaved}) {
       setMessage('부스 정보를 불러오는 중입니다.');
       const [{data}, editor] = await Promise.all([
         httpsCallable(functions, 'listManagedFestivalBooths')(),
-        import(/* @vite-ignore */ base + 'festival/booth-editor.js?v=20261210-auto-booth-id')
+        import(/* @vite-ignore */ base + 'festival/booth-editor.js?v=20261210-booth-categories')
       ]);
       const booth = data.booths.find(item => item.id === boothId);
       if (!current) return;
@@ -30,7 +30,7 @@ export function BoothEditor({boothId, onSaved}) {
       }
       if (!current) return;
       const form = editor.createBoothForm(host);
-      form.elements.category.replaceChildren(new Option('미분류',''), ...data.categories.map(name => new Option(name,name)));
+      form.elements.category.replaceChildren(...data.categories.map(name => new Option(name,name)));
       form.elements.room.replaceChildren(...rooms.map(r => new Option(r.floor+'층 '+r.name, r.floor+':'+r.id)));
       editor.fillBoothForm(form,booth,data.admin);
       setMessage('');

@@ -1,5 +1,6 @@
 // "학생회를 찾아라" 빙고판의 순수 로직. Firestore에 의존하지 않아 테스트에서 바로 불러 쓴다.
 import crypto from "node:crypto";
+import {festivalCategories, publicBoothCategory} from "./booth-categories.js";
 
 export const BINGO_QR_WINDOW_MS = 30 * 1000;
 export const BINGO_QR_PREFIX = "BINGO1";
@@ -23,7 +24,7 @@ const CATEGORY_CELLS = {
   기타: { emoji: "🎪", label: "기타 부스 1곳", kindLabel: "부스" },
 };
 const DEFAULT_BOOTH_POOL = [
-  { category: "먹거리" }, { category: "체험" }, { category: "게임" }, { category: "기부" }, { floor: 2 }, { floor: 3 },
+  ...festivalCategories.map(category => ({category})), { floor: 2 }, { floor: 3 },
 ];
 
 export const BINGO_LINES = [
@@ -64,7 +65,7 @@ export function boothPool(booths) {
   };
   for (const booth of booths) {
     if (!booth?.merchantUid) continue;
-    if (CATEGORY_CELLS[booth.category]) add({ category: booth.category });
+    add({ category: publicBoothCategory(booth.category) });
     const floor = Number(booth.floor);
     if (Number.isInteger(floor) && floor >= 1 && floor <= 9) add({ floor });
   }
@@ -120,7 +121,7 @@ export function matchingBoothCells(cells, done, booth) {
   if (!booth) return [];
   const floor = Number(booth.floor);
   return cells.filter((cell) => cell.kind === "booth" && !done?.[cell.id] && (
-    (cell.category && cell.category === booth.category) || (cell.floor && cell.floor === floor)
+    (cell.category && (cell.category === booth.category || cell.category === publicBoothCategory(booth.category))) || (cell.floor && cell.floor === floor)
   ));
 }
 
