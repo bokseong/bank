@@ -21,8 +21,10 @@ self.addEventListener('push', event => {
     const account=await cache.match(new URL('wait-notification-account',self.registration.scope));
     if (!uid || (await account?.text())!==uid) return;
     await self.registration.showNotification(String(booth), {
-    body: statusBody ? number+'번 · '+statusBody : ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.' + (batchReminder ? ' 입장을 준비해 주세요.' : ''),
-    tag, data: {wait:true}
+      body: statusBody ? number+'번 · '+statusBody : ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.' + (batchReminder ? ' 입장을 준비해 주세요.' : ''),
+      icon: new URL('icons/app-icon-192.png', self.registration.scope).href,
+      badge: new URL('icons/notification-badge.png', self.registration.scope).href,
+      tag, data: {wait:true}
     });
   })());
 });
