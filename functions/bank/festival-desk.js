@@ -81,7 +81,8 @@ export const festivalDesk = onCall(options, async request => {
       const enabled = boothId === 'council' ? (await tx.get(ref)).get('onsiteQrEnabled') === true : booth.onsiteQrEnabled !== false;
       if (action === 'onsiteQrSettings') return {enabled};
       if (typeof input.enabled !== 'boolean') throw new HttpsError('invalid-argument','현장 QR 결제 허용 여부를 선택하세요.');
-      tx.set(ref,{onsiteQrEnabled:input.enabled},{merge:true});
+      tx.set(ref,{onsiteQrEnabled:input.enabled,
+        ...(boothId !== 'council' && {updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()})},{merge:true});
       return {enabled:input.enabled};
     }
     if (boothId === 'council') {
@@ -206,11 +207,11 @@ export const festivalDesk = onCall(options, async request => {
       const index = input.index;
       if (!Number.isInteger(index) || !booth.products?.[index] || booth.products[index].name !== input.name) throw new HttpsError('failed-precondition','상품을 다시 선택하세요.');
       const products = booth.products.map((p,i)=>i===index ? {...p,soldOut:input.soldOut===true}:p);
-      tx.update(ref,{products});return {};
+      tx.update(ref,{products,updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()});return {};
     }
     if (action === 'rest') {
       if (!Number.isInteger(input.minutes) || input.minutes < 0 || input.minutes > 1440) throw new HttpsError('invalid-argument','0~1440분을 입력하세요.');
-      tx.update(ref,{breakActive:false,breakUntil:Date.now()+input.minutes*60000});return {};
+      tx.update(ref,{updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp(),breakActive:false,breakUntil:Date.now()+input.minutes*60000});return {};
     }
     if (action === 'order' || booking) {
       if (!booking && booth.onsiteQrEnabled === false) throw new HttpsError('failed-precondition','현장 QR 결제가 중지되었습니다.');
