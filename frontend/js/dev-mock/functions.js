@@ -1,6 +1,6 @@
 // 미리보기 전용 가짜 Cloud Functions. 화면에 필요한 응답만 흉내 낸다.
 import { CALLS, DB } from "./data.js";
-import { notifyChange } from "./firestore.js";
+import { notifyChange, Timestamp } from "./firestore.js";
 import { BINGO_HANDLERS } from "./bingo.js";
 
 const HANDLERS = {
@@ -8,11 +8,18 @@ const HANDLERS = {
   findTopupRecipients: ({ term }) => ({
     users: Object.entries(DB)
       .filter(([path, user]) => path.startsWith("users/") && user.status === "active"
-        && ["member", "teacher", "booth_rep", "shop"].includes(user.role)
-        && user[/^\d+$/.test(term) ? "studentId" : "name"] === term)
+        && !user.systemMerchant && ["member", "teacher", "booth_rep"].includes(user.role)
+        && (!term || user[/^\d+$/.test(term) ? "studentId" : "name"] === term))
       .map(([path, user]) => ({ id: path.slice(6), name: user.name, studentId: user.studentId || "" })),
   }),
-  adjustUserBalance: ({ uid, amount }) => { DB[`users/${uid}`].balance += amount; return { ok: true }; },
+  adjustUserBalance: ({ uid, amount, memo, operationId }) => {
+    const path = `bank/ledger/transactions/adjust-${operationId}`;
+    if (!DB[path]) {
+      DB[`users/${uid}`].balance += amount;
+      DB[path] = { type: "adjustment", uid, amount, memo, participantUids: [uid], createdAt: Timestamp.now() };
+    }
+    return { ok: true };
+  },
   ...BINGO_HANDLERS,
   saveOperationalConfig: ({ config }) => { Object.assign(DB["info/site"], config); return { ok: true }; },
 };
