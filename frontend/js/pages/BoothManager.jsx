@@ -240,7 +240,7 @@ function BoothHeader({ booth, council, rooms, canRest, onChanged }) {
         {canRest && (resting
           ? <button type="button" className="plain bm-chip" disabled={busy} onClick={() => rest(0)}>영업 재개</button>
           : <button type="button" className="plain bm-chip" aria-expanded={picking} onClick={() => setPicking(!picking)}>☕ 휴식하기</button>)}
-        <a className="bm-chip bm-chip--map" href={`${base}festival/?booth=${encodeURIComponent(booth.id)}`}>🗺 지도에서 보기</a>
+        <a className="bm-chip" href={`${base}festival/?booth=${encodeURIComponent(booth.id)}`}>🗺 지도에서 보기</a>
       </div>
       {picking && !resting && (
         <div className="bm-head__rest" role="group" aria-label="휴식 시간">

@@ -41,9 +41,7 @@
   --bm-open-text: #0b6b33;
   --bm-rest-bg: #fff4cc;
   --bm-rest-text: #5c4300;
-  --bm-chip-bg: #ffffff1f;
-  --bm-chip-border: #ffffff59;
-  --bm-chip-map-bg: #ffffff2e;
+  --bm-chip-bg: #ffffff2e;
   --bm-q-later-bg: #eef2f8;
   --bm-shadow: #0a142814;
   /* 홈 QR 결제 버튼 */
@@ -575,9 +573,8 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .bm-status{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;font-weight:800;font-size:15px}
 .bm-status.open{background:var(--bm-open-bg);color:var(--bm-open-text)}
 .bm-status.rest{background:var(--bm-rest-bg);color:var(--bm-rest-text)}
-.shell .bm .bm-chip{display:inline-flex;align-items:center;gap:6px;width:auto;min-height:44px;margin:0;padding:0 14px;border-radius:999px;border:1px solid var(--bm-chip-border);background:var(--bm-chip-bg);color:var(--staff-panel-text);font-weight:700;font-size:15px;text-decoration:none}
+.shell .bm .bm-chip{display:inline-flex;align-items:center;gap:6px;width:auto;min-height:44px;margin:0;padding:0 14px;border-radius:999px;border:0;background:var(--bm-chip-bg);color:var(--staff-panel-text);font-weight:700;font-size:15px;text-decoration:none}
 .shell .bm .bm-chip:disabled{opacity:.6}
-.shell .bm .bm-chip--map{border:0;background:var(--bm-chip-map-bg)}
 .bm-link-card{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--color-text);border-color:var(--color-primary)}
 .bm-link-card>span:first-child{flex:1}
 .bm-link-card b{display:block;font-size:17px;color:var(--color-primary-dark)}
