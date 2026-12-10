@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {getFirestore} from 'firebase-admin/firestore';
+import {createHmac} from 'node:crypto';
+import {EventEmitter} from 'node:events';
+import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 import {festivalDesk} from '../festival-desk.js';
-import {processOrderPayment,saveFestivalBooth} from '../index.js';
+import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth} from '../index.js';
 import {readProfile} from '../profile-path.js';
 
 test('booth booking snapshots the representative catalog and settles exactly once', async () => {
@@ -19,8 +21,17 @@ test('booth booking snapshots the representative catalog and settles exactly onc
   ]);
   const call = (fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
   const reserve = {action:'reserve',boothId:booth.id,operationId:'purchase',items:[{index:0,name:'체험',price:80,quantity:2},{index:1,name:'안내',price:0,quantity:1}]};
+  const beforeBooking = Date.now();
   const booking = await call(festivalDesk,buyer.id,reserve);
   assert.deepEqual(await call(festivalDesk,buyer.id,reserve),booking);
+  const orderRef = db.doc('bank/checkout/orders/'+booking.orderId);
+  const expiresAt = (await orderRef.get()).get('expiresAt').toMillis();
+  assert.ok(expiresAt >= beforeBooking+300000 && expiresAt <= Date.now()+300000);
+  const extend = (uid, time) => call(extendReservationPayment,uid,{id:booking.orderId,council:false,expiresAt:time});
+  await assert.rejects(extend(rep.id,expiresAt),{code:'permission-denied'});
+  const updates = await Promise.all([extend(buyer.id,expiresAt),extend(buyer.id,expiresAt)]);
+  assert.deepEqual(updates.map(result=>result.expiresAt),[expiresAt+60000,expiresAt+60000]);
+  assert.equal((await extend(buyer.id,expiresAt+60000)).expiresAt,expiresAt+120000);
   const own = () => call(festivalDesk,buyer.id,{action:'own'});
   assert.ok((await own()).rows.some(row=>row.id === booking.orderId && row.status === 'payment_pending'));
   const tickets = db.collection('reservation/'+booth.id+'/tickets');
@@ -52,4 +63,80 @@ test('booth booking snapshots the representative catalog and settles exactly onc
   await assert.rejects(call(processOrderPayment,buyer.id,{orderId:pending.orderId}),{code:'permission-denied'});
   await call(festivalDesk,second.id,{action:'cancelPending',boothId:booth.id,rowId:pending.orderId});
   await assert.rejects(call(processOrderPayment,second.id,{orderId:pending.orderId}),{code:'failed-precondition'});
+  const qrOrder = {action:'order',boothId:booth.id,items:[{index:0,name:'새 체험',price:120,quantity:1}]};
+  const onsite = await call(festivalDesk,rep.id,qrOrder);
+  const setQr = uid => call(festivalDesk,uid,{action:'setOnsiteQrEnabled',boothId:booth.id,enabled:false});
+  await assert.rejects(setQr(buyer.id),{code:'permission-denied'});
+  await setQr(rep.id);
+  await assert.rejects(call(festivalDesk,rep.id,qrOrder),{code:'failed-precondition'});
+  await assert.rejects(call(processOrderPayment,second.id,{orderId:onsite.orderId}),{code:'failed-precondition'});
+});
+
+test('council onsite QR obeys the booth switch and settles as one council ticket', async () => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const {issueCouncilOnsiteOrder} = await import('../../reservation-functions/index.js');
+  const db=getFirestore(), buyer=db.collection('users').doc(), staff=db.collection('users').doc();
+  await Promise.all([
+    buyer.set({name:'학생',role:'member',status:'active',balance:20000}),
+    staff.set({name:'담당',role:'field_admin',workBooth:'council',status:'active'}),
+  ]);
+  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
+  const toggle=enabled=>call(festivalDesk,staff.id,{action:'setOnsiteQrEnabled',boothId:'council',enabled});
+  const issue=()=>call(issueCouncilOnsiteOrder,staff.id,{items:[{menuId:'tteokbokki',quantity:1}]});
+  await toggle(false);
+  await assert.rejects(issue,{code:'failed-precondition'});
+  await toggle(true);
+  const order=await issue();
+  const pay=()=>call(processOrderPayment,buyer.id,{orderId:order.orderId});
+  await toggle(false);
+  await assert.rejects(pay,{code:'failed-precondition'});
+  assert.equal((await buyer.get()).get('balance'),20000);
+  await toggle(true);
+  const receipts=await Promise.all([pay(),pay()]);
+  assert.equal(receipts[0].transactionId,receipts[1].transactionId);
+  const ticket=await db.doc('reservation/council/tickets/'+order.orderId).get();
+  assert.equal(ticket.get('currentStatus'),'waiting');
+  assert.equal(ticket.get('paymentStatus'),'paid');
+  assert.equal((await buyer.get()).get('balance'),20000-ticket.get('menuPrice'));
+
+  const id='booking-extension-council';
+  const expiresAt=Date.now()+300000;
+  const checkout=db.doc('bank/checkout/reservationCheckouts/'+id);
+  await checkout.set({status:'pending',expiresAt:Timestamp.fromMillis(expiresAt)});
+  await db.doc('reservation/council/tickets/'+id).set({customerUid:buyer.id,currentStatus:'payment_pending'});
+  const request={id,council:true,expiresAt};
+  await assert.rejects(call(extendReservationPayment,staff.id,request),{code:'permission-denied'});
+  assert.equal((await call(extendReservationPayment,buyer.id,request)).expiresAt,expiresAt+60000);
+  await checkout.update({expiresAt:Timestamp.fromMillis(Date.now()-1)});
+  await assert.rejects(call(extendReservationPayment,buyer.id,request),{code:'failed-precondition'});
+});
+
+test('council checkout uses the original five-minute deadline and cannot be reopened after expiry', async () => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db = getFirestore();
+  const reservationId = 'council-checkout-window';
+  const createdAt = Date.now()-30000;
+  const body = {reservationId,reservationNo:'R-1001',amount:3000,menuName:'메뉴'};
+  await db.doc('reservation/council/tickets/'+reservationId).set({
+    customerUid:'checkout-owner',currentStatus:'payment_pending',createdAt:Timestamp.fromMillis(createdAt),
+    reservationNo:body.reservationNo,menuPrice:body.amount
+  });
+  async function open() {
+    const timestamp = String(Date.now());
+    const signature = createHmac('sha256',process.env.RESERVATION_PAYMENT_SHARED_SECRET)
+      .update(timestamp+'.'+JSON.stringify(body)).digest('hex');
+    const headers = {'x-reservation-timestamp':timestamp,'x-reservation-signature':signature};
+    const res = new EventEmitter();
+    res.status = code => { res.statusCode = code; return res; };
+    res.json = () => res.emit('finish');
+    await createReservationCheckout({method:'POST',body,headers,get:name=>headers[name]},res);
+    return res.statusCode;
+  }
+  assert.equal(await open(),200);
+  const ref=db.doc('bank/checkout/reservationCheckouts/'+reservationId);
+  assert.equal((await ref.get()).get('expiresAt').toMillis(),createdAt+300000);
+  const expiredAt=Date.now()-1000;
+  await ref.update({expiresAt:Timestamp.fromMillis(expiredAt)});
+  assert.equal(await open(),400);
+  assert.equal((await ref.get()).get('expiresAt').toMillis(),expiredAt);
 });

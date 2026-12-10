@@ -50,6 +50,19 @@ export const festivalDesk = onCall(options, async request => {
       return { booths: result.docs.map(d => ({ id:d.id, name:d.data().name })) };
     }
     const boothId = id(input.boothId);
+    if (['onsiteQrSettings','setOnsiteQrEnabled'].includes(action)) {
+      const boothRef = db.doc('info/booths/items/'+boothId);
+      const booth = (await tx.get(boothRef)).data();
+      if (boothId !== 'council' && !booth) throw new HttpsError('not-found','부스가 없습니다.');
+      const scope = boothStaffScope(user,auth,booth,boothId);
+      if (!['admin1','field_admin'].includes(role) && scope !== 'manager') deny();
+      const ref = boothId === 'council' ? db.doc('reservation/council/settings/onsiteQr') : boothRef;
+      const enabled = boothId === 'council' ? (await tx.get(ref)).get('onsiteQrEnabled') === true : booth.onsiteQrEnabled !== false;
+      if (action === 'onsiteQrSettings') return {enabled};
+      if (typeof input.enabled !== 'boolean') throw new HttpsError('invalid-argument','현장 QR 결제 허용 여부를 선택하세요.');
+      tx.set(ref,{onsiteQrEnabled:input.enabled},{merge:true});
+      return {enabled:input.enabled};
+    }
     if (boothId === 'council') {
       if (action !== 'queue' || !boothStaffScope(user, auth, null, boothId)) deny();
       const rows = await getFirestore().collection('reservation/council/tickets').where('currentStatus','in',['waiting','called','held','preparing','ready']).get();
@@ -151,7 +164,7 @@ export const festivalDesk = onCall(options, async request => {
       }
       tx.update(row,{status:requested,handledBy:auth.uid,...(requested === 'no_show' ? {missedAt:FieldValue.serverTimestamp()} : {})}); return {};
     }
-    if (!booking && scope === 'worker') deny();
+    if (!booking && scope === 'worker' && !['products','order'].includes(action)) deny();
     if (action === 'products') return { products:booth.products || [] };
     if (action === 'stock') {
       const index = input.index;
@@ -164,6 +177,7 @@ export const festivalDesk = onCall(options, async request => {
       tx.update(ref,{breakActive:false,breakUntil:Date.now()+input.minutes*60000});return {};
     }
     if (action === 'order' || booking) {
+      if (!booking && booth.onsiteQrEnabled === false) throw new HttpsError('failed-precondition','현장 QR 결제가 중지되었습니다.');
       const orders = db.collection('bank/checkout/orders');
       const key = booking ? createHash('sha256').update(JSON.stringify([auth.uid, boothId, id(input.operationId)])).digest('hex') : null;
       const order = booking ? orders.doc(key) : orders.doc();
@@ -210,7 +224,7 @@ export const festivalDesk = onCall(options, async request => {
       const productName = items.length === 1 ? items[0].name : items[0].name + ' 외 ' + (items.length - 1) + '종';
       const merchantUid = await assignSettlement(tx, db, ref, booth);
       const result = {orderId:order.id,shopId:merchantUid};
-      const until = now + (booking ? 15 : 3) * 60000;
+      const until = now + (booking ? 5 : 3) * 60000;
       if (booking) tx.set(guard,{lastAt:now,pending:[...pending,{id:order.id,until}]});
       tx.create(order,{...(booking ? {source:'boothReservation',bookingUid:auth.uid,bookingResult:result} : {}),shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(until)});
       return {orderId:order.id,shopId:merchantUid};
