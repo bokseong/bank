@@ -2,7 +2,7 @@ import { collection, getCountFromServer, query, where } from "firebase/firestore
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
+import { displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
 import { useUserList } from "../app/useUserList";
 import { HistoryList } from "../components/HistoryList";
 import { friendlyError, validAmount, won } from "../domain";
@@ -232,7 +232,7 @@ export function Admin({ config, profile }) {
   }
   useEffect(() => { if (canManage && section === "general") void loadCounts(); }, [canManage, section]);
   async function changeRole(u, role) {
-    const current = normalizeRole(u.role);
+    const current = displayRole(u);
     if (role === current) return;
     // 휴대폰에서 표를 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
     const warning = ["field_admin", "admin3"].includes(role) ? "\n2·3급 관리자는 일반회원·부스 대표에게 포인트를 충전할 수 있습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
@@ -345,9 +345,9 @@ export function Admin({ config, profile }) {
                 <tr key={u.id}>
                   <td>{u.name || "-"}</td>
                   <td>{u.studentId || "-"}</td>
-                  <td>{roles[normalizeRole(u.role)] || u.role}</td>
+                  <td>{roles[displayRole(u)] || u.role}</td>
                   <td>{won(u.balance)}</td>
-                  <td><select disabled={normalizeRole(u.role)==="shop" || isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="teacher">교사</option><option value="booth_rep">부스 대표</option>{normalizeRole(u.role)==="shop" && <option disabled value="shop">정산 연결 대기</option>}{u.role==="settlement" && <option disabled value="settlement">부스 정산 계정</option>}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
+                  <td><select disabled={normalizeRole(u.role)==="shop" || isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={displayRole(u)} onChange={(e) => changeRole(u, e.target.value)}>{!u.isTeacher && <option value="member">일반회원</option>}<option value="teacher">교사</option><option value="booth_rep">부스 대표</option>{normalizeRole(u.role)==="shop" && <option disabled value="shop">정산 연결 대기</option>}{u.role==="settlement" && <option disabled value="settlement">부스 정산 계정</option>}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
                   <td><span className={`account-status ${u.status === "suspended" ? "suspended" : "active"}`}>{u.status === "suspended" ? "정지" : "활성"}</span></td>
                   <td><button className={u.status === "suspended" ? "secondary" : "danger"} disabled={isProtectedAccount(profile.id, u.id, u)} onClick={() => changeStatus(u)}>{u.status === "suspended" ? "정지 해제" : "계정 정지"}</button></td>
                 </tr>

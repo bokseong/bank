@@ -1,7 +1,7 @@
 import { EmailAuthProvider, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { useEffect, useState } from "react";
-import { TEXT_SCALES, applyTextScale, githubProvider, googleProvider, isRootAdmin, readTextScale, roles } from "../app/shared";
+import { TEXT_SCALES, applyTextScale, displayRole, githubProvider, googleProvider, isRootAdmin, readTextScale, roles } from "../app/shared";
 import { friendlyError, won } from "../domain";
 import { auth, functions } from "../firebase";
 
@@ -123,7 +123,7 @@ export function UserSettings({ profile }) {
         </div>
         <div>
           <dt>등급</dt>
-          <dd>{roles[profile.role]}</dd>
+          <dd>{roles[displayRole(profile)]}</dd>
         </div>
         <div>
           <dt>잔액</dt>
