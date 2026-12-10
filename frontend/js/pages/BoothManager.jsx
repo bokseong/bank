@@ -286,7 +286,7 @@ function SellTab({ boothId, council, canStock }) {
     try { await work(); } catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
   }
   const items = (products || []).map((p, index) => ({ index, name: p.name, price: p.price, quantity: counts[index] || 0 }))
-    .filter((line) => line.quantity > 0 && !products[line.index].soldOut && line.price > 0);
+    .filter((line) => line.quantity > 0 && !products[line.index].soldOut && line.price >= 0);
   const total = items.reduce((sum, line) => sum + line.price * line.quantity, 0);
   const count = items.reduce((sum, line) => sum + line.quantity, 0);
   const step = (index, delta) => setCounts((prev) => ({ ...prev, [index]: Math.max(0, Math.min(99, (prev[index] || 0) + delta)) }));
@@ -323,7 +323,7 @@ function SellTab({ boothId, council, canStock }) {
                     {p.soldOut ? '판매 재개' : '소진'}
                   </button>
                 )}
-                {!p.soldOut && p.price > 0 && (
+                {!p.soldOut && p.price >= 0 && (
                   <span className="bm-stepper" aria-label={`${p.name} 수량`}>
                     <button type="button" className="plain" aria-label={`${p.name} 하나 빼기`} disabled={!counts[index] || enabled === false} onClick={() => step(index, -1)}>−</button>
                     <output>{counts[index] || 0}</output>

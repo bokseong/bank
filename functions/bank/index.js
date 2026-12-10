@@ -1483,7 +1483,7 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     if (order.bookingUid && order.bookingUid !== request.auth.uid) throw new HttpsError('permission-denied','본인 예약만 결제할 수 있습니다.');
     if (order.status === "paid") {
       if (order.payerUid !== request.auth.uid) throw new HttpsError("already-exists", "이미 다른 사용자가 결제한 주문입니다.");
-      return { ok: true, alreadyPaid: true, transactionId: order.transactionId };
+      return { ok: true, alreadyPaid: true, transactionId: order.transactionId ?? null };
     }
     if (order.shopUid === request.auth.uid || order.status !== "pending" || !(order.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "주문 QR이 만료되었거나 사용할 수 없습니다.");
     const [payerSnap, shopSnap, configSnap] = await Promise.all([readProfile(db, request.auth.uid, tx), readProfile(db, order.shopUid, tx), tx.get(db.doc("info/site"))]);
@@ -1494,7 +1494,9 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     }
     const config = configSnap.exists ? configSnap.data() : {};
     const amount = Number(order.amount);
-    if (config.systemOpen === false || config.paymentsEnabled === false || !Number.isSafeInteger(amount) || amount < Number(config.minPayment || 1) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
+    const freeBoothOrder = order.amount === 0 && order.festivalBoothId && order.items?.length > 0 &&
+      order.items.every(item => item.price === 0 && Number.isSafeInteger(item.quantity) && item.quantity > 0);
+    if (config.systemOpen === false || config.paymentsEnabled === false || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!shopSnap.exists || shopSnap.data().status !== "active" || !shopSnap.get("systemMerchant") || !["settlement","shop","booth"].includes(shopSnap.get("role"))) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
     let waitRowId;
@@ -1539,8 +1541,12 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
         if (booth.acceptIssuedQr === false && (booth.breakActive || booth.breakUntil > Date.now() || !available)) {
           throw new HttpsError("failed-precondition","휴식 또는 품절로 기존 QR 결제가 마감되었습니다.");
         }
-        ({rowId:waitRowId} = await joinBooth(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), 'payment-' + orderId, 'onsite'));
+        ({rowId:waitRowId} = await joinBooth(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), 'payment-' + orderId, 'onsite', order.items));
       }
+    }
+    if (freeBoothOrder) {
+      tx.update(orderRef, {waitRowId, status:"paid", payerUid:request.auth.uid, paidAt:FieldValue.serverTimestamp()});
+      return {ok:true, alreadyPaid:false, transactionId:null};
     }
     tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(shopSnap.ref, { balance: Number(shopSnap.data().balance || 0) + amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });

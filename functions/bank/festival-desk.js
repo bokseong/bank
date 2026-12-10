@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
 import { profileRef } from './profile-path.js';
-import { classStates, createBookingTicket, ownWaits, reconcileBoothRefund } from './booth-wait.js';
+import { classStates, ownWaits, reconcileBoothRefund } from './booth-wait.js';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
@@ -213,7 +213,7 @@ export const festivalDesk = onCall(options, async request => {
         }
         indices.add(line.index);
         const product = booth.products?.[line.index];
-        if (!product || product.name !== line.name || product.soldOut || !Number.isSafeInteger(product.price) || product.price < (booking ? 0 : 1) ||
+        if (!product || product.name !== line.name || product.soldOut || !Number.isSafeInteger(product.price) || product.price < 0 ||
             ((booking || line.price !== undefined) && line.price !== product.price)) {
           throw new HttpsError('failed-precondition','상품 정보를 새로고침하고 다시 선택하세요.');
         }
@@ -224,14 +224,8 @@ export const festivalDesk = onCall(options, async request => {
       if (booking && (quantity > 30 || amount > 500000)) throw new HttpsError('invalid-argument','한 예약의 수량 또는 금액 한도를 넘었습니다.');
       const config = (await tx.get(db.doc('info/site'))).data() || {};
       if (booking && config.systemOpen === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
-      if (booking && amount === 0) {
-        const result = createBookingTicket(tx, ref, booth, auth.uid, user.name, order.id, items);
-        tx.create(order,{source:'boothReservation',bookingUid:auth.uid,festivalBoothId:boothId,items,amount,status:'free',bookingResult:result,createdAt:FieldValue.serverTimestamp()});
-        tx.set(guard,{lastAt:now,pending});
-        return result;
-      }
       if (booking && pending.length >= 3) throw new HttpsError('resource-exhausted','미결제 예약은 최대 3건입니다.');
-      if (!Number.isSafeInteger(amount) || amount < (config.minPayment || 1) || amount > (config.maxPayment || 1000000)) {
+      if (!Number.isSafeInteger(quantity) || !Number.isSafeInteger(amount) || (amount > 0 && amount < (config.minPayment || 1)) || amount > (config.maxPayment || 1000000)) {
         throw new HttpsError('failed-precondition','합계가 결제 가능 금액 범위를 벗어났습니다.');
       }
       const productName = items.length === 1 ? items[0].name : items[0].name + ' 외 ' + (items.length - 1) + '종';

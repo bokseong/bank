@@ -53,7 +53,8 @@ export function Pay({ profile, config }) {
         throw new Error("이미 사용되었거나 사용할 수 없는 주문 QR입니다.");
       if (data.expiresAt?.toMillis?.() <= Date.now())
         throw new Error("만료된 주문 QR입니다.");
-      if (data.amount < config.minPayment || data.amount > config.maxPayment)
+      const freeBoothOrder = data.festivalBoothId && data.amount === 0;
+      if ((!freeBoothOrder && data.amount < config.minPayment) || data.amount > config.maxPayment)
         throw new Error(`결제 가능 금액은 ${won(config.minPayment)}~${won(config.maxPayment)}입니다.`);
       setInvoice({ id: order.id, ...data });
       setMsg("");
@@ -113,7 +114,7 @@ export function Pay({ profile, config }) {
         return;
       }
       await httpsCallable(functions, "processOrderPayment", { limitedUseAppCheckTokens: true })({ orderId: invoice.id });
-      if (["boothReservation", "councilOnsite"].includes(invoice.source)) { location.assign(base + "reservations.html"); return; }
+      if (["boothReservation", "councilOnsite"].includes(invoice.source) || (invoice.festivalBoothId && invoice.amount === 0)) { location.assign(base + "reservations.html"); return; }
       setInvoice(null);
       setMsg("결제가 완료되었습니다.");
     } catch (e) {
@@ -158,7 +159,7 @@ export function Pay({ profile, config }) {
                 <strong>{remaining ? `${Math.floor(remaining / 60)}분 ${String(remaining % 60).padStart(2, "0")}초 남음` : "만료됨"}</strong>
               </div>}
               <button disabled={busy || remaining === 0}>
-                {busy ? "결제 처리 중…" : `${won((externalCheckout || reservationCheckout || invoice).amount)} 결제`}
+                {busy ? "결제 처리 중…" : invoice?.amount === 0 ? "0원 확인하고 접수" : `${won((externalCheckout || reservationCheckout || invoice).amount)} 결제`}
               </button>
               {timedBooking && <button type="button" className="secondary" disabled={busy || remaining === 0} onClick={extendPayment}>결제 기한 1분 연장</button>}
               <button

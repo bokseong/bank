@@ -103,7 +103,7 @@ function updateSummary() {
   const label = qs('#step-next-label');
   if (!settings?.acceptingNow && !settings?.backendUnavailable) { label.textContent = '지금은 예약을 받지 않아요'; next.disabled = true; return; }
   if (!count) { label.textContent = '메뉴를 담아 주세요'; next.disabled = true; return; }
-  label.textContent = currentStep === 1 ? `${formatPrice(total)} 주문하기` : total === 0 ? '무료 예약하기' : `${formatPrice(total)} 포인트로 결제하기`;
+  label.textContent = currentStep === 1 ? `${formatPrice(total)} 주문하기` : total === 0 ? '0원 결제 확인으로 이동' : `${formatPrice(total)} 포인트로 결제하기`;
   next.disabled = false;
 }
 
@@ -246,7 +246,7 @@ qs('#reserve-form').addEventListener('submit', (event) => {
 function confirmOrder() {
   if (paymentInProgress) return;
   const total = orderItems().reduce((sum, item) => sum + item.price * item.quantity, 0);
-  qs('#order-dialog-text').textContent = total === 0 ? '포인트 차감 없이 대기열에 등록해요.' : `합계 ${formatPrice(total)}을 축제은행 포인트로 결제해요.`;
+  qs('#order-dialog-text').textContent = total === 0 ? '다음 결제 화면에서 상품과 수량을 확인하면 포인트 차감 없이 접수돼요.' : `합계 ${formatPrice(total)}을 축제은행 포인트로 결제해요.`;
   qs('#order-dialog').returnValue = ''; // Esc로 닫으면 이전 값이 남으므로 비운다.
   qs('#order-dialog').showModal();
 }
