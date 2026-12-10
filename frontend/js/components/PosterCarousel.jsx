@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { base } from "../app/shared";
 
 const INTERVAL_MS = 4000;
@@ -10,24 +10,39 @@ export function PosterCarousel({ posters }) {
   const [paused, setPaused] = useState(false);
   const count = posters.length;
 
-  const goTo = (next) => {
+  const loop = count > 1;
+  const slides = loop ? [posters[count - 1], ...posters, posters[0]] : posters;
+
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (el && loop) el.scrollLeft = el.firstElementChild.getBoundingClientRect().width;
+    setIndex(0);
+  }, [count, loop]);
+
+  const scrollToSlot = (slot) => {
     const el = track.current;
     if (!el) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    el.scrollTo({ left: next * el.clientWidth, behavior: reduce ? "auto" : "smooth" });
+    el.scrollTo({ left: slot * el.firstElementChild.getBoundingClientRect().width, behavior: reduce ? "instant" : "smooth" });
   };
 
   // 밀어서 넘긴 경우에도 현재 위치를 점 표시와 맞춘다.
   const onScroll = () => {
     const el = track.current;
-    if (el && el.clientWidth) setIndex(Math.round(el.scrollLeft / el.clientWidth));
+    if (!loop || !el?.clientWidth) return;
+    const width = el.firstElementChild.getBoundingClientRect().width;
+    const slot = Math.round(el.scrollLeft / width);
+    setIndex((slot - 1 + count) % count);
+    // 끝의 복사본이 화면을 채운 순간, 내용이 같은 원본으로 좌표만 옮긴다.
+    if (el.scrollLeft <= 1) el.scrollLeft = count * width;
+    else if (el.scrollLeft >= el.scrollWidth - el.clientWidth - 1) el.scrollLeft = width;
   };
 
   useEffect(() => {
     if (count < 2 || paused) return undefined;
     const timer = setInterval(() => {
       if (document.hidden) return;
-      goTo((index + 1) % count);
+      scrollToSlot(index + 2);
     }, INTERVAL_MS);
     return () => clearInterval(timer);
   }, [index, count, paused]);
@@ -43,11 +58,13 @@ export function PosterCarousel({ posters }) {
         onPointerUp={() => setPaused(false)}
         onPointerCancel={() => setPaused(false)}
       >
-        {posters.map((poster, i) => {
+        {slides.map((poster, slot) => {
+          const copy = loop && (slot === 0 || slot === count + 1);
+          const i = loop ? (slot - 1 + count) % count : slot;
           const img = <img src={`${base}${poster.image}`} alt={poster.alt} loading={i === 0 ? "eager" : "lazy"} draggable="false" />;
           return (
-            <div className="poster-slide" key={poster.image} aria-roledescription="slide" aria-label={`${i + 1} / ${count}`}>
-              {poster.href ? <a href={`${base}${poster.href}`}>{img}</a> : img}
+            <div className="poster-slide" key={copy ? `copy-${slot}` : poster.image} aria-hidden={copy || undefined} aria-roledescription="slide" aria-label={`${i + 1} / ${count}`}>
+              {poster.href ? <a href={`${base}${poster.href}`} tabIndex={copy ? -1 : undefined}>{img}</a> : img}
             </div>
           );
         })}
@@ -63,7 +80,11 @@ export function PosterCarousel({ posters }) {
                 className={i === index ? "active" : ""}
                 aria-label={`${i + 1}번째 포스터 보기`}
                 aria-current={i === index}
-                onClick={() => goTo(i)}
+                onClick={() => {
+                  if (index === count - 1 && i === 0) scrollToSlot(count + 1);
+                  else if (index === 0 && i === count - 1) scrollToSlot(0);
+                  else scrollToSlot(i + 1);
+                }}
               />
             ))}
           </div>
