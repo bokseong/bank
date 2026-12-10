@@ -7,6 +7,7 @@ const INTERVAL_MS = 4000;
 export function PosterCarousel({ posters }) {
   const track = useRef(null);
   const swipe = useRef(null);
+  const releaseTarget = useRef(null);
   const blockClick = useRef(false);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -17,6 +18,8 @@ export function PosterCarousel({ posters }) {
 
   useLayoutEffect(() => {
     const el = track.current;
+    releaseTarget.current = null;
+    if (el) delete el.dataset.dragging;
     if (el && loop) el.scrollLeft = el.firstElementChild.getBoundingClientRect().width;
     setIndex(0);
   }, [count, loop]);
@@ -24,6 +27,7 @@ export function PosterCarousel({ posters }) {
   const scrollToSlot = (slot) => {
     const el = track.current;
     if (!el) return;
+    if (el.hasAttribute('data-dragging')) releaseTarget.current = slot;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     el.scrollTo({ left: slot * el.firstElementChild.getBoundingClientRect().width, behavior: reduce ? "instant" : "smooth" });
   };
@@ -35,6 +39,7 @@ export function PosterCarousel({ posters }) {
     const width = el.firstElementChild.getBoundingClientRect().width;
     const slot = Math.round(el.scrollLeft / width);
     setIndex((slot - 1 + count) % count);
+    if (releaseTarget.current !== null) settleLoop();
   };
 
   // 관성 이동이 끝난 뒤 복사본을 원본으로 교체해야 같은 동작으로 두 장 넘어가지 않는다.
@@ -42,17 +47,19 @@ export function PosterCarousel({ posters }) {
     const el = track.current;
     if (!loop || !el?.clientWidth || swipe.current) return;
     const width = el.firstElementChild.getBoundingClientRect().width;
+    // 손을 뗀 위치에서 목표 장까지 이동한 뒤에만 브라우저의 스냅을 다시 켠다.
+    if (releaseTarget.current !== null && Math.abs(el.scrollLeft - releaseTarget.current * width) > 1) return;
+    releaseTarget.current = null;
     if (el.scrollLeft <= 1) el.scrollLeft = count * width;
     else if (el.scrollLeft >= el.scrollWidth - el.clientWidth - 1) el.scrollLeft = width;
+    delete el.dataset.dragging;
   };
 
   const startSwipe = (event) => {
     if (!loop || !event.isPrimary || event.button !== 0) return;
     const el = event.currentTarget;
     const width = el.firstElementChild.getBoundingClientRect().width;
-    const slot = Math.round(el.scrollLeft / width);
-    swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY, width,
-      slot: slot === 0 ? count : slot === count + 1 ? 1 : slot };
+    swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY, width };
     blockClick.current = false;
     event.target.setPointerCapture(event.pointerId);
     setPaused(true);
@@ -66,10 +73,16 @@ export function PosterCarousel({ posters }) {
       if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(start.y - event.clientY)) return;
       start.dragging = true;
       blockClick.current = true;
-      event.currentTarget.dataset.dragging = "";
+      const el = event.currentTarget;
+      el.dataset.dragging = "";
+      releaseTarget.current = null;
+      const left = el.scrollLeft;
+      const slot = Math.round(left / start.width);
+      start.slot = slot === 0 ? count : slot === count + 1 ? 1 : slot;
+      start.left = left + (start.slot - slot) * start.width;
     }
-    const distance = Math.max(-start.width, Math.min(start.width, dx));
-    event.currentTarget.scrollLeft = start.slot * start.width + distance;
+    event.currentTarget.scrollLeft = Math.max((start.slot - 1) * start.width,
+      Math.min((start.slot + 1) * start.width, start.left + dx));
   };
 
   const finishSwipe = (event) => {
@@ -80,8 +93,8 @@ export function PosterCarousel({ posters }) {
     if (start.dragging) {
       const dx = start.x - event.clientX;
       const advance = event.type === "pointerup" && Math.abs(dx) >= Math.min(40, start.width / 4);
-      delete event.currentTarget.dataset.dragging;
       const target = start.slot + (advance ? Math.sign(dx) : 0);
+      releaseTarget.current = target;
       if (Math.abs(event.currentTarget.scrollLeft - target * start.width) <= 1) settleLoop();
       else scrollToSlot(target);
     }
