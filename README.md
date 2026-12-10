@@ -71,6 +71,11 @@
 | [functions/bank](functions/bank/) | 은행·충전·결제·환불, 반 부스 대기열, 푸시 알림과 감사 기록 |
 | [functions/reservation](functions/reservation/) | 학생회 예약·결제 확인, 대기 순서와 수령 처리 |
 | [collector-android](collector-android/) | 입금 확인 담당자가 사용하는 Android 앱 |
+| [firebase](firebase/) | 현재 배포하는 Firestore·Realtime Database 규칙과 인덱스. 예전 예약 DB 설정은 [legacy](firebase/legacy/)에 보관 |
+| [scripts/accounts](scripts/accounts/) | 계정 초기 등록, 입금 확인 기기 등록 및 계정 입력 예시 |
+| [scripts/firestore](scripts/firestore/) | Firestore 이전·정리 도구, 경로 대응표와 운영 절차 |
+| [scripts/assets](scripts/assets/) | 축제 지도 배치 데이터, 지도·PWA 아이콘 생성 도구 |
+| [tests](tests/) | 은행 감사·대기열과 학생회 예약의 단위 테스트 |
 
 Firebase는 `functions/`를 `default` 코드베이스로, `functions/reservation/`을 `reservation` 코드베이스로 각각 배포합니다. 두 패키지에서 의존성을 설치할 때는 저장소 루트에서 `npm ci --prefix functions`와 `npm ci --prefix functions/reservation`을 실행합니다.
 
@@ -108,7 +113,7 @@ Firestore는 `(default)` 데이터베이스 하나를 사용합니다. `users`, 
 | `bank/ledger/transactions/{transactionId}` | 충전·결제·환불로 확정된 포인트 증감 원장. 거래 종류에 따라 금액, 당사자 UID, 처리 시각, 주문 ID와 원거래 ID를 기록합니다. |
 | `bank/ledger/cancellationRequests/{transactionId}` | 원거래에 대한 취소 요청과 동의·처리 상태 |
 
-기존 외부 상점 연동과 관련된 경로도 코드와 이전 매핑에 남아 있습니다. `bank/checkout` 아래의 `externalMerchantRequests`, `externalMerchants`, `externalCheckouts`, `externalMerchantSettlements`, `shops`는 상점 신청·연동·결제·정산 자료에 해당합니다. `bank/ledger/refundRequests`는 과거 정산 요청 경로입니다. 현재 부스 결제 취소는 위 표의 `cancellationRequests`와 `transactions`에서 확인합니다. [이전 경로 대응표](scripts/firestore-layout.json)
+기존 외부 상점 연동과 관련된 경로도 코드와 이전 매핑에 남아 있습니다. `bank/checkout` 아래의 `externalMerchantRequests`, `externalMerchants`, `externalCheckouts`, `externalMerchantSettlements`, `shops`는 상점 신청·연동·결제·정산 자료에 해당합니다. `bank/ledger/refundRequests`는 과거 정산 요청 경로입니다. 현재 부스 결제 취소는 위 표의 `cancellationRequests`와 `transactions`에서 확인합니다. [이전 경로 대응표](scripts/firestore/firestore-layout.json)
 
 ### Firestore · 예약과 대기 알림
 
@@ -140,7 +145,7 @@ Firestore는 `(default)` 데이터베이스 하나를 사용합니다. `users`, 
 
 감사 기록에는 확인 가능한 경우 처리자·대상자의 UID와 이름, 한국 시각(KST)이 함께 저장됩니다. 예전 `/paymentLogs`와 `/logs`도 과거 기록 조회에 사용됩니다. [변경 감사 코드](functions/bank/activity-audit.js) · [결제 감사 코드](functions/bank/payment-audit.js)
 
-운영 콘솔에는 업무별 경로 안내 `info/internal/sections/{업무}`와 이전 학번 색인의 보관본 `info/internal/legacyStudentIds/{학번}`도 있습니다. 이 두 경로는 별도 운영 정리 도구가 관리합니다. 현재 학번 등록 여부는 `users/_directory/studentIds`에서 확인합니다. 예전 최상위 `settings`에는 보존한 설정이 남아 있으며, 현재 사이트가 적용하는 설정은 `info/site`에 있습니다. [업무별 경로 목록](scripts/firestore-sections.json) · [운영 정리 절차](scripts/firestore-migration.md)
+운영 콘솔에는 업무별 경로 안내 `info/internal/sections/{업무}`와 이전 학번 색인의 보관본 `info/internal/legacyStudentIds/{학번}`도 있습니다. 이 두 경로는 별도 운영 정리 도구가 관리합니다. 현재 학번 등록 여부는 `users/_directory/studentIds`에서 확인합니다. 예전 최상위 `settings`에는 보존한 설정이 남아 있으며, 현재 사이트가 적용하는 설정은 `info/site`에 있습니다. [업무별 경로 목록](scripts/firestore/firestore-sections.json) · [운영 정리 절차](scripts/firestore/firestore-migration.md)
 
 ## 로컬에서 실행하기
 
@@ -161,7 +166,7 @@ npm.cmd run test:reservation
 npm.cmd run build
 ```
 
-빌드 결과는 `dist/`에 생성됩니다. 데모용 Firebase 에뮬레이터를 사용하는 백엔드 회귀 테스트는 [은행·부스 테스트](functions/test/)와 [학생회 예약 에뮬레이터 테스트](functions/reservation/test/)에 있습니다. [예약 단위 테스트](reservation-tests/)는 에뮬레이터 없이 `npm run test:reservation`으로 실행합니다. `main`에 반영되면 GitHub Actions가 웹 테스트와 빌드를 거쳐 Pages를 배포합니다.
+빌드 결과는 `dist/`에 생성됩니다. 데모용 Firebase 에뮬레이터를 사용하는 백엔드 회귀 테스트는 [은행·부스 테스트](functions/test/)와 [학생회 예약 에뮬레이터 테스트](functions/reservation/test/)에 있습니다. [예약 단위 테스트](tests/reservation/)는 에뮬레이터 없이 `npm run test:reservation`으로 실행합니다. `main`에 반영되면 GitHub Actions가 웹 테스트와 빌드를 거쳐 Pages를 배포합니다.
 
 [Functions 자동 배포](.github/workflows/deploy-functions.yml)는 PR에서 단위 테스트와 Firebase 에뮬레이터 회귀 테스트를 실행합니다. main에 함수 코드·firebase.json·워크플로 변경이 들어오거나 Actions에서 main을 직접 실행하면 테스트 통과 후 hs-bokseong에 은행·예약 Functions를 배포합니다.
 

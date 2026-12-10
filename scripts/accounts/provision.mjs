@@ -1,4 +1,4 @@
-import { profileRef, routeRef, profileId, relocateProfile } from '../functions/bank/profile-path.js';
+import { profileRef, routeRef, profileId, relocateProfile } from '../../functions/bank/profile-path.js';
 import {readFile} from 'node:fs/promises';import {applicationDefault,initializeApp} from 'firebase-admin/app';import {getAuth} from 'firebase-admin/auth';import {FieldValue,getFirestore} from 'firebase-admin/firestore';
 const file=process.argv[2];if(!file){console.error('사용법: npm run provision -- users.json');process.exit(1)}
 initializeApp({credential:applicationDefault(),projectId:'hs-bokseong'});const auth=getAuth(),db=getFirestore();const rows=JSON.parse(await readFile(file,'utf8'));

@@ -4,7 +4,7 @@ import { FieldValue, getFirestore } from "firebase-admin/firestore";
 
 const [email, deviceId, publicKeySpki, packageList] = process.argv.slice(2);
 if (!email || !deviceId || !publicKeySpki || !packageList || packageList.trim() === "*") {
-  console.error("사용법: node scripts/register-collector.mjs <collector-email> <device-id> <public-key-spki-base64> <은행앱-package,은행앱-package>");
+  console.error("사용법: node scripts/accounts/register-collector.mjs <collector-email> <device-id> <public-key-spki-base64> <은행앱-package,은행앱-package>");
   process.exit(1);
 }
 initializeApp({ credential: applicationDefault(), projectId: "hs-bokseong" });

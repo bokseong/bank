@@ -10,15 +10,15 @@
 | info | info/site, info/booths/items/{boothId} | 사이트 설정과 부스 기본 정보 |
 | bingo | bingo/state/boards/{uid} | 참가자 빙고판과 행사 진행 상태 |
 
-학번 색인은 users/_directory 아래에 있다. 예약과 결제의 연결에 쓰는 기존 문서 ID를 보존한다. 세부 대응표는 scripts/firestore-layout.json과 scripts/migrate-firestore.mjs의 destination 함수에 있다. RTDB 감사 기록은 이전 대상에서 제외한다.
+학번 색인은 users/_directory 아래에 있다. 예약과 결제의 연결에 쓰는 기존 문서 ID를 보존한다. 세부 대응표는 scripts/firestore/firestore-layout.json과 scripts/firestore/migrate-firestore.mjs의 destination 함수에 있다. RTDB 감사 기록은 이전 대상에서 제외한다.
 
 ## 운영 콘솔의 업무별 안내 갱신
 
-`scripts/firestore-sections.json`을 기준으로 안내 문서를 갱신한다. 사용자 목록과 거래 원장은 원래 경로에서 조회한다. 문서 ID와 접근 권한은 기존 코드를 따른다.
+`scripts/firestore/firestore-sections.json`을 기준으로 안내 문서를 갱신한다. 사용자 목록과 거래 원장은 원래 경로에서 조회한다. 문서 ID와 접근 권한은 기존 코드를 따른다.
 
 ```powershell
-node scripts/organize-firestore.mjs --project hs-bokseong --cli-auth
-node scripts/organize-firestore.mjs --project hs-bokseong --cli-auth --apply
+node scripts/firestore/organize-firestore.mjs --project hs-bokseong --cli-auth
+node scripts/firestore/organize-firestore.mjs --project hs-bokseong --cli-auth --apply
 ```
 
 첫 명령은 변경 예정인 안내와 예전 최상위 색인의 개수만 출력한다. 두 번째 명령은 안내만 적용한다. 안내의 재점검 결과는 `changed: []`여야 한다.
@@ -32,14 +32,14 @@ node scripts/organize-firestore.mjs --project hs-bokseong --cli-auth --apply
 3. 이전용 문서 생성이 실거래로 처리되지 않도록 기존 감사·결제·알림 트리거의 중지와 대기 이벤트 소진을 확인한다. 새 트리거는 복사 이후에 활성화한다. 읽기 전용 계획을 실행한다.
 
    ```powershell
-   node scripts/migrate-firestore.mjs --project hs-bokseong
+   node scripts/firestore/migrate-firestore.mjs --project hs-bokseong
    ```
 
 4. 출력된 컬렉션별 수량을 확인하고 방금 출력된 fingerprint로 실행한다.
 
    ```powershell
-   node scripts/migrate-firestore.mjs --project hs-bokseong --apply <fingerprint>
-   node scripts/migrate-firestore.mjs --project hs-bokseong --verify
+   node scripts/firestore/migrate-firestore.mjs --project hs-bokseong --apply <fingerprint>
+   node scripts/firestore/migrate-firestore.mjs --project hs-bokseong --verify
    ```
 
    꺾쇠까지 실제 값으로 바꾼다. 충돌, 미지원 경로·참조, 원본 변경은 수동 확인 대상이다. 중간에 실패한 경우 쓰기 중지를 유지하고 원인을 해결한 뒤 계획을 다시 생성한다. 사용자 문서는 제자리에 두고 나머지는 없는 문서만 생성한다. 이 도구는 원본을 삭제하지 않는다.
@@ -51,4 +51,4 @@ node scripts/organize-firestore.mjs --project hs-bokseong --cli-auth --apply
 
 사용자 UID는 거래·예약의 소유자 식별자로 유지한다. 학생은 학번, 교사는 `t-{UID}`, 학생 관리자는 `admin{등급}-{학번}`을 사용한다. 숫자 학번이 없는 기존 관리자는 등급 뒤에 UID를 사용한다. 일반 부스의 주 정산 문서는 `booth-{지도 위치 코드}`를 사용한다. 교실은 층·건물·학년·반, 교실 외 공간은 층·건물·서쪽 순번(0부터)이다. 건물 번호는 본관 1, 후관 2, 복성관 3이다. 기존 보조 정산 계정과 학생회 예약 전용 계정은 기존 ID를 유지한다.
 
-호환되는 프런트엔드·Functions·Firestore 규칙을 적용한 뒤, 쓰기를 중지한 점검 시간에 `node scripts/migrate-profile-ids.mjs PROJECT_ID`로 충돌과 변경 수를 확인한다. `--apply`를 붙이면 계정별 트랜잭션으로 이동한다. 같은 명령을 다시 실행해 변경 수가 0인지 확인한다.
+호환되는 프런트엔드·Functions·Firestore 규칙을 적용한 뒤, 쓰기를 중지한 점검 시간에 `node scripts/firestore/migrate-profile-ids.mjs PROJECT_ID`로 충돌과 변경 수를 확인한다. `--apply`를 붙이면 계정별 트랜잭션으로 이동한다. 같은 명령을 다시 실행해 변경 수가 0인지 확인한다.

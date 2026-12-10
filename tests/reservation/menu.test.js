@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MENU_ITEMS, availableMenuItems, findMenu } from '../functions/reservation/menu.js';
+import { MENU_ITEMS, availableMenuItems, findMenu } from '../../functions/reservation/menu.js';
 
 test('메뉴 설정의 id, 이름, 가격 형식이 올바르다', () => {
   assert.ok(MENU_ITEMS.length > 0);

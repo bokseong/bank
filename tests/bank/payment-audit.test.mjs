@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { recordPaymentAudit } from "../functions/bank/payment-audit.js";
+import { recordPaymentAudit } from "../../functions/bank/payment-audit.js";
 
 for (const [type, channel, ids] of [
   ["payment", "booth", { orderId: "order" }],

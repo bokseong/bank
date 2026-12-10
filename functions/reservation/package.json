@@ -9,7 +9,7 @@
   },
   "scripts": {
     "check": "node --check index.js",
-    "test": "node --test ../../reservation-tests/*.test.js"
+    "test": "node --test ../../tests/reservation/*.test.js"
   },
   "dependencies": {
     "firebase-admin": "14.5.1",

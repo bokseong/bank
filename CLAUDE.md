@@ -24,7 +24,7 @@
 - `frontend/public/reservation/`: 학생회 부스 예약(빌드 없이 쓰는 정적 JS·CSS).
 - `frontend/public/festival/`: 부스 지도(정적 JS·CSS, 층별 SVG는 `maps/`).
 - `functions/bank/`: 은행 Cloud Functions. `functions/reservation/`: 예약 Cloud Functions.
-- 규칙 파일: `firestore.rules`, `reservation-firestore.rules`, `database.rules.json`.
+- 규칙 파일: `firebase/firestore.rules`, `firebase/legacy/reservation-firestore.rules`, `firebase/database.rules.json`.
 
 ## CSS
 

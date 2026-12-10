@@ -55,7 +55,7 @@ test('room codes follow the portrait map from west to east within each building 
   const {boothProfileId} = await import('../bank/booth-settlement.js');
   const read = path => readFile(new URL(path,import.meta.url),'utf8').then(JSON.parse);
   const rooms = await read('../../frontend/public/festival/maps/rooms.json');
-  const {floors} = await read('../../scripts/festival-map-plan.json');
+  const {floors} = await read('../../scripts/assets/festival-map-plan.json');
   const seen = new Set();
   for (const [floor, shapes] of Object.entries(floors)) {
     for (const building of shapes.filter(s => s.t === 'building')) {

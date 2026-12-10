@@ -11,7 +11,7 @@ test('directory and archive preserve profiles, permissions data, conflicting cop
   const db = new Firestore({projectId});
   t.after(() => db.terminate());
   const run = async (...args) => JSON.parse((await promisify(execFile)(process.execPath,
-    ['scripts/organize-firestore.mjs', '--project', projectId, ...args])).stdout);
+    ['scripts/firestore/organize-firestore.mjs', '--project', projectId, ...args])).stdout);
   const canonical = 'users/_directory/studentIds/2101';
   const profile = {uid: 'a', role: 'field_admin', balance: 20, studentId: '2101'};
   const fixtures = {

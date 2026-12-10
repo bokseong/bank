@@ -3,7 +3,7 @@ param()
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
-$outputDirectory = Join-Path $PSScriptRoot '..\frontend\public\icons'
+$outputDirectory = Join-Path $PSScriptRoot '..\..\frontend\public\icons'
 New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
 
 function New-BankIcon {
