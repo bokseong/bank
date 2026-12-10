@@ -10,13 +10,15 @@ export function preference(settings, boothId) {
   return {enabled: booth?.enabled ?? settings.enabled ?? true, extra: booth?.extra ?? settings.extra ?? []};
 }
 
-export function alertThresholds(extra, batchSize) {
-  const thresholds = new Set([0, 1, ...extra]);
+// 알림 시점은 사용자가 고르지 않는다. 부스가 정한 '한 번에 입장하는 팀 수'만큼 남았을 때,
+// 1팀 남았을 때, 내 차례에 보낸다(학생회처럼 팀 수가 없으면 1팀·내 차례).
+export function alertThresholds(batchSize) {
+  const thresholds = new Set([0, 1]);
   if (Number.isSafeInteger(batchSize) && batchSize > 1) thresholds.add(batchSize);
   return [...thresholds];
 }
 
-export function dueTimes(ahead, previous, extra, delivered, batchSize) {
-  return alertThresholds(extra, batchSize).filter(n=>!delivered.includes(n) && (n === ahead ||
+export function dueTimes(ahead, previous, delivered, batchSize) {
+  return alertThresholds(batchSize).filter(n=>!delivered.includes(n) && (n === ahead ||
     (Number.isInteger(previous) && previous > n && ahead < n)));
 }

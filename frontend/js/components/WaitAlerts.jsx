@@ -72,6 +72,94 @@ async function connectDevice(uid, publicKey, askPermission) {
   return alertSettings({action:'connect', uid, subscription});
 }
 
+// 켜기·끄기 스위치. 누르는 영역은 44px 이상이고, 화면 읽기에는 스위치로 읽힌다.
+function Switch({on, label, disabled, onChange}) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled}
+    className="plain wa-switch" onClick={onChange}><span aria-hidden="true"/></button>;
+}
+
+function boothNote(booth) {
+  const now = booth.status === 'ready' ? '준비 완료' : booth.ahead === 0 ? '곧 차례' : Number.isInteger(booth.ahead) ? `앞에 ${booth.ahead}팀` : '';
+  const when = booth.batchSize > 1 ? `${booth.batchSize}팀·1팀 남으면 알림` : '1팀 남으면 알림';
+  return [now, when].filter(Boolean).join(' · ');
+}
+
+// 차례 알림 설정(시안 C). 알림 시점은 고르지 않는다: 부스가 정한 팀 수, 1팀 전, 내 차례에 온다.
+// - 맨 위 스위치 하나가 '이 휴대폰 연결'과 '알림 켜기'를 함께 한다.
+// - booths가 있으면(내 대기 현황) 기다리는 부스마다 켜고 끌 수 있다.
+export function WaitAlertPanel({uid, config, onSave, booths = null}) {
+  const {settings, publicKey} = config;
+  const enabled = settings.enabled ?? true;
+  const permissionHelp = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [permission, setPermission] = useState(() => (typeof Notification === 'undefined' ? 'default' : Notification.permission));
+  const {ios, standalone} = typeof window === 'undefined' ? {} : detectInstallEnvironment();
+  const supported = typeof window !== 'undefined' && 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
+  const needsHomeScreen = ios && !standalone;
+  const on = enabled && supported && !needsHomeScreen && permission === 'granted';
+
+  // 이미 허용한 기기는 열 때마다 조용히 다시 연결해 둔다(구독이 바뀌었을 수 있다).
+  useEffect(() => {
+    if (!on || !uid || !publicKey) return;
+    connectDevice(uid, publicKey, false).catch(() => {});
+  }, [on, uid, publicKey]);
+
+  async function run(work) {
+    if (busy) return;
+    setBusy(true); setMessage('');
+    try { onSave((await work()).settings); }
+    catch (error) { showPermissionError(error, permissionHelp, setMessage); }
+    finally {
+      setBusy(false);
+      if (typeof Notification !== 'undefined') setPermission(Notification.permission);
+    }
+  }
+  const toggleAll = () => run(async () => {
+    if (on) return alertSettings({action:'save', enabled:false, extra:[]});
+    const subscription = await subscribe(publicKey, true);
+    return alertSettings({action:'save', enabled:true, extra:[], subscription});
+  });
+  const toggleBooth = (boothId, boothOn) => run(() => alertSettings(boothOn
+    ? {action:'save', boothId, enabled:false, extra:[]}
+    : {action:'save', boothId, enabled:true, extra:[], inherit:true}));
+
+  const status = needsHomeScreen ? '홈 화면에 추가한 앱에서 켤 수 있어요'
+    : !supported ? '이 브라우저는 알림을 지원하지 않아요'
+    : on ? '이 휴대폰 · 켜짐'
+    : permission === 'denied' ? '이 휴대폰에서 알림이 차단돼 있어요'
+    : enabled && permission !== 'granted' ? '이 휴대폰에서 아직 허용하지 않았어요' : '꺼짐';
+  return <div className="wa">
+    <div className="wa-group">
+      <div className="wa-row">
+        <span><b>차례 알림 받기</b><small>{status}</small></span>
+        <Switch on={on} label="차례 알림 받기" disabled={busy || needsHomeScreen || !supported} onChange={toggleAll}/>
+      </div>
+    </div>
+    {needsHomeScreen
+      ? <p className="wa-note"><strong>아이폰·아이패드 알림 안내</strong> · 홈 화면에 추가한 아이콘으로 열어야 알림이 와요. <a href={base + 'download.html'}>홈 화면에 추가하는 방법</a></p>
+      : <p className="wa-note">켜면 이 휴대폰에서 알림 허용을 물어봐요. 알림은 부스가 정한 때와 내 차례에 와요.</p>}
+
+    {on && booths && booths.length > 0 && <>
+      <h3 className="wa-label">기다리는 부스</h3>
+      <div className="wa-group">
+        {booths.map(booth => {
+          const boothOn = settings.booths?.[booth.boothId]?.enabled ?? enabled;
+          return <div className="wa-row" key={booth.boothId}>
+            <span><b>{booth.name}</b><small>{boothNote(booth)}</small></span>
+            <Switch on={boothOn} label={`${booth.name} 알림`} disabled={busy} onChange={() => toggleBooth(booth.boothId, boothOn)}/>
+          </div>;
+        })}
+      </div>
+    </>}
+    {on && !booths && <p className="wa-note">부스마다 끄려면 <a href={base + 'reservations.html'}>내 대기 현황</a>에서 바꿀 수 있어요.</p>}
+
+    {message && <p className="wa-note wa-note--error" role="status">{message}</p>}
+    <button type="button" className="plain wa-help" aria-haspopup="dialog" onClick={() => permissionHelp.current?.showModal()}>알림이 안 오나요?</button>
+    <PermissionHelp dialog={permissionHelp}/>
+  </div>;
+}
+
 export function AccountWaitNotifications({uid, settingsPage}) {
   const [config,setConfig] = useState(null);
   const [message,setMessage] = useState('');
@@ -94,7 +182,7 @@ export function AccountWaitNotifications({uid, settingsPage}) {
 
   useEffect(() => {
     let current = true;
-    if (canAutoConnect && connected === null) {
+    if (!settingsPage && canAutoConnect && connected === null) {
       connectDevice(uid, publicKey, false).then(result => {
         if (current) setConnected(result.connected === true);
       }).catch(() => {
@@ -105,17 +193,14 @@ export function AccountWaitNotifications({uid, settingsPage}) {
       });
     }
     return () => { current = false; };
-  }, [uid, canAutoConnect, connected, publicKey]);
+  }, [uid, canAutoConnect, connected, publicKey, settingsPage]);
 
-  async function toggle() {
-    setBusy(true); setMessage('');
-    try {
-      const result = await alertSettings({action:'save', enabled:!enabled, extra:config.settings.extra || []});
-      setConfig({...config,settings:result.settings});
-      setConnected(null);
-    } catch (error) { setMessage(error.message); }
-    finally { setBusy(false); }
-  }
+  // 설정 페이지는 내 대기 현황과 같은 스위치 화면을 쓴다.
+  if (settingsPage) return <section className="panel" aria-label="차례 알림">
+    <h2>차례 알림</h2>
+    {config ? <WaitAlertPanel uid={uid} config={config} onSave={settings => setConfig(prev => ({...prev, settings}))}/> : message && <p role="status">{message}</p>}
+  </section>;
+
   async function allow() {
     if (busy) return;
     setBusy(true); setMessage('');
@@ -124,62 +209,18 @@ export function AccountWaitNotifications({uid, settingsPage}) {
     finally { setBusy(false); }
   }
   // 홈에서는 기기 연결 확인 중이거나 확인을 마쳤으면 설정 카드를 생략한다.
-  if (!settingsPage && (!enabled || (canAutoConnect && connected !== false))) return null;
+  if (!enabled || (canAutoConnect && connected !== false)) return null;
   if (!config && !message) return null;
-  return <section className="panel" aria-label="예약 대기 알림">
-    <h2>예약 대기 알림</h2>
-    {settingsPage && config && <label className="switch-row">전체 푸시 알림
-      <input type="checkbox" checked={enabled} onChange={toggle} disabled={busy}/></label>}
-    {config && enabled && (ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
+  return <section className="panel" aria-label="차례 알림">
+    <h2>차례 알림</h2>
+    {config && (ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
       : !supported ? <p>이 브라우저에서는 푸시 알림을 지원하지 않습니다.</p>
-      : <p>{connected && Notification.permission === 'granted' ? '이 기기에서는 사이트를 닫아도 대기 알림을 받을 수 있습니다.' : '이 기기에서 알림을 켜면 사이트를 닫아도 내 차례가 다가올 때 알려 드립니다.'}</p>)}
+      : <p>이 휴대폰에서 알림을 켜면 사이트를 닫아도 내 차례가 다가올 때 알려 드려요.</p>)}
     <div className="wait-alert-actions">
-      {canConnect && <button type="button" disabled={busy} onClick={allow}>{connected && Notification.permission === 'granted' ? '알림 연결 확인' : '이 기기에서 알림 받기'}</button>}
-      {!settingsPage && <a className="secondary" href={base+'settings.html'}><Settings size={18} aria-hidden="true"/>알림 설정</a>}
-      <button type="button" className="secondary" aria-haspopup="dialog" onClick={()=>permissionHelp.current?.showModal()}>Chrome·Safari 알림 안내</button>
+      {canConnect && <button type="button" disabled={busy} onClick={allow}>이 휴대폰에서 알림 받기</button>}
+      <a className="secondary" href={base+'settings.html'}><Settings size={18} aria-hidden="true"/>알림 설정</a>
     </div>
     {message && <p role="status">{message}</p>}
     <PermissionHelp dialog={permissionHelp}/>
   </section>;
-}
-
-export function WaitAlerts({boothId, config, onSave}) {
-  const {settings,publicKey}=config;
-  const override=settings.booths?.[boothId];
-  const enabled=override?.enabled ?? settings.enabled ?? true;
-  const extra=override?.extra ?? settings.extra ?? [];
-  const [number,setNumber]=useState('');
-  const permissionHelp = useRef(null);
-  const [busy,setBusy]=useState(false), [message,setMessage]=useState('');
-  async function save(nextEnabled,nextExtra,inherit=false) {
-    if (busy) return;
-    setBusy(true);setMessage('');
-    try {
-      const subscription=nextEnabled && !inherit ? await subscribe(publicKey) : null;
-      const result=await alertSettings({action:'save',boothId,enabled:nextEnabled,extra:nextExtra,inherit,subscription});
-      onSave(result.settings);setNumber('');
-    } catch(error) {if (nextEnabled && !inherit) showPermissionError(error, permissionHelp, setMessage); else setMessage(error.message);}
-    finally {setBusy(false);}
-  }
-  function add() {
-    const n=Number(number);
-    if (!Number.isSafeInteger(n) || n<2) {setMessage('팀 수는 2 이상의 정수로 입력해 주세요.');return;}
-    if (extra.includes(n)) {setMessage('이미 등록한 시점입니다.');return;}
-    void save(enabled,[...extra,n]);
-  }
-  return <fieldset disabled={busy}><legend>{boothId==='council'?'학생회 대기 푸시 알림':boothId?'이 부스 알림':'전체 푸시 알림'}</legend>
-    <button type="button" className={enabled?'secondary':''} aria-pressed={enabled}
-      onClick={()=>save(!enabled,extra)}>{enabled?'알림 끄기':'알림 켜기'}</button>
-    {enabled && (!boothId || !settings.enabled) && <button type="button" className="secondary" onClick={()=>save(true,extra)}>이 기기 알림 연결</button>}
-    {boothId && override && <button type="button" className="secondary"
-      onClick={()=>save(Boolean(settings.enabled),settings.extra || [],true)}>전체 설정 따르기</button>}
-    <p>앞에 한 팀이 남았을 때와 내 차례가 되었을 때 기본 알림을 보냅니다.</p>
-    {extra.map(n=><button type="button" className="secondary" key={n} aria-label={n+'팀 전 알림 삭제'}
-      onClick={()=>save(enabled,extra.filter(value=>value!==n))}>{n}팀 전 ×</button>)}
-    <label>앞에 몇 팀이 남았을 때 추가 알림을 받을까요?<input type="number" min="2" step="1" value={number}
-      onChange={e=>setNumber(e.target.value)}/></label>
-    <button type="button" className="secondary" onClick={add}>시점 추가</button>
-    {message && <p role="status">{message}</p>}
-    <PermissionHelp dialog={permissionHelp}/>
-  </fieldset>;
 }
