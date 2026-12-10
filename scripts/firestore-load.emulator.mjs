@@ -1,7 +1,7 @@
 import {initializeApp} from 'firebase-admin/app';
 import assert from 'node:assert/strict';
 import {getFirestore, Timestamp} from 'firebase-admin/firestore';
-import {processOrderPayment} from '../functions/index.js';
+import {processOrderPayment} from '../functions/bank/index.js';
 
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
 assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(localhost|127\.0\.0\.1):/);

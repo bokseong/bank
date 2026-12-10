@@ -1,4 +1,4 @@
-// 미리보기용 "학생회를 찾아라" 빙고. 서버(functions/bingo-board.js)의 응답 모양만 흉내 낸다.
+// 미리보기용 "학생회를 찾아라" 빙고. 서버(functions/bank/bingo-board.js)의 응답 모양만 흉내 낸다.
 // 학생회 QR 찍기 확인: bingo.html?claim=BINGO1:demo:0:x 로 열면 망토 두른 임원 칸이 찍힌다.
 import { DB, ME } from "./data.js";
 

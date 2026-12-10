@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, normalizeRole, paymentRoles } from "../../../functions/bank-roles.js";
+import { boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, normalizeRole, paymentRoles } from "../../../functions/bank/bank-roles.js";
 
 describe("축제은행 등급별 권한", () => {
   it("이전 등급 명칭도 같은 결제·자동 충전 정책을 적용한다", () => {

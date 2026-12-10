@@ -1,4 +1,4 @@
-import { festivalDesk } from "../festival-desk.js";
+import { festivalDesk } from "../bank/festival-desk.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
@@ -6,7 +6,7 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
 import { processOrderPayment, createPaymentReversalRequest, respondPaymentReversal,
   requestReservationRefund, settleReservationRefund, listPaymentAudit, createKioskOrder, getKioskOrder, payExternalCheckout,
-  listPaymentRecovery, retryPaymentRecovery, payReservationCheckout, ingestDepositNotificationV2, listPendingTopUpOrdersV2 } from "../index.js";
+  listPaymentRecovery, retryPaymentRecovery, payReservationCheckout, ingestDepositNotificationV2, listPendingTopUpOrdersV2 } from "../bank/index.js";
 
 test("collector roles and unregistered app notifications require review", async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);

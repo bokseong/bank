@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getFirestore} from 'firebase-admin/firestore';
-import {findTopupRecipients, adjustUserBalance} from '../index.js';
+import {findTopupRecipients, adjustUserBalance} from '../bank/index.js';
 
 test('2·3급 관리자는 충전 가능한 활성 회원 전체를 선택하고 사유를 기록한다', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');

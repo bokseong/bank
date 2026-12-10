@@ -3,7 +3,7 @@
 // - 1관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
 // - 부스 관리자(booth_rep): 배정된 부스만. '부스 모드'(비밀번호 재로그인)로 들어가야 관리할 수 있다.
 // - 현장 관리자(field_admin): 근무 부스의 판매·예약 탭만.
-// 서버(functions/festival-desk.js, saveFestivalBooth)가 같은 규칙으로 다시 확인한다.
+// 서버(functions/bank/festival-desk.js, saveFestivalBooth)가 같은 규칙으로 다시 확인한다.
 import { useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';

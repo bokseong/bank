@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BINGO_LINES, boardSummary, refreshCharacterCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from '../../../functions/bingo-board.js';
+import { BINGO_LINES, boardSummary, refreshCharacterCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from '../../../functions/bank/bingo-board.js';
 
 const booths = [
   { merchantUid: 'a', category: '먹거리', floor: 1 },

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {getFirestore} from 'firebase-admin/firestore';
-import {provisionUserProfile, requestProfileChange, reviewProfileChangeRequest, updateUserAccess} from '../index.js';
-import {paymentRoles, autoTopupRoles, canCreditRole} from '../bank-roles.js';
+import {provisionUserProfile, requestProfileChange, reviewProfileChangeRequest, updateUserAccess} from '../bank/index.js';
+import {paymentRoles, autoTopupRoles, canCreditRole} from '../bank/bank-roles.js';
 
 test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖는다', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
-import {saveFestivalBooth, setFestivalBoothManager, listFestivalBooths, listManagedFestivalBooths, festivalDesk, processOrderPayment} from '../index.js';
+import {saveFestivalBooth, setFestivalBoothManager, listFestivalBooths, listManagedFestivalBooths, festivalDesk, processOrderPayment} from '../bank/index.js';
 
 test('saved booth products supply the catalog and QR order price', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
@@ -52,7 +52,7 @@ test('saved booth products supply the catalog and QR order price', async () => {
 
 test('room codes follow the portrait map from west to east within each building and floor', async () => {
   const {readFile} = await import('node:fs/promises');
-  const {boothProfileId} = await import('../booth-settlement.js');
+  const {boothProfileId} = await import('../bank/booth-settlement.js');
   const read = path => readFile(new URL(path,import.meta.url),'utf8').then(JSON.parse);
   const rooms = await read('../../frontend/public/festival/maps/rooms.json');
   const {floors} = await read('../../scripts/festival-map-plan.json');

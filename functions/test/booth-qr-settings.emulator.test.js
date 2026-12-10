@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
-import {festivalDesk} from '../index.js';
+import {festivalDesk} from '../bank/index.js';
 
 // 현장 QR 결제 켜기·끄기: 1관리자는 모든 부스, 부스 관리자는 부스 모드로 들어간 자기 부스, 현장 관리자는 근무 부스만.
 test('on-site QR settings are limited to each staff member\'s own booth', async () => {

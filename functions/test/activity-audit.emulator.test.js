@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
-import {auditBankWrites, listActivityLogs} from '../index.js';
+import {auditBankWrites, listActivityLogs} from '../bank/index.js';
 
 test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열람', async t => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');

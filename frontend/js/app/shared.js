@@ -19,7 +19,7 @@ export const base = import.meta.env.BASE_URL;
 export const googleProvider = new GoogleAuthProvider(),
   githubProvider = new GithubAuthProvider();
 
-import { ROOT_ADMIN_EMAIL } from "../../../functions/bank-roles.js";
+import { ROOT_ADMIN_EMAIL } from "../../../functions/bank/bank-roles.js";
 export { ROOT_ADMIN_EMAIL };
 
 export const AUTO_TOPUP_PACKAGES = [1000, 5000, 10000, 15000, 20000];
@@ -48,7 +48,7 @@ export function applyTextScale(value) {
 export const isRootAdmin = (user) =>
   user?.emailVerified && user.email?.toLowerCase() === ROOT_ADMIN_EMAIL;
 
-export { normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank-roles.js";
+export { normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank/bank-roles.js";
 
 export const isAdmin1 = (profile) => profile?.role === "admin1";
 

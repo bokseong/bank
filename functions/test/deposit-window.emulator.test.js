@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
 import {generateKeyPairSync,sign} from 'node:crypto';
-import {createTopUpOrderV2,extendTopUpOrderV2,ingestDepositNotificationV2} from '../index.js';
+import {createTopUpOrderV2,extendTopUpOrderV2,ingestDepositNotificationV2} from '../bank/index.js';
 
 test('one minute to deposit, one owner extension, signed notification credits once',async()=>{
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);

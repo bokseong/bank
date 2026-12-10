@@ -68,7 +68,7 @@
 | [frontend](frontend/) | React·Vite 기반 은행 화면, 관리자·부스 관리, 내 대기 현황과 PWA |
 | [frontend/public/festival](frontend/public/festival/) | 층별 지도, 부스 상세·검색, 부스 편집 화면 |
 | [frontend/public/reservation](frontend/public/reservation/) | 학생회 메뉴 예약, 예약 확인, 운영실 |
-| [functions](functions/) | 은행·충전·결제·환불, 반 부스 대기열, 푸시 알림과 감사 기록 |
+| [functions/bank](functions/bank/) | 은행·충전·결제·환불, 반 부스 대기열, 푸시 알림과 감사 기록 |
 | [functions/reservation](functions/reservation/) | 학생회 예약·결제 확인, 대기 순서와 수령 처리 |
 | [collector-android](collector-android/) | 입금 확인 담당자가 사용하는 Android 앱 |
 
@@ -93,7 +93,7 @@ Firestore는 `(default)` 데이터베이스 하나를 사용합니다. `users`, 
 | `info/internal` 및 하위 `privateConfig` | 서버가 확인하는 데이터 이전 완료 상태와 푸시 발송용 내부 설정 |
 | `bingo/state/boards/{uid}`, `bingo/state/officers/{uid}`, `bingo/state/pickups/{uid}` | 참가자 빙고판, 학생회 임원 상태, 수령 확인 기록. 임원 문서의 `meets/{uid}`에는 만난 참가자를 기록합니다. |
 
-학생 프로필 ID는 학번, 교사는 `t-{uid}`, 학번이 있는 학생 관리자는 `admin{등급}-{학번}`입니다. 일반 부스의 주 정산 프로필 ID는 `booth-{지도 위치 코드}`입니다. 기존 보조 정산 계정은 기존 ID를 유지하며, 거래와 예약은 UID로 연결합니다. [프로필 ID 코드](functions/profile-path.js) · [부스 정산 계정 코드](functions/booth-settlement.js)
+학생 프로필 ID는 학번, 교사는 `t-{uid}`, 학번이 있는 학생 관리자는 `admin{등급}-{학번}`입니다. 일반 부스의 주 정산 프로필 ID는 `booth-{지도 위치 코드}`입니다. 기존 보조 정산 계정은 기존 ID를 유지하며, 거래와 예약은 UID로 연결합니다. [프로필 ID 코드](functions/bank/profile-path.js) · [부스 정산 계정 코드](functions/bank/booth-settlement.js)
 
 ### Firestore · 충전, 결제, 정산
 
@@ -124,7 +124,7 @@ Firestore는 `(default)` 데이터베이스 하나를 사용합니다. `users`, 
 | `reservation/_alerts/waitAlertSettings/{uid}`, `reservation/_alerts/waitPushDevices/{id}` | 사용자별 전체·부스별 알림 설정, 추가 알림 시점, 등록 기기의 푸시 구독 정보 |
 | `reservation/_alerts/waitAlertProgress/{id}` | 대기표별 마지막 관측 순번과 알림 진행 상태. 하위 `waitDeliveries/{id}`는 발송 작업, 그 아래 `devices/{id}`는 기기별 처리 상태입니다. |
 
-과거 학생회 예약·운영 이력은 `reservation/council/reservationEvents`와 `reservation/council/operationEvents`에서도 읽습니다. 이전 예약에 남은 `tickets/{reservationId}/notificationTokens`는 수령 보관 시 정리합니다. [학생회 예약 코드](functions/reservation/index.js) · [부스 대기열](functions/booth-wait.js) · [푸시 처리](functions/wait-alerts.js)
+과거 학생회 예약·운영 이력은 `reservation/council/reservationEvents`와 `reservation/council/operationEvents`에서도 읽습니다. 이전 예약에 남은 `tickets/{reservationId}/notificationTokens`는 수령 보관 시 정리합니다. [학생회 예약 코드](functions/reservation/index.js) · [부스 대기열](functions/bank/booth-wait.js) · [푸시 처리](functions/bank/wait-alerts.js)
 
 ### Realtime Database · 감사 기록과 수령 보관
 
@@ -138,7 +138,7 @@ Firestore는 `(default)` 데이터베이스 하나를 사용합니다. `users`, 
 | `/audit/reservations/pickups/{reservationId}`, `/archivedPayments/{transactionId}` | 수령 완료 시 보관한 예약·결제·수령 시각과 처리 이력, 거래 ID로 보관된 예약을 찾는 색인 |
 | `/audit/operations/externalMerchants/{uid}` | 외부 상점 연동 신청 처리 이력 |
 
-감사 기록에는 확인 가능한 경우 처리자·대상자의 UID와 이름, 한국 시각(KST)이 함께 저장됩니다. 예전 `/paymentLogs`와 `/logs`도 과거 기록 조회에 사용됩니다. [변경 감사 코드](functions/activity-audit.js) · [결제 감사 코드](functions/payment-audit.js)
+감사 기록에는 확인 가능한 경우 처리자·대상자의 UID와 이름, 한국 시각(KST)이 함께 저장됩니다. 예전 `/paymentLogs`와 `/logs`도 과거 기록 조회에 사용됩니다. [변경 감사 코드](functions/bank/activity-audit.js) · [결제 감사 코드](functions/bank/payment-audit.js)
 
 운영 콘솔에는 업무별 경로 안내 `info/internal/sections/{업무}`와 이전 학번 색인의 보관본 `info/internal/legacyStudentIds/{학번}`도 있습니다. 이 두 경로는 별도 운영 정리 도구가 관리합니다. 현재 학번 등록 여부는 `users/_directory/studentIds`에서 확인합니다. 예전 최상위 `settings`에는 보존한 설정이 남아 있으며, 현재 사이트가 적용하는 설정은 `info/site`에 있습니다. [업무별 경로 목록](scripts/firestore-sections.json) · [운영 정리 절차](scripts/firestore-migration.md)
 
