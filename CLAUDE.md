@@ -23,7 +23,7 @@
   - `frontend/js/app/`: 화면 선택(`App.jsx`), 로그인 상태(`useSession.js`), 공통 상수·등급 판별 함수(`shared.js`)
 - `frontend/public/reservation/`: 학생회 부스 예약(빌드 없이 쓰는 정적 JS·CSS).
 - `frontend/public/festival/`: 부스 지도(정적 JS·CSS, 층별 SVG는 `maps/`).
-- `functions/`: 은행 Cloud Functions. `reservation-functions/`: 예약 Cloud Functions.
+- `functions/`: 은행 Cloud Functions. `functions/reservation/`: 예약 Cloud Functions.
 - 규칙 파일: `firestore.rules`, `reservation-firestore.rules`, `database.rules.json`.
 
 ## CSS
@@ -48,4 +48,4 @@
 - `npm test`: 프런트 단위 테스트(vitest)
 - `npm run build`: 은행 프런트 빌드(`dist/`)
 - `npm run test:reservation`: 예약 로직 테스트
-- `node --check functions/index.js`, `node --check reservation-functions/index.js`: Functions 문법 확인
+- `node --check functions/index.js`, `node --check functions/reservation/index.js`: Functions 문법 확인

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvEscape, csvRows } from '../reservation-functions/lib.js';
+import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvEscape, csvRows } from '../functions/reservation/lib.js';
 
 test('4자리 학번을 그대로 정규화한다', () => {
   assert.equal(normalizeStudentId('2315'), '2315');
@@ -38,7 +38,7 @@ test('CSV 수식으로 해석될 수 있는 값은 텍스트로 내보낸다', (
 
 
 test('접수 중지: 끝난 중지는 빼고, 영구 중지는 남긴다', async () => {
-  const { activePauses, pauseLabel } = await import('../reservation-functions/lib.js');
+  const { activePauses, pauseLabel } = await import('../functions/reservation/lib.js');
   const now = 1_000_000;
   const result = activePauses({
     all: { reason: 'break', until: now + 60_000 },
