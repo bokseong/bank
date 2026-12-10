@@ -4,8 +4,20 @@ import { HttpsError } from 'firebase-functions/v2/https';
 export const classStates = ['waiting', 'preparing', 'ready'];
 export const councilStates = [...classStates, 'called', 'held'];
 
+function updateTicketItems(current = [], lines = [], direction = 1) {
+  if (!lines.length) return {};
+  const items = current.map(item => ({...item}));
+  for (const {name,price,quantity} of lines) {
+    const existing = items.find(item => item.name === name && item.price === price);
+    if (existing) existing.quantity += direction * quantity;
+    else if (direction > 0) items.push({name,price,quantity});
+  }
+  const remaining = items.filter(item => item.quantity > 0);
+  return {items:remaining, menu:remaining.map(item => item.name+' ×'+item.quantity).join(', ')};
+}
+
 // Both QR settlement and online booking use this transaction and the same counter.
-export async function joinBooth(tx, ref, booth, uid, name, rowId, source) {
+export async function joinBooth(tx, ref, booth, uid, name, rowId, source, items = []) {
   const rows = ref.firestore.doc('reservation/'+ref.id).collection('tickets');
   const row = rows.doc(rowId), ticket = ref.firestore.doc('reservation/'+ref.id).collection('customerTickets').doc(uid);
   const [prior, current] = await tx.getAll(row, ticket);
@@ -19,14 +31,17 @@ export async function joinBooth(tx, ref, booth, uid, name, rowId, source) {
     if (entry.exists && classStates.includes(entry.get('status'))) {
       if (source === 'reservation' && entry.get('source') === 'onsite') {
         tx.update(entry.ref, {hasReservation:true});
-      } else if (source === 'onsite' && entry.get('paymentCount') != null) {
-        tx.update(entry.ref, {paymentCount:FieldValue.increment(1)});
+      } else if (source === 'onsite') {
+        const update = updateTicketItems(entry.get('items'),items);
+        if (entry.get('paymentCount') != null) update.paymentCount = FieldValue.increment(1);
+        else if (items.length && items.every(item => item.price === 0)) update.freeOrderCount = FieldValue.increment(1);
+        if (Object.keys(update).length) tx.update(entry.ref,update);
       }
       return result(current.get('rowId'), entry.get('number'), entry.get('status'));
     }
   }
   const number = (booth.lastNumber || 0) + 1;
-  tx.create(row, {uid, name, boothName:booth.name, number, status:'preparing', source, paymentCount:source === 'onsite' ? 1 : 0, createdAt:FieldValue.serverTimestamp()});
+  tx.create(row, {uid, name, boothName:booth.name, number, status:'preparing', source, ...updateTicketItems([],items), paymentCount:source === 'onsite' ? 1 : 0, createdAt:FieldValue.serverTimestamp()});
   tx.set(ticket, {rowId});
   tx.update(ref, {lastNumber:number});
   return result(rowId, number, 'preparing');
@@ -71,7 +86,7 @@ export async function reconcileBoothRefund(tx, db, saleId, sale) {
   } else {
     // Reconstruct the count once for an active ticket created before linkage.
     const history = await tx.get(db.collection('bank/ledger/transactions').where('payerUid','==',sale.payerUid));
-    remaining = 0;
+    remaining = row.freeOrderCount || 0;
     for (const doc of history.docs) {
       const other = doc.data();
       if (doc.id === saleId || other.type !== 'payment' || other.boothUid !== sale.boothUid ||
@@ -81,7 +96,7 @@ export async function reconcileBoothRefund(tx, db, saleId, sale) {
       if (otherOrder.get('festivalBoothId') === booth.id && reversal.get('status') !== 'approved') remaining++;
     }
   }
-  tx.update(ref, remaining ? {paymentCount:remaining} : {paymentCount:0,status:'cancelled'});
+  tx.update(ref, {...(row.items ? updateTicketItems(row.items,order.items,-1) : {}), paymentCount:remaining, ...(!remaining && {status:'cancelled'})});
 }
 
 export async function activeLine(db, boothId) {
