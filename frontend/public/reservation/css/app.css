@@ -396,10 +396,8 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .q-btn { min-width: 44px; min-height: 44px; padding: 0 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-3); color: var(--text); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
 .q-btn:active { transform: scale(.96); }
 .q-btn--pickup { min-width: 52px; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-.q-btn--undo { border-color: var(--accent); background: var(--surface); color: var(--accent-text); }
 .q-row.is-pending { border-style: dashed; background: var(--surface-3); }
 .q-row.is-pending .q-row__info { opacity: .5; }
-.q-row__pending { display: flex; flex: none; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
 .q-row--later { min-height: 40px; background: var(--surface-3); }
 .q-row--later .q-row__info { display: flex; gap: 8px; align-items: baseline; }
 .q-row--later .q-row__info small { color: var(--muted); }

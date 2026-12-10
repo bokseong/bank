@@ -23,6 +23,13 @@ function queueActions(row, scope) {
   const canSetAside = scope !== 'worker' && (onsite || (booking && status === 'waiting'));
   return {next, alternatives:next && canSetAside ? ['held','no_show'] : []};
 }
+// 부스 직원이 누른 처리는 10분 안에, 가장 최근 것 하나만 되돌릴 수 있다. 현장 관리자는 본인이 누른 것만.
+const undoWindow = 10 * 60000;
+const undoStates = ['picked_up','ready','held','no_show'];
+function undoable(row, uid, scope) {
+  return !!row.undo && undoStates.includes(row.status) && typeof row.handledAt?.toMillis === 'function' &&
+    Date.now() - row.handledAt.toMillis() <= undoWindow && (scope !== 'worker' || row.handledBy === uid);
+}
 const deny = () => { throw new HttpsError('permission-denied', '이 작업을 할 권한이 없습니다.'); };
 function id(value) {
   if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value)) throw new HttpsError('invalid-argument', '대상을 선택하세요.');
@@ -108,7 +115,8 @@ export const festivalDesk = onCall(options, async request => {
       return {};
     }
     if (action === 'challenge' || action === 'enter') {
-      if (role !== 'booth_rep' || !booth.managerUids?.includes(auth.uid)) deny();
+      // 1관리자는 어느 부스든, 부스 관리자는 배정된 부스만 부스 모드로 들어간다.
+      if (role !== 'admin1' && (role !== 'booth_rep' || !booth.managerUids?.includes(auth.uid))) deny();
       if (action === 'challenge') {
         tx.update(who, { boothChallenge:{ boothId, previous:auth.token.auth_time, since:Date.now() } });
       } else {
@@ -162,7 +170,8 @@ export const festivalDesk = onCall(options, async request => {
         const {name, number, status, menu, missedAt} = row;
         const outsideWindow = classStates.includes(status) && ++activeCount > processingWindow;
         const actions = outsideWindow ? {next:null, alternatives:[]} : queueActions(row, scope);
-        return {id:doc.id, name, number, ...actions, menu:menu || '', onsite:row.source === 'onsite', status, missedAt:missedAt?.toMillis?.() || null};
+        const undo = undoable(row, auth.uid, scope) ? {handledAt:row.handledAt.toMillis(), previous:row.undo.status} : {};
+        return {id:doc.id, name, number, ...actions, ...undo, menu:menu || '', onsite:row.source === 'onsite', status, missedAt:missedAt?.toMillis?.() || null};
       })};
     }
     if (action === 'advance') {
@@ -175,7 +184,18 @@ export const festivalDesk = onCall(options, async request => {
         const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(processingWindow));
         if (!front.docs.some(doc => doc.id === row.id)) throw new HttpsError('failed-precondition','앞 10팀까지 처리할 수 있습니다.');
       }
-      tx.update(row,{status:requested,handledBy:auth.uid,...(requested === 'no_show' ? {missedAt:FieldValue.serverTimestamp()} : {})}); return {};
+      // 되돌리기를 위해 바로 앞 상태만 남긴다. 다시 처리하면 덮어써서 가장 최근 처리만 되돌릴 수 있다.
+      tx.update(row,{status:requested,handledBy:auth.uid,handledAt:FieldValue.serverTimestamp(),
+        undo:{status:old.status, missedAt:old.missedAt || null},
+        ...(requested === 'no_show' ? {missedAt:FieldValue.serverTimestamp()} : {})}); return {};
+    }
+    if (action === 'undo') {
+      const row = reservations.doc(id(input.rowId));
+      const old = (await tx.get(row)).data();
+      // 화면에 보인 처리 결과 그대로일 때만 되돌린다. 그사이 다른 직원이 바꿨으면 거절한다.
+      if (!old || old.status !== input.status || !undoable(old, auth.uid, scope)) throw new HttpsError('failed-precondition','이미 바뀐 예약이에요. 새로고침하세요.');
+      tx.update(row,{status:old.undo.status, missedAt:old.undo.missedAt, handledBy:auth.uid, handledAt:FieldValue.delete(), undo:FieldValue.delete()});
+      return {};
     }
     if (!booking && scope === 'worker' && !['products','order'].includes(action)) deny();
     if (action === 'products') return { products:booth.products || [] };

@@ -73,8 +73,12 @@ function renderStats() {
 const IN_LINE = ['waiting', 'called', 'preparing', 'ready'];
 // 줄 앞에서부터 이만큼은 순서와 상관없이 처리할 수 있다(서버 PROCESS_WINDOW와 같은 값).
 const PROCESS_WINDOW = 10;
-// 누른 처리는 이 시간 뒤에 서버로 보낸다. 그 안에 '되돌리기'를 누르면 보내지 않는다.
-const UNDO_MS = 5000;
+// 누른 처리는 바로 서버로 보낸다. 되돌리기 어려운 처리(수령, 미수령)는 먼저 확인 창을 띄운다.
+// 잘못 처리한 것은 '최근 기록'에서 되돌린다(수령은 되돌릴 수 없다).
+const CONFIRM_TEXT = {
+  pickup: (no) => `${no}을(를) 수령 완료로 처리할까요?\n수령 처리는 되돌릴 수 없어요.`,
+  no_show: (no) => `${no}을(를) 미수령 처리할까요?\n남은 시간 안에 오면 미수령 목록에서 수령으로 바꿀 수 있어요.`,
+};
 const ACTION_LABELS = { pickup: '수령 완료', no_show: '미수령', hold: '보류' };
 const pending = new Map();
 
@@ -97,11 +101,8 @@ function queueRow(item, { position = null, actions = [] } = {}) {
   const onsite = item.paymentMethod === 'onsite' ? '<b class="q-row__onsite">현장</b> ' : '';
   const info = `${position ? `<span class="q-row__pos">${position}</span>` : ''}<div class="q-row__info"><strong>${escapeHtml(item.reservationNo)} <span>${escapeHtml(item.studentName)}</span></strong><small>${onsite}${escapeHtml(orderText(item))}</small></div>`;
   let side = '';
-  if (waiting) {
-    const left = Math.max(1, Math.ceil((waiting.at - Date.now()) / 1000));
-    side = `<div class="q-row__pending"><span>${SHORT_LABELS[waiting.action]} <b data-countdown="${item.id}">${left}</b>초</span><button type="button" class="q-btn q-btn--undo" data-q-undo="${item.id}">되돌리기</button></div>`;
-  } else if (actions.length) {
-    side = `<div class="q-row__actions">${actions.map((action) => `<button type="button" class="q-btn q-btn--${action}" data-q-action="${action}" data-q-id="${item.id}" aria-label="${escapeHtml(item.reservationNo)} ${ACTION_LABELS[action]}">${SHORT_LABELS[action]}</button>`).join('')}</div>`;
+  if (actions.length) {
+    side = `<div class="q-row__actions">${actions.map((action) => `<button type="button" class="q-btn q-btn--${action}" data-q-action="${action}" data-q-id="${item.id}"${waiting ? ' disabled' : ''} aria-label="${escapeHtml(item.reservationNo)} ${ACTION_LABELS[action]}">${SHORT_LABELS[action]}</button>`).join('')}</div>`;
   }
   return `<article class="q-row${waiting ? ' is-pending' : ''}${actions.length || waiting ? '' : ' q-row--later'}">${info}${side}</article>`;
 }
@@ -110,7 +111,7 @@ function queueRow(item, { position = null, actions = [] } = {}) {
 let boardView = 'queue';
 let historyRows = null;
 const BOARD_HELP = {
-  queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리 · 누른 뒤 5초 안에 되돌리기`,
+  queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리 · 잘못 누르면 최근 기록에서 되돌리기`,
   held: '보류한 팀은 줄에서 빠져 여기 모여요 · 와서 받으면 수령',
   no_show: '미수령 처리한 팀 · 남은 시간 안에 오면 수령으로 바꿀 수 있어요',
   history: '최근 처리 기록 · 되돌리기는 가장 최근 기록만 돼요'
@@ -172,22 +173,18 @@ qsa('[data-board]').forEach((button) => button.addEventListener('click', () => {
   else renderBoard();
 }));
 
-function sendPending(id) {
-  const item = pending.get(id);
-  if (!item || item.sending) return;
-  item.sending = true;
-  clearTimeout(item.timer);
-  staffAction({ reservationId: id, action: item.action, operationId: item.operationId })
-    .then(() => showToast(`${item.reservationNo} ${ACTION_LABELS[item.action]} 처리했습니다.`))
-    .catch((error) => showToast(`${item.reservationNo}: ${friendlyError(error)}`, 5000))
-    .finally(() => { pending.delete(id); renderBoard(); });
-}
-
+// 보내는 동안에는 그 줄 버튼을 잠가 두 번 눌리지 않게 한다.
 function queueAction(id, action) {
   const reservation = reservations.find((item) => item.id === id);
   if (!reservation || pending.has(id)) return;
-  pending.set(id, { action, at: Date.now() + UNDO_MS, operationId: operationId(), reservationNo: reservation.reservationNo, timer: setTimeout(() => sendPending(id), UNDO_MS) });
+  const ask = CONFIRM_TEXT[action];
+  if (ask && !confirm(ask(reservation.reservationNo))) return;
+  pending.set(id, { action });
   renderBoard();
+  staffAction({ reservationId: id, action, operationId: operationId() })
+    .then(() => showToast(`${reservation.reservationNo} ${ACTION_LABELS[action]} 처리했습니다.`))
+    .catch((error) => showToast(`${reservation.reservationNo}: ${friendlyError(error)}`, 5000))
+    .finally(() => { pending.delete(id); renderBoard(); });
 }
 
 function renderOperations() {
@@ -229,30 +226,11 @@ qsa('[data-tab]').forEach((button) => button.addEventListener('click', () => {
 qs('#reservation-search').addEventListener('input', renderReservations);
 qs('#reservation-menu-filter').addEventListener('change', renderReservations);
 
-// 대기열·보류 목록의 버튼: 바로 회색으로 바뀌고 5초 뒤 서버로 보낸다. 그 안에 되돌리기를 누르면 보내지 않는다.
+// 대기열·보류 목록의 버튼: 누르면 바로 처리한다(수령·미수령은 확인 창을 먼저 띄운다).
 qs('#admin-queue-list').addEventListener('click', (event) => {
   const actionButton = event.target.closest('[data-q-action]');
-  const undoButton = event.target.closest('[data-q-undo]');
   if (actionButton) queueAction(actionButton.dataset.qId, actionButton.dataset.qAction);
-  if (undoButton) {
-    const item = pending.get(undoButton.dataset.qUndo);
-    if (!item || item.sending) return;
-    clearTimeout(item.timer);
-    pending.delete(undoButton.dataset.qUndo);
-    renderBoard();
-    showToast(`${item.reservationNo} ${ACTION_LABELS[item.action]}을(를) 되돌렸습니다.`);
-  }
 });
-// 남은 초 표시만 1초마다 고친다.
-setInterval(() => {
-  pending.forEach((item, id) => {
-    const element = document.querySelector(`[data-countdown="${id}"]`);
-    if (element) element.textContent = String(Math.max(1, Math.ceil((item.at - Date.now()) / 1000)));
-  });
-}, 1000);
-// 화면을 떠나거나 앱을 내리면 기다리던 처리를 바로 보낸다.
-document.addEventListener('visibilitychange', () => { if (document.hidden) [...pending.keys()].forEach(sendPending); });
-window.addEventListener('pagehide', () => [...pending.keys()].forEach(sendPending));
 
 // ── 설정 탭: 공지 · 접수 중지 ──
 const PAUSE_REASONS = { sold_out: '재료 소진', break: '쉬는 시간', staff_change: '인원 교체', other: '기타' };
@@ -361,6 +339,7 @@ qs('#admin-queue-list').addEventListener('click', async (event) => {
       showToast('되돌리기 기록을 추가했습니다.');
     }
     if (pickupButton) {
+      if (!confirm('늦은 수령으로 처리할까요?\n수령 처리는 되돌릴 수 없어요.')) return;
       await staffAction({ reservationId: pickupButton.dataset.adminLatePickup, action: 'pickup', operationId: operationId() });
       showToast('늦은 수령으로 처리했습니다.');
     }
