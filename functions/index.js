@@ -17,7 +17,7 @@ import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
-import { BINGO_CHARACTERS, boardSummary, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
+import { BINGO_CHARACTERS, boardSummary, ticketsFor, refreshCharacterCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
@@ -1800,7 +1800,7 @@ async function requireBingoOpen() {
 function bingoView(board) {
   const done = board.done || {};
   return {
-    cells: board.cells.map((cell) => ({ ...cell, done: !!done[cell.id] })),
+    cells: board.cells.map((cell) => ({ ...refreshCharacterCell(cell), done: !!done[cell.id] })),
     ...boardSummary(board.cells, done),
     next: nearestLine(board.cells, done),
   };
@@ -1967,7 +1967,7 @@ export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: true 
   const snapshot = await db.collection("bingo/state/boards").where("tickets", ">", 0).limit(2000).get();
   const rows = snapshot.docs.map((doc) => {
     const board = doc.data();
-    return { uid: doc.id, name: board.name || "", studentId: board.studentId || "", lines: board.lines || 0, tickets: board.tickets || 0, complete: board.complete === true };
+    return { uid: doc.id, name: board.name || "", studentId: board.studentId || "", lines: board.lines || 0, tickets: ticketsFor(board.lines || 0, board.complete === true), complete: board.complete === true };
   }).sort((a, b) => b.tickets - a.tickets || String(a.studentId).localeCompare(String(b.studentId)));
   return { rows, totalTickets: rows.reduce((sum, row) => sum + row.tickets, 0), completeCount: rows.filter((row) => row.complete).length };
 });

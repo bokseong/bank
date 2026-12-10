@@ -5,12 +5,13 @@ import {festivalCategories, publicBoothCategory} from "./booth-categories.js";
 export const BINGO_QR_WINDOW_MS = 30 * 1000;
 export const BINGO_QR_PREFIX = "BINGO1";
 
-// 임원이 고를 수 있는 캐릭터. rare는 레어 칸(산타 선생님)이다.
+// 임원이 고를 수 있는 코스튬. rare는 레어 칸(산타 풀세트를 입은 선생님)이다.
+// 키(santa 등)는 이미 만들어진 빙고판·임원 설정과 맞추려고 그대로 두고, 이름과 그림만 바꾼다.
 export const BINGO_CHARACTERS = {
-  santa: { name: "산타", emoji: "🎅", rare: false },
-  rudolph: { name: "루돌프", emoji: "🦌", rare: false },
-  snowman: { name: "눈사람", emoji: "⛄", rare: false },
-  teacher: { name: "산타 선생님", emoji: "👨‍🏫", rare: true },
+  santa: { name: "모자 쓴 임원", emoji: "🎩", rare: false },
+  rudolph: { name: "머리띠 한 임원", emoji: "🎀", rare: false },
+  snowman: { name: "망토 두른 임원", emoji: "🦸", rare: false },
+  teacher: { name: "산타 풀세트 선생님", emoji: "🎅", rare: true },
 };
 
 const CATEGORY_CELLS = {
@@ -47,6 +48,11 @@ export function characterCell(key) {
     id: `meet-${key}`, kind: character.rare ? "rare" : "council", character: key, emoji: character.emoji,
     label: `${character.name} 만나기`, kindLabel: character.rare ? "레어 ★" : "학생회",
   };
+}
+
+// 저장된 판의 만나기 칸 이름·그림을 지금 캐릭터 설정으로 맞춘다(칸 id와 위치는 그대로).
+export function refreshCharacterCell(cell) {
+  return cell?.character && BINGO_CHARACTERS[cell.character] ? { ...cell, ...characterCell(cell.character) } : cell;
 }
 
 export function councilBoothCell() {
@@ -105,15 +111,18 @@ export function completedLines(cells, done) {
   return BINGO_LINES.filter((line) => line.every((index) => cells[index] && done?.[cells[index].id]));
 }
 
-export function ticketsFor(lineCount) {
-  if (lineCount >= 3) return 3;
+// 응모권: 빙고 1줄 1장, 3줄 2장, 9칸 모두 3장(쌓이지 않고 가장 높은 단계만 받는다).
+export function ticketsFor(lineCount, complete = false) {
+  if (complete) return 3;
+  if (lineCount >= 3) return 2;
   return lineCount >= 1 ? 1 : 0;
 }
 
 export function boardSummary(cells, done) {
   const doneCount = cells.filter((cell) => done?.[cell.id]).length;
   const lines = completedLines(cells, done).length;
-  return { doneCount, lines, tickets: ticketsFor(lines), complete: doneCount === cells.length };
+  const complete = doneCount === cells.length;
+  return { doneCount, lines, tickets: ticketsFor(lines, complete), complete };
 }
 
 // 결제한 부스의 분류·층에 맞는 아직 안 채운 칸들.

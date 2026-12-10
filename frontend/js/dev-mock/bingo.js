@@ -1,13 +1,13 @@
 // 미리보기용 "학생회를 찾아라" 빙고. 서버(functions/bingo-board.js)의 응답 모양만 흉내 낸다.
-// 학생회 QR 찍기 확인: bingo.html?claim=BINGO1:demo:0:x 로 열면 눈사람 칸이 찍힌다.
+// 학생회 QR 찍기 확인: bingo.html?claim=BINGO1:demo:0:x 로 열면 망토 두른 임원 칸이 찍힌다.
 import { DB, ME } from "./data.js";
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const CHARACTERS = {
-  santa: { name: "산타", emoji: "🎅", rare: false },
-  rudolph: { name: "루돌프", emoji: "🦌", rare: false },
-  snowman: { name: "눈사람", emoji: "⛄", rare: false },
-  teacher: { name: "산타 선생님", emoji: "👨‍🏫", rare: true },
+  santa: { name: "모자 쓴 임원", emoji: "🎩", rare: false },
+  rudolph: { name: "머리띠 한 임원", emoji: "🎀", rare: false },
+  snowman: { name: "망토 두른 임원", emoji: "🦸", rare: false },
+  teacher: { name: "산타 풀세트 선생님", emoji: "🎅", rare: true },
 };
 const meet = (key) => ({ id: `meet-${key}`, kind: CHARACTERS[key].rare ? "rare" : "council", character: key, emoji: CHARACTERS[key].emoji, label: `${CHARACTERS[key].name} 만나기`, kindLabel: CHARACTERS[key].rare ? "레어 ★" : "학생회" });
 const CELLS = [
@@ -26,7 +26,7 @@ const PATH = `bingo/state/boards/${ME}`;
 function summary(done) {
   const doneCount = CELLS.filter((cell) => done[cell.id]).length;
   const lines = LINES.filter((line) => line.every((i) => done[CELLS[i].id])).length;
-  return { doneCount, lines, tickets: lines >= 3 ? 3 : lines >= 1 ? 1 : 0, complete: doneCount === 9 };
+  return { doneCount, lines, tickets: doneCount === 9 ? 3 : lines >= 3 ? 2 : lines >= 1 ? 1 : 0, complete: doneCount === 9 };
 }
 function next(done) {
   let best = null;
