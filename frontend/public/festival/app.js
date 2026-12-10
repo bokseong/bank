@@ -1,5 +1,5 @@
 import { profileAccess } from '../profile-access.js';
-import {createBoothForm, fillBoothForm, boothValues} from './booth-editor.js?v=20261210-id-help';
+import {createBoothForm, fillBoothForm, boothValues} from './booth-editor.js?v=20261210-id-rules';
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261117-1';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261117-1';
 import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
