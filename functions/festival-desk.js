@@ -65,8 +65,14 @@ export const festivalDesk = onCall(options, async request => {
     }
     if (boothId === 'council') {
       if (action !== 'queue' || !boothStaffScope(user, auth, null, boothId)) deny();
-      const rows = await getFirestore().collection('reservation/council/tickets').where('currentStatus','in',['waiting','called','held','preparing','ready']).get();
-      return { rows: rows.docs.map(d => ({id:d.id, number:d.data().queueOrder, name:d.data().studentName, status:d.data().currentStatus, menu:d.data().menuName})).sort((a,b)=>a.number-b.number) };
+      const tickets = getFirestore().collection('reservation/council/tickets');
+      // 미수령 팀은 늦게 와도 수령할 수 있게 최근 것만 함께 돌려준다.
+      const [rows, missed] = await Promise.all([
+        tickets.where('currentStatus','in',['waiting','called','held','preparing','ready']).get(),
+        tickets.where('currentStatus','==','no_show').get(),
+      ]);
+      const recent = missed.docs.filter(d => Date.now() - (d.data().missedAt?.toMillis?.() || 0) <= 10 * 60000);
+      return { rows: [...rows.docs, ...recent].map(d => { const t = d.data(); return {id:d.id, number:t.queueOrder, reservationNo:t.reservationNo || '', name:t.studentName, status:t.currentStatus, menu:t.menuName, missedAt:t.missedAt?.toMillis?.() || null}; }).sort((a,b)=>a.number-b.number) };
     }
     const ref = db.collection('info/booths/items').doc(boothId), booth = (await tx.get(ref)).data();
     if (!booth) throw new HttpsError('not-found','부스가 없습니다.');
@@ -144,7 +150,7 @@ export const festivalDesk = onCall(options, async request => {
         const held = bookingRow && status === 'held';
         const grace = bookingRow && status === 'no_show' && Date.now() - missedAt?.toMillis() <= 60000;
         const alternatives = bookingRow && scope !== 'worker' && (held || eligible) ? (held ? ['no_show'] : ['held','no_show']) : [];
-        return {id:doc.id, name, number, alternatives, menu:menu || '', status, next:held || grace ? 'picked_up' : eligible ? (status === 'waiting' ? 'picked_up' : nextStatus[status]) : null};
+        return {id:doc.id, name, number, alternatives, menu:menu || '', status, missedAt:missedAt?.toMillis?.() || null, next:held || grace ? 'picked_up' : eligible ? (status === 'waiting' ? 'picked_up' : nextStatus[status]) : null};
       })};
     }
     if (action === 'advance') {

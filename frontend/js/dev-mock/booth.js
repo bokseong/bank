@@ -20,18 +20,21 @@ const booths = {
     products: [{ name: "아이스티", price: 1500, description: "" }],
   },
 };
+const names = ["이서연", "박도윤", "최지우", "정하준", "윤서윤", "한지호", "오예린", "신우진", "임채원", "조민서", "배시우", "홍다인"];
+const menus = ["떡볶이 2", "순대 1", "떡볶이 1 · 음료 1", "튀김 세트", "떡볶이 1"];
 const queues = {
   "tteok-23": [
-    { id: "q1", number: 12, name: "이서연", menu: "떡볶이 2", status: "ready", source: "boothReservation" },
-    { id: "q2", number: 13, name: "박도윤", menu: "순대 1", status: "waiting", source: "boothReservation" },
-    { id: "q3", number: 14, name: "최지우", menu: "떡볶이 1 · 음료 1", status: "waiting", source: "boothReservation" },
-    { id: "q4", number: 9, name: "강서아", menu: "떡볶이 1", status: "held", source: "boothReservation" },
+    ...names.map((name, i) => ({ id: `q${i + 1}`, number: 12 + i, name, menu: menus[i % menus.length], status: i === 0 ? "ready" : i === 1 ? "preparing" : "waiting", source: "boothReservation" })),
+    { id: "h1", number: 9, name: "강서아", menu: "떡볶이 1", status: "held", source: "boothReservation" },
+    { id: "n1", number: 7, name: "문태윤", menu: "순대 1", status: "no_show", source: "boothReservation", missedAt: Date.now() - 20000 },
+    { id: "n2", number: 5, name: "서하은", menu: "떡볶이 2", status: "no_show", source: "boothReservation", missedAt: Date.now() - 300000 },
   ],
 };
 const councilQueue = [
-  { id: "r3", number: 3, name: "김민준", menu: "떡볶이", status: "ready" },
-  { id: "r4", number: 4, name: "이서연", menu: "타코야끼", status: "preparing" },
-  { id: "r5", number: 5, name: "최지우", menu: "오뎅", status: "waiting" },
+  { id: "r3", number: 3, reservationNo: "A-003", name: "김민준", menu: "떡볶이", status: "ready" },
+  { id: "r4", number: 4, reservationNo: "A-004", name: "이서연", menu: "타코야끼", status: "preparing" },
+  { id: "r5", number: 5, reservationNo: "A-005", name: "최지우", menu: "오뎅", status: "waiting" },
+  { id: "r2", number: 2, reservationNo: "A-002", name: "정하준", menu: "오뎅", status: "held" },
 ];
 const sales = {
   "tteok-23": [
@@ -57,15 +60,16 @@ function festivalDesk({ action, boothId, ...input }) {
   if (action === "onsiteQrSettings") return { enabled: boothId === "council" ? councilQr : booths[boothId].onsiteQrEnabled !== false };
   if (action === "setOnsiteQrEnabled") { if (boothId === "council") councilQr = input.enabled; else booths[boothId].onsiteQrEnabled = input.enabled; return { enabled: input.enabled }; }
   if (action === "queue") {
-    if (boothId === "council") return { rows: councilQueue };
+    if (boothId === "council") return { rows: councilQueue.filter((r) => r.status !== "picked_up").sort((a, b) => a.number - b.number) };
     let active = 0;
     return { rows: [...(queues[boothId] || [])].sort((a, b) => a.number - b.number).map((r) => {
       const eligible = ["waiting", "preparing", "ready"].includes(r.status) && ++active <= 10;
       const held = r.status === "held";
-      return { ...r, next: held ? "picked_up" : eligible ? nextOf[r.status] : null, alternatives: scopeOf(boothId) === "worker" ? [] : held ? ["no_show"] : eligible ? ["held", "no_show"] : [] };
+      const grace = r.status === "no_show" && Date.now() - r.missedAt <= 60000;
+      return { ...r, next: held || grace ? "picked_up" : eligible ? nextOf[r.status] : null, alternatives: scopeOf(boothId) === "worker" ? [] : held ? ["no_show"] : eligible ? ["held", "no_show"] : [] };
     }) };
   }
-  if (action === "advance") { const row = queues[boothId].find((r) => r.id === input.rowId); row.status = input.next; return {}; }
+  if (action === "advance") { const row = queues[boothId].find((r) => r.id === input.rowId); row.status = input.next; if (input.next === "no_show") row.missedAt = Date.now(); return {}; }
   if (action === "products") return { products: booths[boothId].products };
   if (action === "stock") { booths[boothId].products[input.index].soldOut = input.soldOut; return {}; }
   if (action === "rest") { Object.assign(booths[boothId], { breakActive: false, breakUntil: Date.now() + input.minutes * 60000 }); return {}; }
@@ -96,5 +100,9 @@ export const BOOTH_HANDLERS = {
     ],
   }),
   issueCouncilOnsiteOrder: () => ({ orderId: "mockCouncil00001", shopId: "mockShop00000001" }),
-  staffAction: ({ reservationId }) => { const row = councilQueue.find((r) => r.id === reservationId); if (row) row.status = "picked_up"; return {}; },
+  staffAction: ({ reservationId, action }) => {
+    const row = councilQueue.find((r) => r.id === reservationId);
+    if (row) { row.status = { pickup: "picked_up", hold: "held", no_show: "no_show" }[action]; if (action === "no_show") row.missedAt = Date.now(); }
+    return {};
+  },
 };
