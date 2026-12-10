@@ -11,6 +11,18 @@ createBoothForm($('#booth-editor'));
 const listBooths = httpsCallable(functions, 'listFestivalBooths');
 const listManaged = httpsCallable(functions, 'listManagedFestivalBooths');
 const saveBooth = httpsCallable(functions, 'saveFestivalBooth', { limitedUseAppCheckTokens: true });
+const getCouncilSettings = httpsCallable(functions, 'getPublicSettings');
+// 학생회 부스는 부스 목록(info/booths)이 아니라 예약 시스템에서 운영하므로 1층 연수실에 따로 붙인다.
+const COUNCIL_ROOM = { roomId: 'training', floor: 1 };
+async function councilBooth() {
+  const s = await getCouncilSettings().then(r => r.data, () => null);
+  return {
+    id: 'council', ...COUNCIL_ROOM, name: '학생회 부스', category: '학생회',
+    description: [s?.serviceName !== '학생회 부스' && s?.serviceName, s?.waitingTeams ? `대기 ${s.waitingTeams}팀` : ''].filter(Boolean).join(' · '),
+    products: (s?.menus || []).map(m => ({ name: [m.emoji, m.name].filter(Boolean).join(' '), price: m.price, description: m.description || '', soldOut: Boolean(m.paused) })),
+    breakActive: Boolean(s?.pause), shortcutUrl: ''
+  };
+}
 let rooms = [], booths = [], managed = [], isAdmin = false, floor = 1;
 // 부스 번호: 층 → rooms.json의 장소 순서 → 이름 순으로 1번부터 매긴다. 지도 배지와 표에서 같은 번호를 쓴다.
 const boothNumbers = () => {
@@ -471,12 +483,13 @@ document.addEventListener('click', e => { if (!e.target.closest?.('#map-fab')) c
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
 async function reload() {
   await renderMap(); renderList(); await ensureAppCheck();
-  const data = (await listBooths()).data;
+  const [data, council] = await Promise.all([listBooths().then(r => r.data), councilBooth()]);
   const name = typeof data.festivalName === 'string' && data.festivalName.trim() ? data.festivalName.trim() : '복성고 축제은행';
   if ($('#site-name')) $('#site-name').textContent = name;
   document.title = `부스 지도 · ${name}`;
   categories = (data.categories || []).filter(name => typeof name === 'string' && name);
   booths = data.booths || [];
+  if (!booths.some(b => b.id === 'council')) booths.push(council);
   await renderMap(); renderList();
 }
 function editBooth(b = {}) {
