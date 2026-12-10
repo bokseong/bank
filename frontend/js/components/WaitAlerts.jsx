@@ -75,7 +75,7 @@ async function connectDevice(uid, publicKey, askPermission) {
 export function AccountWaitNotifications({uid, settingsPage}) {
   const [config,setConfig] = useState(null);
   const [message,setMessage] = useState('');
-  const [connected,setConnected] = useState(false);
+  const [connected,setConnected] = useState(null);
   const [busy,setBusy] = useState(false);
   const permissionHelp = useRef(null);
   const enabled = config?.settings.enabled ?? true;
@@ -83,6 +83,7 @@ export function AccountWaitNotifications({uid, settingsPage}) {
   const {ios,standalone} = detectInstallEnvironment();
   const supported = 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
   const canConnect = config && enabled && supported && (!ios || standalone);
+  const canAutoConnect = Boolean(canConnect && publicKey && Notification.permission === 'granted');
 
   useEffect(() => {
     let current = true;
@@ -93,20 +94,25 @@ export function AccountWaitNotifications({uid, settingsPage}) {
 
   useEffect(() => {
     let current = true;
-    if (enabled && supported && Notification.permission === 'granted' && publicKey) {
+    if (canAutoConnect && connected === null) {
       connectDevice(uid, publicKey, false).then(result => {
-        if (current) setConnected(result.connected);
-      }).catch(() => { if (current) setMessage('이 기기의 알림 연결을 다시 시도해 주세요.'); });
+        if (current) setConnected(result.connected === true);
+      }).catch(() => {
+        if (current) {
+          setConnected(false);
+          setMessage('이 기기의 알림 연결을 다시 시도해 주세요.');
+        }
+      });
     }
     return () => { current = false; };
-  }, [uid, enabled, publicKey, supported]);
+  }, [uid, canAutoConnect, connected, publicKey]);
 
   async function toggle() {
     setBusy(true); setMessage('');
     try {
       const result = await alertSettings({action:'save', enabled:!enabled, extra:config.settings.extra || []});
       setConfig({...config,settings:result.settings});
-      setConnected(false);
+      setConnected(null);
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   }
@@ -117,7 +123,8 @@ export function AccountWaitNotifications({uid, settingsPage}) {
     catch (error) { setConnected(false); showPermissionError(error, permissionHelp, setMessage); }
     finally { setBusy(false); }
   }
-  if (!settingsPage && !enabled) return null;
+  // 홈에서는 기기 연결 확인 중이거나 확인을 마쳤으면 설정 카드를 생략한다.
+  if (!settingsPage && (!enabled || (canAutoConnect && connected !== false))) return null;
   if (!config && !message) return null;
   return <section className="panel" aria-label="예약 대기 알림">
     <h2>예약 대기 알림</h2>
