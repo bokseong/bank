@@ -1,5 +1,5 @@
 import { readProfile, profileRef } from './profile-path.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import webpush from 'web-push';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
@@ -161,30 +161,62 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
     if (!stillTimely || !alertThresholds(row.batchSize).includes(job.threshold)) return;
     message = {booth:row.booth,ahead:row.ahead,batchReminder};
   }
-  const pair=await keys();
-  for(const device of devices.docs) {
-    const done=ref.collection('devices').doc(device.id);
-    // Claim before contacting the provider: duplicated triggers must not send twice.
-    const claimed = await db.runTransaction(async tx => {
-      if ((await tx.get(done)).exists) return false;
-      tx.create(done,{state:'sending',at:FieldValue.serverTimestamp()});
-      return true;
-    });
-    if (!claimed) continue;
-    const payload=JSON.stringify({uid:job.uid,...message,tag:'wait-'+e.params.ticket+'-'+e.params.id});
-    try {
-      await webpush.sendNotification(device.get('subscription'),payload,{TTL:120,urgency:'high',vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}});
-    } catch(err) {
-      if (err.statusCode === 429 || err.statusCode >= 500) {
-        await done.delete();
-        throw err;
-      }
-      if (![404,410].includes(err.statusCode)) {
-        await done.update({state:'unconfirmed'});
-        continue;
-      }
-      await db.runTransaction(async tx=>{const latest=await tx.get(device.ref);if(latest.get('uid')===job.uid) tx.delete(device.ref);});
-    }
-    await done.set({state:'processed',at:FieldValue.serverTimestamp()});
+  await sendToDevices(db,ref,devices,job.uid,message,'wait-'+e.params.ticket+'-'+e.params.id);
+});
+
+export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'bank/ledger/cancellationRequests/{id}'},async event=>{
+  const request=event.data;
+  const boothId=request.get('boothId');
+  if (!boothId || (await request.ref.get()).get('status')!=='awaiting_consent') return;
+  const db=getFirestore();
+  const booth=await db.doc('info/booths/items/'+boothId).get();
+  for (const uid of booth.get('managerUids') || []) {
+    const [user,settings,devices]=await Promise.all([readProfile(db,uid),
+      db.doc('reservation/_alerts/waitAlertSettings/'+uid).get(),
+      db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get()]);
+    if (user.get('status')!=='active' || normalizeRole(user.get('role'))!=='booth_rep' ||
+        !preference(settings.data() || {},boothId).enabled || devices.empty) continue;
+    await sendToDevices(db,request.ref,devices,uid,{booth:booth.get('name'),refund:true},'refund-'+request.id);
   }
 });
+
+async function sendToDevices(db,ref,devices,uid,message,tag) {
+  const pair=await keys();
+  async function deliver(device) {
+    const done=ref.collection('devices').doc(device.id);
+    const owner=randomUUID();
+    const claimed = await db.runTransaction(async tx => {
+      const previous = (await tx.get(done)).data();
+      if (previous?.state === 'processed') return false;
+      if (previous?.state === 'sending' && previous.at?.toMillis() + 30000 > Date.now()) {
+        throw new Error('Push delivery is still leased');
+      }
+      tx.set(done,{state:'sending',owner,at:FieldValue.serverTimestamp()});
+      return true;
+    });
+    if (!claimed) return;
+    const payload=JSON.stringify({uid,...message,tag});
+    try {
+      await webpush.sendNotification(device.get('subscription'),payload,{TTL:120,timeout:10000,
+        topic:digest(tag).slice(0,32),urgency:'high',vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}});
+    } catch(err) {
+      if (![404,410].includes(err.statusCode)) {
+        // No acknowledgement: retry with the same topic and notification tag.
+        await db.runTransaction(async tx=>{
+          if ((await tx.get(done)).get('owner')===owner) tx.update(done,{state:'retry'});
+        });
+        throw err;
+      }
+      await db.runTransaction(async tx=>{
+        const latest=await tx.get(device.ref);
+        if(latest.get('uid')===uid) tx.delete(device.ref);
+      });
+    }
+    await db.runTransaction(async tx=>{
+      if ((await tx.get(done)).get('owner')===owner) tx.update(done,{state:'processed',at:FieldValue.serverTimestamp()});
+    });
+  }
+  const results=await Promise.allSettled(devices.docs.map(deliver));
+  const failed=results.find(result=>result.status==='rejected');
+  if (failed) throw failed.reason;
+}

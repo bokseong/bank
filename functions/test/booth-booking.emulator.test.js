@@ -36,7 +36,7 @@ test('booth booking snapshots the representative catalog and settles exactly onc
   assert.ok((await own()).rows.some(row=>row.id === booking.orderId && row.status === 'payment_pending'));
   const tickets = db.collection('reservation/'+booth.id+'/tickets');
   assert.equal((await tickets.get()).size,0);
-  const updated = {id:booth.id,name:'동아리',products:[{name:'새 체험',price:120}]};
+  const updated = {id:booth.id,name:'동아리',products:[{name:'새 체험',price:120},...products.map(p=>({...p,price:p.price+1}))]};
   await assert.rejects(call(saveFestivalBooth,buyer.id,updated),{code:'permission-denied'});
   await call(saveFestivalBooth,rep.id,updated);
   assert.equal((await call(festivalDesk,buyer.id,{action:'catalog',boothId:booth.id})).menus[0].price,120);
@@ -44,6 +44,10 @@ test('booth booking snapshots the representative catalog and settles exactly onc
   await assert.rejects(pay,{code:'failed-precondition'});
   assert.equal((await tickets.get()).size,0);
   await buyer.update({balance:500});
+  await booth.update({products:products.map(p=>({...p,soldOut:true}))});
+  await assert.rejects(pay(),{code:'failed-precondition'});
+  assert.equal((await buyer.get()).get('balance'),500);
+  await booth.update({products:updated.products});
   const receipts = await Promise.all([pay(),pay()]);
   assert.equal(receipts[0].transactionId,receipts[1].transactionId);
   assert.equal((await tickets.get()).size,1);

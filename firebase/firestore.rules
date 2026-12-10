@@ -52,6 +52,12 @@ service cloud.firestore {
       // 요청 생성·동의·잔액 되돌리기는 App Check를 강제한 Callable Function만 수행한다.
       allow create, update, delete: if false;
     }
+    match /info/booths/items/{boothId}/staff/refunds {
+      allow get: if admin1() || (roleIs(['booth_rep','class_rep']) &&
+        me().data.boothSession.boothId == boothId &&
+        me().data.boothSession.authTime == request.auth.token.auth_time &&
+        request.auth.uid in get(/databases/$(database)/documents/info/booths/items/$(boothId)).data.managerUids);
+    }
     match /info/site {
       allow read: if signedIn();
        allow create, update: if false;

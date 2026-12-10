@@ -1,5 +1,5 @@
 // 미리보기 전용 가짜 Cloud Functions. 화면에 필요한 응답만 흉내 낸다.
-import { CALLS, DB } from "./data.js";
+import { CALLS, DB, ROLE } from "./data.js";
 import { notifyChange, Timestamp } from "./firestore.js";
 import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
@@ -22,6 +22,9 @@ const HANDLERS = {
     return {settings};
   },
   updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
+  listVisibleMembers: () => ({members:Object.entries(DB).filter(([path,u])=>path.startsWith('users/') &&
+    !u.systemMerchant && (ROLE==='admin1' || u.role!=='admin1' && (ROLE==='field_admin' || u.role!=='field_admin')))
+    .map(([,u])=>({name:u.name,studentId:u.studentId,role:u.role}))}),
   findTopupRecipients: ({ term }) => ({
     users: Object.entries(DB)
       .filter(([path, user]) => path.startsWith("users/") && user.status === "active"

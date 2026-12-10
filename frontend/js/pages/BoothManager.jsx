@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { QRCodeSVG } from 'qrcode.react';
-import { auth, functions } from '../firebase';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, functions, db } from '../firebase';
 import { base, googleProvider, githubProvider } from '../app/shared';
 import { friendlyError } from '../domain';
 import { makePaymentUrl } from '../qr';
@@ -201,6 +202,22 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
     : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
     : [['sell', '현장 결제'], ['queue', '예약']];
   const [tab, setTab] = useState(tabs[0][0]);
+  const [requests, setRequests] = useState([]);
+  const [inboxMessage, setInboxMessage] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    setRequests([]); setInboxMessage('');
+    if (creating || council || !full) return;
+    let current = true, generation = 0;
+    const stop = onSnapshot(doc(db,'info','booths','items',booth.id,'staff','refunds'), async () => {
+      const token = ++generation;
+      try {
+        const data = await desk('refundInbox',{boothId:booth.id});
+        if (current && token===generation) {setRequests(data.rows); setInboxMessage(''); setRevision(n=>n+1);}
+      } catch (error) { if (current) setInboxMessage(friendlyError(error)); }
+    }, error=>setInboxMessage(friendlyError(error)));
+    return () => {current=false; stop();};
+  },[booth.id,creating,council,full]);
   return (
     <>
       {!creating && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council} onChanged={onChanged} />}
@@ -209,6 +226,8 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
           <span><b>학생회 예약 운영실 열기</b><small>대기 줄·보류·노쇼·메뉴·운영 중단을 관리해요</small></span><span aria-hidden="true">›</span>
         </a>
       )}
+      {inboxMessage && <p role="status">{inboxMessage}</p>}
+      {requests.length > 0 && <button className="bm-btn bm-btn--primary" onClick={()=>setTab('sales')}>환불 요청 {requests.length}건 확인</button>}
       {tabs.length > 1 && (
         <div className="bm-tabs" role="tablist" style={{ '--bm-tabs': tabs.length }}>
           {tabs.map(([key, label]) => (
@@ -219,7 +238,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
       {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} />}
       {tab === 'queue' && <QueueTab boothId={booth.id} council={council} scope={scope} />}
       {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} rooms={rooms} categories={categories} onSaved={onChanged} />}
-      {tab === 'sales' && <SalesTab boothId={booth.id} />}
+      {tab === 'sales' && <SalesTab boothId={booth.id} requests={requests} revision={revision} />}
     </>
   );
 }
@@ -637,7 +656,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
         <label className="bm-field">한 번에 입장·처리하는 팀 수<input required type="number" inputMode="numeric" min="1" step="1" value={form.batchSize} onChange={(e) => set({ batchSize: e.target.value })} /></label>
         <p className="bm-sub">5팀으로 정하면 앞에 5팀이 남았을 때 대기 알림을 보내요.</p>
         <label className="bm-switch">
-          <span><b>먼저 발급한 QR 받기</b><small>휴식·소진 전에 발급한 유효한 결제 QR은 계속 결제돼요</small></span>
+          <span><b>먼저 발급한 QR 받기</b><small>휴식 전에 발급한 QR을 허용합니다. 품절 상품은 결제할 수 없습니다.</small></span>
           <input type="checkbox" role="switch" checked={form.acceptIssuedQr} onChange={(e) => set({ acceptIssuedQr: e.target.checked })} />
         </label>
       </div>
@@ -661,19 +680,32 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
   );
 }
 
-function SalesTab({ boothId }) {
+function SalesTab({ boothId, requests, revision }) {
   const [sales, setSales] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  async function load() { setSales(await desk('sales', { boothId })); }
-  useEffect(() => { load().catch((error) => setMessage(friendlyError(error))); }, [boothId]);
-  async function refund(row) {
-    if (busy || !window.confirm(`${won(row.amount)} 결제를 환불할까요?`)) return;
-    setBusy(true); setMessage('');
-    try { await desk('refund', { boothId, saleId: row.id }); await load(); setMessage('환불했어요.'); }
-    catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
+  const [pages,setPages] = useState([null]);
+  const after = pages.at(-1);
+  const sequence = useRef(0);
+  async function load() {
+    const token = ++sequence.current;
+    const data = await desk('sales',{boothId,after});
+    if (sequence.current === token) setSales(data);
   }
-  const typeText = { payment: '결제', refund: '환불', reservation_payment: '예약 결제' };
+  useEffect(()=>{ setSales(null); load().catch(error=>setMessage(friendlyError(error)));
+    return ()=>{ sequence.current++; };
+  },[boothId,after,revision]);
+  async function refund(row, decline=false) {
+    if (busy || !window.confirm(decline ? '환불 요청을 거절할까요?' : won(row.amount)+' 결제를 환불할까요?')) return;
+    setBusy(true); setMessage('');
+    try {
+      const result = await desk(decline?'declineRefund':'refund',{boothId,saleId:row.id});
+      setMessage(({already_refunded:'이미 환불된 결제입니다.',declined:'요청을 거절했어요.',refunded:'환불했어요.'})[result.status]);
+      await load();
+    } catch(error) {setMessage(friendlyError(error));} finally {setBusy(false);}
+  }
+  const typeText = {payment:'결제', refund:'환불', cancellation:'결제 취소', reservation_payment:'예약 결제'};
+  const reversed = type => type==='refund' || type==='cancellation';
   return (
     <div className="bm-panel">
       <div className="bm-card bm-total">
@@ -682,18 +714,24 @@ function SalesTab({ boothId }) {
         <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => load().catch((error) => setMessage(friendlyError(error)))}>새로고침</button>
       </div>
       <div className="bm-card">
-        <h3>판매 내역 {sales && <small>{sales.rows.length}건</small>}</h3>
+        {requests.length>0 && <section><h3>환불 요청</h3><ul className="bm-sales">{requests.map(r=><li key={r.id}>
+          <span>{r.studentId || '학번 없음'} · {r.memo} · {won(r.amount)}</span>
+          <button disabled={busy} onClick={()=>refund(r)}>승인</button><button disabled={busy} onClick={()=>refund(r,true)}>거절</button>
+        </li>)}</ul></section>}
+        <h3>판매 내역 {sales && <small>총 결제 {sales.count}건 · 주문 상품 {sales.units ?? 0}개(환불 전)</small>}</h3>
         {sales === null ? <p className="bm-note">불러오는 중이에요…</p>
           : sales.rows.length === 0 ? <p className="bm-note">아직 판매 내역이 없어요.</p>
           : <ul className="bm-sales">
             {sales.rows.map((r) => (
               <li key={r.id}>
-                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{typeText[r.type] || r.type}</small></span>
-                <strong className={r.type === 'refund' ? 'minus' : ''}>{r.type === 'refund' ? '−' : ''}{won(r.amount)}</strong>
-                {r.type === 'payment' && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
+                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type}</small></span>
+                <strong className={reversed(r.type) ? 'minus' : ''}>{reversed(r.type) ? '−' : ''}{won(r.amount)}</strong>
+                {r.type === 'payment' && r.refundStatus !== 'approved' && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
               </li>
             ))}
           </ul>}
+        {pages.length>1 && <button className="secondary" onClick={()=>setPages(p=>p.slice(0,-1))}>이전 15건</button>}
+        {sales?.next && <button className="secondary" onClick={()=>setPages(p=>[...p,sales.next])}>다음 15건</button>}
       </div>
       {message && <p className="bm-message" role="status">{message}</p>}
     </div>

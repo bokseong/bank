@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
-import { profileRef } from './profile-path.js';
+import { profileRef, readProfile } from './profile-path.js';
 import { classStates, ownWaits, reconcileBoothRefund } from './booth-wait.js';
-import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
 
@@ -163,7 +163,10 @@ export const festivalDesk = onCall(options, async request => {
     const scope = boothStaffScope(user, auth, booth, boothId);
     if (!booking && !scope) deny();
     if (action === 'queue') {
-      const rows = await tx.get(reservations.orderBy('number'));
+      const live = await tx.get(reservations.where('status','in',[...classStates,'held']).orderBy('number'));
+      const recent = await tx.get(reservations.where('handledAt','>=',Timestamp.fromMillis(Date.now()-undoWindow)));
+      const rows = {docs:[...new Map([...live.docs,...recent.docs].map(snap=>[snap.id,snap])).values()]
+        .sort((a,b)=>a.get('number')-b.get('number'))};
       let activeCount = 0;
       return {rows: rows.docs.map(doc => {
         const row = doc.data();
@@ -257,19 +260,62 @@ export const festivalDesk = onCall(options, async request => {
       return {orderId:order.id,shopId:merchantUid};
     }
     const accounts = [...new Set([booth.merchantUid,...(booth.legacyMerchantUids || [])].filter(Boolean))];
-    if (action === 'sales') {
-      const ledgers = await Promise.all(accounts.map(async uid => {
-        const merchant = await tx.get(await profileRef(db, uid, tx));
-        const sales = await tx.get(db.collection('bank/ledger/transactions').where('boothUid','==',uid));
-        return {balance:merchant.get('balance') || 0,rows:sales.docs.map(d=>({id:d.id,amount:d.get('amount'),type:d.get('type'),memo:d.get('memo') || ''}))};
-      }));
-      return {balance:ledgers.reduce((sum,l)=>sum+l.balance,0),rows:ledgers.flatMap(l=>l.rows)};
+    const ledger = db.collection('bank/ledger/transactions');
+    const requests = db.collection('bank/ledger/cancellationRequests');
+    const inbox = ref.collection('staff').doc('refunds');
+    async function studentNumber(sale) {
+      if (typeof sale.buyerStudentId === 'string') return sale.buyerStudentId;
+      if (!sale.payerUid) return '';
+      return String((await readProfile(db,sale.payerUid,tx)).get('studentId') || '');
     }
-    if (action === 'refund') {
+    if (action === 'refundInbox') {
+      const pending = await Promise.all(accounts.map(uid => tx.get(requests.where('shopUid','==',uid)
+        .where('status','==','awaiting_consent').limit(15))));
+      const documents = pending.flatMap(result => result.docs).slice(0,15);
+      const rows = await Promise.all(documents.map(async document => {
+        const sale = await tx.get(ledger.doc(document.id));
+        return {id:document.id,amount:document.get('amount'),studentId:await studentNumber(sale.data() || {}),
+          kind:document.get('kind'),memo:sale.get('memo') || ''};
+      }));
+      return {rows};
+    }
+    if (action === 'sales') {
+      const cursor = input.after ? await tx.get(ledger.doc(id(input.after))) : null;
+      if (cursor && (!cursor.exists || !accounts.includes(cursor.get('boothUid')))) deny();
+      const groups = await Promise.all(accounts.map(async uid => {
+        const merchant = await readProfile(db,uid,tx);
+        let query = ledger.where('boothUid','==',uid).orderBy('createdAt','desc');
+        if (cursor) query = query.startAfter(cursor);
+        const [sales,count,products] = await Promise.all([tx.get(query.limit(16)),
+          ledger.where('boothUid','==',uid).where('type','==','payment').count().get(),
+          db.collection('bank/checkout/orders').where('shopUid','==',uid).where('status','==','paid')
+            .aggregate({units:AggregateField.sum('quantity')}).get()]);
+        return {balance:merchant.get('balance') || 0,count:count.data().count,units:products.data().units || 0,docs:sales.docs};
+      }));
+      const sorted = groups.flatMap(group=>group.docs).sort((a,b)=>{
+        const x=a.get('createdAt'), y=b.get('createdAt');
+        return y.seconds-x.seconds || y.nanoseconds-x.nanoseconds || (a.id<b.id ? 1 : -1);
+      });
+      const rows = await Promise.all(sorted.slice(0,15).map(async doc=>{
+        const sale = doc.data();
+        const reversal = sale.type==='payment' ? await tx.get(requests.doc(doc.id)) : null;
+        return {id:doc.id,amount:sale.amount,type:sale.type,memo:sale.memo || '',studentId:await studentNumber(sale),
+          refundStatus:reversal?.get('status') || null};
+      }));
+      return {balance:groups.reduce((n,g)=>n+g.balance,0),count:groups.reduce((n,g)=>n+g.count,0),
+        units:groups.reduce((n,g)=>n+g.units,0),rows,next:sorted.length>15 ? rows.at(-1).id : null};
+    }
+    if (action === 'refund' || action === 'declineRefund') {
       const saleRef = db.collection('bank/ledger/transactions').doc(id(input.saleId)), sale = (await tx.get(saleRef)).data();
       if (sale?.type !== 'payment' || !accounts.includes(sale.boothUid)) deny();
       const job = db.collection('bank/ledger/cancellationRequests').doc(saleRef.id), existing = (await tx.get(job)).data();
-      if (existing?.status === 'approved') return {};
+      if (existing?.status === 'approved') return {status:'already_refunded'};
+      if (action === 'declineRefund') {
+        if (existing?.status !== 'awaiting_consent') throw new HttpsError('failed-precondition','처리할 요청이 없습니다.');
+        tx.update(job,{status:'declined',consentedBy:auth.uid,consentedAt:FieldValue.serverTimestamp()});
+        tx.set(inbox,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+        return {status:'declined'};
+      }
       const merchant = await profileRef(db, sale.boothUid, tx), payer = await profileRef(db, sale.payerUid, tx);
       const [m,p,config] = await tx.getAll(merchant,payer,db.doc('info/site'));
       if (!p.exists || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
@@ -277,9 +323,10 @@ export const festivalDesk = onCall(options, async request => {
       const refund = db.collection('bank/ledger/transactions').doc();
       tx.update(merchant,{balance:FieldValue.increment(-sale.amount),lastTransactionId:refund.id});
       tx.update(payer,{balance:FieldValue.increment(sale.amount),lastTransactionId:refund.id});
-      tx.set(job,{transactionId:saleRef.id,kind:'refund',shopUid:sale.boothUid,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],status:'approved',reversalTransactionId:refund.id,consentedBy:auth.uid,createdAt:FieldValue.serverTimestamp()},{merge:true});
-      tx.create(refund,{type:'refund',originalTransactionId:saleRef.id,boothUid:sale.boothUid,boothName:booth.name,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],processedBy:auth.uid,createdAt:FieldValue.serverTimestamp()});
-      return {};
+      tx.set(job,{transactionId:saleRef.id,kind:existing?.kind || 'refund',shopUid:sale.boothUid,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],status:'approved',reversalTransactionId:refund.id,consentedBy:auth.uid,createdAt:FieldValue.serverTimestamp()},{merge:true});
+      tx.set(inbox,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+      tx.create(refund,{type:existing?.kind === 'cancellation' ? 'cancellation' : 'refund',buyerStudentId:sale.buyerStudentId ?? p.get('studentId') ?? '',originalTransactionId:saleRef.id,boothUid:sale.boothUid,boothName:booth.name,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],processedBy:auth.uid,createdAt:FieldValue.serverTimestamp()});
+      return {status:'refunded'};
     }
     throw new HttpsError('invalid-argument','알 수 없는 작업입니다.');
   });

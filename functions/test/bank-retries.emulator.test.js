@@ -6,7 +6,7 @@ import {getDatabase} from 'firebase-admin/database';
 import webpush from 'web-push';
 import {adjustUserBalance, deleteOwnProfile, confirmTopUpOrderV2, processOrderPayment, sendWaitPush} from '../bank/index.js';
 
-const run=(handler,uid,data={})=>handler.run({auth:{uid,token:{auth_time:1}},data});
+const run=(handler,uid,data={})=>handler.run({auth:{uid,token:{auth_time:Math.floor(Date.now()/1000)}},data});
 test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
@@ -38,17 +38,20 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   await booth.update({breakActive:false,products:[{name:'Item',price:10,soldOut:true}]});
   await assert.rejects(pay(),{code:'failed-precondition'});
   await booth.update({acceptIssuedQr:true});
+  await assert.rejects(pay(),{code:'failed-precondition'});
+  await booth.update({products:[{name:'Item',price:10}]});
   await pay();
   const row=db.doc('reservation/'+booth.id).collection('tickets').doc('payment-'+qr.id);
   await user.update({balance:0});
   const withdraw=()=>run(deleteOwnProfile,user.id);
-  await assert.rejects(withdraw(),{code:'failed-precondition'});
-  assert.equal((await user.get()).get('withdrawalId'),undefined);
-  await row.update({status:'picked_up'});
   const booking=council.doc('reservation/council/tickets/council-test');
-  await booking.set({customerUid:user.id,currentStatus:'waiting'});
-  await assert.rejects(withdraw(),{code:'failed-precondition'});
-  await booking.update({currentStatus:'picked_up'});
+  await booking.set({customerUid:user.id,currentStatus:'payment_pending'});
+  await assert.rejects(withdraw(),e=>e.code==='failed-precondition' && e.details.balance===10);
+  assert.equal((await user.get()).get('balance'),10);
+  assert.equal((await row.get()).get('status'),'cancelled');
+  assert.equal((await booking.get()).get('currentStatus'),'cancelled');
+  await assert.rejects(run(deleteOwnProfile,user.id,{forfeitBalance:true,confirmedBalance:9}),{code:'failed-precondition'});
+  await row.update({status:'picked_up'});
   const device=db.doc('reservation/_alerts/waitPushDevices/member-device');
   await device.set({uid:user.id});
   const prefs=db.doc('reservation/_alerts/waitAlertSettings/'+user.id);
@@ -60,11 +63,12 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   let sends=0;
   const original=webpush.sendNotification;
   try {
-    webpush.sendNotification=async()=>{sends++;throw new Error('acknowledgement lost');};
-    await Promise.all([sendWaitPush.run(event),sendWaitPush.run(event)]);
+    webpush.sendNotification=async()=>{sends++;if(sends===1) throw new Error('connection lost');};
+    await assert.rejects(sendWaitPush.run(event));
     await sendWaitPush.run(event);
-    assert.equal(sends,1);
+    await sendWaitPush.run(event);
+    assert.equal(sends,2);
   } finally {webpush.sendNotification=original;}
-  await withdraw();
+  await run(deleteOwnProfile,user.id,{forfeitBalance:true,confirmedBalance:10});
   for(const ref of [user,device,prefs]) assert.equal((await ref.get()).exists,false);
 });

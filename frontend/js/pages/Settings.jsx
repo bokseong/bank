@@ -45,6 +45,8 @@ export function ProfileChangeRequestForm({ profile }) {
 export function UserSettings({ profile }) {
   const [msg, setMsg] = useState(""),
     [withdrawOpen, setWithdrawOpen] = useState(false),
+    [confirmedBalance,setConfirmedBalance] = useState(null),
+    [forfeit,setForfeit] = useState(false),
     [password, setPassword] = useState(""),
     [textScale, setTextScale] = useState(readTextScale),
     [busy, setBusy] = useState(false);
@@ -94,12 +96,16 @@ export function UserSettings({ profile }) {
       } else {
         throw new Error("이 로그인 방식은 재인증을 지원하지 않습니다.");
       }
-      await httpsCallable(functions, "deleteOwnProfile", { limitedUseAppCheckTokens: true })();
+      await user.getIdToken(true);
+      await httpsCallable(functions, "deleteOwnProfile", { limitedUseAppCheckTokens: true })({forfeitBalance:forfeit,confirmedBalance});
       await deleteUser(user);
       setWithdrawOpen(false);
       setPassword("");
       setMsg("회원 탈퇴가 완료되었습니다.");
     } catch (e) {
+      if (Number.isSafeInteger(e.details?.balance)) {
+        setConfirmedBalance(e.details.balance); setForfeit(false); return;
+      }
       setMsg(friendlyError(e));
     } finally {
       setBusy(false);
@@ -146,18 +152,21 @@ export function UserSettings({ profile }) {
         <section className="withdraw-section">
           <h3>회원 탈퇴</h3>
           <p>계정과 내 프로필이 삭제됩니다. 이미 처리된 거래 기록은 정산·감사 목적으로 보존됩니다.</p>
-          <button className="danger" type="button" onClick={() => setWithdrawOpen(true)}>회원 탈퇴</button>
+          <button className="danger" type="button" onClick={() => {setConfirmedBalance(null); setForfeit(false); setWithdrawOpen(true);}}>회원 탈퇴</button>
         </section>
       )}
       {withdrawOpen && (
         <div className="legal-backdrop" role="presentation" onClick={() => !busy && setWithdrawOpen(false)}>
           <form className="legal-modal withdraw-modal" onSubmit={withdraw} onClick={(e) => e.stopPropagation()}>
             <h2>회원 탈퇴</h2>
-            <p>삭제 후에는 같은 계정으로 다시 가입 신청해야 합니다. 탈퇴를 계속하려면 재인증을 진행하세요.</p>
+            <p>탈퇴를 진행하면 대기 중인 예약이 취소되고 결제한 포인트가 환불됩니다. 남은 포인트가 있으면 금액을 확인하고 포기에 동의해야 계정이 삭제됩니다.</p>
             {auth.currentUser?.providerData[0]?.providerId === "password" && (
               <label>비밀번호<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
             )}
-            <button className="danger" disabled={busy}>{busy ? "탈퇴 처리 중…" : "계정 삭제 및 탈퇴"}</button>
+            {msg && <p role="status">{msg}</p>}
+            {confirmedBalance !== null && <label><input type="checkbox" checked={forfeit} onChange={e=>setForfeit(e.target.checked)} />
+              예약 취소·환불 후 잔액 {won(confirmedBalance)}을 포기하고 탈퇴하는 데 동의합니다.</label>}
+            <button className="danger" disabled={busy || (confirmedBalance !== null && !forfeit)}>{busy ? "탈퇴 처리 중…" : "계정 삭제 및 탈퇴"}</button>
             <button type="button" className="secondary" disabled={busy} onClick={() => setWithdrawOpen(false)}>취소</button>
           </form>
         </div>
