@@ -4,6 +4,28 @@
 
 [축제은행 홈](https://bokseong.github.io/bank/) · [부스 지도](https://bokseong.github.io/bank/festival/) · [학생회 예약](https://bokseong.github.io/bank/reservation/) · [내 대기 현황](https://bokseong.github.io/bank/reservations.html) · [앱 설치 안내](https://bokseong.github.io/bank/download.html)
 
+## 현장 대응 · 한 사람의 기록 찾기
+
+**학생이 “입금했는데 포인트가 안 들어왔어요”라고 하면** 학번으로 로그인 UID를 찾고, 그 UID로 충전 신청을 조회하세요. 그다음 신청에 기록된 `transactionId`로 실제 지급 원장을 엽니다. 같은 금액이 다시 배정될 수 있으므로 접수 시각(KST)과 충전 신청 ID도 함께 대조합니다.
+
+1. **대상자 확인** — [학번 색인](https://console.firebase.google.com/project/hs-bokseong/firestore/databases/-default-/data/~2Fusers~2F_directory~2FstudentIds)에서 해당 학번의 문서를 열고 `uid` 값을 복사합니다. 학번이 없는 교사는 Firebase Authentication의 사용자 목록에서 확인한 UID로 시작합니다.
+2. **현재 잔액·역할 확인** — [프로필 색인](https://console.firebase.google.com/project/hs-bokseong/firestore/databases/-default-/data/~2Fusers~2F_directory~2FprofileIds)에서 문서 ID가 그 UID인 항목을 엽니다. `profileId`가 가리키는 `users/{profileId}`에서 `balance`와 `role`을 확인합니다. 예를 들어 프로필 문서 ID가 `admin2-2101`이어도 아래 조회값은 처음 복사한 로그인 UID입니다.
+3. **문제 건 조회** — Firestore **데이터 → 쿼리 빌더**에서 아래 범위와 경로를 선택하고 조건을 추가한 뒤 **실행**합니다. `<UID>`에는 복사한 값을 **문자열**로 입력합니다. [Firebase 콘솔 쿼리 빌더 사용법](https://firebase.google.com/docs/firestore/using-console?hl=ko#query_data)
+
+| 문의 | 쿼리 범위와 경로 | 조건 | 결과에서 확인할 내용 |
+| --- | --- | --- | --- |
+| 입금했는데 포인트가 안 들어옴 | 컬렉션 `bank/topup/topUpOrders` | `uid == <UID>` | 요청 시각·기한, 고유 금액(`transferAmount`), 지급 포인트(`requestedPoints`), `status`. 지급된 신청의 `transactionId`는 원장 문서 ID입니다. `depositEventId`가 있으면 `bank/topup/depositEvents/{depositEventId}`에서 입금 대조 결과를 확인합니다. |
+| 충전 신청은 했는데 송금할 금액이 안 뜸 | 컬렉션 `bank/topup/topUpOrderQueues` | `uid == <UID>` | `waiting`이면 금액 배정 대기 중입니다. `assigned`이면 `orderId`로 위 충전 신청을 엽니다. |
+| 잔액이 예상과 다르거나 두 번 결제된 것 같음 | 컬렉션 `bank/ledger/transactions` | `participantUids array-contains <UID>` | 같은 시각대의 거래 종류, 금액, 주문 ID를 대조합니다. 두 건이 있다면 각각의 문서 ID와 `originalTransactionId`를 확인해 결제와 취소 한 쌍인지 구분합니다. |
+| 결제 취소·환불이 끝나지 않음 | 컬렉션 `bank/ledger/cancellationRequests` | `participantUids array-contains <UID>` | 요청의 `status`를 확인합니다. 원결제 문서 ID를 이미 알면 `bank/ledger/cancellationRequests/{원거래ID}`를 바로 엽니다. |
+| 학생회 예약이 보이지 않음 | 컬렉션 `reservation/council/tickets` | `customerUid == <UID>` | 예약 문서 ID, `currentStatus`, `paymentStatus`를 확인합니다. 수령 완료 후 보관된 건은 RTDB의 `/audit/reservations/pickups/{예약ID}`에서 찾습니다. 결제 거래 ID만 있으면 `/archivedPayments/{거래ID}`로 보관된 예약 ID를 찾을 수 있습니다. |
+| 어느 일반·동아리 부스를 예약했는지 모름 | **컬렉션 그룹** `tickets` | `uid == <UID>` | 모든 부스에서 이 사용자의 대기표를 찾습니다. 결과 문서 경로의 `reservation/{boothId}`가 부스이고, `number`가 대기 번호, `status`가 준비·수령 상태입니다. |
+| 일반 부스 유료 예약을 시작했지만 대기표가 없음 | 컬렉션 `bank/checkout/orders` | `bookingUid == <UID>` | 주문의 `status`와 `expiresAt`을 확인합니다. 결제 완료 주문에 `waitRowId`가 있으면 `reservation/{festivalBoothId}/tickets/{waitRowId}`에서 대기표를 엽니다. |
+
+**기록을 찾은 뒤 조치하는 화면** — 입금 확인 담당자나 1급 관리자는 충전 신청의 금액·시각을 은행 거래내역과 대조합니다. 기한 내 입금이 확인된 보류 건은 **입금 확인·지급**, 연결된 검토 건은 **은행 내역 대조 후 지급**으로 처리합니다. 이미 `paid`인 건은 연결된 원장을 확인하고, 대상이 불분명한 건은 지급을 보류합니다. [입금 확인 화면](https://bokseong.github.io/bank/deposit.html)
+
+학생회 예약 결제가 원장에 있는데 예약에 반영되지 않았거나 환불이 처리 중이면, 1급 관리자가 **일반 관리 → 결제 처리 확인 → 상태 확인**을 엽니다. 표시된 ID가 문의 건과 일치할 때 해당 행의 **다시 처리**를 사용한 뒤 원장과 예약 상태를 다시 확인합니다. [관리자 화면](https://bokseong.github.io/bank/admin.html)
+
 ## 학생 이용 안내
 
 | 하려는 일 | 이용 방법 |
