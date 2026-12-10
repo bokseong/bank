@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - 'functions/**'
-      - 'reservation-functions/**'
       - 'reservation-tests/**'
       - 'firebase.json'
       - 'firestore.rules'
@@ -16,7 +15,6 @@ on:
     branches: [main]
     paths:
       - 'functions/**'
-      - 'reservation-functions/**'
       - 'firebase.json'
       - '.github/workflows/deploy-functions.yml'
   workflow_dispatch:
@@ -41,16 +39,16 @@ jobs:
         run: |
           npm ci
           npm ci --prefix functions
-          npm ci --prefix reservation-functions
+          npm ci --prefix functions/reservation
       - name: Run tests
         env:
           RESERVATION_PAYMENT_SHARED_SECRET: emulator-test-only
         run: |
           node --check functions/index.js
-          node --check reservation-functions/index.js
+          node --check functions/reservation/index.js
           npm test
           npm run test:reservation
-          ./node_modules/.bin/firebase emulators:exec --only auth,firestore,database --project demo-festival-bank 'node --test --test-force-exit --test-concurrency=1 functions/test/*.emulator.test.js reservation-functions/test/*.emulator.test.js'
+          ./node_modules/.bin/firebase emulators:exec --only auth,firestore,database --project demo-festival-bank 'node --test --test-force-exit --test-concurrency=1 functions/test/*.emulator.test.js functions/reservation/test/*.emulator.test.js'
 
   deploy:
     needs: test
@@ -74,7 +72,7 @@ jobs:
         run: |
           npm ci
           npm ci --prefix functions
-          npm ci --prefix reservation-functions
+          npm ci --prefix functions/reservation
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: projects/923295250107/locations/global/workloadIdentityPools/github-functions/providers/bank-main

@@ -69,8 +69,10 @@
 | [frontend/public/festival](frontend/public/festival/) | 층별 지도, 부스 상세·검색, 부스 편집 화면 |
 | [frontend/public/reservation](frontend/public/reservation/) | 학생회 메뉴 예약, 예약 확인, 운영실 |
 | [functions](functions/) | 은행·충전·결제·환불, 반 부스 대기열, 푸시 알림과 감사 기록 |
-| [reservation-functions](reservation-functions/) | 학생회 예약·결제 확인, 대기 순서와 수령 처리 |
+| [functions/reservation](functions/reservation/) | 학생회 예약·결제 확인, 대기 순서와 수령 처리 |
 | [collector-android](collector-android/) | 입금 확인 담당자가 사용하는 Android 앱 |
+
+Firebase는 `functions/`를 `default` 코드베이스로, `functions/reservation/`을 `reservation` 코드베이스로 각각 배포합니다. 두 패키지에서 의존성을 설치할 때는 저장소 루트에서 `npm ci --prefix functions`와 `npm ci --prefix functions/reservation`을 실행합니다.
 
 로그인에는 Firebase Authentication을 사용합니다. Firestore는 계정·거래·예약 등 현재 운영 상태를 관리하고, Realtime Database는 거래·예약·운영 변경 감사 기록을 보관합니다. 웹은 GitHub Pages로 제공하며 Cloud Functions가 권한 확인과 상태 변경을 처리합니다.
 
@@ -122,7 +124,7 @@ Firestore는 `(default)` 데이터베이스 하나를 사용합니다. `users`, 
 | `reservation/_alerts/waitAlertSettings/{uid}`, `reservation/_alerts/waitPushDevices/{id}` | 사용자별 전체·부스별 알림 설정, 추가 알림 시점, 등록 기기의 푸시 구독 정보 |
 | `reservation/_alerts/waitAlertProgress/{id}` | 대기표별 마지막 관측 순번과 알림 진행 상태. 하위 `waitDeliveries/{id}`는 발송 작업, 그 아래 `devices/{id}`는 기기별 처리 상태입니다. |
 
-과거 학생회 예약·운영 이력은 `reservation/council/reservationEvents`와 `reservation/council/operationEvents`에서도 읽습니다. 이전 예약에 남은 `tickets/{reservationId}/notificationTokens`는 수령 보관 시 정리합니다. [학생회 예약 코드](reservation-functions/index.js) · [부스 대기열](functions/booth-wait.js) · [푸시 처리](functions/wait-alerts.js)
+과거 학생회 예약·운영 이력은 `reservation/council/reservationEvents`와 `reservation/council/operationEvents`에서도 읽습니다. 이전 예약에 남은 `tickets/{reservationId}/notificationTokens`는 수령 보관 시 정리합니다. [학생회 예약 코드](functions/reservation/index.js) · [부스 대기열](functions/booth-wait.js) · [푸시 처리](functions/wait-alerts.js)
 
 ### Realtime Database · 감사 기록과 수령 보관
 
@@ -159,7 +161,7 @@ npm.cmd run test:reservation
 npm.cmd run build
 ```
 
-빌드 결과는 `dist/`에 생성됩니다. 데모용 Firebase 에뮬레이터를 사용하는 백엔드 회귀 테스트는 [은행·부스 테스트](functions/test/)와 [학생회 예약 테스트](reservation-functions/test/)에 있습니다. `main`에 반영되면 GitHub Actions가 웹 테스트와 빌드를 거쳐 Pages를 배포합니다.
+빌드 결과는 `dist/`에 생성됩니다. 데모용 Firebase 에뮬레이터를 사용하는 백엔드 회귀 테스트는 [은행·부스 테스트](functions/test/)와 [학생회 예약 에뮬레이터 테스트](functions/reservation/test/)에 있습니다. [예약 단위 테스트](reservation-tests/)는 에뮬레이터 없이 `npm run test:reservation`으로 실행합니다. `main`에 반영되면 GitHub Actions가 웹 테스트와 빌드를 거쳐 Pages를 배포합니다.
 
 [Functions 자동 배포](.github/workflows/deploy-functions.yml)는 PR에서 단위 테스트와 Firebase 에뮬레이터 회귀 테스트를 실행합니다. main에 함수 코드·firebase.json·워크플로 변경이 들어오거나 Actions에서 main을 직접 실행하면 테스트 통과 후 hs-bokseong에 은행·예약 Functions를 배포합니다.
 

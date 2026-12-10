@@ -28,6 +28,6 @@ export function switchRole(next) {
   location.replace(url);
 }
 
-// 학생회 부스 예약 서버의 직원 등급(reservation-functions getProfile과 같은 규칙):
+// 학생회 부스 예약 서버의 직원 등급(functions/reservation/index.js의 getProfile과 같은 규칙):
 // 1급 관리자 → admin(예약 운영실), 2급 관리자 → staff(현장 수령 담당), 부스 대표 → 배정 부스 관리자(member), 그 밖 → 직원 아님
 export const STAFF_ROLE = { admin1: "admin", field_admin: "staff", booth_rep: "member" }[ROLE] || "out";

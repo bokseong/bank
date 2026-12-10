@@ -74,7 +74,7 @@ test('booth booking snapshots the representative catalog and settles exactly onc
 
 test('council onsite QR obeys the booth switch and settles as one council ticket', async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
-  const {issueCouncilOnsiteOrder} = await import('../../reservation-functions/index.js');
+  const {issueCouncilOnsiteOrder} = await import('../reservation/index.js');
   const db=getFirestore(), buyer=db.collection('users').doc(), staff=db.collection('users').doc();
   await Promise.all([
     buyer.set({name:'학생',role:'member',status:'active',balance:20000}),

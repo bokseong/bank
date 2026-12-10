@@ -12,10 +12,11 @@
   "functions": [
     {
       "source": "functions",
-      "codebase": "default"
+      "codebase": "default",
+      "ignore": ["node_modules", ".git", "reservation"]
     },
     {
-      "source": "reservation-functions",
+      "source": "functions/reservation",
       "codebase": "reservation",
       "runtime": "nodejs22"
     }
