@@ -36,6 +36,12 @@
   --staff-panel-bg: #123d8a;
   --staff-panel-text: #fff;
   --staff-panel-muted: #c9dafb;
+  /* 홈 QR 결제 버튼 */
+  --qr-shortcut-bg: #ffc62b;
+  --qr-shortcut-active: #f2b600;
+  --qr-shortcut-text: #111d36;
+  --qr-shortcut-ring: #fff;
+  --qr-shortcut-shadow: #0a142873;
   /* 학생회를 찾아라 빙고 */
   --bingo-council: #e5482b;
   --bingo-ok: #11a84f;
@@ -301,10 +307,13 @@ input,select{border-radius:var(--radius-button)}
 .home-staff .home-links{margin-top:14px}
 .home-staff .home-link-tile{color:var(--staff-panel-text)}
 /* 홈 오른쪽 아래 떠 있는 QR 결제 버튼(누르면 홈 맨 위에서 카메라를 연다) */
-.qr-shortcut{position:fixed;right:22px;bottom:calc(22px + env(safe-area-inset-bottom));z-index:60;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--color-primary);color:var(--color-on-primary);border:1px solid var(--color-primary-deep);box-shadow:0 10px 28px #123d8a45;text-decoration:none;transition:transform .18s ease,background .18s ease}
-.qr-shortcut:active{background:var(--color-primary-deep);transform:scale(.94)}
-.qr-shortcut svg{width:24px;height:24px}
-@media(max-width:1024px){.qr-shortcut{right:16px;bottom:calc(88px + env(safe-area-inset-bottom))}}
+/* 홈 QR 결제 버튼: 포스터·타일 위에서도 눈에 띄게 노란 바탕에 글자를 붙인 큰 알약 모양 */
+.qr-shortcut{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));z-index:60;height:60px;padding:0 26px 0 22px;border-radius:999px;display:flex;align-items:center;gap:10px;background:var(--qr-shortcut-bg);color:var(--qr-shortcut-text);border:3px solid var(--qr-shortcut-ring);box-shadow:0 10px 28px var(--qr-shortcut-shadow);font-size:19px;font-weight:900;letter-spacing:-.3px;white-space:nowrap;text-decoration:none;transform:translateX(-50%);transition:transform .18s ease,background .18s ease}
+.qr-shortcut:active{background:var(--qr-shortcut-active);transform:translateX(-50%) scale(.95)}
+.qr-shortcut svg{width:28px;height:28px;stroke-width:2.4}
+@media(max-width:1024px){.qr-shortcut{bottom:calc(92px + env(safe-area-inset-bottom))}}
+/* QR 결제 버튼이 떠 있는 화면은 맨 아래 내용이 버튼에 가리지 않게 여백을 더 둔다 */
+body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-inset-bottom))}
 /* 홈 QR 결제 팝업 */
 .qr-modal{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom));background:#0a1428b3}
 .qr-modal .scanner{width:100%;max-width:440px;margin:0;box-shadow:0 20px 50px #0006}

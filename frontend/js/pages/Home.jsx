@@ -107,7 +107,8 @@ export function HomeDashboard({ profile, config = {} }) {
           title="QR 결제"
           onClick={(event) => { event.preventDefault(); setScanning(true); }}
         >
-          <QrCode />
+          <QrCode aria-hidden="true" />
+          <span>QR 결제</span>
         </a>
       )}
       {scanning && (
