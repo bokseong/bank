@@ -36,6 +36,14 @@
   --staff-panel-bg: #123d8a;
   --staff-panel-text: #fff;
   --staff-panel-muted: #c9dafb;
+  /* 부스 관리 */
+  --bm-open-bg: #e3f7eb;
+  --bm-open-text: #0b6b33;
+  --bm-rest-bg: #fff4cc;
+  --bm-rest-text: #5c4300;
+  --bm-chip-bg: #ffffff1f;
+  --bm-chip-border: #ffffff59;
+  --bm-shadow: #0a142814;
   /* 홈 QR 결제 버튼 */
   --qr-shortcut-bg: #ffc62b;
   --qr-shortcut-active: #f2b600;
@@ -524,3 +532,145 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .first-signup legend { margin-bottom: .5rem; font-weight: 700; }
 .first-signup .signup-option { display: flex; align-items: center; gap: .65rem; }
 .first-signup .signup-option input { width: auto; flex: none; margin: 0; }
+
+/* ── 부스 관리(BoothManager.jsx): 휴대폰 세로 화면 기준 ── */
+.bm{max-width:560px;margin:0 auto;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.bm h2,.bm h3{margin:0}
+.bm-title{font-size:22px;margin:4px 2px 12px}
+.bm-note{color:var(--color-text-muted);font-size:15px;margin:8px 0}
+.bm-sub{color:var(--color-text-muted);font-size:14px;line-height:1.5;margin:4px 0 10px}
+.bm-message{margin:10px 2px;padding:12px 14px;border-radius:12px;background:var(--color-primary-soft);color:var(--color-primary-dark);font-weight:700;font-size:15px}
+.bm-card{display:block;background:var(--color-surface);border:1px solid var(--color-border-soft);border-radius:16px;padding:14px;margin-top:10px}
+.bm-card h3{font-size:17px;display:flex;align-items:baseline;gap:6px}
+.bm-card h3 small,.bm-field small{color:var(--color-text-muted);font-weight:600;font-size:13px}
+.bm-card__head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bm-card--admin{border-color:var(--color-accent);background:var(--color-accent-soft)}
+.bm-card--admin h3{color:var(--color-accent-text)}
+/* 버튼: 은행 공통 버튼 색을 쓰지 않고(plain) 여기서 정한다. 손가락으로 누르기 쉽게 44px 이상. */
+.shell .bm .bm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;min-height:48px;margin:0;padding:0 18px;border-radius:12px;font-size:16px;font-weight:800;border:1px solid transparent;text-decoration:none}
+.shell .bm .bm-btn--sm{min-height:44px;padding:0 12px;font-size:14px}
+.shell .bm .bm-btn--block{width:100%}
+.shell .bm .bm-btn--primary{background:var(--color-primary);color:var(--color-on-primary)}
+.shell .bm .bm-btn--primary:active{background:var(--color-primary-deep)}
+.shell .bm .bm-btn--soft{background:var(--color-primary-soft);color:var(--color-primary-dark)}
+.shell .bm .bm-btn--ghost{background:var(--color-surface);color:var(--color-text);border-color:var(--color-border)}
+.shell .bm .bm-btn--danger{background:var(--color-danger-soft);color:var(--color-danger)}
+.shell .bm .bm-btn--add{background:var(--color-primary-soft);color:var(--color-primary);border:1.5px dashed var(--color-primary);margin-top:10px}
+.shell .bm .bm-btn:disabled{opacity:.5}
+.bm-leave{margin-top:18px}
+/* 부스 고르기 */
+.bm-picker{display:flex;align-items:center;gap:10px;background:var(--color-surface);border:1px solid var(--color-border-soft);border-radius:16px;padding:10px 12px 10px 14px}
+.bm-picker__label{flex:1;min-width:0;margin:0}
+.bm-picker__label small{display:block;color:var(--color-text-muted);font-size:13px;font-weight:600}
+.bm-picker__label strong{display:block;font-size:18px;padding:6px 0}
+.bm-picker select{margin-top:4px;min-height:48px;font-size:17px;font-weight:800;color:var(--color-text);border-color:var(--color-border)}
+/* 부스 카드 */
+.bm-head{margin-top:10px;background:var(--staff-panel-bg);color:var(--staff-panel-text);border-radius:18px;padding:16px}
+.bm-head h2{font-size:22px;line-height:1.3;word-break:keep-all}
+.bm-head>p{margin:4px 0 12px;color:var(--staff-panel-muted);font-size:14px}
+.bm-head__row,.bm-head__rest{display:flex;flex-wrap:wrap;gap:8px}
+.bm-head__rest{margin-top:10px}
+.bm-head__msg{margin:10px 0 0;color:var(--staff-panel-text);font-weight:700}
+.bm-status{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;font-weight:800;font-size:15px}
+.bm-status.open{background:var(--bm-open-bg);color:var(--bm-open-text)}
+.bm-status.rest{background:var(--bm-rest-bg);color:var(--bm-rest-text)}
+.shell .bm .bm-chip{display:inline-flex;align-items:center;gap:6px;width:auto;min-height:44px;margin:0;padding:0 14px;border-radius:999px;border:1px solid var(--bm-chip-border);background:var(--bm-chip-bg);color:var(--staff-panel-text);font-weight:700;font-size:15px;text-decoration:none}
+.shell .bm .bm-chip:disabled{opacity:.6}
+.bm-link-card{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--color-text);border-color:var(--color-primary)}
+.bm-link-card>span:first-child{flex:1}
+.bm-link-card b{display:block;font-size:17px;color:var(--color-primary-dark)}
+.bm-link-card small{color:var(--color-text-muted);font-size:14px}
+.bm-link-card>span:last-child{font-size:26px;color:var(--color-primary)}
+/* 탭 */
+.bm-tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(var(--bm-tabs),1fr);gap:6px;margin:12px -4px 0;padding:8px 4px;background:var(--color-bg)}
+.shell .bm .bm-tabs button{width:100%;min-height:48px;margin:0;padding:0 4px;border-radius:12px;border:1px solid var(--color-border-soft);background:var(--color-surface);color:var(--color-text-muted);font-weight:800;font-size:15px}
+.shell .bm .bm-tabs button.on{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-primary)}
+/* 스위치 줄 */
+.bm-switch{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0;min-height:48px}
+.bm-switch>span{display:flex;flex-direction:column;gap:3px}
+.bm-switch b{font-size:16px}
+.bm-switch small{color:var(--color-text-muted);font-size:13px;font-weight:500}
+.bm-switch input[type=checkbox]{appearance:none;flex:none;width:52px;height:30px;margin:0;padding:0;border:0;border-radius:30px;background:var(--color-border);position:relative;transition:.2s}
+.bm-switch input[type=checkbox]::before{content:'';position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:var(--color-surface);transition:.2s}
+.bm-switch input[type=checkbox]:checked{background:var(--color-primary)}
+.bm-switch input[type=checkbox]:checked::before{transform:translateX(22px)}
+.bm-switch input:disabled{opacity:.5}
+.bm-card .bm-switch+.bm-switch,.bm-card .bm-sub+.bm-switch,.bm-card .bm-field+.bm-switch{margin-top:10px}
+/* 판매 */
+.bm-products{list-style:none;margin:0;padding:0}
+.bm-products li{display:flex;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--color-border-soft)}
+.bm-products li:first-child{border-top:0}
+.bm-products li.sold .bm-products__name{opacity:.55}
+.bm-products__name{flex:1;min-width:0}
+.bm-products__name b{display:block;font-size:17px;word-break:keep-all}
+.bm-products__name small{color:var(--color-text-muted);font-size:15px;font-weight:600}
+.bm-tag{margin-left:6px;padding:2px 8px;border-radius:999px;background:var(--color-danger-soft);color:var(--color-danger);font-size:12px;font-style:normal;font-weight:800;vertical-align:2px}
+.bm-stepper{display:inline-flex;align-items:center;flex:none;border:1px solid var(--color-border);border-radius:12px;overflow:hidden}
+.shell .bm .bm-stepper button{width:44px;height:44px;margin:0;padding:0;border-radius:0;background:var(--color-primary-soft);color:var(--color-primary);font-size:22px;font-weight:800;justify-content:center}
+.shell .bm .bm-stepper button:disabled{opacity:.35}
+.bm-stepper output{min-width:34px;text-align:center;font-weight:800;font-size:17px}
+.bm-paybar{position:fixed;left:0;right:0;bottom:0;z-index:70;display:flex;align-items:center;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--color-surface);border-top:1px solid var(--color-border-soft);box-shadow:0 -6px 20px var(--bm-shadow)}
+.bm-paybar>span{display:flex;flex-direction:column}
+.bm-paybar small{color:var(--color-text-muted);font-size:13px}
+.bm-paybar strong{font-size:22px}
+.shell .bm .bm-paybar .bm-btn{margin-left:auto;min-height:52px;font-size:17px}
+/* 결제 QR 전체 화면 */
+.bm-qr{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px 20px calc(20px + env(safe-area-inset-bottom));background:var(--color-surface);color:var(--color-text);text-align:center}
+.bm-qr p{margin:0}
+.bm-qr__amount{font-size:38px;font-weight:900;letter-spacing:-.5px}
+.bm-qr__items{color:var(--color-text-muted);font-size:15px;max-width:100%;word-break:keep-all}
+.bm-qr__code{position:relative;width:min(84vw,52vh);aspect-ratio:1;padding:12px;background:#fff;border:3px solid var(--color-text);border-radius:18px}
+.bm-qr__code svg{display:block;width:100%;height:100%}
+.bm-qr__code.expired svg{opacity:.12}
+.bm-qr__code span{position:absolute;inset:0;display:grid;place-items:center;padding:20px;font-size:18px;font-weight:800;color:var(--color-danger)}
+.bm-qr__hint{font-size:16px}
+.bm-qr__timer{font-size:20px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--color-primary-dark)}
+.bm-qr__timer.soon{color:var(--color-danger)}
+.shell .bm .bm-qr .bm-btn{max-width:420px;margin-top:6px}
+/* 예약 줄 */
+.bm-queue{list-style:none;margin:6px 0 0;padding:0}
+.bm-queue li{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px 10px;padding:12px 0;border-top:1px solid var(--color-border-soft)}
+.bm-queue li:first-child{border-top:0}
+.bm-queue__no{min-width:46px;height:46px;display:grid;place-items:center;border-radius:12px;background:var(--color-primary-soft);color:var(--color-primary-dark);font-size:20px;font-weight:900}
+.bm-queue__body{min-width:0}
+.bm-queue__body b{display:block;font-size:16px}
+.bm-queue__body small{color:var(--color-text-muted);font-size:14px}
+.bm-queue__actions{grid-column:1/-1;display:flex;gap:8px}
+.bm-queue__actions .bm-btn{flex:1}
+.bm-pill{padding:4px 10px;border-radius:999px;background:var(--color-bg);color:var(--color-text-muted);font-size:13px;font-weight:800;white-space:nowrap}
+.bm-pill.s-ready{background:var(--bm-open-bg);color:var(--bm-open-text)}
+.bm-pill.s-held,.bm-pill.s-no_show{background:var(--bm-rest-bg);color:var(--bm-rest-text)}
+/* 부스 정보 */
+.bm-field{display:block;margin:12px 0 0;font-size:14px;font-weight:700}
+.bm-field input,.bm-field select,.bm-field textarea{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 12px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface);color:var(--color-text);font:inherit;font-size:16px;font-weight:500}
+.bm-field textarea{resize:vertical}
+.bm-preview{margin-top:8px;padding:12px;border:2px dashed var(--color-border);border-radius:14px;background:var(--color-bg)}
+.bm-preview b{display:block;font-size:17px}
+.bm-preview small{color:var(--color-text-muted);font-size:14px}
+.bm-preview p{margin:6px 0 0;font-size:14px}
+.bm-preview ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.bm-menu{margin:12px 0 0;padding:4px 12px 12px;border:1px solid var(--color-border-soft);border-radius:14px;background:var(--color-bg);min-width:0}
+.bm-menu legend{padding:0 6px;font-size:13px;font-weight:800;color:var(--color-text-muted)}
+.bm-menu__row{display:grid;grid-template-columns:1fr 112px;gap:8px}
+.bm-menu__row .bm-field{margin-top:4px}
+.bm-menu .bm-btn{margin-top:10px}
+.bm-inline-link{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--color-primary-dark);font-weight:700;font-size:14px}
+.bm-savebar{position:fixed;left:0;right:0;bottom:0;z-index:70;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--color-surface);border-top:1px solid var(--color-border-soft);box-shadow:0 -6px 20px var(--bm-shadow)}
+.shell .bm .bm-savebar .bm-btn{min-height:52px;font-size:17px}
+/* 매출 */
+.bm-total{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px}
+.bm-total small{color:var(--color-text-muted);font-size:13px;font-weight:600}
+.bm-total strong{grid-row:2;font-size:28px}
+.bm-total .bm-btn{grid-row:1/3;grid-column:2}
+.bm-sales{list-style:none;margin:6px 0 0;padding:0}
+.bm-sales li{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--color-border-soft)}
+.bm-sales li:first-child{border-top:0}
+.bm-sales li>span{flex:1;min-width:0}
+.bm-sales b{display:block;font-size:15px;word-break:keep-all}
+.bm-sales small{color:var(--color-text-muted);font-size:13px}
+.bm-sales strong{font-size:16px;white-space:nowrap}
+.bm-sales strong.minus{color:var(--color-danger)}
+/* 휴대폰에서는 아래 고정 줄(합계·저장)을 화면 아래 탭(72px) 바로 위에 둔다 */
+@media(max-width:1024px){.bm-paybar,.bm-savebar{bottom:72px;padding-bottom:10px}.bm{padding-bottom:170px}}
+.shell:not(.home-shell) .bm-title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.bm-enter h2{font-size:19px}

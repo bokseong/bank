@@ -2,6 +2,7 @@
 import { CALLS, DB } from "./data.js";
 import { notifyChange, Timestamp } from "./firestore.js";
 import { BINGO_HANDLERS } from "./bingo.js";
+import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
   updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
@@ -21,6 +22,7 @@ const HANDLERS = {
     return { ok: true };
   },
   ...BINGO_HANDLERS,
+  ...BOOTH_HANDLERS,
   saveOperationalConfig: ({ config }) => { Object.assign(DB["info/site"], config); return { ok: true }; },
 };
 export const getFunctions = () => ({});

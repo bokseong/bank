@@ -54,8 +54,8 @@ export const festivalDesk = onCall(options, async request => {
       const boothRef = db.doc('info/booths/items/'+boothId);
       const booth = (await tx.get(boothRef)).data();
       if (boothId !== 'council' && !booth) throw new HttpsError('not-found','부스가 없습니다.');
-      const scope = boothStaffScope(user,auth,booth,boothId);
-      if (!['admin1','field_admin'].includes(role) && scope !== 'manager') deny();
+      // 1관리자는 모든 부스, 부스 관리자는 부스 모드로 들어간 자기 부스, 현장 관리자는 근무 부스만.
+      if (!boothStaffScope(user,auth,booth,boothId)) deny();
       const ref = boothId === 'council' ? db.doc('reservation/council/settings/onsiteQr') : boothRef;
       const enabled = boothId === 'council' ? (await tx.get(ref)).get('onsiteQrEnabled') === true : booth.onsiteQrEnabled !== false;
       if (action === 'onsiteQrSettings') return {enabled};

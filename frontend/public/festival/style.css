@@ -240,17 +240,8 @@ dialog #detail-map { display: block; margin-top: 12px; }
 .map-search__all { border-top: 1px solid var(--color-border-soft); margin-top: 4px; padding-top: 4px; }
 .map-search__results .map-search__all button { justify-content: center; min-height: 48px; color: var(--color-primary-text); font-weight: 800; }
 
-#booth-form label.booth-check {
-  display: flex; align-items: center; justify-content: flex-start; gap: .65rem;
-  min-height: 44px; text-align: left;
-}
-#booth-form .booth-check input[type="checkbox"] {
-  flex: 0 0 auto; width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; padding: 0;
-}
-#booth-form .booth-catalog { min-width: 0; margin: 1rem 0; padding: .75rem; border: 1px solid var(--color-border); border-radius: 10px; }
-#booth-form .booth-product-row { display: grid; gap: .5rem; margin-bottom: .875rem; padding-bottom: .75rem; border-bottom: 1px solid var(--color-border); }
-#booth-form .booth-product-row label { display: grid; gap: .25rem; margin: 0; }
-#booth-form .booth-catalog button { min-height: 44px; }
+/* 부스 창: 관리 권한이 있는 사람에게만 보이는 은행 '부스 관리' 바로가기 */
+dialog .detail-manage { display: flex; align-items: center; justify-content: center; min-height: 48px; margin-top: 12px; border-radius: 12px; background: var(--color-primary-soft); color: var(--color-primary-dark); font-weight: 800; text-decoration: none; }
 
 /* 상단 막대: 왼쪽 ‹ 뒤로가기 + 가운데 화면 이름(은행 화면과 같은 시안 형식) */
 :root { --app-bar-h: 56px; }

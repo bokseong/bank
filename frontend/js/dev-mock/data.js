@@ -1,6 +1,7 @@
 // 미리보기 모드의 가짜 데이터. 화면을 확인하고 싶은 상황에 맞게 자유롭게 고쳐도 된다.
 import { Timestamp } from "./firestore.js";
 import { ROLE } from "./public/role.js";
+import { MOCK_BOOTH_SESSION } from "./booth.js";
 
 // 등급은 학생회 부스·부스 지도 미리보기와 함께 쓴다(public/role.js).
 export { ROLE };
@@ -22,6 +23,8 @@ export const DB = {
     role: ROLE, status: "active", balance: 12500, createdAt: ago(9000),
     // 2급 관리자는 학생회 부스 현장 담당으로 배정된 상태로 보여 준다.
     ...(ROLE === "field_admin" ? { workBooth: "council" } : {}),
+    // 부스 대표는 ?mode=booth 를 붙이면 부스 모드로 들어간 상태다(dev-mock/booth.js).
+    ...(MOCK_BOOTH_SESSION ? { boothSession: MOCK_BOOTH_SESSION } : {}),
   },
 };
 
@@ -57,11 +60,6 @@ const pending = [order("o1", "이서연", "10108", 10000, 27, 1), order("o2", "�
 
 export const CALLS = {
   waitAlertSettings: {settings:{enabled:false,extra:[],booths:{}}},
-  // 부스 대표·1급 관리자는 배정된 부스를 고를 수 있다(부스 대표는 2학년 3반 떡볶이 하나).
-  festivalDesk: ({ action }) => action === "choices"
-    ? { booths: ROLE === "admin1" ? [{ id: "tteok-23", name: "2학년 3반 떡볶이" }, { id: "cafe-11", name: "1학년 1반 카페" }] : ROLE === "booth_rep" ? [{ id: "tteok-23", name: "2학년 3반 떡볶이" }] : [] }
-    : action === "products" ? { products: [{ name: "떡볶이", price: 3000, description: "1인분" }, { name: "어묵", price: 1000, description: "2꼬치" }] }
-    : { rows: [] },
   listPendingTopUpOrdersV2: {
     orders: pending,
     reviews: [{ id: "r1", orderId: "o2", amount: 4981, senderName: "최지우", sourcePackage: "com.kakaobank.channel", reason: "late_notification", receivedAt: now - 20000, order: pending[1] }],
