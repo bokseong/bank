@@ -1551,14 +1551,15 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
 });
 
 export const findTopupRecipients = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  await requireActiveRole(request, ["field_admin", "admin3"]);
+  const actor = await requireActiveRole(request, ["field_admin", "admin3"]);
   const term = String(request.data?.term || "").trim();
-  if (!term || term.length > 20) throw new HttpsError("invalid-argument", "이름 또는 학번을 입력하세요.");
-  const field = /^\d+$/.test(term) ? "studentId" : "name";
-  const snapshot = await db.collection("users").where(field, "==", term).limit(21).get();
-  if (snapshot.size > 20) throw new HttpsError("failed-precondition", "학번으로 조회하세요.");
-  const users = snapshot.docs.filter(doc => doc.get("status") === "active" && canCreditRole("admin3", doc.get("role")))
-    .map(doc => ({ id: doc.get("uid") || doc.id, name: doc.get("name"), studentId: doc.get("studentId") || "" }));
+  if (term.length > 20) throw new HttpsError("invalid-argument", "이름 또는 학번을 확인하세요.");
+  let recipients = db.collection("users").where("status", "==", "active");
+  if (term) recipients = recipients.where(/^\d+$/.test(term) ? "studentId" : "name", "==", term);
+  const snapshot = await recipients.select("uid", "name", "studentId", "role", "systemMerchant").get();
+  const users = snapshot.docs.filter(doc => !doc.get("systemMerchant") && canCreditRole(actor.role, doc.get("role")))
+    .map(doc => ({ id: doc.get("uid") || doc.id, name: doc.get("name") || "", studentId: doc.get("studentId") || "" }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ko") || a.studentId.localeCompare(b.studentId));
   return { users };
 });
 

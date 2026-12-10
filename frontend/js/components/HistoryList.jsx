@@ -101,6 +101,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
           const isRequester = reversal?.requesterUid === uid;
           const returning = ["cancellation", "refund"].includes(x.type);
           const outgoing = returning ? x.boothUid === uid : x.payerUid === uid;
+          const detail = x.type === "adjustment" ? x.memo?.trim() : types[x.type];
           return (
           <div className="row" key={x.id}>
             <div className={`icon ${x.type}`}>
@@ -109,7 +110,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
             <div>
               <b>{x.boothName || types[x.type] || x.type}</b>
               <small>
-                {types[x.type]} ·{" "}
+                {detail && `${detail} · `}
                 {x.createdAt?.toDate?.().toLocaleString("ko-KR") || "처리 중"}
               </small>
             </div>
