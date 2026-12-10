@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { storeWaitNotificationOwner } from '../app/waitNotificationOwner';
 import { detectInstallEnvironment } from '../install';
@@ -7,7 +7,7 @@ import { base } from '../app/shared';
 
 export const alertSettings = async data => (await httpsCallable(functions,'waitAlertSettings')(data)).data;
 
-async function subscribe(publicKey) {
+async function subscribe(publicKey, askPermission = true) {
   const { ios, standalone } = detectInstallEnvironment();
   if (ios && !standalone) throw new Error('아이폰·아이패드에서는 홈 화면에 추가한 뒤 그 아이콘으로 열어 알림을 켜 주세요.');
   const uid = auth.currentUser?.uid;
@@ -15,7 +15,8 @@ async function subscribe(publicKey) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     throw new Error('이 브라우저에서는 푸시 알림을 지원하지 않습니다.');
   }
-  if (await Notification.requestPermission() !== 'granted') throw new Error('브라우저 설정에서 알림을 허용해 주세요.');
+  if (!publicKey) throw new Error('이 환경에서는 기기 알림을 연결할 수 없습니다.');
+  if (Notification.permission !== 'granted' && (!askPermission || await Notification.requestPermission() !== 'granted')) throw new Error('브라우저 설정에서 알림을 허용해 주세요.');
   await navigator.serviceWorker.register(base+'sw.js',{scope:base});
   const worker=await navigator.serviceWorker.ready;
   const bytes=Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
@@ -26,10 +27,75 @@ async function subscribe(publicKey) {
   return subscription.toJSON();
 }
 
+async function connectDevice(uid, publicKey, askPermission) {
+  const subscription = await subscribe(publicKey, askPermission);
+  if (auth.currentUser?.uid !== uid) throw new Error('로그인 계정이 변경되었습니다.');
+  return alertSettings({action:'connect', uid, subscription});
+}
+
+export function AccountWaitNotifications({uid, settingsPage}) {
+  const [config,setConfig] = useState(null);
+  const [message,setMessage] = useState('');
+  const [connected,setConnected] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const enabled = config?.settings.enabled ?? true;
+  const publicKey = config?.publicKey;
+  const {ios,standalone} = detectInstallEnvironment();
+  const supported = 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
+
+  useEffect(() => {
+    let current = true;
+    alertSettings({action:'read'}).then(result => { if (current) setConfig(result); })
+      .catch(() => { if (current) setMessage('알림 설정을 불러오지 못했습니다. 새로고침해 주세요.'); });
+    return () => { current = false; };
+  }, [uid]);
+
+  useEffect(() => {
+    let current = true;
+    if (enabled && supported && Notification.permission === 'granted' && publicKey) {
+      connectDevice(uid, publicKey, false).then(result => {
+        if (current) setConnected(result.connected);
+      }).catch(() => { if (current) setMessage('이 기기의 알림 연결을 다시 시도해 주세요.'); });
+    }
+    return () => { current = false; };
+  }, [uid, enabled, publicKey, supported]);
+
+  async function toggle() {
+    setBusy(true); setMessage('');
+    try {
+      const result = await alertSettings({action:'save', enabled:!enabled, extra:config.settings.extra || []});
+      setConfig({...config,settings:result.settings});
+      setConnected(false);
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  }
+  async function allow() {
+    setBusy(true); setMessage('');
+    try { setConnected((await connectDevice(uid, publicKey, true)).connected); }
+    catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  }
+  if (!settingsPage && (!config || !enabled || connected)) return null;
+  if (!config && !message) return null;
+  return <section className="panel" aria-label="예약 대기 알림">
+    <h2>예약 대기 알림</h2>
+    {settingsPage && config && <label className="switch-row">전체 푸시 알림
+      <input type="checkbox" checked={enabled} onChange={toggle} disabled={busy}/></label>}
+    {config && enabled && (connected ? <p>이 기기는 사이트를 닫아도 대기 알림을 받을 수 있습니다.</p>
+      : ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
+      : !supported ? <p>이 브라우저에서는 푸시 알림을 지원하지 않습니다.</p>
+      : Notification.permission === 'denied' ? <p>이 기기에서 받으려면 브라우저의 사이트 설정에서 알림을 허용하세요.</p>
+      : <><p>부스 차례가 다가오면 사이트를 닫아도 알려드립니다.</p>
+        <button type="button" disabled={busy} onClick={allow}>이 기기에서 알림 받기</button></>)}
+    {!settingsPage && <a href={base+'settings.html'}>알림 설정</a>}
+    {message && <p role="status">{message}</p>}
+  </section>;
+}
+
 export function WaitAlerts({boothId, config, onSave}) {
   const {settings,publicKey}=config;
   const override=settings.booths?.[boothId];
-  const enabled=override?.enabled ?? settings.enabled ?? false;
+  const enabled=override?.enabled ?? settings.enabled ?? true;
   const extra=override?.extra ?? settings.extra ?? [];
   const [number,setNumber]=useState('');
   const [busy,setBusy]=useState(false), [message,setMessage]=useState('');

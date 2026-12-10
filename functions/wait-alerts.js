@@ -42,7 +42,21 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
     throw new HttpsError('permission-denied','개인 모드에서만 알림을 설정할 수 있습니다.');
   }
   const ref=db.collection('reservation/_alerts/waitAlertSettings').doc(uid), data=request.data || {};
-  if (data.action==='read') return {settings:(await ref.get()).data() || {}, publicKey:(await keys()).publicKey};
+  if (data.action==='read') return {settings:{enabled:true,...(await ref.get()).data()}, publicKey:(await keys()).publicKey};
+  if (data.action==='connect') {
+    if (data.uid !== uid) throw new HttpsError('failed-precondition','로그인 계정이 변경되었습니다.');
+    const sub=subscriptionData(data.subscription);
+    const device=db.collection('reservation/_alerts/waitPushDevices').doc(digest(sub.endpoint));
+    return db.runTransaction(async tx=>{
+      const [settings,registered,profile]=await tx.getAll(ref,device,await profileRef(db,uid,tx));
+      if (profile.get('status')!=='active' || profile.get('withdrawalId')) throw new HttpsError('failed-precondition','계정 상태를 확인하세요.');
+      if (settings.get('enabled')===false) return {connected:false};
+      if (!settings.exists) tx.create(ref,{enabled:true,extra:[],booths:{}});
+      if (registered.get('uid')!==uid || registered.get('subscription.keys.auth')!==sub.keys.auth ||
+          registered.get('subscription.keys.p256dh')!==sub.keys.p256dh) tx.set(device,{uid,subscription:sub});
+      return {connected:true};
+    });
+  }
   if (data.action!=='save') throw new HttpsError('invalid-argument','잘못된 작업입니다.');
   const boothId=data.boothId;
   if (boothId && (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(boothId) || ['constructor','prototype','__proto__'].includes(boothId))) throw new HttpsError('invalid-argument','잘못된 부스입니다.');
@@ -51,17 +65,17 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   try { extra=extraTimes(data.extra); } catch(e) {throw new HttpsError('invalid-argument',e.message);}
   if (typeof data.enabled !== 'boolean') throw new HttpsError('invalid-argument','알림 상태를 선택하세요.');
   const sub=data.subscription ? subscriptionData(data.subscription) : null;
-  if (data.enabled && !sub && !data.inherit) throw new HttpsError('failed-precondition','이 기기의 알림을 먼저 허용하세요.');
+  if (boothId && data.enabled && !sub && !data.inherit) throw new HttpsError('failed-precondition','이 기기의 알림을 먼저 허용하세요.');
   return db.runTransaction(async tx=>{
     const [profile,existing] = await tx.getAll(await profileRef(db, uid, tx),ref);
     if (profile.get('status') !== 'active' || profile.get('withdrawalId')) throw new HttpsError('failed-precondition','계정 상태를 확인하세요.');
     const current=existing.data() || {};
-    const settings={enabled:current.enabled ?? false,extra:current.extra || [],booths:{...current.booths}};
+    const settings={enabled:current.enabled ?? true,extra:current.extra || [],booths:{...current.booths}};
     if (boothId) {
       if (data.inherit) delete settings.booths[boothId];
       else settings.booths[boothId]={enabled:data.enabled,extra};
     } else {
-      if (settings.enabled!==data.enabled) {
+      if (settings.enabled!==data.enabled || !data.enabled) {
         for (const entry of Object.values(settings.booths)) delete entry.enabled;
       }
       settings.enabled=data.enabled;settings.extra=extra;
@@ -77,6 +91,7 @@ async function evaluate(row, observed) {
   const db=getFirestore(), ref=db.collection('reservation/_alerts/waitAlertProgress').doc(digest(JSON.stringify([row.boothId,row.id])));
   await db.runTransaction(async tx=>{
     const [stateDoc,settingsDoc]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+row.uid));
+    if (!settingsDoc.exists) return;
     const pref=preference(settingsDoc.data() || {},row.boothId);
     const state=stateDoc.data() || {};
     if (state.observed > observed) return;
@@ -99,7 +114,7 @@ async function queueChanged(event,boothId) {
     const delivery = db.doc(`reservation/_alerts/waitAlertProgress/${ticket}/waitDeliveries/status-${next.status}`);
     await db.runTransaction(async tx => {
       const [settings, existing] = await tx.getAll(db.doc('reservation/_alerts/waitAlertSettings/'+next.uid), delivery);
-      if (!existing.exists && preference(settings.data() || {},boothId).enabled) {
+      if (settings.exists && !existing.exists && preference(settings.data(),boothId).enabled) {
         tx.create(delivery,{uid:next.uid,boothId,rowId:event.params.id,status:next.status});
       }
     });
@@ -133,7 +148,7 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
     job.status ? db.doc(`reservation/${job.boothId}/tickets/${job.rowId}`).get() : activeLine(queueDb(job.boothId),job.boothId)
   ]);
   const pref=preference(settings.data() || {},job.boothId);
-  if (!pref.enabled || user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
+  if (!settings.exists || !pref.enabled || user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
   let message;
   if (job.status) {
     const reservation = source.data();

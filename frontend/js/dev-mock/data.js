@@ -59,7 +59,6 @@ const order = (id, name, studentId, requestedPoints, subsidy, minutesLeft, exten
 const pending = [order("o1", "이서연", "10108", 10000, 27, 1), order("o2", "최지우", "10122", 5000, 19, 0.5, 1)];
 
 export const CALLS = {
-  waitAlertSettings: {settings:{enabled:false,extra:[],booths:{}}},
   listPendingTopUpOrdersV2: {
     orders: pending,
     reviews: [{ id: "r1", orderId: "o2", amount: 4981, senderName: "최지우", sourcePackage: "com.kakaobank.channel", reason: "late_notification", receivedAt: now - 20000, order: pending[1] }],
