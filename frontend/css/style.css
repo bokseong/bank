@@ -148,19 +148,28 @@ html.dark-theme .home-shell nav a.active{background:var(--color-primary-soft);co
 .about-page .contact-links {
   display: flex;
   flex-wrap: wrap;
-  gap: .25rem .875rem;
-  margin-top: .25rem;
+  gap: .375rem;
+  margin-top: .375rem;
 }
 
 .about-page .contact-links a {
-  color: var(--color-primary-dark);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: .2em;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: .25rem .625rem;
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--color-text);
+  font-size: .875rem;
+  font-weight: 600;
+  text-decoration: none;
 }
 
-.about-page .contact-links a:is(:hover, :focus-visible) {
-  text-decoration-thickness: 2px;
+.about-page .contact-links a:is(:hover, :focus-visible, :active) {
+  border-color: var(--color-border);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
 }
 .shell .account-table th{background:var(--color-bg);color:var(--color-text-muted)}
 .shell .account-status.active{background:var(--color-primary-soft);color:var(--color-primary-strong)}
