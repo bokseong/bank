@@ -1,5 +1,4 @@
-import { Github } from "lucide-react";
-import { githubProvider, googleProvider } from "../app/shared";
+import { base, githubProvider, googleProvider } from "../app/shared";
 
 export function ProviderButtons({ busy, onProvider, mode }) {
   return (
@@ -11,18 +10,22 @@ export function ProviderButtons({ busy, onProvider, mode }) {
         <button
           type="button"
           className="provider google"
+          aria-label={`Google로 ${mode}`}
+          title={`Google로 ${mode}`}
           disabled={busy}
           onClick={() => onProvider(googleProvider)}
         >
-          <b>G</b>Google로 {mode}
+          <img src={base + "icons/login-google.svg"} alt="" width="24" height="24" />
         </button>
         <button
           type="button"
           className="provider github"
+          aria-label={`GitHub로 ${mode}`}
+          title={`GitHub로 ${mode}`}
           disabled={busy}
           onClick={() => onProvider(githubProvider)}
         >
-          <Github aria-hidden="true" size={19} strokeWidth={2.2} />GitHub로 {mode}
+          <img src={base + "icons/login-github.svg"} alt="" width="24" height="24" />
         </button>
       </div>
     </>

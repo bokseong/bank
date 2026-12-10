@@ -86,7 +86,8 @@ small { color: var(--muted); font-weight: 500; }
 .button--primary { background: var(--accent); color: var(--on-accent); }
 .button--primary:active { background: var(--accent-strong); }
 .button--secondary { border-color: var(--line); background: var(--surface-2); color: var(--text); }
-.button--google { width: 100%; border-color: #dadce0; background: #fff; color: #202124; }
+.button--google { display: flex; width: 48px; height: 48px; min-height: 48px; margin-inline: auto; padding: 0; border: 1px solid #dadce0; border-radius: 50%; background: #fff url("../../icons/login-google.svg") center / 24px 24px no-repeat; color: #202124; font-size: 0; }
+.button--google:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .button--danger { background: var(--danger); color: #160506; }
 .button--danger-outline { width: 100%; border-color: rgba(180,35,24,.35); background: #fff5f4; color: var(--danger-text); }
 .button--text { background: transparent; color: var(--muted); }
