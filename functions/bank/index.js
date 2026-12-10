@@ -1,3 +1,4 @@
+import net from "node:net";
 import {cancelWithdrawalReservations} from './withdrawal.js';
 import {withAuditDetails} from './audit-details.js';
 import {festivalCategories, publicBoothCategory} from './booth-categories.js';
@@ -8,8 +9,6 @@ import {planMissedRefunds, rejectMissedRefund} from './no-show.js';
 import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { ROOT_ADMIN_EMAIL, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
-import dns from "node:dns/promises";
-import net from "node:net";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue, Timestamp, AggregateField } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
@@ -52,7 +51,6 @@ const MAX_MATCH_CODE = 99;
 const MAX_NOTIFICATION_AGE_MS = 4 * 60 * 60 * 1000;
 const MANUAL_REVIEW_TTL_MS = 24 * 60 * 60 * 1000;
 const RESERVATION_CHECKOUT_TTL_MS = 5 * 60 * 1000;
-const EXTERNAL_CHECKOUT_TTL_MS = 10 * 60 * 1000;
 const RESERVATION_MERCHANT_UID = "reservation-system";
 const RESERVATION_CALLBACK_URL = "https://asia-northeast3-hs-bokseong.cloudfunctions.net/confirmBankPayment";
 const reservationPaymentSecret = defineSecret("RESERVATION_PAYMENT_SHARED_SECRET");
@@ -141,35 +139,6 @@ async function safeRtdbUpdate(path, value) {
     logger.error("operational log update failed", { path, error: String(error.message || error) });
   }
 }
-async function safeOutboundHttpsUrl(value, field) {
-  const url = new URL(safeHttpsUrl(value, field));
-  let records;
-  try { records = await dns.lookup(url.hostname, { all: true, verbatim: true }); }
-  catch { throw new HttpsError("invalid-argument", `${field}의 DNS 주소를 확인할 수 없습니다.`); }
-  if (!records.length || records.some((record) => isPrivateAddress(record.address))) throw new HttpsError("invalid-argument", `${field}에는 공용 HTTPS 주소만 사용할 수 있습니다.`);
-  return url.toString();
-}
-function externalCallbackSecret(merchantId) { return crypto.createHmac("sha256", reservationPaymentSecret.value()).update(`external-callback:${merchantId}`).digest("base64url"); }
-function requireExternalApiKey(req, merchant) {
-  const supplied = String(req.get("x-bank-api-key") || "");
-  if (!supplied || !merchant.apiKeyHash || !safeEqual(sha256(supplied), merchant.apiKeyHash)) throw new HttpsError("permission-denied", "외부 상점 API 키를 확인하지 못했습니다.");
-}
-function externalCallbackPayload(checkout, transactionId) {
-  return JSON.stringify({ checkoutId: checkout.id, externalOrderId: checkout.externalOrderId, bankTransactionId: transactionId, amount: checkout.amount, status: "paid", paidAt: Date.now() });
-}
-async function postExternalCallback(checkout, transactionId) {
-  const callbackUrl = await safeOutboundHttpsUrl(checkout.callbackUrl, "결제 완료 콜백");
-  const payload = externalCallbackPayload(checkout, transactionId);
-  const timestamp = String(Date.now());
-  const response = await fetch(callbackUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-bank-timestamp": timestamp, "x-bank-signature": signedPayload(externalCallbackSecret(checkout.merchantId), timestamp, payload) },
-    body: payload,
-    redirect: "error",
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(`external callback failed: ${response.status}`);
-}
 function parseReservationRequest(req) {
   if (req.method !== "POST") throw new HttpsError("invalid-argument", "POST 요청만 허용됩니다.");
   const timestamp = String(req.get("x-reservation-timestamp") || "");
@@ -242,20 +211,6 @@ async function deliverReservationCallback(checkoutRef) {
     return false;
   }
 }
-async function deliverExternalCallback(checkoutRef) {
-  const claimed = await claimCallbackDelivery(checkoutRef);
-  if (!claimed) return false;
-  const { checkout, leaseId } = claimed;
-  try {
-    await postExternalCallback(checkout, checkout.transactionId);
-    return await completeCallbackDelivery(checkoutRef, leaseId);
-  } catch (error) {
-    await failCallbackDelivery(checkoutRef, leaseId, error);
-    logger.error("external payment callback failed", { checkoutId: checkout.id, transactionId: checkout.transactionId, error: String(error.message || error) });
-    return false;
-  }
-}
-
 // 학생 식별번호는 Admin SDK 트랜잭션에서만 등록한다. 레지스트리와 기존 사용자
 // 조회를 함께 확인해 동시 가입과 과거 계정 모두에서 중복 학번을 막는다.
 export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
@@ -759,19 +714,6 @@ export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: 
   logger.info("reservation callback retry completed", { retried: due.length });
 });
 
-export const retryExternalCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", secrets: [reservationPaymentSecret] }, async () => {
-  const pending = await db.collection("bank/checkout/externalCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
-  const due = pending.docs.filter((item) => {
-    const data = item.data();
-    return data.callbackState === "delivering" ? (data.callbackLeaseUntil?.toMillis?.() || 0) <= Date.now() : (data.callbackNextRetryAt?.toMillis?.() || 0) <= Date.now();
-  }).sort((a, b) => (a.data().callbackNextRetryAt?.toMillis?.() || 0) - (b.data().callbackNextRetryAt?.toMillis?.() || 0)).slice(0, 100);
-  for (const item of due) {
-    await deliverExternalCallback(item.ref);
-  }
-  logger.info("external callback retry completed", { retried: due.length });
-});
-
-// The suffix is credited too, so the real deposit and in-app balance always agree.
 export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin", "admin1"]);
   const before = request.data?.before;
@@ -790,10 +732,9 @@ export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }
 
 export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1", "admin"]);
-  const [refunds, reservationCallbacks, externalCallbacks, recent] = await Promise.all([
+  const [refunds, reservationCallbacks, recent] = await Promise.all([
     db.collection("bank/ledger/cancellationRequests").where("status", "==", "processing").limit(100).get(),
     db.collection("bank/checkout/reservationCheckouts").where("callbackState", "==", "failed").limit(100).get(),
-    db.collection("bank/checkout/externalCheckouts").where("callbackState", "==", "failed").limit(100).get(),
     db.collection("bank/ledger/transactions").orderBy("createdAt", "desc").limit(100).get(),
   ]);
   const rows = (snap, kind) => snap.docs.map(doc => ({ id: doc.id, kind, at: doc.data().createdAt?.toMillis?.() || 0, error: String(doc.data().callbackError || "").slice(0, 300) }));
@@ -804,7 +745,7 @@ export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tru
   }));
   await recordAuditRead(request.auth.uid,'payment_recovery');
   const missingLogs = eligible.filter((_, index) => !checks[index].exists()).map(doc => ({ id: doc.id, kind: "audit", at: doc.data().createdAt?.toMillis?.() || 0, error: "" }));
-  return { rows: [...rows(refunds, "refund").filter(row => refunds.docs.find(doc => doc.id === row.id)?.data().channel === "reservation"), ...rows(reservationCallbacks, "reservation"), ...rows(externalCallbacks, "external"), ...missingLogs] };
+  return { rows: [...rows(refunds, "refund").filter(row => refunds.docs.find(doc => doc.id === row.id)?.data().channel === "reservation"), ...rows(reservationCallbacks, "reservation"), ...missingLogs] };
 });
 
 export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async request => {
@@ -820,11 +761,11 @@ export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tr
     await finishReservationRefund(ref);
     return { status: (await ref.get()).get("status") };
   }
-  if (kind === "reservation" || kind === "external") {
-    const ref = db.doc(`bank/checkout/${kind === "reservation" ? "reservationCheckouts" : "externalCheckouts"}/${id}`);
+  if (kind === "reservation") {
+    const ref = db.doc(`bank/checkout/reservationCheckouts/${id}`);
     const snap = await ref.get();
     if (!snap.exists || snap.data().status !== "paid") throw new HttpsError("failed-precondition", "완료된 결제가 아닙니다.");
-    if (kind === "reservation") await deliverReservationCallback(ref); else await deliverExternalCallback(ref);
+    await deliverReservationCallback(ref);
     return { status: (await ref.get()).get("callbackState") };
   }
   if (kind === "audit") {
@@ -964,149 +905,6 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
   });
   await safeRtdbUpdate(`audit/transactions/reversals/${transactionId}`, { event: result.status, respondedBy: request.auth.uid, at: Date.now() });
   return result;
-});
-
-// External merchant integration: shops request access, and only a level-1
-// administrator can activate or rotate credentials. Existing reservation APIs
-// remain separate and unchanged.
-export const submitExternalMerchantIntegration = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
-  rejectReplayedAppCheck(request);
-  const shopProfile = await requireActiveRole(request, ["shop", "booth"]);
-  const displayName = String(request.data?.displayName || shopProfile.name || "").trim().slice(0, 60);
-  const siteUrl = safeHttpsUrl(request.data?.siteUrl, "외부 사이트");
-  const callbackUrl = request.data?.callbackUrl ? safeHttpsUrl(request.data.callbackUrl, "결제 완료 콜백") : "";
-  const returnUrl = request.data?.returnUrl ? safeHttpsUrl(request.data.returnUrl, "결제 후 복귀") : "";
-  const studentId = String(request.data?.studentId || "").trim();
-  const contactName = String(request.data?.contactName || "").trim();
-  const contact = String(request.data?.contact || "").trim();
-  const purpose = String(request.data?.purpose || "").trim();
-  const codespaceUrl = safeHttpsUrl(request.data?.codespaceUrl, "Codespace 주소");
-  const backend = String(request.data?.backend || "").trim();
-  const hasApiKey = request.data?.hasApiKey === true;
-  const publicApiKey = hasApiKey ? String(request.data?.publicApiKey || "").trim() : "";
-  if (!/^[0-9]{4,5}$/.test(studentId) || !contactName || contactName.length > 60 ||
-      !contact || contact.length > 100 || !purpose || purpose.length > 500 ||
-      !backend || backend.length > 100 || (hasApiKey && (!publicApiKey || publicApiKey.length > 2048))) throw new HttpsError("invalid-argument", "담당자와 개발 환경 정보를 확인해 주세요.");
-  if (!displayName) throw new HttpsError("invalid-argument", "연동 이름을 입력해 주세요.");
-  const requestRef = db.doc(`bank/checkout/externalMerchantRequests/${request.auth.uid}`);
-  await db.runTransaction(async tx => {
-    const existing = await tx.get(requestRef);
-    if (existing.exists && existing.data().status === "approved") throw new HttpsError("failed-precondition", "이미 승인된 연동입니다.");
-    tx.set(requestRef, {
-    ownerUid: request.auth.uid,
-    shopName: String(shopProfile.name || "상점").slice(0, 60),
-    displayName,
-    siteUrl,
-    callbackUrl,
-    returnUrl,
-    studentId, contactName, contact, purpose, codespaceUrl, backend, hasApiKey, publicApiKey,
-    status: "pending",
-    requestedAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
-    });
-  });
-  await safeRtdbLog(`audit/operations/externalMerchants/${request.auth.uid}`, { event: "requested", by: request.auth.uid, at: Date.now() });
-  return { status: "pending" };
-});
-
-export const getMyExternalMerchantIntegration = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, ["shop", "booth"]);
-  const requestSnap = await db.doc(`bank/checkout/externalMerchantRequests/${request.auth.uid}`).get();
-  if (!requestSnap.exists) return { request: null, merchant: null };
-  const item = requestSnap.data();
-  let merchant = null;
-  if (item.merchantId) {
-    const merchantSnap = await db.doc(`bank/checkout/externalMerchants/${item.merchantId}`).get();
-    if (merchantSnap.exists) {
-      const data = merchantSnap.data();
-      merchant = { id: merchantSnap.id, status: data.status, displayName: data.displayName, siteUrl: data.siteUrl, callbackUrl: data.callbackUrl, returnUrl: data.returnUrl };
-    }
-  }
-  return { request: { status: item.status, displayName: item.displayName, siteUrl: item.siteUrl, callbackUrl: item.callbackUrl, returnUrl: item.returnUrl, studentId: item.studentId || "", contactName: item.contactName || "", contact: item.contact || "", purpose: item.purpose || "", codespaceUrl: item.codespaceUrl || "", backend: item.backend || "", hasApiKey: item.hasApiKey === true, publicApiKey: item.publicApiKey || "", merchantId: item.merchantId || null, rejectionReason: item.rejectionReason || "" }, merchant };
-});
-
-export const createExternalCheckout = onRequest({ region: REGION, secrets: [reservationPaymentSecret], cors: false }, async (req, res) => {
-  try {
-    if (req.method !== "POST") throw new HttpsError("invalid-argument", "POST 요청만 허용됩니다.");
-    const merchantId = String(req.get("x-bank-merchant") || "").trim();
-    if (!/^ext_[a-f0-9]{18}$/.test(merchantId)) throw new HttpsError("permission-denied", "외부 상점 식별자를 확인하지 못했습니다.");
-    const merchantRef = db.doc(`bank/checkout/externalMerchants/${merchantId}`), merchantSnap = await merchantRef.get();
-    if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("permission-denied", "승인된 외부 상점이 아닙니다.");
-    const merchant = merchantSnap.data();
-    if (!merchant.callbackUrl || !merchant.returnUrl) throw new HttpsError("failed-precondition", "서버 연동 주소가 등록되지 않았습니다.");
-    const ownerSnap = await readProfile(db, merchant.ownerUid);
-    if (!ownerSnap.exists || ownerSnap.data().status !== "active" || !["shop", "booth"].includes(ownerSnap.data().role)) throw new HttpsError("permission-denied", "외부 상점 소유자 계정을 사용할 수 없습니다.");
-    requireExternalApiKey(req, merchant);
-    const externalOrderId = String(req.body?.externalOrderId || "").trim();
-    const title = String(req.body?.title || "").trim().slice(0, 80);
-    const amount = positiveInteger(req.body?.amount, "결제 금액");
-    if (!/^[A-Za-z0-9_-]{8,160}$/.test(externalOrderId) || !title) throw new HttpsError("invalid-argument", "외부 주문 정보가 올바르지 않습니다.");
-    const configSnap = await db.doc("info/site").get(), config = configSnap.exists ? configSnap.data() : {};
-    if (config.systemOpen === false || config.paymentsEnabled === false || amount < Number(config.minPayment || 1) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 허용되지 않는 결제 금액입니다.");
-    const checkoutId = crypto.createHash("sha256").update(`${merchantId}:${externalOrderId}`).digest("hex");
-    const checkoutRef = db.doc(`bank/checkout/externalCheckouts/${checkoutId}`);
-    const checkout = await db.runTransaction(async (tx) => {
-      const existing = await tx.get(checkoutRef);
-      if (existing.exists) {
-        const data = existing.data();
-        if (data.amount !== amount || data.title !== title || data.merchantId !== merchantId) throw new HttpsError("already-exists", "기존 주문 정보와 일치하지 않습니다.");
-        return { id: checkoutRef.id, ...data };
-      }
-      const data = { merchantId, merchantUid: merchant.ownerUid, merchantName: merchant.displayName, externalOrderId, title, amount, callbackUrl: merchant.callbackUrl, returnUrl: merchant.returnUrl, status: "pending", callbackState: "pending", createdAt: FieldValue.serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + EXTERNAL_CHECKOUT_TTL_MS) };
-      tx.create(checkoutRef, data);
-      return { id: checkoutRef.id, ...data };
-    });
-    res.status(200).json({ checkoutId: checkout.id, paymentUrl: `https://bokseong.github.io/bank/payment.html?externalCheckout=${encodeURIComponent(checkout.id)}`, expiresAt: checkout.expiresAt?.toMillis?.() || Date.now() + EXTERNAL_CHECKOUT_TTL_MS });
-  } catch (error) {
-    logger.warn("external checkout rejected", { message: error.message });
-    res.status(error instanceof HttpsError && error.code === "permission-denied" ? 403 : 400).json({ error: error.message || "외부 결제 요청을 처리할 수 없습니다." });
-  }
-});
-
-export const getExternalCheckout = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, paymentRoles);
-  const checkoutId = String(request.data?.checkoutId || "").trim();
-  if (!/^[a-f0-9]{64}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "외부 결제 요청을 찾을 수 없습니다.");
-  const snapshot = await db.doc(`bank/checkout/externalCheckouts/${checkoutId}`).get();
-  if (!snapshot.exists) throw new HttpsError("not-found", "외부 결제 요청을 찾을 수 없습니다.");
-  const item = snapshot.data();
-  if (item.status === "pending" && item.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "결제 시간이 만료되었습니다. 외부 사이트에서 다시 시도해 주세요.");
-  return { checkout: { id: snapshot.id, merchantName: item.merchantName, title: item.title, amount: item.amount, status: item.status } };
-});
-
-export const payExternalCheckout = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
-  rejectReplayedAppCheck(request);
-  await requireActiveRole(request, paymentRoles);
-  const checkoutId = String(request.data?.checkoutId || "").trim();
-  if (!/^[a-f0-9]{64}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "외부 결제 요청을 찾을 수 없습니다.");
-  const checkoutRef = db.doc(`bank/checkout/externalCheckouts/${checkoutId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
-  const result = await db.runTransaction(async (tx) => {
-    const checkoutSnap = await tx.get(checkoutRef);
-    if (!checkoutSnap.exists) throw new HttpsError("not-found", "외부 결제 요청을 찾을 수 없습니다.");
-    const checkout = checkoutSnap.data();
-    if (checkout.status === "paid") {
-      if (checkout.payerUid !== request.auth.uid) throw new HttpsError("already-exists", "이미 다른 사용자가 결제한 주문입니다.");
-      return { alreadyPaid: true, transactionId: checkout.transactionId, checkout: { id: checkoutSnap.id, ...checkout } };
-    }
-    if (checkout.status !== "pending" || checkout.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "결제 요청이 만료되었거나 사용할 수 없습니다.");
-    const [payerSnap, merchantSnap, externalMerchantSnap, configSnap] = await Promise.all([readProfile(db, request.auth.uid, tx), tx.get(await profileRef(db, checkout.merchantUid, tx)), tx.get(db.doc(`bank/checkout/externalMerchants/${checkout.merchantId}`)), tx.get(db.doc("info/site"))]);
-    if (payerSnap.get('withdrawalId') || !paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
-    const config = configSnap.exists ? configSnap.data() : {};
-    if (config.systemOpen === false || config.paymentsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
-    if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
-    if (!externalMerchantSnap.exists || externalMerchantSnap.data().status !== "active" || externalMerchantSnap.data().ownerUid !== checkout.merchantUid) throw new HttpsError("failed-precondition", "외부 상점 연동이 중지되었거나 변경되었습니다.");
-    if (!merchantSnap.exists || merchantSnap.data().status !== "active" || !["shop", "booth"].includes(merchantSnap.data().role)) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
-    tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.update(merchantSnap.ref, { balance: Number(merchantSnap.data().balance || 0) + checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.update(checkoutRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp(), callbackState: "pending", callbackLastAttemptAt: FieldValue.serverTimestamp(), callbackNextRetryAt: FieldValue.serverTimestamp() });
-    tx.create(transactionRef, { type: "external_payment", payerUid: request.auth.uid, boothUid: checkout.merchantUid, boothName: checkout.merchantName, amount: checkout.amount, memo: `${checkout.title} 외부 결제`.slice(0, 120), externalOrderId: checkout.externalOrderId, checkoutId: checkoutSnap.id, participantUids: [request.auth.uid, checkout.merchantUid], createdAt: FieldValue.serverTimestamp() });
-    return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
-  });
-  if (!result.alreadyPaid) await deliverExternalCallback(checkoutRef);
-  const returnUrl = new URL(result.checkout.returnUrl);
-  returnUrl.searchParams.set("bankCheckout", checkoutId);
-  returnUrl.searchParams.set("paymentResult", "paid");
-  return { ok: true, alreadyPaid: result.alreadyPaid, returnUrl: returnUrl.toString() };
 });
 
 // 웹과 입금 수집기는 상품권 묶음과 관리자 설정형 기한을 적용하는 V2 경로를 사용한다.
@@ -1467,47 +1265,6 @@ export const expireStaleTopUpRequests = onSchedule({ region: REGION, schedule: "
   logger.info("stale top-up requests expired", { candidates: orders.size + queues.size, expired, failed });
 });
 
-// 키오스크는 승인된 상점 계정으로 호출한다. 주문번호 재시도는 같은 주문을 반환한다.
-export const createKioskOrder = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
-  rejectReplayedAppCheck(request);
-  const profile = await requireActiveRole(request, ["shop", "booth"]);
-  const externalOrderId = String(request.data?.orderId || "").trim();
-  const title = String(request.data?.title || "").trim();
-  const amount = positiveInteger(request.data?.amount, "결제 금액");
-  if (!/^[A-Za-z0-9_-]{8,100}$/.test(externalOrderId) || !title || title.length > 80) throw new HttpsError("invalid-argument", "주문번호와 주문명을 확인해 주세요.");
-  const uid = request.auth.uid;
-  const id = sha256(`kiosk:${uid}:${externalOrderId}`);
-  const ref = db.collection("bank/checkout/orders").doc(id);
-  const order = await db.runTransaction(async tx => {
-    const [existing, application, config, account] = await tx.getAll(ref, db.doc(`bank/checkout/externalMerchantRequests/${uid}`), db.doc("info/site"), await profileRef(db, uid, tx));
-    const merchantId = application.data()?.merchantId;
-    if (application.data()?.status !== "approved" || !merchantId) throw new HttpsError("permission-denied", "승인된 연동이 아닙니다.");
-    const merchant = await tx.get(db.doc(`bank/checkout/externalMerchants/${merchantId}`));
-    if (merchant.data()?.status !== "active" || merchant.data()?.ownerUid !== uid || account.data()?.status !== "active" || !["shop", "booth"].includes(account.data()?.role)) throw new HttpsError("permission-denied", "사용할 수 없는 상점입니다.");
-    if (existing.exists) {
-      const data = existing.data();
-      if (data.shopUid !== uid || data.externalOrderId !== externalOrderId || data.amount !== amount || data.productName !== title) throw new HttpsError("already-exists", "같은 주문번호에 다른 주문이 있습니다.");
-      return data;
-    }
-    const settings = config.data() || {};
-    if (settings.systemOpen === false || settings.paymentsEnabled === false || amount < Number(settings.minPayment || 1) || amount > Number(settings.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 금액입니다.");
-    const data = { shopUid: uid, shopName: String(profile.name || "상점").slice(0, 60), productName: title, quantity: 1, amount, externalOrderId, merchantId, source: "kiosk", status: "pending", createdAt: Timestamp.now(), expiresAt: Timestamp.fromMillis(Date.now() + 5 * 60 * 1000) };
-    tx.create(ref, data);
-    return data;
-  });
-  return { orderId: id, qr: `BK1|${encodeURIComponent(id)}|${encodeURIComponent(uid)}`, status: order.status === "pending" && order.expiresAt.toMillis() <= Date.now() ? "expired" : order.status, expiresAt: order.expiresAt.toMillis() };
-});
-
-export const getKioskOrder = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  await requireActiveRole(request, ["shop", "booth"]);
-  const id = String(request.data?.orderId || "");
-  if (!/^[a-f0-9]{64}$/.test(id)) throw new HttpsError("invalid-argument", "주문을 확인해 주세요.");
-  const snapshot = await db.doc(`bank/checkout/orders/${id}`).get();
-  const order = snapshot.data();
-  if (!order || order.source !== "kiosk" || order.shopUid !== request.auth.uid) throw new HttpsError("not-found", "주문을 찾을 수 없습니다.");
-  return { status: order.status === "pending" && order.expiresAt.toMillis() <= Date.now() ? "expired" : order.status, amount: order.amount, transactionId: order.status === "paid" ? order.transactionId : null };
-});
-
 // QR 결제와 관리자 충전은 클라이언트 쓰기 규칙이 아니라 이 트랜잭션만 사용한다.
 export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true , timeoutSeconds: 120 }, async (request) => {
   rejectReplayedAppCheck(request);
@@ -1527,10 +1284,7 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     if (order.shopUid === request.auth.uid || order.status !== "pending" || !(order.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "주문 QR이 만료되었거나 사용할 수 없습니다.");
     const [payerSnap, shopSnap, configSnap] = await Promise.all([readProfile(db, request.auth.uid, tx), readProfile(db, order.shopUid, tx), tx.get(db.doc("info/site"))]);
     if (payerSnap.get('withdrawalId') || !paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
-    if (order.source === "kiosk") {
-      const integration = await tx.get(db.doc(`bank/checkout/externalMerchants/${order.merchantId}`));
-      if (integration.data()?.status !== "active" || integration.data()?.ownerUid !== order.shopUid) throw new HttpsError("failed-precondition", "상점 연동이 중지되었습니다.");
-    }
+    if (order.source === "kiosk") throw new HttpsError("failed-precondition","운영이 종료된 키오스크 주문입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
     const amount = Number(order.amount);
     const freeBoothOrder = order.amount === 0 && order.festivalBoothId && order.items?.length > 0 &&
@@ -1663,20 +1417,6 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     tx.create(transactionRef, { type: "adjustment", uid, amount, memo, participantUids: [uid], processedBy: request.auth.uid, createdAt: FieldValue.serverTimestamp() });
     return { ok: true, transactionId: transactionRef.id };
   });
-});
-
-export const retryPaymentCallback = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
-  rejectReplayedAppCheck(request);
-  await requireActiveRole(request, ["admin1"]);
-  const type = request.data?.type === "external" ? "external" : "reservation";
-  const checkoutId = String(request.data?.checkoutId || "").trim();
-  if (!checkoutId) throw new HttpsError("invalid-argument", "결제 식별자를 입력해 주세요.");
-  const collectionName = type === "external" ? "externalCheckouts" : "reservationCheckouts";
-  const checkoutRef = db.doc(`bank/checkout/${collectionName}/${checkoutId}`), snapshot = await checkoutRef.get();
-  if (!snapshot.exists || snapshot.data().status !== "paid") throw new HttpsError("not-found", "재전송할 완료 결제를 찾을 수 없습니다.");
-  const delivered = type === "external" ? await deliverExternalCallback(checkoutRef) : await deliverReservationCallback(checkoutRef);
-  if (!delivered) throw new HttpsError("unavailable", "콜백 재전송에 실패했거나 다른 작업이 전송 중입니다.");
-  return { ok: true, callbackState: "delivered" };
 });
 
 // Festival map data is separate from payment and legacy reservation records.

@@ -113,7 +113,7 @@ Firestore는 `(default)` 데이터베이스 하나를 사용합니다. `users`, 
 | `bank/ledger/transactions/{transactionId}` | 충전·결제·환불로 확정된 포인트 증감 원장. 거래 종류에 따라 금액, 당사자 UID, 처리 시각, 주문 ID와 원거래 ID를 기록합니다. |
 | `bank/ledger/cancellationRequests/{transactionId}` | 원거래에 대한 취소 요청과 동의·처리 상태 |
 
-기존 외부 상점 연동과 관련된 경로도 코드와 이전 매핑에 남아 있습니다. `bank/checkout` 아래의 `externalMerchantRequests`, `externalMerchants`, `externalCheckouts`, `externalMerchantSettlements`, `shops`는 상점 신청·연동·결제·정산 자료에 해당합니다. `bank/ledger/refundRequests`는 과거 정산 요청 경로입니다. 현재 부스 결제 취소는 위 표의 `cancellationRequests`와 `transactions`에서 확인합니다. [이전 경로 대응표](scripts/firestore/firestore-layout.json)
+과거 외부 상점 연동 경로는 데이터 이전 매핑에 남아 있습니다. `bank/checkout` 아래의 `externalMerchantRequests`, `externalMerchants`, `externalCheckouts`, `externalMerchantSettlements`, `shops`는 상점 신청·연동·결제·정산 자료에 해당합니다. `bank/ledger/refundRequests`는 과거 정산 요청 경로입니다. 현재 부스 결제 취소는 위 표의 `cancellationRequests`와 `transactions`에서 확인합니다. [이전 경로 대응표](scripts/firestore/firestore-layout.json)
 
 ### Firestore · 예약과 대기 알림
 

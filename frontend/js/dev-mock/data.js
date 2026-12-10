@@ -68,5 +68,4 @@ export const CALLS = {
   listPaymentRecovery: { rows: [] },
   listPaymentAudit: { rows: [] },
   listProfileChangeRequests: { requests: [{ id: "u3", currentName: "최지우", currentStudentId: "10122", requestedName: "최지유", requestedStudentId: "10122", createdAt: now - 3600000 }] },
-  getMyExternalMerchantIntegration: {},
 };
