@@ -144,6 +144,24 @@ html.dark-theme .home-shell nav a.active{background:var(--color-primary-soft);co
 .shell input:focus,.shell select:focus{border-color:var(--color-primary);box-shadow:0 0 0 3px #1f63d633}
 .shell .topup-amount,.shell .qr-box{background:var(--color-bg)}
 .shell .topup-details dt,.shell .topup-amount span,.shell .topup-amount small,.shell .request small,.shell .row small,.shell .hint,.shell .amount span,.shell .settings-page dt,.about-page .about-intro p,.about-page .contact-list dd{color:var(--color-text-muted)}.about-page .about-intro>span{color:var(--color-primary-strong)}
+
+.about-page .contact-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .875rem;
+  margin-top: .25rem;
+}
+
+.about-page .contact-links a {
+  color: var(--color-primary-dark);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: .2em;
+}
+
+.about-page .contact-links a:is(:hover, :focus-visible) {
+  text-decoration-thickness: 2px;
+}
 .shell .account-table th{background:var(--color-bg);color:var(--color-text-muted)}
 .shell .account-status.active{background:var(--color-primary-soft);color:var(--color-primary-strong)}
 .about-page{min-height:100vh;background:var(--color-bg);color:var(--color-text)}
