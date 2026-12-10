@@ -23,7 +23,8 @@ export function PaymentAuditList() {
   return <section className="panel"><h2>전체 결제·환불 로그</h2>
     {rows.map(row => <div key={row.transactionId}>
       <strong>{types[row.event] || row.event} · {won(row.amount)}</strong>
-      <p>{new Date(row.at).toLocaleString("ko-KR")} · {row.boothName}</p>
+      <p>{new Date(row.atKst || row.at).toLocaleString("ko-KR", {timeZone:"Asia/Seoul"})} KST · {row.boothName}</p>
+      {row.payerUid && <p>결제자 · {row.payerName || "이름 미확인"} · UID {row.payerUid}</p>}
       <p>출발 {row.fromUid} → 도착 {row.toUid}</p><p>결제 코드 {row.paymentCode}</p>
     </div>)}
     {more && <button disabled={busy} onClick={load}>{rows.length ? "더 보기" : "전체 로그 조회"}</button>}

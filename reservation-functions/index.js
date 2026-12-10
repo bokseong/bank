@@ -259,20 +259,25 @@ async function historyRows(kind, reservationId, limit) {
   return limit ? sorted.slice(0,limit) : sorted;
 }
 
-async function logAdminRead(uid, collection) {
+function auditTimeKst(at) {
+  return new Date(at + 9 * 60 * 60 * 1000).toISOString().replace(/Z$/, '+09:00');
+}
+
+async function logAdminRead(admin, collection) {
   const at=Date.now();
-  await rtdb.ref('audit/operations/entries/'+at+'-'+rtdb.ref().push().key).set({actorUid:uid,action:'audit_read',at,collection});
+  await rtdb.ref('audit/operations/entries/'+at+'-'+rtdb.ref().push().key)
+    .set({actorUid:admin.uid,actorName:admin.name || null,action:'audit_read',at,atKst:auditTimeKst(at),collection});
 }
 
 export const recentReservationHistory=checkedCall(async request=>{
   const admin=await getProfile(request,'admin');
   const rows=await historyRows('events',null,50);
-  await logAdminRead(admin.uid,'reservation_history');
+  await logAdminRead(admin,'reservation_history');
   const ids=[...new Set(rows.filter(r=>r.undoable).map(r=>r.reservationId))];
   const current=ids.length ? await db.getAll(...ids.map(id=>db.collection('reservation/council/tickets').doc(id))) : [];
   const undoIds=new Set(current.map(d=>d.get('lastEventId')));
   return {rows:rows.map(r=>({id:r.id,type:r.type,eventNo:r.eventNo,reservationId:r.reservationId,
-    reservationNo:r.reservationNo,occurredAt:r.occurredAt,actorNameSnapshot:r.actorNameSnapshot || r.actorType || '',undoable:!!r.undoable && undoIds.has(r.id)}))};
+    reservationNo:r.reservationNo,occurredAt:r.occurredAt,occurredAtKst:r.occurredAtKst || auditTimeKst(r.occurredAt),actorUid:r.actorUid || null,actorNameSnapshot:r.actorNameSnapshot || r.actorType || '',undoable:!!r.undoable && undoIds.has(r.id)}))};
 });
 
 function snapshotState(data) {
@@ -692,7 +697,8 @@ export const archivePickup = onDocumentCreated({
   const archive = rtdb.ref(`audit/reservations/pickups/${id}`);
   const receipt = {
     ...publicReservation(id, data), paymentMethod: data.paymentMethod || 'points',
-    paymentStatus: data.paymentStatus, pickupAt: data.pickupAt.toMillis(),
+    paymentStatus: data.paymentStatus, pickupAt: data.pickupAt.toMillis(), pickupAtKst: auditTimeKst(data.pickupAt.toMillis()),
+    userUid: data.customerUid || null, userName: data.studentName || null,
     paymentTransactionId: data.paymentTransactionId || null,
     events
   };
@@ -875,7 +881,7 @@ export const manageBooth = checkedCall(async (request) => {
 
 export const exportCsv = checkedCall({ timeoutSeconds: 120, memory: '512MiB' }, async (request) => {
   const admin = await getProfile(request, 'admin');
-  await logAdminRead(admin.uid,'reservation_export');
+  await logAdminRead(admin,'reservation_export');
   const type = String(request.data?.type || '');
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   if (type === 'all') {
