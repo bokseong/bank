@@ -18,7 +18,7 @@ const pwaHead={
 // `npm run dev:mock`: 로그인 없이 가짜 데이터로 화면을 띄운다(frontend/js/dev-mock/README.md). 개발 서버에서만 쓰이고 배포 빌드에는 들어가지 않는다.
 const mockDir=fileURLToPath(new URL('./dev-mock/',import.meta.url));
 const firebaseModule=fileURLToPath(new URL('./firebase',import.meta.url));
-const mockTargets={'firebase/auth':'auth.js','firebase/firestore':'firestore.js','firebase/functions':'functions.js','firebase/database':'database.js'};
+const mockTargets={'firebase/auth':'auth.js','firebase/firestore':'firestore.js','firebase/functions':'functions.js'};
 // 개발 서버는 `/bank/festival/`처럼 '/'로 끝나는 주소를 은행 index.html로 돌려보낸다. 실제 사이트처럼 public 폴더의 index.html을 열도록 바꾼다.
 const publicDir=fileURLToPath(new URL('../public/',import.meta.url));
 const publicFolderIndex={
@@ -66,4 +66,4 @@ const devMock={
     });
   },
 };
-export default defineConfig({root,base:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-database':['firebase/database'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}});
+export default defineConfig({root,base:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}});

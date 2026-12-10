@@ -7,4 +7,3 @@ export const app = {};
 export const auth = { currentUser: { uid: ME, providerData: [{ providerId: "google.com" }], getIdToken: async () => "mock-token" } };
 export const db = {};
 export const functions = {};
-export const getRtdb = async () => ({});
