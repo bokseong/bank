@@ -1,0 +1,57 @@
+{
+  "users": {
+    "title": "사용자와 잔액",
+    "collections": {
+      "사용자 프로필·역할·현재 잔액": "users",
+      "로그인 UID로 프로필 찾기": "users/_directory/profileIds",
+      "학번 중복 확인": "users/_directory/studentIds",
+      "프로필 변경 신청": "users/_directory/profileChangeRequests"
+    }
+  },
+  "topup": {
+    "title": "충전과 입금 확인",
+    "collections": {
+      "충전 신청": "bank/topup/topUpOrders",
+      "수신한 입금 내역": "bank/topup/depositEvents",
+      "고유 금액 사용 상태": "bank/topup/topupAmountLocks"
+    }
+  },
+  "payments": {
+    "title": "결제와 정산",
+    "collections": {
+      "현장 결제 주문": "bank/checkout/orders",
+      "학생회 예약 결제": "bank/checkout/reservationCheckouts",
+      "거래 원장": "bank/ledger/transactions",
+      "결제 취소 요청": "bank/ledger/cancellationRequests"
+    }
+  },
+  "reservations": {
+    "title": "예약과 대기 알림",
+    "collections": {
+      "학생회 예약": "reservation/council/tickets",
+      "학생회 예약 설정": "reservation/council/settings",
+      "부스별 대기열": "reservation",
+      "대기 알림 설정": "reservation/_alerts/waitAlertSettings"
+    },
+    "pathPatterns": {
+      "일반·동아리 부스 예약": "reservation/{boothId}/tickets/{ticketId}"
+    }
+  },
+  "festival": {
+    "title": "축제 설정과 부스",
+    "documents": {
+      "사이트 설정": "info/site"
+    },
+    "collections": {
+      "부스 위치·상품·가격·담당자": "info/booths/items"
+    }
+  },
+  "bingo": {
+    "title": "빙고",
+    "collections": {
+      "참가자 빙고판": "bingo/state/boards",
+      "학생회 임원": "bingo/state/officers",
+      "수령 기록": "bingo/state/pickups"
+    }
+  }
+}

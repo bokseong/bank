@@ -1,6 +1,6 @@
 # Firestore 운영 데이터 이전
 
-이 버전은 (default) 데이터베이스에서 네 영역을 사용한다.
+운영 데이터는 (default) 데이터베이스에 있다. Firebase 콘솔에서 `info → internal → sections`를 열면 사용자와 잔액, 충전, 결제와 정산, 예약, 부스, 빙고의 여섯 안내 문서를 볼 수 있다. 각 문서의 `links`에 업무별 콘솔 주소가 있고 `collections`와 `documents`에는 실제 경로가 있다.
 
 | 영역 | 문서 예시 | 용도 |
 | --- | --- | --- |
@@ -8,10 +8,24 @@
 | bank | bank/ledger/transactions/{id} | 거래 원장. checkout은 주문, topup은 충전 처리 |
 | reservation | reservation/{boothId}/tickets/{id} | 부스별 예약. council은 학생회 예약, _alerts는 알림 |
 | info | info/site, info/booths/items/{boothId} | 사이트 설정과 부스 기본 정보 |
+| bingo | bingo/state/boards/{uid} | 참가자 빙고판과 행사 진행 상태 |
 
 학번 색인은 users/_directory 아래에 있다. 예약과 결제의 연결에 쓰는 기존 문서 ID를 보존한다. 세부 대응표는 scripts/firestore-layout.json과 scripts/migrate-firestore.mjs의 destination 함수에 있다. RTDB 감사 기록은 이전 대상에서 제외한다.
 
-## 실행 순서
+## 운영 콘솔의 업무별 안내 갱신
+
+`scripts/firestore-sections.json`을 기준으로 안내 문서를 갱신한다. 사용자 목록과 거래 원장은 원래 경로에서 조회한다. 문서 ID와 접근 권한은 기존 코드를 따른다.
+
+```powershell
+node scripts/organize-firestore.mjs --project hs-bokseong --cli-auth
+node scripts/organize-firestore.mjs --project hs-bokseong --cli-auth --apply
+```
+
+첫 명령은 변경 예정인 안내와 예전 최상위 색인의 개수만 출력한다. 두 번째 명령은 안내만 적용한다. 안내의 재점검 결과는 `changed: []`여야 한다.
+
+중복 학번 사본의 정리까지 승인한 경우에만 두 번째 명령에 `--archive-student-copies <planHash>`를 추가한다. 도구는 현재 색인과 내용이 일치하고 하위 컬렉션이 없는 최상위 사본만 대상으로 삼는다. 보관 경로 `info/internal/legacyStudentIds/{학번}`에 원본을 복사하고 예전 위치에서 제거하는 작업은 한 트랜잭션으로 처리한다. 적용 후 보관본과 현재 색인을 다시 대조한다. 내용이 다른 사본이나 예전 사이트 설정은 개별 검토 대상으로 남긴다.
+
+## 초기 통합 이전 절차 (이전 reservation DB가 있는 환경용)
 
 1. 운영 전에 격리된 환경에서 이전을 연습한다. 운영에서는 대상 프로젝트에 읽기·생성 권한이 있는 Application Default Credentials를 사용한다. 현재 Firebase CLI 계정을 쓰려면 각 실행에 --cli-auth 옵션을 붙인다. 인증 정보는 메모리에서만 사용한다.
 2. 두 원본 Firestore 데이터베이스를 백업하고 복구 가능 여부를 확인한다. 운영 점검 시간에 웹, 앱, 예약·입금 수집기, 예약된 함수 등 쓰기 경로를 중지하고 처리 중인 요청을 마친다. Admin SDK를 쓰는 함수는 클라이언트 보안 규칙의 영향을 받지 않는다.
