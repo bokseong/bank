@@ -26,7 +26,7 @@ const PATH = `bingo/state/boards/${ME}`;
 function summary(done) {
   const doneCount = CELLS.filter((cell) => done[cell.id]).length;
   const lines = LINES.filter((line) => line.every((i) => done[CELLS[i].id])).length;
-  return { doneCount, lines, tickets: lines >= 3 ? 3 : lines >= 1 ? 1 : 0, complete: doneCount === 9 };
+  return { doneCount, lines, tickets: doneCount === 9 ? 3 : lines >= 3 ? 2 : lines >= 1 ? 1 : 0, complete: doneCount === 9 };
 }
 function next(done) {
   let best = null;

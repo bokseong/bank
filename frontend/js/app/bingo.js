@@ -26,8 +26,8 @@ export function cellsFromBoard(board) {
 export function rewardRows(lines, doneCount) {
   return [
     { label: "빙고 1줄", reward: "응모권 1장", ok: lines >= 1, left: `${Math.max(0, 1 - lines)}줄 남음` },
-    { label: "빙고 3줄", reward: "응모권 3장", ok: lines >= 3, left: `${Math.max(0, 3 - lines)}줄 남음` },
-    { label: "9칸 모두", reward: "큰 상품 응모", ok: doneCount >= 9, left: `${Math.max(0, 9 - doneCount)}칸 남음` },
+    { label: "빙고 3줄", reward: "응모권 2장", ok: lines >= 3, left: `${Math.max(0, 3 - lines)}줄 남음` },
+    { label: "9칸 모두", reward: "응모권 3장", ok: doneCount >= 9, left: `${Math.max(0, 9 - doneCount)}칸 남음` },
   ];
 }
 

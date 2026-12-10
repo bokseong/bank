@@ -36,6 +36,10 @@ describe('빙고판 배치', () => {
     expect(boardSummary(cells, done)).toMatchObject({ doneCount: 0, lines: 0, tickets: 0, complete: false });
     BINGO_LINES[0].forEach((index) => { done[cells[index].id] = { at: 1 }; });
     expect(boardSummary(cells, done)).toMatchObject({ lines: 1, tickets: 1 });
+    [...BINGO_LINES[3], ...BINGO_LINES[4]].forEach((index) => { done[cells[index].id] = { at: 1 }; });
+    const partial = boardSummary(cells, done);
+    expect(partial.lines).toBeGreaterThanOrEqual(3);
+    expect(partial).toMatchObject({ tickets: 2, complete: false });
     cells.forEach((cell) => { done[cell.id] = { at: 1 }; });
     expect(boardSummary(cells, done)).toMatchObject({ doneCount: 9, lines: 8, tickets: 3, complete: true });
     expect(nearestLine(cells, done)).toBeNull();

@@ -105,15 +105,18 @@ export function completedLines(cells, done) {
   return BINGO_LINES.filter((line) => line.every((index) => cells[index] && done?.[cells[index].id]));
 }
 
-export function ticketsFor(lineCount) {
-  if (lineCount >= 3) return 3;
+// 응모권: 빙고 1줄 1장, 3줄 2장, 9칸 모두 3장(쌓이지 않고 가장 높은 단계만 받는다).
+export function ticketsFor(lineCount, complete = false) {
+  if (complete) return 3;
+  if (lineCount >= 3) return 2;
   return lineCount >= 1 ? 1 : 0;
 }
 
 export function boardSummary(cells, done) {
   const doneCount = cells.filter((cell) => done?.[cell.id]).length;
   const lines = completedLines(cells, done).length;
-  return { doneCount, lines, tickets: ticketsFor(lines), complete: doneCount === cells.length };
+  const complete = doneCount === cells.length;
+  return { doneCount, lines, tickets: ticketsFor(lines, complete), complete };
 }
 
 // 결제한 부스의 분류·층에 맞는 아직 안 채운 칸들.
