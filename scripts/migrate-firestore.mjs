@@ -1,3 +1,4 @@
+import {firestoreOptions} from './firestore-options.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
@@ -9,26 +10,7 @@ const {values} = parseArgs({options:{
 }});
 if (!values.project || (values.verify && values.apply)) throw Error('Specify --project and at most one of --verify or --apply PLAN_HASH.');
 const mapping = JSON.parse(await readFile(new URL('./firestore-layout.json',import.meta.url)));
-const clientOptions = {projectId:values.project};
-if (values['cli-auth']) {
-  const {credentials, Metadata} = await import('@grpc/grpc-js');
-  const {selectAccount, setActiveAccount} = await import('firebase-tools/lib/auth.js');
-  const {requireAuth} = await import('firebase-tools/lib/requireAuth.js');
-  const {getAccessToken} = await import('firebase-tools/lib/apiv2.js');
-  const options = {project:values.project};
-  const account = selectAccount(undefined, process.cwd());
-  if (!account) throw Error('Sign in with firebase login first.');
-  setActiveAccount(options, account);
-  await requireAuth(options);
-  const authorization = credentials.createFromMetadataGenerator((_, callback) => {
-    getAccessToken().then(token => {
-      const metadata = new Metadata();
-      metadata.set('authorization', 'Bearer ' + token);
-      callback(null, metadata);
-    }, callback);
-  });
-  clientOptions.sslCreds = credentials.combineChannelCredentials(credentials.createSsl(), authorization);
-}
+const clientOptions = await firestoreOptions(values.project, values['cli-auth']);
 const target = new Firestore(clientOptions);
 const council = new Firestore({...clientOptions,databaseId:'reservation'});
 
