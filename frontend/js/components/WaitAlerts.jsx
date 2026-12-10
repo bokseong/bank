@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Settings } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { storeWaitNotificationOwner } from '../app/waitNotificationOwner';
 import { detectInstallEnvironment } from '../install';
@@ -64,6 +65,7 @@ export function AccountWaitNotifications({uid, settingsPage}) {
   const publicKey = config?.publicKey;
   const {ios,standalone} = detectInstallEnvironment();
   const supported = 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
+  const canConnect = config && enabled && supported && (!ios || standalone);
 
   useEffect(() => {
     let current = true;
@@ -106,9 +108,11 @@ export function AccountWaitNotifications({uid, settingsPage}) {
       <input type="checkbox" checked={enabled} onChange={toggle} disabled={busy}/></label>}
     {config && enabled && (ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
       : !supported ? <p>이 브라우저에서는 푸시 알림을 지원하지 않습니다.</p>
-      : <><p>{connected && Notification.permission === 'granted' ? '이 기기는 사이트를 닫아도 대기 알림을 받을 수 있습니다.' : '부스 차례가 다가오면 사이트를 닫아도 알려드립니다.'}</p>
-        <button type="button" disabled={busy} onClick={allow}>{connected && Notification.permission === 'granted' ? '알림 연결 확인' : '이 기기에서 알림 받기'}</button></>)}
-    {!settingsPage && <a href={base+'settings.html'}>알림 설정</a>}
+      : <p>{connected && Notification.permission === 'granted' ? '이 기기는 사이트를 닫아도 대기 알림을 받을 수 있습니다.' : '부스 차례가 다가오면 사이트를 닫아도 알려드립니다.'}</p>)}
+    {(canConnect || !settingsPage) && <div className="wait-alert-actions">
+      {canConnect && <button type="button" disabled={busy} onClick={allow}>{connected && Notification.permission === 'granted' ? '알림 연결 확인' : '이 기기에서 알림 받기'}</button>}
+      {!settingsPage && <a className="secondary" href={base+'settings.html'}><Settings size={18} aria-hidden="true"/>알림 설정</a>}
+    </div>}
     {message && <p role="status">{message}</p>}
     <PermissionHelp dialog={permissionHelp}/>
   </section>;
