@@ -1,8 +1,9 @@
-import { doc, getDoc, Timestamp } from "firebase/firestore";
+import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { Camera, QrCode } from "lucide-react";
 import { useEffect, useState } from "react";
 import { base } from "../app/shared";
+import { settleQrOrder } from "../qr";
 import { Scanner } from "../components/Scanner";
 import { friendlyError, won } from "../domain";
 import { db, functions } from "../firebase";
@@ -46,9 +47,14 @@ export function Pay({ profile, config }) {
     setScanning(false);
     setBusy(true);
     try {
-      const order = await getDoc(doc(db, "bank/checkout/orders", q.orderId));
+      const order = await getDocFromServer(doc(db, "bank/checkout/orders", q.orderId));
       if (!order.exists()) throw new Error("존재하지 않는 주문 QR입니다.");
       const data = order.data();
+      if (data.shopUid === q.shopId && data.status === "paid" && data.payerUid === profile.id) {
+        setInvoice(null);
+        setMsg("이미 결제가 완료된 주문입니다.");
+        return;
+      }
       if (data.shopUid !== q.shopId || data.status !== "pending")
         throw new Error("이미 사용되었거나 사용할 수 없는 주문 QR입니다.");
       if (data.expiresAt?.toMillis?.() <= Date.now())
@@ -98,7 +104,7 @@ export function Pay({ profile, config }) {
   async function pay(e) {
     e.preventDefault();
     const payable = externalCheckout || reservationCheckout || invoice;
-    if (!payable || !config.paymentsEnabled || (timedBooking && expiresAt <= Date.now())) return;
+    if (busy || !payable || !config.paymentsEnabled || (timedBooking && expiresAt <= Date.now())) return;
     if (payable.amount > profile.balance) return setMsg("잔액이 부족합니다.");
     setBusy(true);
     setMsg("");
@@ -113,7 +119,16 @@ export function Pay({ profile, config }) {
         location.assign(result.data.returnUrl);
         return;
       }
-      await httpsCallable(functions, "processOrderPayment", { limitedUseAppCheckTokens: true })({ orderId: invoice.id });
+      const charge = httpsCallable(functions, "processOrderPayment", {limitedUseAppCheckTokens:true, timeout:125000});
+      const orderRef = doc(db, "bank/checkout/orders", invoice.id);
+      await settleQrOrder({
+        charge: () => charge({orderId:invoice.id}),
+        read: async () => {
+          setMsg("결제 결과를 확인하고 있습니다.");
+          return (await getDocFromServer(orderRef)).data();
+        },
+        payerUid:profile.id
+      });
       if (["boothReservation", "councilOnsite"].includes(invoice.source) || (invoice.festivalBoothId && invoice.amount === 0)) { location.assign(base + "reservations.html"); return; }
       setInvoice(null);
       setMsg("결제가 완료되었습니다.");

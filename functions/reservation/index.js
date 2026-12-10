@@ -759,7 +759,19 @@ export const setSoldOut = checkedCall(async (request) => {
   const mode = String(request.data?.mode || '');
   if (!['stop_new', 'cancel_waiting', 'reopen'].includes(mode)) throw new HttpsError('invalid-argument', '지원하지 않는 모드입니다.');
   const operationId = parseOperationId(request.data?.operationId);
-  await SETTINGS_REF.set({ acceptingReservations: mode === 'reopen', operationKind: mode, updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  await db.runTransaction(async tx => {
+    const current = await tx.get(SETTINGS_REF);
+    const pauses = {...current.get('pauses')};
+    if (mode === 'cancel_waiting') {
+      pauses.all = {reason:'sold_out', note:'', until:null, startedAt:Timestamp.now()};
+    } else if (mode === 'reopen' && pauses.all?.reason === 'sold_out') {
+      delete pauses.all;
+    }
+    const update = {acceptingReservations:mode === 'reopen', operationKind:mode,
+      updatedBy:profile.uid, updatedAt:FieldValue.serverTimestamp()};
+    if (current.exists) tx.update(SETTINGS_REF, {...update, pauses});
+    else tx.set(SETTINGS_REF, {...DEFAULT_SETTINGS, ...update, pauses});
+  });
   let cancelled = 0;
   if (mode === 'cancel_waiting') {
     const active = await db.collection('reservation/council/tickets').where('currentStatus', 'in', QUEUED).get();

@@ -41,7 +41,23 @@ export async function archiveTicket(snapshot, now = Date.now()) {
     const tokens=await tx.get(snapshot.ref.collection('notificationTokens'));
     if (!council && data.uid) {
       const pointer=snapshot.ref.parent.parent.collection('customerTickets').doc(data.uid);
-      if ((await tx.get(pointer)).get('rowId')===snapshot.id) tx.delete(pointer);
+      if ((await tx.get(pointer)).get('rowId')===snapshot.id) {
+        if (status === 'no_show' && data.source === 'onsite') {
+          const orders = await tx.get(db.collection('bank/checkout/orders').where('payerUid','==',data.uid));
+          for (const order of orders.docs) {
+            if (!order.get('waitRowId') && order.get('festivalBoothId') === path[1] &&
+                !order.get('bookingUid') && order.get('status') === 'paid' &&
+                order.get('paidAt')?.toMillis() >= data.createdAt?.toMillis() &&
+                order.get('paidAt')?.toMillis() <= updated.toMillis()) {
+              tx.update(order.ref,{waitRowId:snapshot.id});
+            }
+          }
+        }
+        tx.delete(pointer);
+      }
+    }
+    if (status === 'no_show' && receipt.uid) {
+      tx.set(snapshot.ref.parent.parent.collection('missedReceipts').doc(snapshot.id),{uid:receipt.uid});
     }
     for (const token of tokens.docs) tx.delete(token.ref);
     tx.delete(snapshot.ref);

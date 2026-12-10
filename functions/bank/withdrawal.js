@@ -2,7 +2,7 @@ import {FieldValue} from 'firebase-admin/firestore';
 import {HttpsError} from 'firebase-functions/v2/https';
 import {readProfile} from './profile-path.js';
 
-const openStates = ['payment_pending','waiting','called','held','preparing','ready','no_show'];
+const openStates = ['payment_pending','waiting','called','held','preparing','ready'];
 const fail = message => { throw new HttpsError('failed-precondition',message); };
 
 async function cancelTicket(db, ticketRef, uid, attempt, paidOrders) {
