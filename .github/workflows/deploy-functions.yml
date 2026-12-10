@@ -5,10 +5,10 @@ on:
     branches: [main]
     paths:
       - 'functions/**'
-      - 'reservation-tests/**'
+      - 'tests/reservation/**'
       - 'firebase.json'
-      - 'firestore.rules'
-      - 'database.rules.json'
+      - 'firebase/firestore.rules'
+      - 'firebase/database.rules.json'
       - 'package*.json'
       - '.github/workflows/deploy-functions.yml'
   push:

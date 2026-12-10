@@ -13,7 +13,7 @@ test('legacy UID profiles keep balances and stable UID after migration and retry
   const uid = 'migration-student';
   const old = db.collection('users').doc(uid);
   await old.set({role:'field_admin', studentId:'8234',balance:123,status:'active'});
-  const run = (...args) => promisify(execFile)(process.execPath, ['scripts/migrate-profile-ids.mjs',project,...args]);
+  const run = (...args) => promisify(execFile)(process.execPath, ['scripts/firestore/migrate-profile-ids.mjs',project,...args]);
   const duplicate = db.doc('users/migration-other');
   await duplicate.set({role:'field_admin',studentId:'8234'});
   await assert.rejects(run('--apply'), /문서 ID 충돌/);

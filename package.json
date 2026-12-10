@@ -11,8 +11,8 @@
     "deploy": "npm run test && npm run build",
     "deploy:firestore": "firebase deploy --only firestore:rules,firestore:indexes",
     "deploy:functions": "firebase deploy --only functions,firestore:rules,firestore:indexes",
-    "provision": "node scripts/provision.mjs",
-    "test:reservation": "node --test reservation-tests/*.test.js"
+    "provision": "node scripts/accounts/provision.mjs",
+    "test:reservation": "node --test tests/reservation/*.test.js"
   },
   "dependencies": {
     "@zxing/browser": "^0.1.5",

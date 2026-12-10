@@ -2,6 +2,8 @@ node_modules/
 dist/
 .firebase/
 firebase-debug.log
+firestore-debug.log
+database-debug.log
 service-account*.json
 .env*
 !.env.example

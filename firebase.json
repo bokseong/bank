@@ -1,13 +1,13 @@
 {
   "firestore": [
     {
-      "rules": "firestore.rules",
-      "indexes": "firestore.indexes.json",
+      "rules": "firebase/firestore.rules",
+      "indexes": "firebase/firestore.indexes.json",
       "database": "(default)"
     }
   ],
   "database": {
-    "rules": "database.rules.json"
+    "rules": "firebase/database.rules.json"
   },
   "functions": [
     {

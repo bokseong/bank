@@ -1,7 +1,7 @@
 // 부스 지도(frontend/public/festival/maps/floor{층}.svg, rooms.json)를 배치 데이터에서 만든다.
-// 실행: node scripts/festival-map.mjs
+// 실행: node scripts/assets/festival-map.mjs
 //
-// 배치 데이터는 scripts/festival-map-plan.json이다. 층마다 블록 목록이 있고, 블록 하나가 칸 하나다.
+// 배치 데이터는 scripts/assets/festival-map-plan.json이다. 층마다 블록 목록이 있고, 블록 하나가 칸 하나다.
 //   t: room(방·누르면 부스 정보) facility(화장실·E/V 등) stairs(계단) corridor(복도) bridge(연결복도)
 //      void(부스를 두지 않는 실·들어갈 수 없는 곳) garden(정원) garden-below(아래층 정원 자리) label(글자만)
 //      building(건물 테두리, text가 건물 이름)
@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const PLAN = fileURLToPath(new URL('./festival-map-plan.json', import.meta.url));
-const OUT = fileURLToPath(new URL('../frontend/public/festival/maps/', import.meta.url));
+const OUT = fileURLToPath(new URL('../../frontend/public/festival/maps/', import.meta.url));
 const ROOM_ID = /^[a-z0-9][a-z0-9_-]{0,59}$/;
 const KINDS = ['class', 'special', 'etc', 'council'];
 const TYPES = ['room', 'facility', 'stairs', 'corridor', 'bridge', 'void', 'garden', 'garden-below', 'label', 'building'];

@@ -12,7 +12,7 @@ test('default 및 reservation 원본을 보존하고 재실행과 충돌을 처�
   const council = new Firestore({projectId, databaseId:'reservation'});
   t.after(() => Promise.all([db.terminate(), council.terminate()]));
   const run = (...args) => promisify(execFile)(process.execPath,
-    ['scripts/migrate-firestore.mjs', '--project', projectId, ...args]);
+    ['scripts/firestore/migrate-firestore.mjs', '--project', projectId, ...args]);
   const fixtures = [
     [db,'users/sample','users/sample',{balance:1700}],
     [db,'transactions/payment','bank/ledger/transactions/payment',{amount:300}],

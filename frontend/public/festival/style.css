@@ -250,7 +250,7 @@ dialog .detail-manage { display: flex; align-items: center; justify-content: cen
 .top-bar-back:active { background: var(--color-primary-soft); }
 .top-bar-back:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .top-bar-title { margin: 0; color: var(--color-text); font-size: 17px; font-weight: 800; letter-spacing: -.02em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 층별 배치표로 다시 그린 지도(scripts/festival-map.mjs): 복도·계단·정원·건물 이름 */
+/* 층별 배치표로 다시 그린 지도(scripts/assets/festival-map.mjs): 복도·계단·정원·건물 이름 */
 :root { --map-corridor: #f3f6fb; --map-void: #e6eaf1; --map-void-text: #6b7891; --map-stairs: #ffffff; --map-stairs-line: #9aa6ba; --map-garden: #dff1d6; --map-garden-stroke: #7fb069; --map-garden-text: #2f5d1f; --map-label: #18284a; --map-building: #7d8fb3; --map-building-text: #40527a; }
 .map .plain rect { fill: var(--map-corridor); stroke: none; }
 .map .plain.void rect { fill: var(--map-void); }
