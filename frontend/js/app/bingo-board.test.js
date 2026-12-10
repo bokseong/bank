@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BINGO_LINES, boardSummary, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from '../../../functions/bingo-board.js';
+import { BINGO_LINES, boardSummary, refreshCharacterCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from '../../../functions/bingo-board.js';
 
 const booths = [
   { merchantUid: 'a', category: '먹거리', floor: 1 },
@@ -54,6 +54,15 @@ describe('빙고판 배치', () => {
     ];
     expect(matchingBoothCells(cells, {}, { category: '체험', floor: 3 }).map((cell) => cell.id)).toEqual(['cat-체험', 'floor-3']);
     expect(matchingBoothCells(cells, { 'floor-3': { at: 1 } }, { category: '먹거리', floor: 3 })).toEqual([]);
+  });
+});
+
+describe('코스튬 이름 바꾸기', () => {
+  it('이미 만든 판의 만나기 칸도 지금 이름과 그림으로 보여 준다', () => {
+    const old = { id: 'meet-teacher', kind: 'rare', character: 'teacher', emoji: '👨‍🏫', label: '산타 선생님 만나기', kindLabel: '레어 ★' };
+    expect(refreshCharacterCell(old)).toMatchObject({ id: 'meet-teacher', kind: 'rare', emoji: '🎅', label: '산타 풀세트 선생님 만나기' });
+    const booth = { id: 'floor-3', kind: 'booth', floor: 3 };
+    expect(refreshCharacterCell(booth)).toBe(booth);
   });
 });
 

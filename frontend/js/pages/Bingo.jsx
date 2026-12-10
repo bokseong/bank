@@ -143,7 +143,8 @@ export function Bingo({ profile }) {
       </ol>
       <div className="bingo-legend">
         <span><i className="legend-council" />학생회 (임원 폰 QR)</span>
-        <span><i className="legend-line" />레어 / 완성된 줄</span>
+        <span><i className="legend-rare" />레어</span>
+        <span><i className="legend-line" />완성된 줄</span>
         <span><i className="legend-done" />채운 칸</span>
       </div>
       <div className="bingo-panel">
@@ -157,10 +158,10 @@ export function Bingo({ profile }) {
       </div>
       <div className="bingo-panel bingo-hint">
         <span aria-hidden="true">💡</span>
-        <span>학생회 임원은 산타·루돌프·눈사람 코스튬을 입고 축제 곳곳에 있어요. 마주치면 임원 폰에 뜬 QR을 찍어 주세요. 부스 칸은 결제하면, 학생회 부스 칸은 예약 음식을 받으면 저절로 채워져요.</span>
+        <span>학생회 임원은 모자·머리띠·망토를 하고 축제 곳곳에 있어요. 마주치면 임원 폰에 뜬 QR을 찍어 주세요. 부스 칸은 결제하면, 학생회 부스 칸은 예약 음식을 받으면 저절로 채워져요.</span>
       </div>
       <button type="button" className="bingo-scan" onClick={() => setScanning(true)}><QrCode aria-hidden="true" />학생회 QR 찍기</button>
-      <p className="bingo-foot">추첨은 축제 마지막 무대에서 해요</p>
+      <p className="bingo-foot">추첨은 점심시간에 1층 가온 중앙정원에서 해요</p>
       {scanning && (
         <div className="qr-modal" role="dialog" aria-modal="true" aria-label="학생회 QR 스캔" onClick={(event) => event.target === event.currentTarget && setScanning(false)}>
           <Scanner title="학생회 QR 찍기" parse={parseBingoQr} onClose={() => setScanning(false)} onRead={claim} />

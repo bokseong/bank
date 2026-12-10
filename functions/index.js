@@ -17,7 +17,7 @@ import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
-import { BINGO_CHARACTERS, boardSummary, ticketsFor, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
+import { BINGO_CHARACTERS, boardSummary, ticketsFor, refreshCharacterCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
@@ -1800,7 +1800,7 @@ async function requireBingoOpen() {
 function bingoView(board) {
   const done = board.done || {};
   return {
-    cells: board.cells.map((cell) => ({ ...cell, done: !!done[cell.id] })),
+    cells: board.cells.map((cell) => ({ ...refreshCharacterCell(cell), done: !!done[cell.id] })),
     ...boardSummary(board.cells, done),
     next: nearestLine(board.cells, done),
   };
