@@ -22,6 +22,7 @@ import { HomeDashboard } from "../pages/Home";
 import { Pay } from "../pages/Pay";
 import { PointControl } from "../pages/PointControl";
 import { UserSettings } from "../pages/Settings";
+import { AccountWaitNotifications } from "../components/WaitAlerts";
 
 import { AutoTopUp } from "../pages/TopUp";
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
@@ -211,7 +212,11 @@ export function AuthenticatedApp() {
           ))}
         </nav>
       )}
-      <main className="content">{content}</main>
+      <main className="content">
+        {!shopMode && paymentRoles.includes(profile.role) && ["index.html","settings.html"].includes(page) &&
+          <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />}
+        {content}
+      </main>
     </div>
   );
 }

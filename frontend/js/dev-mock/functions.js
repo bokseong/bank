@@ -5,6 +5,22 @@ import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
+  waitAlertSettings: ({action, boothId, enabled, extra, inherit}) => {
+    const key = 'preview-wait-alert-settings';
+    const settings = JSON.parse(localStorage.getItem(key) || '{"enabled":true,"extra":[],"booths":{}}');
+    if (action === 'save') {
+      if (boothId && inherit) delete settings.booths[boothId];
+      else if (boothId) settings.booths[boothId] = {enabled, extra};
+      else {
+        if (settings.enabled !== enabled || !enabled) {
+          for (const booth of Object.values(settings.booths)) delete booth.enabled;
+        }
+        Object.assign(settings, {enabled, extra});
+      }
+      localStorage.setItem(key, JSON.stringify(settings));
+    }
+    return {settings};
+  },
   updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
   findTopupRecipients: ({ term }) => ({
     users: Object.entries(DB)

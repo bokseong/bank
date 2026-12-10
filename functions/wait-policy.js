@@ -7,7 +7,7 @@ export function extraTimes(values) {
 
 export function preference(settings, boothId) {
   const booth = settings.booths?.[boothId];
-  return {enabled: booth?.enabled ?? settings.enabled ?? false, extra: booth?.extra ?? settings.extra ?? []};
+  return {enabled: booth?.enabled ?? settings.enabled ?? true, extra: booth?.extra ?? settings.extra ?? []};
 }
 
 export function alertThresholds(extra, batchSize) {
