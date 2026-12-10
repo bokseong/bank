@@ -1,4 +1,4 @@
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, Timestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { Camera, QrCode } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -13,7 +13,35 @@ export function Pay({ profile, config }) {
     [externalCheckout, setExternalCheckout] = useState(null),
     [scanning, setScanning] = useState(false),
     [busy, setBusy] = useState(false),
-    [msg, setMsg] = useState("");
+    [msg, setMsg] = useState(""),
+    [now, setNow] = useState(Date.now);
+  const booking = reservationCheckout || (invoice?.source === "boothReservation" ? invoice : null);
+  const expiresAt = reservationCheckout?.expiresAt ?? (booking ? invoice?.expiresAt?.toMillis() : null);
+  const timedBooking = booking?.status === "pending" && Number.isFinite(expiresAt);
+  const remaining = timedBooking ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null;
+  useEffect(() => {
+    if (!timedBooking) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [timedBooking, expiresAt]);
+
+  async function extendPayment() {
+    if (!timedBooking || busy || expiresAt <= Date.now()) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      const extend = httpsCallable(functions, "extendReservationPayment", { limitedUseAppCheckTokens:true });
+      const {data} = await extend({id:booking.id, council:Boolean(reservationCheckout), expiresAt});
+      if (reservationCheckout) setReservationCheckout(current => ({...current,expiresAt:data.expiresAt}));
+      else setInvoice(current => ({...current,expiresAt:Timestamp.fromMillis(data.expiresAt)}));
+      setMsg("결제 기한을 연장했습니다.");
+    } catch (error) {
+      setMsg(friendlyError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function read(q) {
     setScanning(false);
     setBusy(true);
@@ -69,7 +97,7 @@ export function Pay({ profile, config }) {
   async function pay(e) {
     e.preventDefault();
     const payable = externalCheckout || reservationCheckout || invoice;
-    if (!payable || !config.paymentsEnabled) return;
+    if (!payable || !config.paymentsEnabled || (timedBooking && expiresAt <= Date.now())) return;
     if (payable.amount > profile.balance) return setMsg("잔액이 부족합니다.");
     setBusy(true);
     setMsg("");
@@ -85,7 +113,7 @@ export function Pay({ profile, config }) {
         return;
       }
       await httpsCallable(functions, "processOrderPayment", { limitedUseAppCheckTokens: true })({ orderId: invoice.id });
-      if (invoice.source === "boothReservation") { location.assign(base + "reservations.html"); return; }
+      if (["boothReservation", "councilOnsite"].includes(invoice.source)) { location.assign(base + "reservations.html"); return; }
       setInvoice(null);
       setMsg("결제가 완료되었습니다.");
     } catch (e) {
@@ -96,7 +124,7 @@ export function Pay({ profile, config }) {
   }
   return (
     <section className="panel pay">
-      <h2>{externalCheckout ? "외부 사이트 결제" : reservationCheckout ? "학생회 부스 결제" : "QR 결제"}</h2>
+      <h2>{externalCheckout ? "외부 사이트 결제" : reservationCheckout ? "학생회 부스 결제" : booking ? "부스 예약 결제" : "QR 결제"}</h2>
       {!config.paymentsEnabled ? (
         <div className="error">현재 결제가 중지되어 있습니다.</div>
       ) : (
@@ -125,15 +153,20 @@ export function Pay({ profile, config }) {
               {invoice?.items && !externalCheckout && !reservationCheckout
                 ? <ul>{invoice.items.map((item,index)=><li key={index}>{item.name} · {won(item.price)} × {item.quantity}개</li>)}</ul>
                 : <p>{externalCheckout ? `주문: ${externalCheckout.title}` : reservationCheckout ? `예약 메뉴: ${reservationCheckout.menuName}` : `상품: ${invoice.productName} ${invoice.quantity}개`}</p>}
-              <button disabled={busy}>
+              {timedBooking && <div className="invoice-title">
+                <span>결제 기한</span>
+                <strong>{remaining ? `${Math.floor(remaining / 60)}분 ${String(remaining % 60).padStart(2, "0")}초 남음` : "만료됨"}</strong>
+              </div>}
+              <button disabled={busy || remaining === 0}>
                 {busy ? "결제 처리 중…" : `${won((externalCheckout || reservationCheckout || invoice).amount)} 결제`}
               </button>
+              {timedBooking && <button type="button" className="secondary" disabled={busy || remaining === 0} onClick={extendPayment}>결제 기한 1분 연장</button>}
               <button
                 type="button"
                 className="secondary"
-                onClick={() => externalCheckout || reservationCheckout ? location.assign(`${base}index.html`) : setInvoice(null)}
+                onClick={() => externalCheckout || booking ? location.assign(`${base}index.html`) : setInvoice(null)}
               >
-                {externalCheckout || reservationCheckout ? "은행 홈으로" : "다시 스캔"}
+                {externalCheckout || booking ? "은행 홈으로" : "다시 스캔"}
               </button>
             </form>
           )}
