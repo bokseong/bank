@@ -186,9 +186,9 @@ function LeaveBoothMode() {
 function BoothWorkspace({ booth, council, creating, scope, rooms, categories, admin, onChanged }) {
   const full = scope === 'admin' || scope === 'manager';
   const tabs = creating ? [['info', '부스 정보']]
-    : council ? [['sell', '판매'], ['queue', '예약']]
-    : full ? [['sell', '판매'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
-    : [['sell', '판매'], ['queue', '예약']];
+    : council ? [['sell', '현장 결제'], ['queue', '예약']]
+    : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
+    : [['sell', '현장 결제'], ['queue', '예약']];
   const [tab, setTab] = useState(tabs[0][0]);
   return (
     <>
@@ -259,14 +259,27 @@ function SellTab({ boothId, council, canStock }) {
   const [qr, setQr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  async function refresh() { setProducts(await loadProducts(boothId)); }
+  const [revision, setRevision] = useState(0);
+  const [settingsError, setSettingsError] = useState('');
+  const [productsError, setProductsError] = useState('');
+  function refresh() {
+    setProducts(null);
+    setEnabled(null);
+    setCounts({});
+    setSettingsError('');
+    setProductsError('');
+    setRevision((n) => n + 1);
+  }
   useEffect(() => {
     let current = true;
-    Promise.all([desk('onsiteQrSettings', { boothId }), loadProducts(boothId)]).then(([qrSettings, list]) => {
-      if (current) { setEnabled(qrSettings.enabled); setProducts(list); }
-    }).catch((error) => { if (current) setMessage(friendlyError(error)); });
+    desk('onsiteQrSettings', { boothId }).then((settings) => {
+      if (current) setEnabled(settings.enabled);
+    }).catch((error) => { if (current) setSettingsError(friendlyError(error)); });
+    loadProducts(boothId).then((list) => {
+      if (current) setProducts(list);
+    }).catch((error) => { if (current) setProductsError(friendlyError(error)); });
     return () => { current = false; };
-  }, [boothId]);
+  }, [boothId, revision]);
   async function run(work) {
     if (busy) return;
     setBusy(true); setMessage('');
@@ -292,11 +305,13 @@ function SellTab({ boothId, council, canStock }) {
           <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === null || busy}
             onChange={(e) => { const next = e.target.checked; run(async () => { const r = await desk('setOnsiteQrEnabled', { boothId, enabled: next }); setEnabled(r.enabled); setQr(null); }); }} />
         </label>
+        {settingsError && <p className="bm-message" role="status">QR 설정을 불러오지 못했어요. {settingsError}</p>}
       </div>
       <div className="bm-card">
-        <div className="bm-card__head"><h3>메뉴 고르기</h3><button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => run(refresh)}>새로고침</button></div>
+        <div className="bm-card__head"><h3>결제할 상품 선택</h3><button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={refresh}>새로고침</button></div>
         <p className="bm-sub">{enabled === false ? '현장 QR 결제가 꺼져 있어 결제 QR을 띄울 수 없어요.' : '수량을 정하고 아래 버튼으로 결제 QR을 띄워요.'}</p>
-        {products === null ? <p className="bm-note">메뉴를 불러오는 중이에요…</p>
+        {productsError ? <p className="bm-message" role="status">상품 목록을 불러오지 못했어요. {productsError}</p>
+          : products === null ? <p className="bm-note">상품을 불러오는 중이에요…</p>
           : products.length === 0 ? <p className="bm-note">등록된 메뉴가 없어요.{canStock ? ' 부스 정보 탭에서 메뉴를 추가하세요.' : ''}</p>
           : <ul className="bm-products">
             {products.map((p, index) => (
@@ -304,7 +319,7 @@ function SellTab({ boothId, council, canStock }) {
                 <span className="bm-products__name"><b>{p.name}{p.soldOut && <em className="bm-tag">{council ? '판매 중지' : '재료 소진'}</em>}</b><small>{won(p.price)}</small></span>
                 {canStock && (
                   <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy}
-                    onClick={() => run(async () => { await desk('stock', { boothId, index, name: p.name, soldOut: !p.soldOut }); setCounts((prev) => ({ ...prev, [index]: 0 })); await refresh(); })}>
+                    onClick={() => run(async () => { await desk('stock', { boothId, index, name: p.name, soldOut: !p.soldOut }); refresh(); })}>
                     {p.soldOut ? '판매 재개' : '소진'}
                   </button>
                 )}
@@ -322,7 +337,7 @@ function SellTab({ boothId, council, canStock }) {
       {message && <p className="bm-message" role="status">{message}</p>}
       <div className="bm-paybar">
         <span><small>합계 {count}개</small><strong>{won(total)}</strong></span>
-        <button type="button" className="plain bm-btn bm-btn--primary" disabled={busy || !items.length || enabled !== true} onClick={() => run(issue)}>결제 QR 띄우기</button>
+        <button type="button" className="plain bm-btn bm-btn--primary" disabled={busy || !items.length || enabled !== true} onClick={() => run(issue)}>결제 QR 발급</button>
       </div>
       {qr && <PaymentQrSheet qr={qr} onClose={() => setQr(null)} />}
     </div>
