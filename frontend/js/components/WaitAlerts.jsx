@@ -42,34 +42,18 @@ const notificationGuides = [
     web: 'iOS·iPadOS 16.4 이상에서 축제은행을 열고 공유 → 홈 화면에 추가를 누르세요. ‘웹 앱으로 열기’가 보이면 켜 주세요. 대기 알림은 홈 화면 아이콘으로 열어야 받을 수 있습니다.',
     pwa: '홈 화면의 축제은행 아이콘으로 열고 알림을 허용하세요. 이미 차단했다면 기기 설정 → 알림에서 홈 화면에 추가한 앱 이름을 선택하고 ‘알림 허용’을 켜 주세요.',
   },
-  {
-    id: 'samsung', title: 'Android · 삼성 인터넷',
-    web: '삼성 인터넷에서 축제은행을 열고 알림을 허용하세요. 차단했다면 삼성 인터넷 설정에서 사이트 알림을 찾아 축제은행 주소의 알림을 허용하세요.',
-    pwa: '삼성 인터넷에서 홈 화면에 추가한 축제은행을 열고 알림을 켜세요. 알림이 오지 않으면 삼성 인터넷의 사이트 알림과 휴대폰의 앱 알림 설정을 함께 확인하세요.',
-  },
-  {
-    id: 'naver', title: '네이버 앱에서 연 링크',
-    web: '알림 버튼이 없거나 권한 요청이 뜨지 않으면 축제은행 주소를 복사하세요. Android에서는 Chrome이나 삼성 인터넷에, iPhone·iPad에서는 Safari에 붙여 넣어 여세요.',
-    pwa: '옮겨 연 브라우저에서 축제은행을 홈 화면에 추가한 뒤, 그 아이콘으로 열어 알림을 켜세요. 이후에는 설치에 사용한 브라우저의 안내를 따르세요.',
-  },
 ];
 
 function PermissionHelp({dialog}) {
-  const { ios, android, standalone } = typeof window === 'undefined' ? {} : detectInstallEnvironment();
-  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-  let currentGuide;
-  if (!standalone && /\bNAVER[(\/]/i.test(ua)) currentGuide = 'naver';
-  else if (ios) currentGuide = 'ios';
-  else if (android && /SamsungBrowser\//i.test(ua)) currentGuide = 'samsung';
-  else if (android && /Chrome\//i.test(ua)) currentGuide = 'chrome';
-  return <dialog ref={dialog} aria-label="알림 권한 설정 방법">
-    <h3>알림 권한 설정 방법</h3>
+  const { ios, android } = typeof window === 'undefined' ? {} : detectInstallEnvironment();
+  const currentGuide = ios ? 'ios' : android ? 'chrome' : null;
+  return <dialog ref={dialog} aria-label="Chrome·Safari 알림 안내">
+    <h3>Chrome·Safari 알림 안내</h3>
     {notificationGuides.map(({id, title, web, pwa}) => <details key={id} open={id === currentGuide}>
       <summary>{title}</summary>
       <p><strong>웹으로 열었을 때</strong><br/>{web}</p>
       <p><strong>홈 화면 앱(PWA)으로 열었을 때</strong><br/>{pwa}</p>
     </details>)}
-    {!ios && !android && <p>PC에서는 브라우저의 사이트 설정에서 축제은행 알림을 허용해 주세요.</p>}
     <p>설정을 마치면 알림을 받을 화면으로 돌아와 다시 연결해 주세요.</p>
     <button type="button" onClick={()=>dialog.current.close()}>닫기</button>
   </dialog>;
@@ -145,7 +129,7 @@ export function AccountWaitNotifications({uid, settingsPage}) {
     <div className="wait-alert-actions">
       {canConnect && <button type="button" disabled={busy} onClick={allow}>{connected && Notification.permission === 'granted' ? '알림 연결 확인' : '이 기기에서 알림 받기'}</button>}
       {!settingsPage && <a className="secondary" href={base+'settings.html'}><Settings size={18} aria-hidden="true"/>알림 설정</a>}
-      {(settingsPage || !canConnect) && <button type="button" className="secondary" onClick={()=>permissionHelp.current?.showModal()}>브라우저별 알림 안내</button>}
+      <button type="button" className="secondary" aria-haspopup="dialog" onClick={()=>permissionHelp.current?.showModal()}>Chrome·Safari 알림 안내</button>
     </div>
     {message && <p role="status">{message}</p>}
     <PermissionHelp dialog={permissionHelp}/>
