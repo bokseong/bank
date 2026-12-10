@@ -57,6 +57,7 @@ export function HomeDashboard({ profile, config = {} }) {
             { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." },
           ];
   const tiles = [
+    ...(isAdmin1(profile) ? [{ href: "booth.html", icon: QrCode, title: "현장 결제 QR 발급", staff: true }] : []),
     ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id) || (profile.role === 'field_admin' && profile.workBooth)
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리", staff: true}] : []),
     ...(creditOperatorRoles.includes(profile.role) && config.bingoEnabled !== false ? [{ href: "bingo-officer.html", icon: Sparkles, title: "내 학생회 QR", staff: true }] : []),
