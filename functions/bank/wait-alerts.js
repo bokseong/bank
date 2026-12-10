@@ -96,7 +96,7 @@ async function evaluate(row, observed) {
     const state=stateDoc.data() || {};
     if (state.observed > observed) return;
     if (!pref.enabled && !stateDoc.exists) return;
-    const due=pref.enabled ? dueTimes(row.ahead,state.ahead,pref.extra,state.sent || [],row.batchSize) : [];
+    const due=pref.enabled ? dueTimes(row.ahead,state.ahead,state.sent || [],row.batchSize) : [];
     if (!due.length && state.ahead === (pref.enabled ? row.ahead : null)) return;
     tx.set(ref,{observed,ahead:pref.enabled ? row.ahead : null,sent:[...(state.sent || []),...due]});
     if (due.length) {
@@ -158,7 +158,7 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
     const row=source.find(r=>r.id===job.rowId && r.uid===job.uid);
     const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;
     const stillTimely = row && (row.ahead === job.ahead || (batchReminder && row.ahead > 1 && row.ahead < job.ahead));
-    if (!stillTimely || !alertThresholds(pref.extra,row.batchSize).includes(job.threshold)) return;
+    if (!stillTimely || !alertThresholds(row.batchSize).includes(job.threshold)) return;
     message = {booth:row.booth,ahead:row.ahead,batchReminder};
   }
   const pair=await keys();

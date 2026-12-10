@@ -50,6 +50,9 @@
   --wt-tag-text: #3d2c00;
   --wt-pay-border: #e8c2ba;
   --wt-pay-text: #5a2a20;
+  /* 차례 알림 스위치 목록(시안 C) */
+  --wa-group-bg: #eef2f8;
+  --wa-knob-shadow: #18284a55;
   /* 홈 QR 결제 버튼 */
   --qr-shortcut-bg: #ffc62b;
   --qr-shortcut-active: #f2b600;
@@ -758,15 +761,6 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .wt-badge--now b{font-size:16px}
 .wt-badge--held{background:var(--tile-soft-bg);color:var(--color-text-muted)}
 .wt-badge--held b{font-size:16px}
-.wt-alert summary{min-height:44px;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--color-primary-dark);cursor:pointer}
-.wt-alert--box{border:1px solid var(--color-border);border-radius:14px;background:var(--color-surface);padding:2px 14px}
-.wt-alert--box summary{justify-content:center}
-.wt-alert--box>div{padding-bottom:12px}
-.wt-alert fieldset{min-width:0;margin:0 0 10px;padding:0;border:0}
-.wt-alert legend{font-size:14px;font-weight:700;color:var(--color-text);padding:8px 0 0}
-.wt-alert fieldset p{margin:8px 0;font-size:14px;color:var(--color-text-muted)}
-.wt-alert fieldset label{display:grid;gap:6px;margin-top:8px;font-size:14px;font-weight:700}
-.shell .wt .wt-alert fieldset button{width:auto;min-height:44px;margin:4px 6px 0 0;padding:0 14px;font-size:14px}
 .wt-empty{display:grid;justify-items:center;gap:6px;padding:26px 18px;border:1px dashed var(--color-border);border-radius:16px;background:var(--color-surface);text-align:center;color:var(--color-text-muted)}
 .wt-empty b{font-size:17px;color:var(--color-text)}
 .wt-empty .wt-btn{margin-top:8px}
@@ -776,3 +770,23 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .wt-tip{margin:10px 0 0;font-size:13px;line-height:1.55;color:var(--color-text-muted)}
 .wt-tip a{color:var(--color-primary-dark);font-weight:700}
 .wt-message{margin:0;padding:12px 14px;border-radius:12px;background:var(--color-danger-soft);color:var(--color-danger);font-weight:700;font-size:14px}
+/* 차례 알림 설정: 스위치 목록(시안 C). 내 대기 현황과 설정 페이지가 같이 쓴다. */
+.wa{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:16px;background:var(--wa-group-bg)}
+.wa-group{background:var(--color-surface);border-radius:14px;padding:0 16px}
+.wa-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px}
+.wa-row+.wa-row{border-top:1px solid var(--color-border-soft)}
+.wa-row>span{display:flex;flex-direction:column;min-width:0}
+.wa-row b{font-size:16px;color:var(--color-text)}
+.wa-row small{font-size:13px;color:var(--color-text-muted)}
+.wa-note{margin:0 8px 4px;font-size:13px;line-height:1.55;color:var(--color-text-muted)}
+.wa-note a{color:var(--color-primary-dark);font-weight:700}
+.wa-note--error{color:var(--color-danger)}
+.wa-label{margin:8px 8px 0;font-size:13px;font-weight:700;color:var(--color-text-muted)}
+.shell .wa-switch{flex:none;display:flex;align-items:center;justify-content:flex-end;width:60px;min-height:44px;margin:0;padding:0;border:0;background:transparent}
+.wa-switch>span{display:flex;align-items:center;width:52px;height:32px;box-sizing:border-box;padding:3px;border-radius:16px;background:var(--color-border);transition:background .15s}
+.wa-switch>span:before{content:'';width:26px;height:26px;border-radius:50%;background:var(--color-surface);box-shadow:0 1px 3px var(--wa-knob-shadow);transition:transform .15s}
+.wa-switch[aria-checked=true]>span{background:var(--color-primary)}
+.wa-switch[aria-checked=true]>span:before{transform:translateX(20px)}
+.wa-switch:disabled{opacity:.5}
+.wa-switch:focus-visible>span{outline:2px solid var(--color-primary);outline-offset:2px}
+.shell .wa-help{align-self:center;min-height:44px;margin:0;padding:0 12px;border:0;background:transparent;color:var(--color-primary-dark);font-size:14px;font-weight:700}
