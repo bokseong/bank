@@ -1,5 +1,5 @@
 import { profileAccess } from '../profile-access.js';
-import {createBoothForm, fillBoothForm, boothValues} from './booth-editor.js?v=20261210-auto-booth-id';
+import {createBoothForm, fillBoothForm, boothValues} from './booth-editor.js?v=20261210-booth-categories';
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261117-1';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261117-1';
 import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
@@ -131,12 +131,8 @@ $('#floor-booths').onclick = e => {
   if (booth) { closeSheet(); showOnMap({ type: 'booth', booth, floor: booth.floor, label: booth.name }).catch(showError); }
 };
 $('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.target.dataset.floor); hidePick(); renderMap().catch(showError); } };
-function setCategories(select, categories, includeAll = false) {
-  const previous = select.value;
-  const options = [new Option('미분류', ''), ...categories.map(name => new Option(name, name))];
-  if (includeAll) options.unshift(new Option('전체', 'all', true));
-  select.replaceChildren(...options);
-  if (options.some(option => option.value === previous)) select.value = previous;
+function setCategories(select, categories) {
+  select.replaceChildren(...categories.map(name => new Option(name, name)));
 }
 const locationKey = booth => booth.floor + ':' + canonicalRoom(booth.roomId, booth.floor);
 

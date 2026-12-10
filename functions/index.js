@@ -1,3 +1,4 @@
+import {festivalCategories, publicBoothCategory} from './booth-categories.js';
 import {assignSettlement, boothProfileId} from './booth-settlement.js';
 import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
@@ -1605,14 +1606,13 @@ export const retryPaymentCallback = onCall({ region: REGION, enforceAppCheck: tr
   return { ok: true, callbackState: "delivered" };
 });
 
-const festivalCategories = ['먹거리', '체험', '게임', '기부', '공연', '전시', '판매', '기타'];
 // Festival map data is separate from payment and legacy reservation records.
 export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async () => {
   const [snapshot, config] = await Promise.all([db.collection('info/booths/items').limit(300).get(), db.doc('info/site').get()]);
   const festivalName = String(config.data()?.festivalName || '').trim() || '복성고 축제은행';
   return { festivalName, categories: festivalCategories, booths: snapshot.docs.filter(doc => doc.data().visible === true).map(doc => {
     const b = doc.data();
-    return { id: doc.id, shortcutUrl: b.shortcutUrl || "", category: b.category || "", roomId: b.roomId, floor: b.floor, name: b.name, description: b.description, products: b.products, breakActive: b.breakActive === true || b.breakUntil > Date.now() };
+    return { id: doc.id, shortcutUrl: b.shortcutUrl || "", category: publicBoothCategory(b.category), roomId: b.roomId, floor: b.floor, name: b.name, description: b.description, products: b.products, breakActive: b.breakActive === true || b.breakUntil > Date.now() };
   }) };
 });
 export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
@@ -1622,7 +1622,7 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
   const snapshot = await query.limit(300).get();
   if (!admin && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
   if (!admin && snapshot.empty) throw new HttpsError('permission-denied', '배정된 부스가 없습니다.');
-  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), updatedAt: undefined })) };
+  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
@@ -1749,7 +1749,11 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     }
     if (shortcutUrl !== undefined) settings.shortcutUrl = shortcutUrl;
     if (input.batchSize !== undefined) settings.batchSize = input.batchSize;
-    if (category !== undefined) settings.category = category;
+    if (category !== undefined) {
+      const selected = publicBoothCategory(category);
+      // Keep historical categories for existing bingo cards until the booth changes category.
+      settings.category = old?.category && publicBoothCategory(old.category) === selected ? old.category : selected;
+    }
     const storedProducts = products.map(p => ({ ...p, soldOut: old?.products?.find(item => item.name === p.name)?.soldOut === true }));
     tx.set(ref, { ...settings, name, description, products: storedProducts, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
-import {saveFestivalBooth, setFestivalBoothManager, festivalDesk, processOrderPayment} from '../index.js';
+import {saveFestivalBooth, setFestivalBoothManager, listFestivalBooths, listManagedFestivalBooths, festivalDesk, processOrderPayment} from '../index.js';
 
 test('saved booth products supply the catalog and QR order price', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
@@ -106,4 +106,13 @@ test('new booths use the settlement ID and old booth references remain assignabl
   await booths.doc('legacy-special').set(legacy);
   assert.equal((await assign(legacy)).boothId,'legacy-special');
   await assert.rejects(create(legacy),{code:'already-exists'});
+  await booths.doc('legacy-special').update({category:'게임',visible:true});
+  const expected=['전시','체험','먹거리','기타'];
+  for (const result of [await listFestivalBooths.run({}),await listManagedFestivalBooths.run({auth:admin})]) {
+    assert.deepEqual(result.categories,expected);
+    assert.equal(result.booths.find(booth=>booth.id==='legacy-special').category,'체험');
+  }
+  await create({...legacy,id:'legacy-special',category:'체험',visible:true});
+  assert.equal((await booths.doc('legacy-special').get()).get('category'),'게임');
+  await assert.rejects(create({...legacy,id:'legacy-special',category:'기부'}),{code:'invalid-argument'});
 });
