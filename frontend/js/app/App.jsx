@@ -1,5 +1,5 @@
 import { ReservationLookup } from '../pages/ReservationLookup';
-import { FestivalDesk } from '../pages/FestivalDesk';
+import { BoothManager } from '../pages/BoothManager';
 import { signOut } from "firebase/auth";
 import { Banknote, Building2, ClipboardCheck, History, LogOut, Settings, ShieldCheck, Utensils } from "lucide-react";
 import React, { useEffect } from "react";
@@ -114,21 +114,19 @@ export function AuthenticatedApp() {
   let content;
   if (shopMode && !["reservations.html", "booth-management.html", "booth.html"].includes(page)) {
     content = page === "index.html"
-      ? <FestivalDesk key={profile.boothSession.boothId} profile={profile} shopHome />
+      ? <BoothManager key={profile.boothSession.boothId} profile={profile} />
       : <AccessDenied />;
   } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
-  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role)
-    ? <FestivalDesk key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId])} profile={profile} managementPage/> : <AccessDenied />;
+  // 부스 관리: 1관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
+  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || (profile.role === 'field_admin' && profile.workBooth)
+    ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
   else if (page === "bingo-officer.html") content = creditOperatorRoles.includes(profile.role) ? <BingoOfficer profile={profile} /> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")
     content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={["member", "teacher", "booth_rep"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
-  else if (page === "settings.html") content = <>
-    <UserSettings profile={profile} />
-    {["admin1", "booth_rep", "field_admin"].includes(profile.role) && <FestivalDesk key={profile.id + profile.role + (profile.workBooth || "")} profile={profile} />}
-  </>;
+  else if (page === "settings.html") content = <UserSettings profile={profile} />;
   else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;
@@ -137,9 +135,9 @@ export function AuthenticatedApp() {
     content = <Pay profile={profile} config={config} />;
   else content = <AccessDenied />;
   const tabs = shopMode ? [
-    ["index.html", Building2, "홈"],
+    // 부스 모드의 홈이 곧 부스 관리 화면이다.
+    ["index.html", Building2, "부스 관리"],
     ["reservations.html", ClipboardCheck, "부스 예약"],
-    ["booth-management.html", Settings, "부스 관리"],
   ] : autoTopupRoles.includes(profile.role)
       ? [
           ["index.html", Building2, "홈"],

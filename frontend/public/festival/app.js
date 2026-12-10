@@ -1,5 +1,4 @@
 import { profileAccess } from '../profile-access.js';
-import {createBoothForm, fillBoothForm, boothValues} from './booth-editor.js?v=20261210-booth-categories';
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261117-1';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261117-1';
 import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
@@ -7,10 +6,9 @@ import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/fi
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-createBoothForm($('#booth-editor'));
 const listBooths = httpsCallable(functions, 'listFestivalBooths');
-const listManaged = httpsCallable(functions, 'listManagedFestivalBooths');
-const saveBooth = httpsCallable(functions, 'saveFestivalBooth', { limitedUseAppCheckTokens: true });
+// 부스 관리는 은행 앱 '부스 관리' 화면에서만 한다. 지도는 관리 권한이 있는 사람에게 바로가기만 보여 준다.
+const listDeskChoices = () => httpsCallable(functions, 'festivalDesk')({ action: 'choices' });
 const getCouncilSettings = httpsCallable(functions, 'getPublicSettings');
 // 학생회 부스는 부스 목록(info/booths)이 아니라 예약 시스템에서 운영하므로 1층 연수실에 따로 붙인다.
 const COUNCIL_ROOM = { roomId: 'training', floor: 1 };
@@ -36,7 +34,10 @@ async function councilBooth() {
     breakActive: Boolean(s?.pause), shortcutUrl: ''
   };
 }
-let rooms = [], booths = [], managed = [], isAdmin = false, floor = 1;
+let rooms = [], booths = [], floor = 1;
+// 이 계정이 관리할 수 있는 부스: 'all'(1관리자) 또는 부스 id 집합.
+let manageable = new Set();
+const canManageBooth = id => manageable === 'all' || manageable.has(id);
 // 부스 번호: 층 → rooms.json의 장소 순서 → 이름 순으로 1번부터 매긴다. 지도 배지와 표에서 같은 번호를 쓴다.
 const boothNumbers = () => {
   const order = booth => rooms.findIndex(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor);
@@ -73,6 +74,13 @@ function detail(b) {
       paragraph.append(link);
       $('#detail-body').append(paragraph);
     }
+  }
+  if (canManageBooth(b.id)) {
+    const link = document.createElement('a');
+    link.className = 'detail-manage';
+    link.href = new URL(`../booth-management.html?booth=${encodeURIComponent(b.id)}`, location.href).href;
+    link.textContent = '이 부스 관리하기 ›';
+    $('#detail-body').append(link);
   }
   $('#class-reserve').onclick = () => {
     const target = new URL('../reservation/reserve.html', location.href);
@@ -164,9 +172,6 @@ $('#floor-booths').onclick = e => {
   if (booth) { closeSheet(); showOnMap({ type: 'booth', booth, floor: booth.floor, label: booth.name }).catch(showError); }
 };
 $('#floors').onclick = e => { if (e.target.dataset.floor) { floor = Number(e.target.dataset.floor); hidePick(); renderMap().catch(showError); } };
-function setCategories(select, categories) {
-  select.replaceChildren(...categories.map(name => new Option(name, name)));
-}
 const locationKey = booth => booth.floor + ':' + canonicalRoom(booth.roomId, booth.floor);
 
 // ── 검색어 맞추기 ──
@@ -233,7 +238,7 @@ $('#list-extra').onclick = e => {
 $('#clear-filters').onclick = () => { Object.assign(filter, { q: '', floor: 0, open: false, category: '' }); $('#list-search').value = ''; renderList(); };
 
 // ── 보기 전환: 지도(화면 전체) · 전체 목록 · 부스 관리 ──
-// 목록·관리로 갈 때 브라우저 기록에 한 칸을 쌓는다. 그래서 왼쪽 아래 뒤로가기 버튼과 휴대폰 뒤로 가기가 지도로 돌아온다.
+// 목록으로 갈 때 브라우저 기록에 한 칸을 쌓는다. 그래서 왼쪽 아래 뒤로가기 버튼과 휴대폰 뒤로 가기가 지도로 돌아온다.
 let mode = 'map';
 function setMode(next) {
   if (next === mode) return;
@@ -241,7 +246,6 @@ function setMode(next) {
   document.body.classList.toggle('map-mode', next === 'map');
   $('#map-view').hidden = next !== 'map';
   $('#list-view').hidden = next !== 'list';
-  $('#management').hidden = next !== 'manage';
   closeFab(); closeSheet();
   if (next !== 'map') window.scrollTo(0, 0);
   else if (!view.padded) fitBase(); // 목록에서 처음 열었을 때는 지도 크기를 몰라 여기서 맞춘다.
@@ -261,7 +265,7 @@ function backToMap() {
 }
 window.addEventListener('popstate', e => {
   const next = e.state?.festivalMode;
-  if (next === 'manage') openManage(false); else setMode(next === 'list' ? 'list' : 'map');
+  setMode(next === 'list' ? 'list' : 'map');
 });
 
 // ── 지도 확대·이동 ──
@@ -494,10 +498,7 @@ fabItems.onclick = e => {
   closeFab();
   if (action === 'floor') openSheet();
   else if (action === 'list') openMode('list');
-  else if (action === 'manage') openManage();
 };
-let canManage = false;
-function setCanManage(value) { canManage = value; $('[data-fab="manage"]').hidden = !value; }
 // ── 이 층 부스 목록(아래에서 올라오는 시트) ──
 function openSheet() { hidePick(); $('#booth-sheet').hidden = false; $('#booth-sheet-close').focus(); }
 function closeSheet() { $('#booth-sheet').hidden = true; }
@@ -517,33 +518,12 @@ async function reload() {
   if (!booths.some(b => b.id === 'council')) booths.push(council);
   await renderMap(); renderList();
 }
-function editBooth(b = {}) {
-  const form = $('#booth-form');
-  fillBoothForm(form, b, isAdmin);
-  form.scrollIntoView({behavior:'smooth'});
+// 은행 부스 관리 화면의 '지도에서 보기'는 ?booth=부스id로 열어 그 부스 위치를 바로 보여 준다.
+function focusBoothFromUrl() {
+  const id = new URLSearchParams(location.search).get('booth');
+  const booth = id && booths.find(b => b.id === id);
+  if (booth) showOnMap({ type: 'booth', booth, floor: booth.floor, label: booth.name }).catch(showError);
 }
-async function openManage(push = true) {
-  if (mode === 'manage') return;
-  if (push) openMode('manage'); else setMode('manage');
-  if (!auth.currentUser) { $('#manager-message').textContent = '은행에서 로그인한 뒤 이용하세요.'; return; }
-  const user = auth.currentUser;
-  try {
-    await ensureAppCheck(); const data = (await listManaged()).data;
-    if (auth.currentUser !== user || $('#management').hidden) return;
-    setCategories($('#booth-form').elements.category, data.categories || []);
-    isAdmin = data.admin; managed = data.booths || [];
-    $('#manager-message').textContent = isAdmin ? '부스를 등록하고 관리할 수 있습니다.' : '배정된 부스만 관리할 수 있습니다.';
-    $('#admin-fields').hidden = !isAdmin;
-    $('#managed-list').innerHTML = (isAdmin ? '<button id="new-booth">새 부스 등록</button>' : '') + managed.map(b => `<p>${esc(b.name)} <button data-id="${esc(b.id)}">수정</button></p>`).join('');
-    $('#managed-list').onclick = e => { if (e.target.id === 'new-booth') editBooth(); else { const b = managed.find(x => x.id === e.target.dataset.id); if (b) editBooth(b); } };
-  } catch (error) { $('#manager-message').textContent = error.message || '관리 권한이 없습니다.'; }
-}
-$('#booth-form').onsubmit = async e => {
-  e.preventDefault(); const f = e.currentTarget;
-  $('#form-message').textContent = '저장 중입니다…';
-  try { await ensureAppCheck(); await saveBooth(boothValues(f)); $('#manager-message').textContent = '저장했습니다. 부스 관리를 다시 열면 목록이 갱신됩니다.'; f.hidden=true; await reload(); }
-  catch(error) { $('#form-message').textContent = error.message || '저장하지 못했습니다.'; }
-};
 let authRevision = 0;
 let stopBankProfile;
 let canReserve = false;
@@ -564,26 +544,26 @@ onAuthStateChanged(auth, async user => {
   const revision = ++authRevision;
   stopBankProfile?.();
   updateBankShortcuts(null);
-  setCanManage(false);
-  $('#management').hidden = true;
-  $('#booth-form').hidden = true;
-  $('#managed-list').replaceChildren();
-  isAdmin = false; managed = [];
+  manageable = new Set();
   if (!user) return;
   const token = await user.getIdTokenResult();
   if (revision !== authRevision) return;
   stopBankProfile = profileAccess(getFirestore(), user.uid, {doc,onSnapshot}).watch( snapshot => {
-    if (revision === authRevision && !snapshot.metadata.fromCache) updateBankShortcuts(snapshot.data(), token.claims.auth_time);
+    if (revision !== authRevision || snapshot.metadata.fromCache) return;
+    updateBankShortcuts(snapshot.data(), token.claims.auth_time);
+    updateManageable(snapshot.data(), revision).catch(() => {});
   }, () => { if (revision === authRevision) updateBankShortcuts(null); });
-  try {
-    await ensureAppCheck();
-    const data = (await listManaged()).data;
-    if (revision !== authRevision || auth.currentUser?.uid !== user.uid) return;
-    setCanManage(Boolean(data.admin || data.booths?.length));
-  } catch (error) {
-    if (revision !== authRevision) return;
-    if (error.code !== 'functions/permission-denied') showError(error);
-  }
 });
+// 1관리자는 모든 부스, 부스 관리자는 배정된 부스, 현장 관리자는 근무 부스에 '이 부스 관리하기'를 보여 준다.
+async function updateManageable(profile, revision) {
+  const role = profile?.role === 'class_rep' ? 'booth_rep' : profile?.role;
+  if (profile?.status !== 'active') { manageable = new Set(); return; }
+  if (role === 'admin1') { manageable = 'all'; return; }
+  if (role === 'field_admin') { manageable = new Set(profile.workBooth ? [profile.workBooth] : []); return; }
+  if (role !== 'booth_rep') { manageable = new Set(); return; }
+  await ensureAppCheck();
+  const { data } = await listDeskChoices();
+  if (revision === authRevision) manageable = new Set((data.booths || []).map(b => b.id));
+}
 if (history.state?.festivalMode === 'list') setMode('list'); else if (history.state?.festivalMode) history.replaceState(null, '');
-try { rooms = await (await fetch('./maps/rooms.json')).json(); $('#booth-form').elements.room.innerHTML = rooms.map(r=>`<option value="${r.floor}:${esc(r.id)}">${r.floor}층 ${esc(r.name)}</option>`).join(''); await reload(); } catch(error) { showError(error); }
+try { rooms = await (await fetch('./maps/rooms.json')).json(); await reload(); focusBoothFromUrl(); } catch(error) { showError(error); }

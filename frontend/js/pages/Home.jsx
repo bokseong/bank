@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
-import { Banknote, Map, Sparkles, ClipboardCheck, ListOrdered, CookingPot, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { Banknote, Map, Sparkles, ClipboardCheck, ListOrdered, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState, useEffect } from "react";
 import { base, paymentRoles, creditOperatorRoles, isAdmin1, isDepositChecker } from "../app/shared";
 import { isBingoToken } from "../app/bingo";
@@ -57,12 +57,11 @@ export function HomeDashboard({ profile, config = {} }) {
             { href: "settings.html", icon: UserRound, title: "내 정보 조회", description: "내 계정 정보를 확인합니다." },
           ];
   const tiles = [
-    ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id)
+    ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id) || (profile.role === 'field_admin' && profile.workBooth)
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리", staff: true}] : []),
     ...(creditOperatorRoles.includes(profile.role) && config.bingoEnabled !== false ? [{ href: "bingo-officer.html", icon: Sparkles, title: "내 학생회 QR", staff: true }] : []),
     { href: "festival/", icon: Map, title: "부스 지도" },
     ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스 예약" }] : []),
-    ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:CookingPot, title:"학생회 예약 운영실", staff: true}] : []),
     ...(canPay ? [{ href: "reservations.html", icon: ListOrdered, title: "내 대기 현황" }] : []),
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),

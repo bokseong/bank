@@ -1,0 +1,100 @@
+// 미리보기 전용: 은행 '부스 관리' 화면이 부르는 서버 기능(festivalDesk, listManagedFestivalBooths, saveFestivalBooth 등)을 흉내 낸다.
+// 부스 대표는 주소에 ?role=booth_rep&mode=booth 를 붙이면 '부스 모드'로 들어간 상태로 보인다.
+import { ROLE } from "./public/role.js";
+
+const CATEGORIES = ["먹거리", "체험", "게임", "판매", "전시", "공연", "기부", "기타"];
+const booths = {
+  "tteok-23": {
+    id: "tteok-23", name: "2학년 3반 떡볶이", floor: 3, roomId: "c2-3", category: "먹거리", visible: true, managerUids: ["me"],
+    description: "국물 떡볶이와 순대를 팔아요", shortcutUrl: "", batchSize: 3, acceptIssuedQr: true, onsiteQrEnabled: true,
+    products: [
+      { name: "떡볶이", price: 3000, description: "매콤달콤 1인분" },
+      { name: "순대", price: 3500, description: "" },
+      { name: "어묵", price: 1000, description: "2꼬치", soldOut: true },
+      { name: "음료", price: 1500, description: "" },
+    ],
+  },
+  "cafe-11": {
+    id: "cafe-11", name: "1학년 1반 카페", floor: 2, roomId: "c1-1", category: "먹거리", visible: false, managerUids: [],
+    description: "", shortcutUrl: "", batchSize: 1, acceptIssuedQr: true, onsiteQrEnabled: true,
+    products: [{ name: "아이스티", price: 1500, description: "" }],
+  },
+};
+const queues = {
+  "tteok-23": [
+    { id: "q1", number: 12, name: "이서연", menu: "떡볶이 2", status: "ready", source: "boothReservation" },
+    { id: "q2", number: 13, name: "박도윤", menu: "순대 1", status: "waiting", source: "boothReservation" },
+    { id: "q3", number: 14, name: "최지우", menu: "떡볶이 1 · 음료 1", status: "waiting", source: "boothReservation" },
+    { id: "q4", number: 9, name: "강서아", menu: "떡볶이 1", status: "held", source: "boothReservation" },
+  ],
+};
+const councilQueue = [
+  { id: "r3", number: 3, name: "김민준", menu: "떡볶이", status: "ready" },
+  { id: "r4", number: 4, name: "이서연", menu: "타코야끼", status: "preparing" },
+  { id: "r5", number: 5, name: "최지우", menu: "오뎅", status: "waiting" },
+];
+const sales = {
+  "tteok-23": [
+    { id: "s1", type: "payment", amount: 6000, memo: "떡볶이 2" },
+    { id: "s2", type: "payment", amount: 3500, memo: "순대 1" },
+    { id: "s3", type: "refund", amount: 3000, memo: "떡볶이 1 환불" },
+    { id: "s4", type: "payment", amount: 4500, memo: "떡볶이 1 · 음료 1" },
+  ],
+};
+let councilQr = true;
+const fail = (message) => Object.assign(new Error(message), { code: "functions/permission-denied" });
+const inBoothMode = () => ROLE === "booth_rep" && new URLSearchParams(location.search).get("mode") === "booth";
+export const MOCK_BOOTH_SESSION = inBoothMode() ? { boothId: "tteok-23", authTime: 1 } : null;
+const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep" && inBoothMode() && boothId === "tteok-23" ? "manager" : ROLE === "field_admin" && boothId === "council" ? "worker" : null);
+const view = (b) => ({ ...b, products: b.products.map((p) => ({ ...p })) });
+const nextOf = { waiting: "picked_up", preparing: "ready", ready: "picked_up" };
+
+function festivalDesk({ action, boothId, ...input }) {
+  if (action === "choices") return { booths: ROLE === "admin1" ? Object.values(booths).map(({ id, name }) => ({ id, name })) : ROLE === "booth_rep" ? [{ id: "tteok-23", name: booths["tteok-23"].name }] : [] };
+  if (action === "challenge" || action === "leave") return {};
+  if (action === "enter") { location.search = "?role=booth_rep&mode=booth"; return {}; }
+  if (!scopeOf(boothId)) throw fail("이 작업을 할 권한이 없습니다.");
+  if (action === "onsiteQrSettings") return { enabled: boothId === "council" ? councilQr : booths[boothId].onsiteQrEnabled !== false };
+  if (action === "setOnsiteQrEnabled") { if (boothId === "council") councilQr = input.enabled; else booths[boothId].onsiteQrEnabled = input.enabled; return { enabled: input.enabled }; }
+  if (action === "queue") {
+    if (boothId === "council") return { rows: councilQueue };
+    let active = 0;
+    return { rows: [...(queues[boothId] || [])].sort((a, b) => a.number - b.number).map((r) => {
+      const eligible = ["waiting", "preparing", "ready"].includes(r.status) && ++active <= 10;
+      const held = r.status === "held";
+      return { ...r, next: held ? "picked_up" : eligible ? nextOf[r.status] : null, alternatives: scopeOf(boothId) === "worker" ? [] : held ? ["no_show"] : eligible ? ["held", "no_show"] : [] };
+    }) };
+  }
+  if (action === "advance") { const row = queues[boothId].find((r) => r.id === input.rowId); row.status = input.next; return {}; }
+  if (action === "products") return { products: booths[boothId].products };
+  if (action === "stock") { booths[boothId].products[input.index].soldOut = input.soldOut; return {}; }
+  if (action === "rest") { Object.assign(booths[boothId], { breakActive: false, breakUntil: Date.now() + input.minutes * 60000 }); return {}; }
+  if (action === "order") return { orderId: "mockOrder0000001", shopId: "mockShop00000001" };
+  if (action === "sales") { const rows = sales[boothId] || []; return { rows, balance: rows.reduce((sum, r) => sum + (r.type === "refund" ? -r.amount : r.amount), 0) }; }
+  if (action === "refund") { const row = sales[boothId].find((r) => r.id === input.saleId); sales[boothId].push({ id: `s${Date.now()}`, type: "refund", amount: row.amount, memo: `${row.memo} 환불` }); return {}; }
+  return {};
+}
+
+export const BOOTH_HANDLERS = {
+  festivalDesk,
+  listManagedFestivalBooths: () => {
+    if (ROLE === "admin1") return { admin: true, categories: CATEGORIES, booths: Object.values(booths).map(view) };
+    if (inBoothMode()) return { admin: false, categories: CATEGORIES, booths: [view(booths["tteok-23"])] };
+    throw fail("부스 담당자 모드가 필요합니다.");
+  },
+  listFestivalBooths: () => ({ festivalName: "복성고 축제은행", categories: CATEGORIES, booths: Object.values(booths).filter((b) => b.visible).map(view) }),
+  saveFestivalBooth: (input) => {
+    const id = input.id || `booth-${input.floor}${String(Object.keys(booths).length + 1).padStart(2, "0")}`;
+    booths[id] = { ...(booths[id] || { managerUids: [], onsiteQrEnabled: true }), ...input, id };
+    return { ok: true, boothId: id };
+  },
+  getPublicSettings: () => ({
+    pause: null, waitingTeams: 3, eventName: "복성고 축제", serviceName: "학생회 부스",
+    menus: [
+      { id: "tteokbokki", name: "떡볶이", price: 3000, description: "매콤달콤한 떡볶이 1인분", emoji: "🌶️", paused: null },
+      { id: "odeng", name: "오뎅", price: 1000, description: "따끈한 국물 오뎅 2꼬치", emoji: "🍢", paused: null },
+    ],
+  }),
+  issueCouncilOnsiteOrder: () => ({ orderId: "mockCouncil00001", shopId: "mockShop00000001" }),
+  staffAction: ({ reservationId }) => { const row = councilQueue.find((r) => r.id === reservationId); if (row) row.status = "picked_up"; return {}; },
+};
