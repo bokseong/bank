@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import '../index.js';
+import '../bank/index.js';
 import {getFirestore} from 'firebase-admin/firestore';
-import {festivalDesk} from '../festival-desk.js';
+import {festivalDesk} from '../bank/festival-desk.js';
 
 test('기존 상점 연결은 잔액을 한 번만 집계하고 과거 결제를 원래 계정에서 환불한다', async()=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');

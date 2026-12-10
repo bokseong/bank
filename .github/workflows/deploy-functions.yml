@@ -44,7 +44,7 @@ jobs:
         env:
           RESERVATION_PAYMENT_SHARED_SECRET: emulator-test-only
         run: |
-          node --check functions/index.js
+          node --check functions/bank/index.js
           node --check functions/reservation/index.js
           npm test
           npm run test:reservation

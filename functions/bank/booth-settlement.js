@@ -1,5 +1,5 @@
 import {HttpsError} from 'firebase-functions/v2/https';
-import roomCodes from './booth-room-codes.json' with {type:'json'};
+import roomCodes from '../booth-room-codes.json' with {type:'json'};
 import {readProfile, relocateProfile, routeRef} from './profile-path.js';
 
 export function boothProfileId(booth) {

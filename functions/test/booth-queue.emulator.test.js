@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { festivalDesk } from '../festival-desk.js';
+import { festivalDesk } from '../bank/festival-desk.js';
 
 test('reopen a booth and process any of its first ten active teams', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');

@@ -1,7 +1,7 @@
-import {boothProfileId} from '../functions/booth-settlement.js';
+import {boothProfileId} from '../functions/bank/booth-settlement.js';
 import {initializeApp} from 'firebase-admin/app';
 import {getFirestore} from 'firebase-admin/firestore';
-import {profileId, relocateProfile, routeRef} from '../functions/profile-path.js';
+import {profileId, relocateProfile, routeRef} from '../functions/bank/profile-path.js';
 
 const projectId = process.argv[2];
 if (!projectId) throw Error('Usage: node scripts/migrate-profile-ids.mjs PROJECT [--apply]');

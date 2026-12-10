@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
-import {festivalDesk} from '../festival-desk.js';
-import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth} from '../index.js';
-import {readProfile} from '../profile-path.js';
+import {festivalDesk} from '../bank/festival-desk.js';
+import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth} from '../bank/index.js';
+import {readProfile} from '../bank/profile-path.js';
 
 test('booth booking snapshots the representative catalog and settles exactly once', async () => {
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');

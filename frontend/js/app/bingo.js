@@ -1,4 +1,4 @@
-// 빙고판 화면 공통 도우미. 칸 판정의 기준은 서버(functions/bingo-board.js)다.
+// 빙고판 화면 공통 도우미. 칸 판정의 기준은 서버(functions/bank/bingo-board.js)다.
 export const BINGO_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
   [0, 3, 6], [1, 4, 7], [2, 5, 8],

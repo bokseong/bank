@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { processOrderPayment } from '../index.js';
-import { festivalDesk } from '../festival-desk.js';
-import { activeLine } from '../booth-wait.js';
+import { processOrderPayment } from '../bank/index.js';
+import { festivalDesk } from '../bank/festival-desk.js';
+import { activeLine } from '../bank/booth-wait.js';
 
 test('booth refunds remove only the last onsite entitlement from the active queue', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');

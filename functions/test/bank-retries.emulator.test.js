@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {getFirestore, Timestamp, FieldValue} from 'firebase-admin/firestore';
 import {getDatabase} from 'firebase-admin/database';
 import webpush from 'web-push';
-import {adjustUserBalance, deleteOwnProfile, confirmTopUpOrderV2, processOrderPayment, sendWaitPush} from '../index.js';
+import {adjustUserBalance, deleteOwnProfile, confirmTopUpOrderV2, processOrderPayment, sendWaitPush} from '../bank/index.js';
 
 const run=(handler,uid,data={})=>handler.run({auth:{uid,token:{auth_time:1}},data});
 test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',async t=>{

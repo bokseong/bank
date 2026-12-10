@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {getFirestore} from 'firebase-admin/firestore';
-import {waitAlertSettings} from '../index.js';
-import {preference} from '../wait-policy.js';
+import {waitAlertSettings} from '../bank/index.js';
+import {preference} from '../bank/wait-policy.js';
 
 test('새 계정의 알림 기본값과 기기 연결, 끄기, 재로그인, 다시 켜기', async () => {
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { joinBooth } from '../functions/booth-wait.js';
-import { dueTimes, extraTimes, preference } from '../functions/wait-policy.js';
+import { joinBooth } from '../functions/bank/booth-wait.js';
+import { dueTimes, extraTimes, preference } from '../functions/bank/wait-policy.js';
 
 test('현장 결제와 예약은 접수순이며 재결제·재시도는 한 팀이다', async ()=>{
   const booth={name:'체험 부스',lastNumber:0};
