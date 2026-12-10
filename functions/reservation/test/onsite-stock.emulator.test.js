@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {getFirestore} from 'firebase-admin/firestore';
+import {issueCouncilOnsiteOrder, setSoldOut} from '../index.js';
+import {processOrderPayment} from '../../bank/index.js';
+
+test('council stock exhaustion blocks issued and new QR until reopened',async()=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  const db=getFirestore(), admin='stock-admin', buyer='stock-buyer';
+  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
+  const batch=db.batch();
+  batch.set(db.doc('users/'+admin),{uid:admin,role:'admin1',status:'active'});
+  batch.set(db.doc('users/'+buyer),{uid:buyer,name:'테스트',role:'member',status:'active',balance:2000});
+  batch.set(db.doc('reservation/council/settings/event'),{acceptingReservations:true,pauses:{}});
+  batch.set(db.doc('reservation/council/settings/onsiteQr'),{onsiteQrEnabled:true});
+  batch.set(db.doc('info/site'),{systemOpen:true,paymentsEnabled:true});
+  await batch.commit();
+  const issue=()=>call(issueCouncilOnsiteOrder,admin,{items:[{menuId:'odeng',quantity:1}]});
+  const stock=mode=>call(setSoldOut,admin,{mode,operationId:randomUUID()});
+  const {orderId}=await issue();
+  await stock('cancel_waiting');
+  await assert.rejects(issue(),{code:'failed-precondition'});
+  await assert.rejects(call(processOrderPayment,buyer,{orderId}),{code:'failed-precondition'});
+  assert.equal((await db.doc('users/'+buyer).get()).get('balance'),2000);
+  await stock('reopen');
+  const first=await call(processOrderPayment,buyer,{orderId});
+  const repeat=await call(processOrderPayment,buyer,{orderId});
+  assert.equal(first.transactionId,repeat.transactionId);
+  assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);
+});

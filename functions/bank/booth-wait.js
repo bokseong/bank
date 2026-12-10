@@ -1,3 +1,4 @@
+import {rejectMissedRefund} from './no-show.js';
 import { FieldValue } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 
@@ -61,7 +62,9 @@ export function createBookingTicket(tx, ref, booth, uid, name, rowId, items) {
 // the same booth and payment interval can have been created by such an order.
 export async function reconcileBoothRefund(tx, db, saleId, sale) {
   if (!sale.orderId) return;
-  const order = (await tx.get(db.collection('bank/checkout/orders').doc(sale.orderId))).data();
+  const orderSnap = await tx.get(db.collection('bank/checkout/orders').doc(sale.orderId));
+  await rejectMissedRefund(tx, db, sale, orderSnap);
+  const order = orderSnap.data();
   if (!order?.festivalBoothId) return;
   const booth = db.collection('info/booths/items').doc(order.festivalBoothId);
   const ticket = db.doc('reservation/'+booth.id).collection('customerTickets').doc(sale.payerUid);

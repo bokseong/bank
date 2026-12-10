@@ -66,6 +66,12 @@ test('booth refunds remove only the last onsite entitlement from the active queu
     await move(next);
     assert.equal((await payer.get()).get('balance'),before - 100);
     assert.deepEqual(await line(),[]);
+    if (next === 'no_show') {
+      await assert.rejects(refund(saleId),{code:'failed-precondition'});
+      assert.equal((await payer.get()).get('balance'),before-100);
+      assert.equal((await db.doc('reservation/'+booth.id+'/tickets/'+rowId).get()).get('status'),'no_show');
+      continue;
+    }
     await refund(saleId);
     assert.equal((await payer.get()).get('balance'),before);
     assert.equal((await db.doc('reservation/'+booth.id+'/tickets/'+rowId).get()).get('status'),'cancelled');

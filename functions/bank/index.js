@@ -4,6 +4,7 @@ import {festivalCategories, publicBoothCategory} from './booth-categories.js';
 import {assignSettlement, boothProfileId} from './booth-settlement.js';
 import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
+import {planMissedRefunds, rejectMissedRefund} from './no-show.js';
 import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { ROOT_ADMIN_EMAIL, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
@@ -344,20 +345,23 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
     await cancelWithdrawalReservations(db,uid,attempt);
     return await db.runTransaction(async tx => {
       const userRef = await profileRef(db, uid, tx);
-      const [profile,orders,reversals,bookings,devices] = await Promise.all([
+      const [profile,orders,reversals,bookings,devices,councilTickets] = await Promise.all([
         tx.get(userRef),
         tx.get(db.collection('bank/topup/topUpOrders').where('uid','==',uid).where('status','==','pending').limit(1)),
-        tx.get(db.collection('bank/ledger/cancellationRequests').where('participantUids','array-contains',uid).where('status','in',['awaiting_consent','processing']).limit(1)),
+        tx.get(db.collection('bank/ledger/cancellationRequests').where('participantUids','array-contains',uid).where('status','in',['awaiting_consent','processing'])),
         tx.get(db.collectionGroup('tickets').where('uid','==',uid)),
-        tx.get(db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid))
+        tx.get(db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid)),
+        tx.get(db.collection('reservation/council/tickets').where('customerUid','==',uid))
       ]);
       if (!profile.exists) return {state:'already_deleted'};
+      const missed = await planMissedRefunds(tx, db, uid);
       if (profile.get('withdrawalId') !== attempt.id || profile.get('status') !== 'active' ||
-          !orders.empty || !reversals.empty) throw new HttpsError('failed-precondition','잔액과 처리 중인 거래·충전 요청을 확인해 주세요.');
+          !orders.empty || reversals.docs.some(job=>!missed.jobs.has(job.id))) throw new HttpsError('failed-precondition','잔액과 처리 중인 거래·충전 요청을 확인해 주세요.');
       if (bookings.docs.some(d=>[...classStates,'held'].includes(d.get('status')))) throw new HttpsError('failed-precondition','부스 대기표를 먼저 완료하거나 취소해 주세요.');
       const studentId = String(profile.get('studentId') || '');
       const registry = /^\d{1,10}$/.test(studentId) ? await tx.get(db.doc('users/_directory/studentIds/'+studentId)) : null;
-      const balance = profile.get('balance');
+      if (!Number.isSafeInteger(profile.get('balance')) || profile.get('balance') < 0) throw new HttpsError('failed-precondition','잔액 확인이 필요합니다.');
+      const balance = profile.get('balance') + missed.total;
       if (!Number.isSafeInteger(balance) || balance<0) throw new HttpsError('failed-precondition','잔액 확인이 필요합니다.');
       if (balance>0) {
         if (request.data?.forfeitBalance !== true || request.data?.confirmedBalance !== balance) {
@@ -365,6 +369,14 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
         }
         tx.create(db.collection('bank/ledger/transactions').doc(),{type:'balance_forfeiture',uid,amount:-balance,
           participantUids:[uid],processedBy:uid,memo:'회원 탈퇴 시 잔액 포기 동의',createdAt:FieldValue.serverTimestamp()});
+      }
+      missed.apply(studentId);
+      for (const row of [...bookings.docs, ...councilTickets.docs]) {
+        const field = row.get('currentStatus') ? 'currentStatus' : 'status';
+        if (row.get(field) === 'no_show') {
+          tx.update(row.ref,{[field]:'cancelled',cancelMemo:'회원 탈퇴',undo:FieldValue.delete(),
+            undoState:FieldValue.delete(),handledBy:uid,updatedAt:FieldValue.serverTimestamp()});
+        }
       }
       if (registry?.get('uid') === uid) tx.delete(registry.ref);
       for (const device of devices.docs) tx.delete(device.ref);
@@ -838,6 +850,7 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
       throw new HttpsError("permission-denied", "본인이 결제한 예약만 환불할 수 있습니다.");
     }
     if (existing.exists) return { status: existing.data().status, retry: true };
+    await rejectMissedRefund(tx, db, payment);
     if (payer.data()?.status !== "active") throw new HttpsError("failed-precondition", "계정 상태를 확인하세요.");
     if (config.data()?.refundEnabled === false) throw new HttpsError("failed-precondition", "환불이 중지되어 있습니다.");
     const amount = positiveInteger(payment.amount, "예약 결제 금액");
@@ -906,6 +919,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
     if (!isPayer && !isShop) throw new HttpsError("permission-denied", "결제 당사자만 요청할 수 있습니다.");
     const merchant = await readProfile(db, payment.boothUid, tx);
     const order = payment.orderId ? await tx.get(db.collection('bank/checkout/orders').doc(payment.orderId)) : null;
+    await rejectMissedRefund(tx, db, payment, order);
     let boothId = order?.get('festivalBoothId') || merchant.get('settlementBoothId');
     if (!boothId) {
       const match=await tx.get(db.collection('info/booths/items').where('merchantUid','==',payment.boothUid).limit(1));
@@ -1495,7 +1509,7 @@ export const getKioskOrder = onCall({ region: REGION, enforceAppCheck: true }, a
 });
 
 // QR 결제와 관리자 충전은 클라이언트 쓰기 규칙이 아니라 이 트랜잭션만 사용한다.
-export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true , timeoutSeconds: 120 }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const orderId = String(request.data?.orderId || "").trim();
@@ -1581,6 +1595,13 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     tx.update(orderRef, { ...(waitRowId ? {waitRowId} : {}), status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp() });
     tx.create(transactionRef, { ...(order.source === "councilOnsite" ? {type:"reservation_payment",reservationId:orderId} : {type:"payment"}), payerUid: request.auth.uid, boothUid: order.shopUid, boothName: String(order.shopName || "상점").slice(0, 60), buyerStudentId: String(payerSnap.get("studentId") || ""), amount, memo: `${String(order.productName || "상품").slice(0, 80)} ${Number(order.quantity || 1)}개`.slice(0, 120), orderId, participantUids: [request.auth.uid, order.shopUid], createdAt: FieldValue.serverTimestamp() });
     return { ok: true, alreadyPaid: false, transactionId: transactionRef.id };
+  }, {maxAttempts: 9}).catch(async error => {
+    if (![10, 4, 14, 'aborted', 'deadline-exceeded', 'unavailable'].includes(error.code)) throw error;
+    const latest = await orderRef.get();
+    if (latest.get('status') === 'paid' && latest.get('payerUid') === request.auth.uid) {
+      return {ok:true, alreadyPaid:true, transactionId:latest.get('transactionId') ?? null};
+    }
+    throw new HttpsError('aborted','결제가 몰리고 있습니다. 같은 주문으로 다시 확인해 주세요.');
   });
 });
 

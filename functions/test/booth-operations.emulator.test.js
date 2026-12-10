@@ -65,3 +65,40 @@ test('paid council checkout in callback gap is refunded before exact forfeiture 
   await call(deleteOwnProfile,uid,{forfeitBalance:true,confirmedBalance:47});
   assert.equal((await db.doc('users/'+uid).get()).exists,false);
 });
+
+test('missed pickup refunds require committed withdrawal both before and after archive',async t=>{
+  getDatabase().goOnline();
+  t.after(()=>getDatabase().goOffline());
+  const db=getFirestore(), uid='missed-customer', shop='missed-shop', booth='missed-booth';
+  const batch=db.batch(), ledger=db.collection('bank/ledger/transactions');
+  batch.set(db.doc('users/'+uid),{uid,name:'테스트',role:'member',status:'active',balance:10});
+  batch.set(db.doc('users/'+shop),{systemMerchant:true,status:'active',role:'settlement',balance:200});
+  batch.set(db.doc('users/missed-admin'),{role:'admin1',status:'active'});
+  batch.set(db.doc('info/booths/items/'+booth),{name:'테스트',merchantUid:shop});
+  const ticket=db.doc('reservation/'+booth+'/tickets/missed-row');
+  batch.set(ticket,{status:'no_show',uid,source:'onsite',number:1});
+  for(const id of ['missed-a','missed-b']){
+    batch.set(db.doc('bank/checkout/orders/'+id),{status:'paid',festivalBoothId:booth,waitRowId:ticket.id,
+      payerUid:uid,amount:25,transactionId:id});
+    batch.set(ledger.doc(id),{type:'payment',orderId:id,amount:25,payerUid:uid,boothUid:shop,participantUids:[uid,shop]});
+  }
+  const council=db.doc('reservation/council/tickets/missed-council');
+  batch.set(council,{currentStatus:'no_show',customerUid:uid,paymentTransactionId:'missed-c-sale',paymentStatus:'paid'});
+  batch.set(ledger.doc('missed-c-sale'),{type:'reservation_payment',reservationId:council.id,payerUid:uid,boothUid:shop,amount:30});
+  await batch.commit();
+  const ordinary=()=>call(createPaymentReversalRequest,uid,{transactionId:'missed-a',kind:'refund'});
+  const staff=()=>call(festivalDesk,'missed-admin',{action:'refund',boothId:booth,saleId:'missed-b'});
+  for(const archived of [false,true]){
+    if(archived) await archiveTicket(await ticket.get(),Date.now()+660000);
+    await assert.rejects(ordinary(),{code:'failed-precondition'});
+    await assert.rejects(staff(),{code:'failed-precondition'});
+    await assert.rejects(call(deleteOwnProfile,uid),e=>e.details?.balance===90);
+    assert.equal((await db.doc('users/'+uid).get()).get('balance'),10);
+    assert.equal((await db.doc('users/'+shop).get()).get('balance'),200);
+  }
+  await call(deleteOwnProfile,uid,{forfeitBalance:true,confirmedBalance:90});
+  assert.equal((await db.doc('users/'+shop).get()).get('balance'),120);
+  assert.equal((await db.doc('users/'+uid).get()).exists,false);
+  assert.equal((await council.get()).get('currentStatus'),'cancelled');
+  assert.equal((await ledger.where('payerUid','==',uid).get()).docs.filter(d=>d.get('type')==='refund').length,3);
+});
