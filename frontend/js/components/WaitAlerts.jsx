@@ -32,12 +32,23 @@ async function subscribe(publicKey, askPermission = true) {
 }
 
 function PermissionHelp({dialog}) {
-  const ios = typeof window !== 'undefined' && detectInstallEnvironment().ios;
+  const { ios, android } = typeof window === 'undefined' ? {} : detectInstallEnvironment();
+  let steps = ['브라우저의 사이트 설정을 열어 주세요. Chrome에서는 주소 표시줄 왼쪽의 ‘사이트 정보 보기’를 누르세요.', '이 사이트의 알림을 ‘허용’으로 바꿔 주세요.'];
+  if (ios) {
+    steps = [
+      '기기의 ‘설정’ 앱을 열고 ‘알림’을 누르세요.',
+      '홈 화면에 추가한 축제은행을 선택하고 ‘알림 허용’을 켜 주세요.',
+    ];
+  } else if (android) {
+    steps = [
+      '축제은행을 연 브라우저에서 이 사이트의 권한을 여세요. Chrome에서는 더보기(⋮) → 사이트 관리 → 권한을 누르세요.',
+      '‘알림’을 누르고 ‘허용’을 선택해 주세요.',
+    ];
+  }
   return <dialog ref={dialog} aria-label="알림 권한 다시 허용하기">
     <h3>알림 권한 다시 허용하기</h3>
-    <p>{ios ? '기기의 ‘설정’에서 ‘알림’을 열고, 홈 화면에 추가한 축제은행을 선택한 뒤 ‘알림 허용’을 켜 주세요.'
-      : '브라우저의 사이트 설정에서 이 사이트의 알림을 허용해 주세요. PC용 Chrome에서는 주소 표시줄 왼쪽의 ‘사이트 정보 보기’를 눌러 변경할 수 있습니다.'}</p>
-    <p>설정을 바꾼 뒤 이 화면으로 돌아와 다시 시도해 주세요.</p>
+    <ol>{steps.map(step => <li key={step}>{step}</li>)}</ol>
+    <p>{ios ? '홈 화면의 축제은행 아이콘을 열고 다시 시도해 주세요.' : '축제은행 화면으로 돌아와 다시 시도해 주세요.'}</p>
     <button type="button" onClick={()=>dialog.current.close()}>닫기</button>
   </dialog>;
 }
