@@ -6,6 +6,8 @@ const INTERVAL_MS = 4000;
 // 1:1 홍보 포스터를 일정 시간마다 다음 장으로 넘긴다. 손가락으로 밀어서 넘길 수도 있다.
 export function PosterCarousel({ posters }) {
   const track = useRef(null);
+  const swipe = useRef(null);
+  const blockClick = useRef(false);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const count = posters.length;
@@ -29,13 +31,61 @@ export function PosterCarousel({ posters }) {
   // 밀어서 넘긴 경우에도 현재 위치를 점 표시와 맞춘다.
   const onScroll = () => {
     const el = track.current;
-    if (!loop || !el?.clientWidth) return;
+    if (!loop || !el?.clientWidth || swipe.current) return;
     const width = el.firstElementChild.getBoundingClientRect().width;
     const slot = Math.round(el.scrollLeft / width);
     setIndex((slot - 1 + count) % count);
-    // 끝의 복사본이 화면을 채운 순간, 내용이 같은 원본으로 좌표만 옮긴다.
+  };
+
+  // 관성 이동이 끝난 뒤 복사본을 원본으로 교체해야 같은 동작으로 두 장 넘어가지 않는다.
+  const settleLoop = () => {
+    const el = track.current;
+    if (!loop || !el?.clientWidth || swipe.current) return;
+    const width = el.firstElementChild.getBoundingClientRect().width;
     if (el.scrollLeft <= 1) el.scrollLeft = count * width;
     else if (el.scrollLeft >= el.scrollWidth - el.clientWidth - 1) el.scrollLeft = width;
+  };
+
+  const startSwipe = (event) => {
+    if (!loop || !event.isPrimary || event.button !== 0) return;
+    const el = event.currentTarget;
+    const width = el.firstElementChild.getBoundingClientRect().width;
+    const slot = Math.round(el.scrollLeft / width);
+    swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY, width,
+      slot: slot === 0 ? count : slot === count + 1 ? 1 : slot };
+    blockClick.current = false;
+    event.target.setPointerCapture(event.pointerId);
+    setPaused(true);
+  };
+
+  const moveSwipe = (event) => {
+    const start = swipe.current;
+    if (!start || start.id !== event.pointerId) return;
+    const dx = start.x - event.clientX;
+    if (!start.dragging) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(start.y - event.clientY)) return;
+      start.dragging = true;
+      blockClick.current = true;
+      event.currentTarget.dataset.dragging = "";
+    }
+    const distance = Math.max(-start.width, Math.min(start.width, dx));
+    event.currentTarget.scrollLeft = start.slot * start.width + distance;
+  };
+
+  const finishSwipe = (event) => {
+    const start = swipe.current;
+    if (!start || start.id !== event.pointerId) return;
+    swipe.current = null;
+    setPaused(false);
+    if (start.dragging) {
+      const dx = start.x - event.clientX;
+      const advance = event.type === "pointerup" && Math.abs(dx) >= Math.min(40, start.width / 4);
+      delete event.currentTarget.dataset.dragging;
+      const target = start.slot + (advance ? Math.sign(dx) : 0);
+      if (Math.abs(event.currentTarget.scrollLeft - target * start.width) <= 1) settleLoop();
+      else scrollToSlot(target);
+    }
+    onScroll();
   };
 
   useEffect(() => {
@@ -54,9 +104,15 @@ export function PosterCarousel({ posters }) {
         className="poster-track"
         ref={track}
         onScroll={onScroll}
-        onPointerDown={() => setPaused(true)}
-        onPointerUp={() => setPaused(false)}
-        onPointerCancel={() => setPaused(false)}
+        onScrollEnd={settleLoop}
+        onPointerDown={startSwipe}
+        onPointerMove={moveSwipe}
+        onPointerUp={finishSwipe}
+        onPointerCancel={finishSwipe}
+        onLostPointerCapture={finishSwipe}
+        onClickCapture={(event) => {
+          if (blockClick.current && event.detail) event.preventDefault();
+        }}
       >
         {slides.map((poster, slot) => {
           const copy = loop && (slot === 0 || slot === count + 1);
@@ -64,7 +120,7 @@ export function PosterCarousel({ posters }) {
           const img = <img src={`${base}${poster.image}`} alt={poster.alt} loading={i === 0 ? "eager" : "lazy"} draggable="false" />;
           return (
             <div className="poster-slide" key={copy ? `copy-${slot}` : poster.image} aria-hidden={copy || undefined} aria-roledescription="slide" aria-label={`${i + 1} / ${count}`}>
-              {poster.href ? <a href={`${base}${poster.href}`} tabIndex={copy ? -1 : undefined}>{img}</a> : img}
+              {poster.href ? <a href={`${base}${poster.href}`} draggable="false" tabIndex={copy ? -1 : undefined}>{img}</a> : img}
             </div>
           );
         })}
