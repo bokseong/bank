@@ -234,6 +234,8 @@ window.addEventListener('popstate', e => {
 // ── 지도 확대·이동 ──
 // SVG의 viewBox를 바꿔 확대·이동한다. 한 손가락은 끌어서 이동, 두 손가락은 벌려서 확대, 마우스는 휠로 확대.
 const MAX_ZOOM = 6;
+// '전체' 보기보다 더 작게(도면 둘레에 여백이 보이게) 줄일 수 있는 한도.
+const MIN_ZOOM = 0.5;
 const view = { base: null, x: 0, y: 0, w: 0, h: 0 };
 let svgEl = null;
 let drawing = null;
@@ -257,7 +259,7 @@ function fitBase() {
 window.addEventListener('resize', () => { if (mode === 'map') fitBase(); });
 function clampView() {
   const b = view.base;
-  view.w = Math.min(b.w, Math.max(b.w / MAX_ZOOM, view.w));
+  view.w = Math.min(b.w / MIN_ZOOM, Math.max(b.w / MAX_ZOOM, view.w));
   view.h = view.w * b.h / b.w;
   // 지도 중심이 도면 밖으로 나가지 않게 한다.
   const cx = Math.min(b.x + b.w, Math.max(b.x, view.x + view.w / 2));
@@ -273,13 +275,13 @@ function updateZoomButtons() {
   if (!view.base) return;
   const zoom = view.base.w / view.w;
   $('#zoom-in').disabled = zoom >= MAX_ZOOM - 0.01;
-  $('#zoom-out').disabled = zoom <= 1.01;
-  $('#zoom-reset').disabled = zoom <= 1.01 && Math.abs(view.x - view.base.x) < 0.5 && Math.abs(view.y - view.base.y) < 0.5;
+  $('#zoom-out').disabled = zoom <= MIN_ZOOM + 0.01;
+  $('#zoom-reset').disabled = Math.abs(zoom - 1) < 0.01 && Math.abs(view.x - view.base.x) < 0.5 && Math.abs(view.y - view.base.y) < 0.5;
 }
 const toSvg = (clientX, clientY) => new DOMPoint(clientX, clientY).matrixTransform(svgEl.getScreenCTM().inverse());
 function zoomAt(px, py, factor) {
   const b = view.base;
-  const w = Math.min(b.w, Math.max(b.w / MAX_ZOOM, view.w / factor));
+  const w = Math.min(b.w / MIN_ZOOM, Math.max(b.w / MAX_ZOOM, view.w / factor));
   const k = view.w / w;
   view.x = px - (px - view.x) / k; view.y = py - (py - view.y) / k;
   view.w = w; view.h = w * b.h / b.w;
