@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
-import {saveFestivalBooth, festivalDesk, processOrderPayment} from '../index.js';
+import {saveFestivalBooth, setFestivalBoothManager, festivalDesk, processOrderPayment} from '../index.js';
 
 test('saved booth products supply the catalog and QR order price', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
@@ -77,4 +77,33 @@ test('room codes follow the portrait map from west to east within each building 
     }
   }
   assert.equal(seen.size,rooms.length);
+});
+
+test('new booths use the settlement ID and old booth references remain assignable', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore();
+  const booths=db.collection('info/booths/items');
+  const admin={uid:'booth-id-admin',token:{auth_time:1}};
+  const rep={uid:'booth-id-rep',token:{auth_time:1}};
+  await db.doc('users/'+admin.uid).set({role:'admin1',status:'active'});
+  await db.doc('users/'+rep.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:'booth-110',authTime:1}});
+  const place={roomId:'nurse',floor:1,name:'보건실'};
+  const create=overrides=>saveFestivalBooth.run({auth:admin,data:{...place,products:[],...overrides}});
+  await assert.rejects(create({id:'custom-booth'}),{code:'invalid-argument'});
+  assert.equal((await create()).boothId,'booth-110');
+  await assert.rejects(create(),{code:'already-exists'});
+  const assign=(location,boothId)=>setFestivalBoothManager.run({auth:admin,data:{uid:rep.uid,assigned:true,location,boothId}});
+  assert.equal((await assign(place)).boothId,'booth-110');
+  assert.equal((await saveFestivalBooth.run({auth:rep,data:{id:'booth-110',...place,roomId:'av',products:[]}})).boothId,'booth-110');
+  assert.equal((await booths.doc('booth-110').get()).get('roomId'),'nurse');
+  await assert.rejects(create({id:'booth-110',roomId:'av'}),{code:'failed-precondition'});
+  const special={roomId:'av',floor:1,name:'시청각실'};
+  const assigned=await assign(special,'room-1-av');
+  assert.equal(assigned.boothId,'booth-120');
+  assert.equal((await booths.doc('room-1-av').get()).exists,false);
+  const legacy={roomId:'steam',floor:1,name:'특별실'};
+  await booths.doc('legacy-special').set(legacy);
+  assert.equal((await assign(legacy)).boothId,'legacy-special');
+  await assert.rejects(create(legacy),{code:'already-exists'});
 });

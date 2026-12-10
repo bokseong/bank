@@ -204,7 +204,7 @@ function FestivalBoothManagers({ users, refreshUser }) {
           {selected.kind && <label>{classroom ? "학년" : "층"}<select value={selected.group || ""} onChange={e => update({ kind: selected.kind, group: e.target.value })}><option value="">선택하세요</option>{groups.map(n => <option key={n} value={n}>{n}{classroom ? "학년" : "층"}</option>)}</select></label>}
           {selected.group && <label>{classroom ? "반" : "특수실"}<select value={selected.roomId || ""} onChange={e => update({ ...selected, roomId: e.target.value, boothId: "" })}><option value="">선택하세요</option>{filtered.map(item => <option key={item.id} value={item.id}>{classroom ? item.id.split("-")[1] + "반" : item.name}</option>)}</select></label>}
           {existing.length > 1 && <label>부스<select value={selected.boothId || ""} onChange={e => update({ ...selected, boothId: e.target.value })}><option value="">선택하세요</option>{existing.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-          <button disabled={busy || !room || (existing.length > 0 && !target) || alreadyAssigned} onClick={() => change(target || (classroom ? "class-" + room.id.slice(1) : `room-${room.floor}-${room.id}`), user.id, true, existing.length ? null : room)}>{alreadyAssigned ? "지정됨" : "지정"}</button>
+          <button disabled={busy || !room || (existing.length > 0 && !target) || alreadyAssigned} onClick={() => change(target || "", user.id, true, existing.length ? null : room)}>{alreadyAssigned ? "지정됨" : "지정"}</button>
         </div>
       </article>;
     })}

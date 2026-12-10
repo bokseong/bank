@@ -1,4 +1,4 @@
-import {assignSettlement} from './booth-settlement.js';
+import {assignSettlement, boothProfileId} from './booth-settlement.js';
 import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
 import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
@@ -1627,31 +1627,43 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ['admin1']);
-  const boothId = String(request.data?.boothId || '').trim();
+  const requestedId = String(request.data?.boothId || '').trim();
   const uid = String(request.data?.uid || '').trim();
   const assigned = request.data?.assigned;
-  if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(boothId) || !uid || uid.length > 128 || uid.includes('/') || typeof assigned !== 'boolean') {
+  const place = request.data?.location;
+  if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) ||
+      (!requestedId && !(place && assigned === true)) || !uid || uid.length > 128 || uid.includes('/') || typeof assigned !== 'boolean') {
     throw new HttpsError('invalid-argument', '부스와 담당자 정보를 확인하세요.');
   }
-  const boothRef = db.collection('info/booths/items').doc(boothId);
-
+  const classroom = /^class-([1-3])-([1-8])$/.exec(requestedId);
+  let newRoom;
+  if (place && assigned) {
+    const {roomId, floor, name} = place;
+    if (typeof roomId !== 'string' || !Number.isInteger(floor) || typeof name !== 'string' || !name.trim() || name.length > 60) {
+      throw new HttpsError('invalid-argument', '지도 위치를 확인하세요.');
+    }
+    newRoom = {roomId,floor,name:name.trim()+' 부스'};
+  } else if (request.data?.createClassBooth === true && assigned && classroom) {
+    const [, grade, number] = classroom;
+    newRoom = {roomId:`c${grade}-${number}`,floor:Number(grade)+1,name:`${grade}학년 ${number}반 부스`};
+  }
+  const booths = db.collection('info/booths/items');
   return db.runTransaction(async tx => {
     const userRef = await profileRef(db, uid, tx);
-    const [booth, user] = await Promise.all([tx.get(boothRef), tx.get(userRef)]);
-    const classroom = /^class-([1-3])-([1-8])$/.exec(boothId);
-    const createClassBooth = request.data?.createClassBooth === true && assigned && classroom;
-    const place = request.data?.location;
-    let newRoom;
-    if (place && assigned) {
-      const { roomId, floor, name } = place;
-      const validId = typeof roomId === 'string' && /^[a-z0-9_-]{1,60}$/.test(roomId);
-      const expectedId = /^c[1-3]-[1-8]$/.test(roomId) ? 'class-' + roomId.slice(1) : `room-${floor}-${roomId}`;
-      if (!validId || !Number.isInteger(floor) || floor < 1 || floor > 5 || boothId !== expectedId || typeof name !== 'string' || !name.trim() || name.length > 60) throw new HttpsError('invalid-argument', '지도 위치를 확인하세요.');
-      newRoom = { roomId, floor, name: name + ' 부스' };
-    } else if (createClassBooth) {
-      const [, grade, number] = classroom;
-      newRoom = { roomId: `c${grade}-${number}`, floor: Number(grade) + 1, name: `${grade}학년 ${number}반 부스` };
-    }
+    let boothRef;
+    if (newRoom) {
+      const generatedId = boothProfileId(newRoom);
+      const {roomId,floor} = newRoom;
+      const legacyId = /^c[1-3]-[1-8]$/.test(roomId) ? 'class-'+roomId.slice(1) : `room-${floor}-${roomId}`;
+      if (requestedId && requestedId !== generatedId && requestedId !== legacyId) {
+        throw new HttpsError('invalid-argument', '부스 ID는 선택한 장소에서 자동으로 정해집니다.');
+      }
+      const existing = await tx.get(booths.where('floor','==',floor).where('roomId','==',roomId));
+      if (existing.size > 1) throw new HttpsError('failed-precondition', '이 장소에 등록된 부스 중 하나를 선택하세요.');
+      boothRef = existing.docs[0]?.ref || booths.doc(generatedId);
+    } else boothRef = booths.doc(requestedId);
+    const boothId = boothRef.id;
+    const [booth, user] = await tx.getAll(boothRef,userRef);
     if (!booth.exists && !newRoom) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
     if (!assigned && user.data()?.boothSession?.boothId === boothId) {
       tx.update(userRef, {boothSession:FieldValue.delete(),boothChallenge:FieldValue.delete()});
@@ -1669,15 +1681,15 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     } else {
       tx.create(boothRef, { ...assignment, ...newRoom, visible: false, description: '', products: [], breakActive: false });
     }
-    return { ok: true, managerUids: after };
+    return { ok: true, boothId, managerUids: after };
   });
 });
 export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
-  const input = request.data || {}, id = String(input.id || '').trim();
-  if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
+  const input = request.data || {}, requestedId = String(input.id || '').trim();
+  if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) || (!requestedId && !admin)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
   const name = String(input.name || '').trim(), description = String(input.description || '').trim();
   if (!name || name.length > 60 || description.length > 500 || !Array.isArray(input.products) || input.products.length > 30) throw new HttpsError('invalid-argument', '부스 정보나 상품 개수를 확인하세요.');
   if (input.batchSize !== undefined && (!Number.isSafeInteger(input.batchSize) || input.batchSize < 1)) {
@@ -1701,7 +1713,11 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     if (!productName || productName.length > 60 || !Number.isSafeInteger(price) || price < 0 || price > 1000000 || productDescription.length > 200) throw new HttpsError('invalid-argument', '상품 이름과 가격을 확인하세요.');
     return { name: productName, price, description: productDescription };
   });
-  const ref = db.collection('info/booths/items').doc(id);
+  const booths = db.collection('info/booths/items');
+  const roomId = String(input.roomId || '').trim(), floor = Number(input.floor);
+  const location = {roomId,floor};
+  const id = requestedId || boothProfileId(location);
+  const ref = booths.doc(id);
   await db.runTransaction(async tx => {
     const current = await tx.get(ref), old = current.data();
     if (!admin) {
@@ -1709,13 +1725,23 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       if (actor?.status !== 'active' || normalizeRole(actor.role) !== 'booth_rep' || actor.boothSession?.boothId !== id || actor.boothSession.authTime !== request.auth.token.auth_time) throw new HttpsError('permission-denied', '담당 부스 모드가 필요합니다.');
     }
     if (!admin && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
+    if (!current.exists && requestedId && requestedId !== boothProfileId(location)) {
+      throw new HttpsError('invalid-argument','부스 ID는 선택한 장소에서 자동으로 정해집니다.');
+    }
+    if (current.exists && !requestedId) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다. 기존 부스를 수정하세요.');
     let settings = {};
     if (admin) {
-      const roomId = String(input.roomId || '').trim(), floor = Number(input.floor);
       if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
-      settings = { roomId, floor, visible: input.visible === true };
-      if (old?.merchantUid && (roomId !== old.roomId || floor !== old.floor))
-        await assignSettlement(tx, db, ref, {...old,roomId,floor});
+      settings = { ...location, visible: input.visible === true };
+      if (roomId !== old?.roomId || floor !== old?.floor) {
+        const locationId = boothProfileId(location);
+        if (old && /^booth-\d{3,4}$/.test(id) && id !== locationId) {
+          throw new HttpsError('failed-precondition','장소로 발급된 부스 ID는 이동할 수 없습니다.');
+        }
+        const existing = await tx.get(booths.where('floor','==',floor).where('roomId','==',roomId));
+        if (existing.docs.some(booth=>booth.id !== id)) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다.');
+        if (old?.merchantUid) await assignSettlement(tx, db, ref, {...old,...location});
+      }
     }
     if (input.acceptIssuedQr !== undefined) {
       if (typeof input.acceptIssuedQr !== 'boolean') throw new HttpsError('invalid-argument','기존 QR 접수 여부를 선택하세요.');
@@ -1727,7 +1753,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     const storedProducts = products.map(p => ({ ...p, soldOut: old?.products?.find(item => item.name === p.name)?.soldOut === true }));
     tx.set(ref, { ...settings, name, description, products: storedProducts, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   });
-  return { ok: true };
+  return { ok: true, boothId:id };
 });
 export { festivalDesk } from './festival-desk.js';
 
