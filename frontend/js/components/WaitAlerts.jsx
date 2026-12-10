@@ -35,9 +35,9 @@ function PermissionHelp({dialog}) {
   const ios = typeof window !== 'undefined' && detectInstallEnvironment().ios;
   return <dialog ref={dialog} aria-label="알림 권한 다시 허용하기">
     <h3>알림 권한 다시 허용하기</h3>
-    <p>{ios ? '기기의 설정 → 알림에서 홈 화면에 추가한 축제은행을 선택하고 ‘알림 허용’을 켜 주세요.'
-      : '브라우저의 사이트 설정에서 축제은행의 알림을 ‘허용’으로 바꿔 주세요. URL 주소 입력창 왼쪽 아이콘(자물쇠 모양, 또는 뭔가를 조절하는 모양)을 클릭하여 알림 권한을 활성화 해 주세요.'}</p>
-    <p>축제은행으로 돌아와 ‘이 기기에서 알림 받기’를 다시 누르세요.</p>
+    <p>{ios ? '기기의 ‘설정’에서 ‘알림’을 열고, 홈 화면에 추가한 축제은행을 선택한 뒤 ‘알림 허용’을 켜 주세요.'
+      : '브라우저의 사이트 설정에서 이 사이트의 알림을 허용해 주세요. PC용 Chrome에서는 주소 표시줄 왼쪽의 ‘사이트 정보 보기’를 눌러 변경할 수 있습니다.'}</p>
+    <p>설정을 바꾼 뒤 이 화면으로 돌아와 다시 시도해 주세요.</p>
     <button type="button" onClick={()=>dialog.current.close()}>닫기</button>
   </dialog>;
 }
@@ -108,7 +108,7 @@ export function AccountWaitNotifications({uid, settingsPage}) {
       <input type="checkbox" checked={enabled} onChange={toggle} disabled={busy}/></label>}
     {config && enabled && (ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
       : !supported ? <p>이 브라우저에서는 푸시 알림을 지원하지 않습니다.</p>
-      : <p>{connected && Notification.permission === 'granted' ? '이 기기는 사이트를 닫아도 대기 알림을 받을 수 있습니다.' : '부스 차례가 다가오면 사이트를 닫아도 알려드립니다.'}</p>)}
+      : <p>{connected && Notification.permission === 'granted' ? '이 기기에서는 사이트를 닫아도 대기 알림을 받을 수 있습니다.' : '이 기기에서 알림을 켜면 사이트를 닫아도 내 차례가 다가올 때 알려 드립니다.'}</p>)}
     {(canConnect || !settingsPage) && <div className="wait-alert-actions">
       {canConnect && <button type="button" disabled={busy} onClick={allow}>{connected && Notification.permission === 'granted' ? '알림 연결 확인' : '이 기기에서 알림 받기'}</button>}
       {!settingsPage && <a className="secondary" href={base+'settings.html'}><Settings size={18} aria-hidden="true"/>알림 설정</a>}
@@ -130,7 +130,7 @@ export function WaitAlerts({boothId, config, onSave}) {
     if (busy) return;
     setBusy(true);setMessage('');
     try {
-      const subscription=nextEnabled ? await subscribe(publicKey) : null;
+      const subscription=nextEnabled && !inherit ? await subscribe(publicKey) : null;
       const result=await alertSettings({action:'save',boothId,enabled:nextEnabled,extra:nextExtra,inherit,subscription});
       onSave(result.settings);setNumber('');
     } catch(error) {if (nextEnabled && !inherit) showPermissionError(error, permissionHelp, setMessage); else setMessage(error.message);}
@@ -138,7 +138,7 @@ export function WaitAlerts({boothId, config, onSave}) {
   }
   function add() {
     const n=Number(number);
-    if (!Number.isSafeInteger(n) || n<2) {setMessage('2 이상의 팀 수를 입력하세요.');return;}
+    if (!Number.isSafeInteger(n) || n<2) {setMessage('팀 수는 2 이상의 정수로 입력해 주세요.');return;}
     if (extra.includes(n)) {setMessage('이미 등록한 시점입니다.');return;}
     void save(enabled,[...extra,n]);
   }
@@ -148,10 +148,10 @@ export function WaitAlerts({boothId, config, onSave}) {
     {enabled && (!boothId || !settings.enabled) && <button type="button" className="secondary" onClick={()=>save(true,extra)}>이 기기 알림 연결</button>}
     {boothId && override && <button type="button" className="secondary"
       onClick={()=>save(Boolean(settings.enabled),settings.extra || [],true)}>전체 설정 따르기</button>}
-    <p>기본 알림 · 앞에 1팀 남을 때, 내 차례가 될 때</p>
+    <p>앞에 한 팀이 남았을 때와 내 차례가 되었을 때 기본 알림을 보냅니다.</p>
     {extra.map(n=><button type="button" className="secondary" key={n} aria-label={n+'팀 전 알림 삭제'}
       onClick={()=>save(enabled,extra.filter(value=>value!==n))}>{n}팀 전 ×</button>)}
-    <label>추가 알림을 받을 앞 팀 수<input type="number" min="2" step="1" value={number}
+    <label>앞에 몇 팀이 남았을 때 추가 알림을 받을까요?<input type="number" min="2" step="1" value={number}
       onChange={e=>setNumber(e.target.value)}/></label>
     <button type="button" className="secondary" onClick={add}>시점 추가</button>
     {message && <p role="status">{message}</p>}
