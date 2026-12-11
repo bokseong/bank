@@ -4,11 +4,19 @@ import { httpsCallable } from "firebase/functions";
 import { functions } from "../firebase";
 import { friendlyError } from "../domain";
 
+const bankApps = [
+  ["토스", "viva.republica.toss"],
+  ["NH올원뱅크", "com.nonghyup.nhallonebank"],
+  ["카카오뱅크", "com.kakaobank.channel"],
+];
+
 export function CollectorRegistration() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [accounts, setAccounts] = useState([]);
   const [selectedUid, setSelectedUid] = useState("");
+  const [selectedPackages, setSelectedPackages] = useState([]);
+  const allSelected = selectedPackages.length === bankApps.length;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -34,6 +42,12 @@ export function CollectorRegistration() {
     const fields = new FormData(form);
     const account = accounts.find(item => item.uid === selectedUid);
     if (!account || loading) return;
+    const extraPackages = fields.get("packages").trim().split(/[\s,]+/).filter(Boolean);
+    const allowedPackages = [...new Set([...selectedPackages, ...extraPackages])];
+    if (!allowedPackages.length) {
+      setMessage("입금 알림을 받을 은행 앱을 하나 이상 선택하거나 패키지명을 입력하세요.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -43,10 +57,11 @@ export function CollectorRegistration() {
         email: account.email,
         deviceId: fields.get("deviceId").trim(),
         publicKeySpki: fields.get("publicKeySpki").trim(),
-        allowedPackages: fields.get("packages").trim().split(/[\s,]+/).filter(Boolean),
+        allowedPackages,
       });
       setMessage("기기 " + data.deviceId + " 등록을 확인했습니다. 입금 확인 앱에서 다시 로그인해 주세요.");
       setSelectedUid("");
+      setSelectedPackages([]);
       form.reset();
     } catch (error) {
       setMessage(friendlyError(error));
@@ -72,8 +87,30 @@ export function CollectorRegistration() {
     <p className="hint">입금 확인 앱에 표시된 기기 ID와 수집기 공개키를 복사해 붙여 넣으세요.</p>
     <label>기기 ID<input name="deviceId" autoCapitalize="none" spellCheck={false} required /></label>
     <label>수집기 공개키(등록용)<textarea name="publicKeySpki" rows={4} spellCheck={false} required /></label>
-    <label>허용할 은행 앱 패키지명<textarea name="packages" rows={2} autoCapitalize="none" spellCheck={false} required /></label>
-    <p className="hint">등록한 은행 앱의 알림만 자동 충전됩니다. 여러 개는 쉼표나 줄바꿈으로 구분하세요.</p>
+    <fieldset className="collector-banks" disabled={busy}>
+      <legend>허용할 은행 앱</legend>
+      <p className="hint">입금 확인용 휴대폰에서 입금 알림을 받는 앱을 선택하세요.</p>
+      <label className="collector-all">
+        <input type="checkbox" checked={allSelected}
+          ref={element => { if (element) element.indeterminate = selectedPackages.length > 0 && !allSelected; }}
+          onChange={event => setSelectedPackages(event.target.checked ? bankApps.map(([, id]) => id) : [])} />
+        모두
+      </label>
+      {bankApps.map(([name, id]) => (
+        <label key={id}>
+          <input type="checkbox" checked={selectedPackages.includes(id)}
+            onChange={event => setSelectedPackages(event.target.checked
+              ? [...selectedPackages, id]
+              : selectedPackages.filter(value => value !== id))} />
+          {name}
+        </label>
+      ))}
+    </fieldset>
+    <details>
+      <summary>다른 은행 앱 직접 추가</summary>
+      <label>패키지명<textarea name="packages" rows={2} autoCapitalize="none" spellCheck={false} /></label>
+      <p className="hint">여러 개는 쉼표나 줄바꿈으로 구분하세요.</p>
+    </details>
     <button type="submit" disabled={busy || loading || !selectedUid}>{busy ? "등록 중…" : "수집기 등록"}</button>
     {message && <p className="notice" role="status">{message}</p>}
   </form>;
