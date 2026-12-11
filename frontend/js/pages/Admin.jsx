@@ -2,7 +2,7 @@ import { collection, getCountFromServer, getDocs, query, where } from "firebase/
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { displayRole, isAdmin1, isProtectedAccount, navigateBackWithAnimation, normalizeRole, roles } from "../app/shared";
+import { base, displayRole, isAdmin1, isProtectedAccount, navigateBackWithAnimation, normalizeRole, roles } from "../app/shared";
 import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
 import { CollectorRegistration } from "../components/CollectorRegistration";
 import { HistoryList } from "../components/HistoryList";
@@ -281,7 +281,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
         <div className="adm-rep__head"><b>{user.name} · {user.studentId}</b>
           {assigned.length > 0 && <button type="button" className="plain adm-edit" aria-expanded={formOpen} onClick={() => setEditing(formOpen ? "" : user.id)}>{formOpen ? "닫기" : "장소 추가·변경"}</button>}
         </div>
-        {assigned.map(booth => <div className="adm-rep__booth" key={booth.id}><span>{location(booth)}</span>{formOpen && <button type="button" className="danger" disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button>}</div>)}
+        {assigned.map(booth => <div className="adm-rep__booth" key={booth.id}><a className="bm-inline-link" href={base + "booth-management.html?booth=" + encodeURIComponent(booth.id)}>{location(booth)} 설정 ›</a>{formOpen && <button type="button" className="danger" disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button>}</div>)}
         {formOpen && <div className="adm-rep__form">
           <label>진행 장소<select value={selected.kind || ""} onChange={e => update({ kind: e.target.value })}><option value="">선택하세요</option><option value="class">교실</option><option value="special">특수실</option></select></label>
           {selected.kind && <label>{classroom ? "학년" : "층"}<select value={selected.group || ""} onChange={e => update({ kind: selected.kind, group: e.target.value })}><option value="">선택하세요</option>{groups.map(n => <option key={n} value={n}>{n}{classroom ? "학년" : "층"}</option>)}</select></label>}
@@ -343,8 +343,8 @@ function operationSummary(config) {
   return `${on.join("·")} 켜짐, ${off.join("·")} 멈춤`;
 }
 
-function MenuLink({ to, title, note, onOpen }) {
-  return <a className="adm-link" href={`#${to}`} onClick={e => { e.preventDefault(); onOpen(to); }}>
+function MenuLink({ to, href, title, note, onOpen }) {
+  return <a className="adm-link" href={href ?? ("#" + to)} onClick={onOpen && (e => { e.preventDefault(); onOpen(to); })}>
     <span><b>{title}</b>{note && <small>{note}</small>}</span><span aria-hidden="true" className="adm-link__go">›</span>
   </a>;
 }
@@ -413,6 +413,7 @@ function AdminHome({ config, onOpen }) {
     <h2 className="adm-group">사람과 부스</h2>
     <div className="adm-list" role="group" aria-label="계정 메뉴">
       <MenuLink to="accounts" title="계정과 등급" note={counts ? `${counts.total}명 · 활성 ${counts.active}명` : "등급 변경·계정 정지"} onOpen={onOpen} />
+      <MenuLink href={base + "booth-management.html"} title="부스 운영 설정" note="부스 정보·상품·예약·현장 결제·매출 관리" />
       <MenuLink to="booths" title="부스 담당자 지정" note={people ? `부스 대표 ${reps.length}명` : "반·특수실 부스 연결"} onOpen={onOpen} />
     </div>
     <h2 className="adm-group">기록</h2>

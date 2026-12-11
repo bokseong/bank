@@ -82,7 +82,16 @@ export function BoothManager({ profile }) {
     }).catch((error) => { if (current) setMessage(friendlyError(error)); });
     return () => { current = false; };
   }, [profile.id, role, session?.boothId, profile.workBooth, revision]);
-  const reload = () => setRevision((n) => n + 1);
+  function refreshBooths(createdId, saved) {
+    if (createdId) {
+      setCreating(false);
+      setBoothId(createdId);
+    } else if (saved) {
+      // 목록을 다시 읽기 전에 다른 부스로 이동해도 방금 저장한 양식을 사용한다.
+      setData((prev) => ({ ...prev, booths: prev.booths.map((b) => b.id === saved.id ? { ...b, ...saved } : b) }));
+    }
+    setRevision((n) => n + 1);
+  }
 
   if (!data) return <section className="bm"><h1 className="bm-title">부스 관리</h1><p className="bm-note" role="status">{message || '부스 정보를 불러오는 중이에요…'}</p></section>;
   const booth = creating ? { name: '', products: [], category: data.categories[0] || '기타', visible: false } : data.booths.find((b) => b.id === boothId);
@@ -105,7 +114,7 @@ export function BoothManager({ profile }) {
       {booth && scope && scope !== 'locked' && (
         <BoothWorkspace key={(creating ? 'new' : boothId) + scope} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
           scope={scope} rooms={rooms} categories={data.categories} admin={data.admin}
-          onChanged={(savedId) => { if (savedId) { setCreating(false); setBoothId(savedId); } reload(); }} />
+          onChanged={refreshBooths} />
       )}
       {booth && role === 'admin1' && !session && !creating && !council && <AdminBoothMode key={boothId} boothId={boothId} boothName={booth.name} />}
       {session && <LeaveBoothMode />}
@@ -133,7 +142,7 @@ function BoothPicker({ booths, value, canPick, admin, creating, onPick, onCreate
 }
 
 // 부스 관리자가 배정된 부스를 관리하려면 본인 인증(재로그인) 뒤 '부스 모드'로 들어간다.
-function EnterBoothMode({ boothId, boothName }) {
+function EnterBoothMode({ boothId, boothName, optional = false }) {
   const [challenge, setChallenge] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -171,7 +180,11 @@ function EnterBoothMode({ boothId, boothName }) {
   return (
     <div className="bm-card bm-enter">
       <h2>부스 모드로 들어가기</h2>
-      <p className="bm-sub"><b>{boothName}</b>을(를) 관리하려면 본인 인증을 한 번 더 해요. 부스 모드에서는 결제·충전 같은 개인 기능이 잠겨요.</p>
+      <p className="bm-sub">
+        {optional ? '1급 관리자는 일반 모드에서도 모든 부스를 관리할 수 있어요. 부스 전용 화면으로 전환하려면 다시 인증하세요.'
+          : <><b>{boothName}</b>을(를) 관리하려면 본인 인증을 한 번 더 해요.</>}
+        {' '}부스 모드에서는 결제·충전 같은 개인 기능이 잠겨요.
+      </p>
       {provider === 'password' && <label className="bm-field">비밀번호<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>}
       {failed
         ? <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" onClick={() => { setMessage(''); setAttempt((n) => n + 1); }}>인증 준비 다시 시도</button>
@@ -186,8 +199,8 @@ function EnterBoothMode({ boothId, boothName }) {
 // 1관리자는 관리 화면에서 바로 부스를 다룰 수 있지만, 부스 대표처럼 부스 모드로 바꿔 쓸 수도 있다.
 function AdminBoothMode({ boothId, boothName }) {
   const [open, setOpen] = useState(false);
-  if (open) return <EnterBoothMode boothId={boothId} boothName={boothName} />;
-  return <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--block bm-leave" onClick={() => setOpen(true)}>이 부스를 부스 모드로 열기</button>;
+  if (open) return <EnterBoothMode boothId={boothId} boothName={boothName} optional />;
+  return <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--block bm-leave" onClick={() => setOpen(true)}>부스 전용 화면으로 전환 (선택)</button>;
 }
 
 function LeaveBoothMode() {
@@ -202,7 +215,8 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
     : council ? [['sell', '현장 결제'], ['queue', '예약']]
     : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
     : [['sell', '현장 결제'], ['queue', '예약']];
-  const [tab, setTab] = useState(tabs[0][0]);
+  const openSettings = admin && !council && location.pathname.endsWith('/booth-management.html');
+  const [tab, setTab] = useState(openSettings ? 'info' : tabs[0][0]);
   const [requests, setRequests] = useState([]);
   const [inboxMessage, setInboxMessage] = useState('');
   const [revision, setRevision] = useState(0);
@@ -607,15 +621,16 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
     setBusy(true); setMessage('저장 중이에요…');
     try {
       const products = form.products.map((p) => ({ name: p.name.trim(), price: Number(p.price), description: p.description.trim() }));
-      const result = await call('saveFestivalBooth', {
+      const settings = {
         ...(creating ? {} : { id: booth.id }), name: form.name.trim(), category: form.category, shortcutUrl: form.shortcutUrl.trim(), description: form.description.trim(),
         products, batchSize: Number(form.batchSize), acceptIssuedQr: form.acceptIssuedQr,
         // 휴식 상태는 부스 카드의 휴식 버튼으로만 바꾼다. 저장할 때는 지금 값을 그대로 보낸다.
         breakActive: booth.breakActive === true,
         floor: Number(floorText), roomId, visible: form.visible,
-      }, { limitedUseAppCheckTokens: true });
+      };
+      const result = await call('saveFestivalBooth', settings, { limitedUseAppCheckTokens: true });
       setMessage('저장했어요.');
-      onSaved(creating ? result?.boothId : null);
+      onSaved(creating ? result?.boothId : null, settings);
     } catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
   }
   return (
@@ -663,7 +678,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
       </div>
       {admin && (
         <div className="bm-card bm-card--admin">
-          <h3>1관리자 전용</h3>
+          <h3>1급 관리자 전용</h3>
           <label className="bm-field">위치<select required value={form.room} onChange={(e) => set({ room: e.target.value })}>
             <option value="" disabled>장소를 고르세요</option>
             {rooms.map((r) => <option key={`${r.floor}:${r.id}`} value={`${r.floor}:${r.id}`}>{r.floor}층 {r.name}</option>)}
@@ -672,7 +687,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
             <span><b>지도에 공개</b><small>끄면 손님 지도와 목록에서 숨겨요</small></span>
             <input type="checkbox" role="switch" checked={form.visible} onChange={(e) => set({ visible: e.target.checked })} />
           </label>
-          <a className="bm-inline-link" href={base + 'admin.html'}>부스 관리자 배정은 관리 → 권한 관리에서 해요 ›</a>
+          <a className="bm-inline-link" href={base + 'admin.html#booths'}>부스 담당자 지정 ›</a>
         </div>
       )}
       {message && <p className="bm-message" role="status">{message}</p>}
