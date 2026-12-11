@@ -27,8 +27,6 @@ export function displayRole(profile) {
   return role === "member" && profile.isTeacher === true ? "teacher" : role;
 }
 
-export const AUTO_TOPUP_PACKAGES = [1000, 5000, 10000, 15000, 20000];
-
 export const TEXT_SCALE_KEY = "bokseong-festival-bank-text-scale";
 
 export const TEXT_SCALES = [
