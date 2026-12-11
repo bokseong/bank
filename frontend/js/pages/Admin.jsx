@@ -2,7 +2,7 @@ import { collection, getCountFromServer, getDocs, query, where } from "firebase/
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
+import { displayRole, isAdmin1, isProtectedAccount, navigateBackWithAnimation, normalizeRole, roles } from "../app/shared";
 import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
 import { CollectorRegistration } from "../components/CollectorRegistration";
 import { HistoryList } from "../components/HistoryList";
@@ -324,9 +324,15 @@ function useAdminView() {
   }, []);
   return view;
 }
-function goHome() {
-  if (window.history.state?.adminView) window.history.back();
-  else window.location.hash = "";
+export function navigateBackFromAdmin() {
+  if (!currentView()) return navigateBackWithAnimation();
+  if (window.history.state?.adminView && window.history.length > 1) {
+    window.history.back();
+    return;
+  }
+  // A direct link has no admin menu entry to go back to.
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 function operationSummary(config) {
@@ -560,7 +566,7 @@ export function Admin({ config, profile }) {
   return (
     <>
       <div className="adm-sub">
-        <button type="button" className="plain adm-back" onClick={goHome}><span aria-hidden="true">‹</span> 관리</button>
+        <button type="button" className="plain adm-back" onClick={navigateBackFromAdmin}><span aria-hidden="true">‹</span> 관리</button>
         <h2>{adminViews[view]}</h2>
       </div>
       {msg && <p className="notice">{msg}</p>}
