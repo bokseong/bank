@@ -48,12 +48,13 @@ export function DownloadPage() {
             <h2>웹 앱으로 설치</h2>
             <p>앱 스토어 없이 홈 화면에 설치되며, 사이트가 업데이트되면 최신 기능이 자동으로 적용됩니다.</p>
             <p>아래 다운로드 버튼을 통해 바로 설치 가능합니다.</p>
+            <button type="button" onClick={installPwa}>웹 앱 설치</button>
+            {installMessage && <p className="install-message" role="status">{installMessage}</p>}
             <ol>
               <li>Android: Chrome 메뉴(⋮)에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b> 또는 <b>홈페이지 우측 하단 다운로드</b> 표시 클릭</li>
               <li>iPhone·iPad: Safari 공유 메뉴에서 <b>홈 화면에 추가</b> 또는 <b>홈페이지 우측 하단 다운로드</b> 표시 클릭</li>
             </ol>
-            <button type="button" onClick={installPwa}>웹 앱 설치</button>
-            {installMessage && <p className="install-message" role="status">{installMessage}</p>}
+
           </article>
         </section>
         <section className="download-security">
