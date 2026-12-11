@@ -826,8 +826,17 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .adm-acc__actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .adm-acc__actions select{margin:0;min-height:44px}
 .adm-acc__actions button{min-height:44px;margin:0;white-space:nowrap}
-.adm-accounts .section-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.adm-accounts .section-heading h2{margin:0}
-.adm-accounts .section-heading button{width:auto;display:inline-flex;align-items:center;gap:6px}
-.adm-accounts .section-heading svg{width:16px}
+.adm-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:0}
+.adm-search input{margin:0;min-height:48px}
+.shell .adm-search button{min-height:48px;margin:0;width:auto;padding:0 18px}
+.adm-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.shell .adm-chip{min-height:44px;margin:0;padding:0 14px;border:1px solid var(--color-border);border-radius:22px;background:var(--color-surface);color:var(--color-text);font-size:15px;font-weight:700}
+.shell .adm-chip.is-on{border-color:var(--color-primary);background:var(--color-primary);color:var(--color-on-primary)}
+.adm-acc-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;font-size:14px;font-weight:700;color:var(--color-text-muted)}
+.shell .adm-refresh{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0;padding:0 6px;border:0;background:transparent;color:var(--color-primary-dark);font-size:14px;font-weight:800}
+.adm-refresh svg{width:16px}
+.adm-add-rep{margin:4px 0 18px;padding:14px;border-radius:14px;background:var(--color-primary-soft)}
+.adm-add-rep h3{margin:0 0 10px;font-size:16px}
+.adm-add-rep .adm-acc-list li{border-color:var(--color-border)}
+.shell .adm-promote{min-height:44px;margin:0;width:auto;padding:0 14px;white-space:nowrap}
 .admin-settings .toggle-grid{grid-template-columns:1fr;margin-top:0}
