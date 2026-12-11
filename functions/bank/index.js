@@ -1083,6 +1083,31 @@ export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck:
   return { queued: true, queueId, position };
 });
 
+// 금액 잠금은 즉시 재발급되므로 최근 지급의 식별 정보는 별도로 유지한다.
+// 은행의 공통 거래번호가 없는 알림은 추정만으로 다음 주문에 지급하지 않는다.
+const depositGuard = amount => db.doc(`bank/topup/depositGuards/${amount}`);
+const depositDigest = value => crypto.createHash("sha256").update(value).digest("hex");
+function recordDepositPayment(tx, amount, orderId, eventId, event = {}) {
+  tx.set(depositGuard(amount), {
+    orderId, eventId, paidAt: FieldValue.serverTimestamp(),
+    deviceId: event.deviceId || null,
+    keyHash: event.notificationKey ? depositDigest(event.notificationKey) : null,
+    senderHash: event.senderName ? depositDigest(event.senderName) : null,
+  });
+}
+function ambiguousDeposit(previous, event) {
+  if (!previous || Date.now() - previous.paidAt.toMillis() > MAX_NOTIFICATION_AGE_MS) return false;
+  // 수동 대조 건, 다른 기기에서 온 지연 알림, 같은 알림의 내용 갱신을 구별한다.
+  if (!previous.deviceId) return true;
+  const sender = event.senderName ? depositDigest(event.senderName) : null;
+  if (previous.deviceId !== event.deviceId) {
+    return !sender || !previous.senderHash || sender === previous.senderHash ||
+      Date.now() - previous.paidAt.toMillis() <= NOTIFICATION_CLOCK_SKEW_MS;
+  }
+  return previous.keyHash === depositDigest(event.notificationKey) ||
+    Boolean(sender && sender === previous.senderHash);
+}
+
 // Flutter cloud_functions는 1회용 App Check 토큰 옵션을 제공하지 않는다.
 // 이 경로는 활성 App Check와 Android Keystore 서명·등록 기기·이벤트 중복 방지로 검증한다.
 export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
@@ -1095,19 +1120,31 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   const deviceId = String(raw.deviceId || "").trim(), notificationKey = String(raw.notificationKey || "").trim().slice(0, 200), sourcePackage = String(raw.sourcePackage || "").trim().slice(0, 160), nonce = String(raw.nonce || "").trim().slice(0, 120), signature = String(raw.signature || "");
   if (!deviceId || !notificationKey || !sourcePackage || !nonce || !signature) throw new HttpsError("invalid-argument", "입금 알림 정보가 완전하지 않습니다.");
   if (Math.abs(Date.now() - receivedAt) > MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "너무 오래된 알림입니다.");
+  if (deviceId.includes("/") || deviceId.length > 160) throw new HttpsError("invalid-argument", "기기 ID가 올바르지 않습니다.");
   const deviceRef = db.doc(`bank/topup/collectorDevices/${deviceId}`);
   const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, senderName: safeSenderName(raw.senderName), nonce };
   const eventId = eventHash(event), eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), lockRef = db.doc(`bank/topup/topupAmountLocks/${amount}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     // Re-check both assignment and device in the transaction that credits points.
-    await requireActiveRole(request, ["deposit_checker"], tx);
+    await requireActiveRole(request, ["deposit_checker", "admin1"], tx);
     const deviceSnap = await tx.get(deviceRef);
     const device = deviceSnap.data();
     const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
     if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") throw new HttpsError("permission-denied", "등록되지 않은 수집기입니다.");
     if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) throw new HttpsError("permission-denied", "수집기 서명을 검증하지 못했습니다.");
-    const [seen, lock] = await Promise.all([tx.get(eventRef), tx.get(lockRef)]);
-    if (seen.exists) return { state: "duplicate" };
+    // 동일 기기의 재시도와 다른 기기가 전송한 사본 모두 원래 처리 결과에 묶는다.
+    const guardRef = depositGuard(amount), copyRef = guardRef.collection("copies").doc(eventId);
+    const [seen, copy, lock, guard] = await tx.getAll(eventRef, copyRef, lockRef, guardRef);
+    if (seen.exists || copy.exists) return { state: "duplicate", eventId: copy.get("eventId") || eventId };
+    const previous = guard.data();
+    const duplicate = original => {
+      tx.create(copyRef, { eventId: original, createdAt: FieldValue.serverTimestamp() });
+      return { state: "duplicate", eventId: original };
+    };
+    if (packageAllowed && lock.get("state") === "paid" && lock.get("depositEventId") &&
+        Date.now() - (lock.get("updatedAt")?.toMillis?.() || 0) <= NOTIFICATION_CLOCK_SKEW_MS) {
+      return duplicate(lock.get("depositEventId"));
+    }
     if (!packageAllowed) {
       const orderId = lock.exists && lock.data().state === "reserved" && lock.data().version === 2 ? String(lock.data().orderId || "") : "";
       tx.create(eventRef, { ...event, orderId, state: "review_required", reason: "unregistered_source", createdAt: FieldValue.serverTimestamp() });
@@ -1119,15 +1156,22 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     }
     const orderRef = db.doc(`bank/topup/topUpOrders/${lock.data().orderId}`);
     const orderSnap = await tx.get(orderRef);
-    if (!orderSnap.exists || orderSnap.data().version !== 2 || orderSnap.data().status !== "pending" || orderSnap.data().expiresAt?.toMillis?.() <= Date.now()) {
-      tx.set(eventRef, { ...event, orderId: lock.data().orderId, state: "review_required", reason: "order_expired", createdAt: FieldValue.serverTimestamp() });
-      return { state: "review_required", reason: "order_expired" };
-    }
+    if (orderSnap.get("collectorReviewId")) return duplicate(orderSnap.get("collectorReviewId"));
+    const review = reason => {
+      tx.create(eventRef, { ...event, orderId: orderRef.id, state: "review_required", reason, createdAt: FieldValue.serverTimestamp() });
+      if (orderSnap.exists) tx.update(orderRef, { collectorReviewId: eventId });
+      return { state: "review_required", reason };
+    };
     const order = orderSnap.data();
+    if (!order || order.version !== 2) return review("order_expired");
     // 재사용된 금액은 현재 주문이 열린 뒤 수신한 알림만 연결한다.
     if (event.receivedAt < (order.createdAt?.toMillis?.() || Date.now())) {
+      if (previous && previous.deviceId !== deviceId && ambiguousDeposit(previous, event)) return duplicate(previous.eventId);
       tx.create(eventRef, { ...event, state: "review_required", reason: "received_before_order", createdAt: FieldValue.serverTimestamp() });
       return { state: "review_required", reason: "received_before_order" };
+    }
+    if (order.status !== "pending" || order.expiresAt?.toMillis?.() <= Date.now()) {
+      return review(ambiguousDeposit(previous, event) ? "possible_duplicate" : "order_expired");
     }
     if (event.receivedAt > order.expiresAt.toMillis()) {
       tx.create(eventRef, { ...event, state: "review_required", reason: "received_after_deadline", createdAt: FieldValue.serverTimestamp() });
@@ -1138,9 +1182,11 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       tx.set(eventRef, { ...event, orderId: orderRef.id, state: "review_required", reason: "invalid_order", createdAt: FieldValue.serverTimestamp() });
       return { state: "review_required", reason: "invalid_order" };
     }
+    if (ambiguousDeposit(previous, event)) return review("possible_duplicate");
     const userRef = await profileRef(db, order.uid, tx);
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists || userSnap.data().status !== "active" || !autoTopupRoles.includes(normalizeRole(userSnap.data().role))) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
+    recordDepositPayment(tx, amount, orderRef.id, eventId, event);
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, senderName: event.senderName });
     tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
@@ -1171,7 +1217,7 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
   const userById = new Map(users.filter((item) => item.exists).map((item) => [item.get("uid") || item.id, item.data()]));
   const orderView = (item) => {
     const order = item.data(), user = userById.get(order.uid) || {};
-    return { id: item.id, uid: order.uid, name: String(user.name || "이름 미등록"), studentId: String(user.studentId || ""), requestedPoints: Number(order.requestedPoints || 0), transferAmount: Number(order.transferAmount || 0), subsidyAmount: Number(order.subsidyAmount || 0), status: order.status, extensionCount: Number(order.extensionCount || 0), createdAt: order.createdAt?.toMillis?.() || null, expiresAt: order.expiresAt?.toMillis?.() || null };
+    return { id: item.id, needsReview: Boolean(order.collectorReviewId), uid: order.uid, name: String(user.name || "이름 미등록"), studentId: String(user.studentId || ""), requestedPoints: Number(order.requestedPoints || 0), transferAmount: Number(order.transferAmount || 0), subsidyAmount: Number(order.subsidyAmount || 0), status: order.status, extensionCount: Number(order.extensionCount || 0), createdAt: order.createdAt?.toMillis?.() || null, expiresAt: order.expiresAt?.toMillis?.() || null };
   };
   const orders = [...orderRefs.values()].filter((item) => item.data().status === "pending" && item.data().version === 2).map(orderView).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const reviews = reviewEvents.docs.map((item) => {
@@ -1206,6 +1252,8 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     if (lock.get("state") !== "reserved" || lock.get("orderId") !== orderId) {
       throw new HttpsError("failed-precondition", "이 충전 요청에 배정된 고유 입금액을 확인할 수 없습니다.");
     }
+    if (order.collectorReviewId) throw new HttpsError("failed-precondition", "이미 접수된 알림이 있습니다. 입금 알림 검토에서 은행 거래내역과 대조하세요.");
+    recordDepositPayment(tx, confirmedAmount, orderId, eventRef.id);
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + requestedPoints, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventRef.id, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "manual" });
     tx.set(lockRef, { state: "paid", orderId, transferAmount: confirmedAmount, depositEventId: eventRef.id, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -1223,25 +1271,41 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
 export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   const checker = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
-  const eventId = String(request.data?.eventId || "").trim();
+  // A dismissal must also fail closed on an older server that only accepts eventId.
+  const dismiss = request.data?.decision === "duplicate";
+  const eventId = String((dismiss ? request.data?.duplicateEventId : request.data?.eventId) || "").trim();
   if (!/^[a-f0-9]{64}$/.test(eventId)) throw new HttpsError("invalid-argument", "입금 검토 기록을 찾을 수 없습니다.");
   const eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     const eventSnap = await tx.get(eventRef);
     if (!eventSnap.exists) throw new HttpsError("not-found", "입금 검토 기록을 찾을 수 없습니다.");
     const event = eventSnap.data();
+    if (event.state === "duplicate" && dismiss) return { state: "duplicate", orderId: event.orderId };
     if (event.state === "paid") return { state: "already_confirmed", transactionId: event.transactionId || null };
     if (event.state !== "review_required" || !event.orderId) throw new HttpsError("failed-precondition", "이 입금 기록은 자동으로 연결할 수 없습니다. 은행 거래내역을 보관하고 기부 부스에 문의해 주세요.");
     const orderRef = db.doc(`bank/topup/topUpOrders/${event.orderId}`), orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "연결된 충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
     if (order.status === "paid") return { state: "already_confirmed", transactionId: order.transactionId || null };
+    if (order.collectorReviewId && order.collectorReviewId !== eventId) {
+      throw new HttpsError("failed-precondition", "이 주문에 연결된 대표 입금 알림을 확인하세요.");
+    }
+    if (dismiss && event.reason !== "possible_duplicate") throw new HttpsError("failed-precondition", "중복 의심 알림만 미지급 처리할 수 있습니다.");
+    if (event.reason === "possible_duplicate") {
+      if (dismiss) {
+        tx.update(eventRef, {state:"duplicate", reviewedBy:request.auth.uid, reviewedAt:FieldValue.serverTimestamp()});
+        tx.update(orderRef, {collectorReviewId: FieldValue.delete()});
+        return {state:"duplicate", orderId:orderRef.id};
+      }
+      if (request.data?.decision !== "distinct") throw new HttpsError("failed-precondition", "이전 입금과 다른 별도 거래임을 은행 내역에서 확인하세요.");
+    }
     if (!["pending", "expired", "cancelled"].includes(order.status) || Number(order.transferAmount) !== Number(event.amount)) throw new HttpsError("failed-precondition", "충전 요청 상태 또는 입금 금액이 일치하지 않습니다.");
     const createdAt = order.createdAt?.toMillis?.() || 0, expiresAt = order.expiresAt?.toMillis?.() || 0, receivedAt = Number(event.receivedAt || 0);
     if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt || receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
     const userRef = await profileRef(db, order.uid, tx), lockRef = db.doc(`bank/topup/topupAmountLocks/${Number(event.amount)}`), userLockRef = db.doc(`bank/topup/topUpUserLocks/${order.uid}`);
     const [userSnap, lockSnap, userLockSnap] = await Promise.all([tx.get(userRef), tx.get(lockRef), tx.get(userLockRef)]);
     if (!userSnap.exists || userSnap.data().status !== "active" || !autoTopupRoles.includes(normalizeRole(userSnap.data().role))) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
+    recordDepositPayment(tx, Number(event.amount), orderRef.id, eventId, event);
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "late_notification_review" });
     tx.update(eventRef, { state: "paid", transactionId: transactionRef.id, reviewedBy: request.auth.uid, reviewerName: String(checker.name || "").slice(0, 40), reviewedAt: FieldValue.serverTimestamp() });
