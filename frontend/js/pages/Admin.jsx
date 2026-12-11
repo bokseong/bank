@@ -472,7 +472,7 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
           </div>
           <div className="adm-acc__actions">
             <select disabled={normalizeRole(u.role) === "shop" || locked} aria-label={`${u.name} 등급`} value={displayRole(u)} onChange={e => changeRole(u, e.target.value)}>
-              {roleOptions.filter(r => !(r === "member" && u.isTeacher)).map(r => <option key={r} value={r}>{roles[r]}</option>)}
+              {roleOptions.map(r => <option key={r} value={r}>{roles[r]}</option>)}
               {normalizeRole(u.role) === "shop" && <option disabled value="shop">정산 연결 대기</option>}
               {u.role === "settlement" && <option disabled value="settlement">부스 정산 계정</option>}
             </select>
@@ -526,7 +526,7 @@ export function Admin({ config, profile }) {
     const status = u.status === "suspended" ? "active" : "suspended";
     if (!window.confirm(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}합니까?`)) return;
     try {
-      await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role: normalizeRole(u.role), status });
+      await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role: displayRole(u), status });
       void refreshUser(u.id);
       setMsg(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}했습니다.`);
     } catch (e) { setMsg(friendlyError(e)); }

@@ -505,7 +505,8 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
         tx.update(booth.ref, { managerUids: FieldValue.arrayRemove(uid), updatedAt: FieldValue.serverTimestamp() });
       }
     }
-    relocateProfile(tx, db, uid, target, { role, status, adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, ...(before.role !== role || status !== "active" ? { workBooth: FieldValue.delete(), boothSession: FieldValue.delete() } : {}), updatedAt: FieldValue.serverTimestamp() });
+    // 교사로 가입한 계정도 일반회원으로 바꿀 수 있게, 등급에 맞춰 교사 표시를 함께 고친다.
+    relocateProfile(tx, db, uid, target, { role, status, ...(role === "member" ? { isTeacher: false } : role === "teacher" ? { isTeacher: true } : {}), adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, ...(before.role !== role || status !== "active" ? { workBooth: FieldValue.delete(), boothSession: FieldValue.delete() } : {}), updatedAt: FieldValue.serverTimestamp() });
   });
   await syncReservationAccess(uid);
   return { ok: true, uid, role, status };
