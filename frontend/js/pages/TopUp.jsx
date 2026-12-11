@@ -11,7 +11,7 @@ export function AutoTopUp({ profile, config }) {
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
     if (!profile?.id) return undefined;
-    return onSnapshot(query(collection(db, "topUpOrders"), where("uid", "==", profile.id), orderBy("createdAt", "desc"), limit(1)), (snap) => {
+    return onSnapshot(query(collection(db, "bank/topup/topUpOrders"), where("uid", "==", profile.id), orderBy("createdAt", "desc"), limit(1)), (snap) => {
       const latest = snap.docs[0];
       if (latest) setOrder({ id: latest.id, ...latest.data() });
     }, () => setMsg("최근 충전 요청을 불러올 수 없습니다."));
@@ -63,10 +63,24 @@ export function AutoTopUp({ profile, config }) {
   }, [queue?.id]);
   const requestedPoints = Number(order?.requestedPoints || 0);
   const transferAmount = Number(order?.transferAmount || 0);
+  async function extendOrder() {
+    if (!order || busy) return;
+    setBusy(true);
+    try {
+      const extend = httpsCallable(functions, "extendTopUpOrderV2", { limitedUseAppCheckTokens: true });
+      const {data} = await extend({orderId:order.id});
+      setOrder(current => current?.id === order.id ? {...current, expiresAt:Timestamp.fromMillis(data.expiresAt), extensionCount:1} : current);
+      setMsg("입금 기한을 1분 연장했습니다.");
+    } catch (error) {
+      setMsg(friendlyError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
   const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
   return <>
     <section className="panel auto-topup">
-      <h2>일반회원 상품권 구매·자동 충전</h2>
+      <h2>상품권 구매·자동 충전</h2>
       <p><b>{profile.name}</b> 본인 계정에만 충전됩니다. 입금자명을 바꾸지 않아도 됩니다. 시스템이 발급한 <b>정확한 입금 금액</b>을 학생회 계좌로 송금하면, 운영 기기의 은행 입금 알림과 자동으로 대조해 선택한 포인트를 지급합니다.</p>
       {!enabled && <p className="error">자동 계좌 충전이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요.</p>}
       <form onSubmit={createOrder}>
@@ -80,8 +94,8 @@ export function AutoTopUp({ profile, config }) {
     </section>
     {queue && <section className="panel topup-order"><h2>고유 금액 배정 대기</h2><p>현재 같은 충전 금액의 고유 코드가 모두 사용 중입니다. 사용자가 많으니 잠시 기다려 주세요.</p><p><b>대기 순번: {queue.position || 1}번</b> · 고유 금액이 생기면 최대 15초 안에 선착순으로 배정합니다.</p><button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button></section>}
     {order && <section className="panel topup-order">
-      <h2>{order.status === "paid" ? "충전 완료" : expired ? "입금 기한 만료" : "송금 안내"}</h2>
-      {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 자동 충전되었습니다. 지갑 잔액과 거래 내역에서 확인해 주세요.</p> : <>
+      <h2>{order.status === "paid" ? "충전 완료" : (expired || order.status === "expired") ? "처리됨 · 기한 만료 (미지급)" : "송금 안내"}</h2>
+      {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 자동 충전되었습니다. 지갑 잔액과 거래 내역에서 확인해 주세요.</p> : (expired || order.status === "expired") ? <p>입금 확인 전에는 포인트가 지급되지 않습니다. 기한 안에 입금했다면 운영 본부에 확인을 요청하세요.</p> : <>
         <div className="topup-amount"><span>반드시 송금할 고유 금액</span><strong>{won(transferAmount)}</strong><small>충전 포인트: {requestedPoints.toLocaleString("ko-KR")}P · 적용 혜택: {won(Number(order.subsidyAmount || 0))}</small></div>
         <dl className="topup-details">
           <div><dt>받는 계좌</dt><dd>{order.bankAccountLabel || config.bankAccountLabel}</dd></div>
@@ -89,7 +103,7 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>고유 차감액</dt><dd>{won(Number(order.subsidyAmount || 0))}</dd></div>
           <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
-        <div className="topup-actions"><button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
+        <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>1분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
         <p className="hint">어느 은행 앱에서든 평소처럼 송금하면 됩니다. 입금자명·메모는 바꾸지 마세요. 화면에 표시된 고유 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
       </>}
     </section>}

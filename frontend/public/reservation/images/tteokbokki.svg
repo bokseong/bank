@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><title>떡볶이</title>
+<rect width="120" height="120" fill="#fff1e6"/>
+<ellipse cx="60" cy="70" rx="48" ry="34" fill="#e8e1d8"/>
+<ellipse cx="60" cy="66" rx="48" ry="34" fill="#ffffff"/>
+<ellipse cx="60" cy="66" rx="40" ry="27" fill="#d7361f"/>
+<ellipse cx="54" cy="60" rx="30" ry="17" fill="#ea4a2b" opacity=".7"/>
+<g stroke="#b72a16" stroke-width="1.5">
+<rect x="30" y="56" width="30" height="10" rx="5" fill="#fff6ef" transform="rotate(-18 45 61)"/>
+<rect x="56" y="50" width="30" height="10" rx="5" fill="#fff6ef" transform="rotate(12 71 55)"/>
+<rect x="42" y="70" width="30" height="10" rx="5" fill="#fff6ef" transform="rotate(8 57 75)"/>
+<rect x="66" y="68" width="26" height="10" rx="5" fill="#fff6ef" transform="rotate(-25 79 73)"/>
+</g>
+<path d="M34 76q10-5 20 0t20 0" fill="none" stroke="#f6c86b" stroke-width="5" stroke-linecap="round"/>
+<g fill="#3c9a3c"><rect x="70" y="58" width="12" height="3" rx="1.5" transform="rotate(30 76 59)"/><rect x="36" y="66" width="10" height="3" rx="1.5" transform="rotate(-40 41 67)"/></g>
+<g fill="#5a1a10"><circle cx="50" cy="62" r="1"/><circle cx="66" cy="72" r="1"/><circle cx="80" cy="64" r="1"/></g>
+</svg>

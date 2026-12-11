@@ -4,8 +4,9 @@ import { auth } from "../firebase";
 
 export const roles = {
     member: "일반회원",
+    teacher: "교사",
     booth_rep: "부스 대표",
-    shop: "상점",
+    shop: "기존 정산 계정", settlement: "부스 정산 계정",
     admin1: "1급 관리자",
     field_admin: "2급 관리자",
     admin3: "3급 관리자",
@@ -18,8 +19,13 @@ export const base = import.meta.env.BASE_URL;
 export const googleProvider = new GoogleAuthProvider(),
   githubProvider = new GithubAuthProvider();
 
-import { ROOT_ADMIN_EMAIL } from "../../../functions/bank-roles.js";
-export { ROOT_ADMIN_EMAIL };
+import { ROOT_ADMIN_EMAIL, normalizeRole } from "../../../functions/bank/bank-roles.js";
+export { ROOT_ADMIN_EMAIL, normalizeRole };
+
+export function displayRole(profile) {
+  const role = normalizeRole(profile.role);
+  return role === "member" && profile.isTeacher === true ? "teacher" : role;
+}
 
 export const AUTO_TOPUP_PACKAGES = [1000, 5000, 10000, 15000, 20000];
 
@@ -47,7 +53,7 @@ export function applyTextScale(value) {
 export const isRootAdmin = (user) =>
   user?.emailVerified && user.email?.toLowerCase() === ROOT_ADMIN_EMAIL;
 
-export { normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank-roles.js";
+export { paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank/bank-roles.js";
 
 export const isAdmin1 = (profile) => profile?.role === "admin1";
 
@@ -94,23 +100,4 @@ export function navigateBackWithAnimation(fallback = `${base}index.html`) {
     root.classList.remove("page-leaving");
   }, { once: true });
   window.setTimeout(navigate, 180);
-}
-
-export function requestProfileDetails(initialName = "", showIntro = true) {
-  if (showIntro) alert("처음 로그인한 계정입니다. 이름과 학번을 입력해 계정 정보를 생성해 주세요.");
-  let savedName = initialName;
-  while (true) {
-    if (!savedName) {
-      const name = window.prompt("이름을 입력하세요.");
-      if (name === null) return null;
-      savedName = name.trim();
-    }
-    const studentId = window.prompt("학번을 숫자로 입력하세요.");
-    if (studentId === null) return null;
-    const cleanStudentId = studentId.replace(/\D/g, "");
-    if (savedName && savedName.length <= 20 && cleanStudentId && cleanStudentId.length <= 10)
-      return { name: savedName, studentId: cleanStudentId };
-    alert("이름(1~20자)과 학번(숫자 1~10자리)을 확인해 주세요.");
-    savedName = "";
-  }
 }

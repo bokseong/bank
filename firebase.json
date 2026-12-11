@@ -1,26 +1,22 @@
 {
   "firestore": [
     {
-      "rules": "firestore.rules",
-      "indexes": "firestore.indexes.json",
+      "rules": "firebase/firestore.rules",
+      "indexes": "firebase/firestore.indexes.json",
       "database": "(default)"
-    },
-    {
-      "database": "reservation",
-      "rules": "reservation-firestore.rules",
-      "indexes": "reservation-firestore.indexes.json"
     }
   ],
   "database": {
-    "rules": "database.rules.json"
+    "rules": "firebase/database.rules.json"
   },
   "functions": [
     {
       "source": "functions",
-      "codebase": "default"
+      "codebase": "default",
+      "ignore": ["node_modules", ".git", "reservation"]
     },
     {
-      "source": "reservation-functions",
+      "source": "functions/reservation",
       "codebase": "reservation",
       "runtime": "nodejs22"
     }

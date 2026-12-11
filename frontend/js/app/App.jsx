@@ -1,9 +1,12 @@
 import { ReservationLookup } from '../pages/ReservationLookup';
-import { FestivalDesk } from '../pages/FestivalDesk';
+import { BoothManager } from '../pages/BoothManager';
 import { signOut } from "firebase/auth";
-import { ArrowLeft, Banknote, Building2, ClipboardCheck, History, LogOut, QrCode, Settings, ShieldCheck, Utensils } from "lucide-react";
+import { Banknote, Building2, ClipboardCheck, History, LogOut, Settings, ShieldCheck, Utensils } from "lucide-react";
 import React, { useEffect } from "react";
 import { AccessDenied } from "../components/AccessDenied";
+import { TopBar } from "../components/TopBar";
+import { Bingo } from "../pages/Bingo";
+import { BingoOfficer } from "../pages/BingoOfficer";
 import { HistoryList, PaymentAuditList } from "../components/HistoryList";
 import { auth } from "../firebase";
 import SiteFooter from "../footer";
@@ -11,6 +14,7 @@ import { detectInstallEnvironment } from "../install";
 import SchoolLogo from "../logo";
 import { About } from "../pages/About";
 import { Admin } from "../pages/Admin";
+import { Signup } from "../pages/Signup";
 import { Auth } from "../pages/Auth";
 import { DepositReview } from "../pages/DepositReview";
 import { DownloadPage } from "../pages/Download";
@@ -18,9 +22,10 @@ import { HomeDashboard } from "../pages/Home";
 import { Pay } from "../pages/Pay";
 import { PointControl } from "../pages/PointControl";
 import { UserSettings } from "../pages/Settings";
-import { Shop } from "../pages/Shop";
+import { AccountWaitNotifications } from "../components/WaitAlerts";
+
 import { AutoTopUp } from "../pages/TopUp";
-import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, roles, base, isAdmin1, isDepositChecker, navigateBackWithAnimation, readTextScale } from "./shared";
+import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { useSession } from "./useSession";
 
 export function App() {
@@ -32,14 +37,30 @@ export function App() {
   const page = location.pathname.split("/").pop() || "index.html";
   if (page === "about.html") return <About />;
   if (page === "download.html") return <DownloadPage />;
-  return (
-    <>
-      <AuthenticatedApp />
-      <button type="button" className="floating-back" onClick={() => navigateBackWithAnimation()} aria-label="이전 페이지로 이동" title="뒤로가기">
-        <ArrowLeft />
-      </button>
-    </>
-  );
+  return <AuthenticatedApp />;
+}
+
+// 하위 화면 상단 막대에 쓰는 화면 이름.
+const pageTitles = {
+  "wallet.html": "내 지갑",
+  "payment.html": "QR 결제",
+  "history.html": "거래 내역",
+  "settings.html": "내 정보",
+  "admin.html": "관리",
+  "points.html": "포인트 충전",
+  "topup.html": "포인트 충전",
+  "deposit.html": "입금 확인",
+  "reservations.html": "내 대기 현황",
+  "booth-management.html": "부스 관리",
+  "booth.html": "부스 관리",
+  "bingo.html": "학생회를 찾아라",
+  "bingo-officer.html": "내 학생회 QR",
+};
+
+// 로그인 전·불러오는 중 화면에도 하위 페이지라면 뒤로가기 막대를 둔다.
+function WithTopBar({ page, children }) {
+  if (page === "index.html") return children;
+  return <><TopBar title={pageTitles[page] || "복성고 축제은행"} />{children}</>;
 }
 
 export function AuthenticatedApp() {
@@ -50,67 +71,76 @@ export function AuthenticatedApp() {
       window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));
     }
   }, [loading, page, profile?.id, user?.uid]);
-  if (loading) return <div className="loading">불러오는 중…</div>;
+  if (loading) return <WithTopBar page={page}><div className="loading">불러오는 중…</div></WithTopBar>;
   if (error)
     return (
-      <main className="loading">
+      <WithTopBar page={page}><main className="loading">
         <p>서비스 연결을 완료하지 못했습니다.</p>
         <p className="error">{error}</p>
         <p className="hint">관리자는 Firebase App Check의 웹 앱 등록과 reCAPTCHA 허용 도메인(bokseong.github.io)을 확인해 주세요.</p>
         <button onClick={() => location.reload()}>다시 시도</button>
         {user && <button onClick={() => signOut(auth)}>로그아웃</button>}
-      </main>
+      </main></WithTopBar>
     );
-  if (!user) return <Auth />;
+  if (!user) return <WithTopBar page={page}><Auth /></WithTopBar>;
+  if (page === "signup.html" && !profile) return <Signup key={user.uid} uid={user.uid} />;
   if (!profile)
     return (
-      <div className="loading">
+      <WithTopBar page={page}><div className="loading">
         계정 정보를 생성하는 중입니다.
         <button onClick={() => signOut(auth)}>로그아웃</button>
-      </div>
+      </div></WithTopBar>
     );
-  if (!Object.hasOwn(roles, profile.role)) return <AccessDenied />;
+  if (profile.systemMerchant || ['shop','settlement'].includes(profile.role)) return <WithTopBar page={page}><main className="pending"><p>부스 대표 계정으로 로그인한 뒤 상점 모드로 전환하세요.</p><button onClick={()=>signOut(auth)}>로그아웃</button></main></WithTopBar>;
+  if (!Object.hasOwn(roles, profile.role)) return <WithTopBar page={page}><AccessDenied /></WithTopBar>;
   if (profile.status !== "active")
     return (
-      <main className="pending">
+      <WithTopBar page={page}><main className="pending">
         <ShieldCheck />
         <h1>사용할 수 없는 계정입니다</h1>
         <p>계정 상태를 확인하려면 운영자에게 문의해 주세요.</p>
         <button onClick={() => signOut(auth)}>로그아웃</button>
-      </main>
+      </main></WithTopBar>
     );
   if (!config.systemOpen && !isAdmin1(profile))
     return (
-      <main className="pending">
+      <WithTopBar page={page}><main className="pending">
         <ShieldCheck />
         <h1>현재 축제은행 운영 시간이 아닙니다</h1>
         <p>{config.announcement}</p>
         <button onClick={() => signOut(auth)}>로그아웃</button>
-      </main>
+      </main></WithTopBar>
     );
-  if (profile.role === 'booth_rep' && profile.boothSession && !['reservations.html','booth-management.html'].includes(page)) return <main className="content"><FestivalDesk key={profile.boothSession.boothId} profile={profile}/></main>;
+  // 부스 대표와 1관리자는 부스 모드로 들어가면 부스 관리 화면만 쓴다.
+  const shopMode = ["booth_rep", "admin1"].includes(profile.role) && !!profile.boothSession;
   let content;
-  if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
-  else if (page === "booth-management.html") content = ['admin1','booth_rep'].includes(profile.role)
-    ? <FestivalDesk key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId])} profile={profile} managementPage/> : <AccessDenied />;
+  if (shopMode && !["reservations.html", "booth-management.html", "booth.html"].includes(page)) {
+    content = page === "index.html"
+      ? <BoothManager key={profile.boothSession.boothId} profile={profile} />
+      : <AccessDenied />;
+  } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
+  // 부스 관리: 1관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
+  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || (profile.role === 'field_admin' && profile.workBooth)
+    ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
+  else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
+  else if (page === "bingo-officer.html") content = creditOperatorRoles.includes(profile.role) ? <BingoOfficer profile={profile} /> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")
-    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={["member", "booth_rep", "shop"].includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
-  else if (page === "settings.html") content = <>
-    <UserSettings profile={profile} />
-    {["admin1", "booth_rep", "field_admin"].includes(profile.role) && <FestivalDesk key={profile.id + profile.role + (profile.workBooth || "")} profile={profile} />}
-  </>;
+    content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={paymentRoles.includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
+  else if (page === "settings.html") content = <UserSettings profile={profile} />;
   else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview /> : <AccessDenied />;
-  else if (page === "booth.html") content = profile.role === "shop" ? <Shop profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "payment.html" && paymentRoles.includes(profile.role))
     content = <Pay profile={profile} config={config} />;
   else content = <AccessDenied />;
-  const tabs =
-    autoTopupRoles.includes(profile.role)
+  const tabs = shopMode ? [
+    // 부스 모드의 홈이 곧 부스 관리 화면이다.
+    ["index.html", Building2, "부스 관리"],
+    ["reservations.html", ClipboardCheck, "부스 예약"],
+  ] : autoTopupRoles.includes(profile.role)
       ? [
           ["index.html", Building2, "홈"],
           ["reservation/", Utensils, "학생회 부스"],
@@ -118,14 +148,7 @@ export function AuthenticatedApp() {
           ["history.html", History, "내역"],
           ["settings.html", Settings, "설정"],
         ]
-      : profile.role === "shop"
-        ? [
-            ["index.html", Building2, "홈"],
-            ["booth.html", QrCode, "상점"],
-            ["history.html", History, "거래"],
-            ["settings.html", Settings, "설정"],
-          ]
-        : ["field_admin", "admin3"].includes(profile.role)
+      : ["field_admin", "admin3"].includes(profile.role)
           ? [
             ["index.html", Building2, "홈"],
             ["admin.html", ShieldCheck, "관리"],
@@ -148,22 +171,24 @@ export function AuthenticatedApp() {
           ];
   return (
     <div className={`shell${page === "index.html" ? " home-shell" : ""}`}>
-      <header>
-        <a
-          className="brand"
-          href={`${base}index.html`}
-        >
-          <SchoolLogo />
-          {config.festivalName}
-        </a>
-        <div>
-          <span className="header-user">{profile.name || "사용자"}님</span>
-          <button className="logout" onClick={() => signOut(auth)}>
-            <LogOut />
-            로그아웃
-          </button>
-        </div>
-      </header>
+      {page === "index.html" ? (
+        <header>
+          <a
+            className="brand"
+            href={`${base}index.html`}
+          >
+            <SchoolLogo />
+            {config.festivalName}
+          </a>
+          <div>
+            <span className="header-user">{profile.name || "사용자"}님{displayRole(profile) === "teacher" && " · 교사"}</span>
+            <button className="logout" onClick={() => signOut(auth)}>
+              <LogOut />
+              로그아웃
+            </button>
+          </div>
+        </header>
+      ) : <TopBar title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName} />}
       {config.announcement && (
         <div className="announcement">
           <strong className="announcement-label">공지</strong>
@@ -188,7 +213,11 @@ export function AuthenticatedApp() {
           ))}
         </nav>
       )}
-      <main className="content">{content}</main>
+      <main className="content">
+        {!shopMode && paymentRoles.includes(profile.role) && ["index.html","settings.html"].includes(page) &&
+          <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />}
+        {content}
+      </main>
     </div>
   );
 }

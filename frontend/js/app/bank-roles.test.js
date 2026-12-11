@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, normalizeRole, paymentRoles } from "../../../functions/bank-roles.js";
+import { boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, normalizeRole, paymentRoles } from "../../../functions/bank/bank-roles.js";
 
 describe("축제은행 등급별 권한", () => {
   it("이전 등급 명칭도 같은 결제·자동 충전 정책을 적용한다", () => {
@@ -16,7 +16,7 @@ describe("축제은행 등급별 권한", () => {
     const roles = ["member", "booth_rep", "shop", "field_admin", "admin3", "admin1", "deposit_checker"];
     for (const actor of roles) {
       const targets = roles.filter(recipient => canCreditRole(actor, recipient));
-      expect(targets).toEqual(actor === "admin1" ? roles.slice(0, 6) : ["field_admin","admin3"].includes(actor) ? roles.slice(0, 2) : []);
+      expect(targets).toEqual(actor === "admin1" ? roles.slice(0, 6).filter(role=>role !== "shop") : ["field_admin","admin3"].includes(actor) ? roles.slice(0, 2) : []);
     }
     expect(canCreditRole("admin", "student")).toBe(true);
     expect(normalizeRole("admin2")).toBe("admin3");

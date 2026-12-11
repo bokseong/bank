@@ -1,0 +1,740 @@
+// 부스 관리: 부스 선택 → 부스 카드(상태·휴식) → 탭(판매·예약·부스 정보·매출).
+// 누가 무엇을 하는지:
+// - 1관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
+//   부스 대표처럼 한 부스의 부스 모드로 들어가 쓸 수도 있다.
+// - 부스 관리자(booth_rep): 배정된 부스만. '부스 모드'(비밀번호 재로그인)로 들어가야 관리할 수 있다.
+// - 현장 관리자(field_admin): 근무 부스의 판매·예약 탭만.
+// 서버(functions/bank/festival-desk.js, saveFestivalBooth)가 같은 규칙으로 다시 확인한다.
+import { useEffect, useRef, useState } from 'react';
+import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
+import { httpsCallable } from 'firebase/functions';
+import { QRCodeSVG } from 'qrcode.react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, functions, db } from '../firebase';
+import { base, googleProvider, githubProvider } from '../app/shared';
+import { friendlyError } from '../domain';
+import { makePaymentUrl } from '../qr';
+
+const call = async (name, data, options) => (await httpsCallable(functions, name, options)(data)).data;
+const desk = (action, data = {}) => call('festivalDesk', { action, ...data });
+const won = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
+const COUNCIL = { id: 'council', name: '학생회 부스', floor: 1, roomId: 'training', category: '학생회' };
+const QR_SECONDS = 180;
+const statusText = { waiting: '대기', called: '호출', held: '보류', preparing: '준비 중', ready: '준비 완료', picked_up: '수령 완료', no_show: '미수령', cancelled: '취소' };
+const isResting = (b) => !!b && (b.breakActive === true || Number(b.breakUntil) > Date.now());
+
+async function loadProducts(boothId) {
+  if (boothId !== 'council') return (await desk('products', { boothId })).products || [];
+  const data = await call('getPublicSettings');
+  return (data.menus || []).map((menu) => ({ ...menu, soldOut: !!(menu.paused || data.pause) }));
+}
+
+// 이 계정이 고를 수 있는 부스 목록과(관리 권한이 있으면) 부스 상세.
+async function loadBooths(profile) {
+  const { role, boothSession } = profile;
+  if (role === 'admin1' || (role === 'booth_rep' && boothSession)) {
+    const data = await call('listManagedFestivalBooths');
+    const booths = data.booths || [];
+    // 1관리자가 부스 모드로 들어가면 그 부스 하나만 부스 관리자처럼 다룬다.
+    if (role === 'admin1' && boothSession) return { admin: false, categories: data.categories || [], booths: booths.filter((b) => b.id === boothSession.boothId) };
+    return { admin: !!data.admin, categories: data.categories || [], booths: role === 'admin1' ? [...booths, COUNCIL] : booths };
+  }
+  if (role === 'booth_rep') return { admin: false, categories: [], booths: (await desk('choices')).booths || [] };
+  if (role === 'field_admin' && profile.workBooth) {
+    if (profile.workBooth === 'council') return { admin: false, categories: [], booths: [COUNCIL] };
+    const data = await call('listFestivalBooths');
+    const booth = (data.booths || []).find((b) => b.id === profile.workBooth) || { id: profile.workBooth, name: '근무 부스' };
+    return { admin: false, categories: [], booths: [booth] };
+  }
+  return { admin: false, categories: [], booths: [] };
+}
+
+function useRooms() {
+  const [rooms, setRooms] = useState([]);
+  useEffect(() => {
+    let current = true;
+    fetch(base + 'festival/maps/rooms.json').then((r) => (r.ok ? r.json() : [])).then((list) => { if (current) setRooms(list); }).catch(() => {});
+    return () => { current = false; };
+  }, []);
+  return rooms;
+}
+const roomName = (rooms, b) => rooms.find((r) => r.id === b?.roomId && r.floor === b?.floor)?.name || (b?.id === 'council' ? '연수실' : b?.roomId || '');
+
+export function BoothManager({ profile }) {
+  const { role } = profile;
+  const session = profile.boothSession || null;
+  const rooms = useRooms();
+  const [data, setData] = useState(null);
+  const [boothId, setBoothId] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [message, setMessage] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let current = true;
+    loadBooths(profile).then((result) => {
+      if (!current) return;
+      setData(result);
+      setBoothId((previous) => {
+        const ids = result.booths.map((b) => b.id);
+        const wanted = [previous, session?.boothId, new URLSearchParams(location.search).get('booth'), profile.workBooth];
+        return wanted.find((id) => id && ids.includes(id)) || ids[0] || '';
+      });
+    }).catch((error) => { if (current) setMessage(friendlyError(error)); });
+    return () => { current = false; };
+  }, [profile.id, role, session?.boothId, profile.workBooth, revision]);
+  const reload = () => setRevision((n) => n + 1);
+
+  if (!data) return <section className="bm"><h1 className="bm-title">부스 관리</h1><p className="bm-note" role="status">{message || '부스 정보를 불러오는 중이에요…'}</p></section>;
+  const booth = creating ? { name: '', products: [], category: data.categories[0] || '기타', visible: false } : data.booths.find((b) => b.id === boothId);
+  const council = boothId === 'council' && !creating;
+  const scope = role === 'admin1' ? 'admin'
+    : role === 'booth_rep' ? (session?.boothId === boothId ? 'manager' : 'locked')
+    : role === 'field_admin' && profile.workBooth === boothId ? 'worker' : null;
+  const canPick = (role === 'admin1' || role === 'booth_rep') && !session && data.booths.length > 1;
+  return (
+    <section className="bm">
+      <h1 className="bm-title">부스 관리</h1>
+      {session && <a className="bm-chip" href={`${base}festival/?view=list`}>예약하기</a>}
+      {data.booths.length === 0 && !creating && <p className="bm-note">관리할 부스가 없어요. 1관리자에게 부스 배정을 요청하세요.</p>}
+      {(data.booths.length > 0 || data.admin) && (
+        <BoothPicker booths={data.booths} value={creating ? '' : boothId} canPick={canPick} admin={data.admin} creating={creating}
+          onPick={(id) => { setCreating(false); setBoothId(id); setMessage(''); }} onCreate={() => { setCreating(true); setMessage(''); }} onCancel={() => { setCreating(false); setMessage(''); }} />
+      )}
+      {message && <p className="bm-message" role="status">{message}</p>}
+      {booth && scope === 'locked' && <EnterBoothMode boothId={boothId} boothName={booth.name} />}
+      {booth && scope && scope !== 'locked' && (
+        <BoothWorkspace key={(creating ? 'new' : boothId) + scope} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
+          scope={scope} rooms={rooms} categories={data.categories} admin={data.admin}
+          onChanged={(savedId) => { if (savedId) { setCreating(false); setBoothId(savedId); } reload(); }} />
+      )}
+      {booth && role === 'admin1' && !session && !creating && !council && <AdminBoothMode key={boothId} boothId={boothId} boothName={booth.name} />}
+      {session && <LeaveBoothMode />}
+    </section>
+  );
+}
+
+function BoothPicker({ booths, value, canPick, admin, creating, onPick, onCreate, onCancel }) {
+  const current = booths.find((b) => b.id === value);
+  return (
+    <div className="bm-picker">
+      <label className="bm-picker__label">
+        <small>관리할 부스</small>
+        {canPick ? (
+          <select value={creating ? '__new' : value} onChange={(e) => (e.target.value === '__new' ? onCreate() : onPick(e.target.value))}>
+            {creating && <option value="__new">새 부스 등록 중</option>}
+            {booths.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        ) : <strong>{creating ? '새 부스 등록' : current?.name || '부스'}</strong>}
+      </label>
+      {admin && !creating && <button type="button" className="plain bm-btn bm-btn--soft" onClick={onCreate}>+ 새 부스</button>}
+      {creating && <button type="button" className="plain bm-btn bm-btn--ghost" onClick={onCancel}>등록 취소</button>}
+    </div>
+  );
+}
+
+// 부스 관리자가 배정된 부스를 관리하려면 본인 인증(재로그인) 뒤 '부스 모드'로 들어간다.
+function EnterBoothMode({ boothId, boothName }) {
+  const [challenge, setChallenge] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const entering = useRef(false);
+  const provider = auth.currentUser?.providerData[0]?.providerId;
+  useEffect(() => {
+    let current = true, readyTimer, refreshTimer;
+    setChallenge(''); setFailed(false);
+    desk('challenge', { boothId }).then(() => {
+      if (!current) return;
+      // Firebase auth_time은 초 단위라, 다음 로그인이 확실히 더 늦도록 1초 기다린다.
+      readyTimer = setTimeout(() => setChallenge(boothId), 1000);
+      refreshTimer = setTimeout(() => { if (!entering.current) setAttempt((n) => n + 1); }, 240000);
+    }).catch((error) => { if (current) { setFailed(true); setMessage(friendlyError(error)); } });
+    return () => { current = false; clearTimeout(readyTimer); clearTimeout(refreshTimer); };
+  }, [boothId, attempt]);
+  async function enter() {
+    if (entering.current || challenge !== boothId) return;
+    entering.current = true; setBusy(true); setMessage('');
+    try {
+      const user = auth.currentUser;
+      if (provider === 'password') await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      else if (provider === 'google.com' || provider === 'github.com') await reauthenticateWithPopup(user, provider === 'google.com' ? googleProvider : githubProvider);
+      else throw new Error('이 계정의 로그인 방식은 재인증을 지원하지 않습니다.');
+      await user.getIdToken(true);
+      await desk('enter', { boothId });
+      location.assign(base + 'booth-management.html');
+    } catch (error) {
+      setMessage(friendlyError(error)); setChallenge(''); setAttempt((n) => n + 1);
+    } finally { setPassword(''); setBusy(false); entering.current = false; }
+  }
+  return (
+    <div className="bm-card bm-enter">
+      <h2>부스 모드로 들어가기</h2>
+      <p className="bm-sub"><b>{boothName}</b>을(를) 관리하려면 본인 인증을 한 번 더 해요. 부스 모드에서는 결제·충전 같은 개인 기능이 잠겨요.</p>
+      {provider === 'password' && <label className="bm-field">비밀번호<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>}
+      {failed
+        ? <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" onClick={() => { setMessage(''); setAttempt((n) => n + 1); }}>인증 준비 다시 시도</button>
+        : <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" disabled={busy || challenge !== boothId || (provider === 'password' && !password)} onClick={enter}>
+            {busy ? '본인 인증 중…' : challenge === boothId ? '부스 모드로 들어가기' : '인증 준비 중…'}
+          </button>}
+      {message && <p className="bm-message" role="status">{message}</p>}
+    </div>
+  );
+}
+
+// 1관리자는 관리 화면에서 바로 부스를 다룰 수 있지만, 부스 대표처럼 부스 모드로 바꿔 쓸 수도 있다.
+function AdminBoothMode({ boothId, boothName }) {
+  const [open, setOpen] = useState(false);
+  if (open) return <EnterBoothMode boothId={boothId} boothName={boothName} />;
+  return <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--block bm-leave" onClick={() => setOpen(true)}>이 부스를 부스 모드로 열기</button>;
+}
+
+function LeaveBoothMode() {
+  const [busy, setBusy] = useState(false);
+  return <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--block bm-leave" disabled={busy}
+    onClick={async () => { setBusy(true); try { await desk('leave'); } finally { location.assign(base + 'index.html'); } }}>부스 모드 나가기 (일반 모드로)</button>;
+}
+
+function BoothWorkspace({ booth, council, creating, scope, rooms, categories, admin, onChanged }) {
+  const full = scope === 'admin' || scope === 'manager';
+  const tabs = creating ? [['info', '부스 정보']]
+    : council ? [['sell', '현장 결제'], ['queue', '예약']]
+    : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
+    : [['sell', '현장 결제'], ['queue', '예약']];
+  const [tab, setTab] = useState(tabs[0][0]);
+  const [requests, setRequests] = useState([]);
+  const [inboxMessage, setInboxMessage] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    setRequests([]); setInboxMessage('');
+    if (creating || council || !full) return;
+    let current = true, generation = 0;
+    const stop = onSnapshot(doc(db,'info','booths','items',booth.id,'staff','refunds'), async () => {
+      const token = ++generation;
+      try {
+        const data = await desk('refundInbox',{boothId:booth.id});
+        if (current && token===generation) {setRequests(data.rows); setInboxMessage(''); setRevision(n=>n+1);}
+      } catch (error) { if (current) setInboxMessage(friendlyError(error)); }
+    }, error=>setInboxMessage(friendlyError(error)));
+    return () => {current=false; stop();};
+  },[booth.id,creating,council,full]);
+  return (
+    <>
+      {!creating && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council} onChanged={onChanged} />}
+      {council && scope === 'admin' && (
+        <a className="bm-card bm-link-card" href={base + 'reservation/admin.html'}>
+          <span><b>학생회 예약 운영실 열기</b><small>대기 줄·보류·노쇼·메뉴·운영 중단을 관리해요</small></span><span aria-hidden="true">›</span>
+        </a>
+      )}
+      {inboxMessage && <p role="status">{inboxMessage}</p>}
+      {requests.length > 0 && <button className="bm-btn bm-btn--primary" onClick={()=>setTab('sales')}>환불 요청 {requests.length}건 확인</button>}
+      {tabs.length > 1 && (
+        <div className="bm-tabs" role="tablist" style={{ '--bm-tabs': tabs.length }}>
+          {tabs.map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} className={`plain${tab === key ? ' on' : ''}`} onClick={() => setTab(key)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} />}
+      {tab === 'queue' && <QueueTab boothId={booth.id} council={council} scope={scope} />}
+      {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} rooms={rooms} categories={categories} onSaved={onChanged} />}
+      {tab === 'sales' && <SalesTab boothId={booth.id} requests={requests} revision={revision} />}
+    </>
+  );
+}
+
+function BoothHeader({ booth, council, rooms, canRest, onChanged }) {
+  const [councilPause, setCouncilPause] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!council) return;
+    let current = true;
+    call('getPublicSettings').then((s) => { if (current) setCouncilPause(s.pause || null); }).catch(() => {});
+    return () => { current = false; };
+  }, [council]);
+  const resting = council ? !!councilPause : isResting(booth);
+  const until = !council && Number(booth.breakUntil) > Date.now() ? new Date(booth.breakUntil).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '';
+  async function rest(minutes) {
+    setBusy(true); setMessage('');
+    try { await desk('rest', { boothId: booth.id, minutes }); setPicking(false); onChanged(); }
+    catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
+  }
+  return (
+    <section className="bm-head">
+      <h2>{booth.name}</h2>
+      <p>{[booth.floor && `${booth.floor}층`, roomName(rooms, booth), booth.category].filter(Boolean).join(' · ')}{!council && booth.visible === false ? ' · 지도 비공개' : ''}</p>
+      <div className="bm-head__row">
+        <span className={`bm-status ${resting ? 'rest' : 'open'}`}>{resting ? `휴식 중${until ? ` · ${until}까지` : ''}` : '● 영업 중'}</span>
+        {canRest && (resting
+          ? <button type="button" className="plain bm-chip" disabled={busy} onClick={() => rest(0)}>영업 재개</button>
+          : <button type="button" className="plain bm-chip" aria-expanded={picking} onClick={() => setPicking(!picking)}>☕ 휴식하기</button>)}
+        <a className="bm-chip" href={`${base}festival/?booth=${encodeURIComponent(booth.id)}`}>🗺 지도에서 보기</a>
+      </div>
+      {picking && !resting && (
+        <div className="bm-head__rest" role="group" aria-label="휴식 시간">
+          {[10, 20, 30, 60].map((m) => <button key={m} type="button" className="plain bm-chip" disabled={busy} onClick={() => rest(m)}>{m}분</button>)}
+        </div>
+      )}
+      {message && <p className="bm-head__msg" role="status">{message}</p>}
+    </section>
+  );
+}
+
+function SellTab({ boothId, council, canStock }) {
+  const [enabled, setEnabled] = useState(null);
+  const [products, setProducts] = useState(null);
+  const [counts, setCounts] = useState({});
+  const [qr, setQr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [settingsError, setSettingsError] = useState('');
+  const [productsError, setProductsError] = useState('');
+  function refresh() {
+    setProducts(null);
+    setEnabled(null);
+    setCounts({});
+    setSettingsError('');
+    setProductsError('');
+    setRevision((n) => n + 1);
+  }
+  useEffect(() => {
+    let current = true;
+    desk('onsiteQrSettings', { boothId }).then((settings) => {
+      if (current) setEnabled(settings.enabled);
+    }).catch((error) => { if (current) setSettingsError(friendlyError(error)); });
+    loadProducts(boothId).then((list) => {
+      if (current) setProducts(list);
+    }).catch((error) => { if (current) setProductsError(friendlyError(error)); });
+    return () => { current = false; };
+  }, [boothId, revision]);
+  async function run(work) {
+    if (busy) return;
+    setBusy(true); setMessage('');
+    try { await work(); } catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
+  }
+  const items = (products || []).map((p, index) => ({ index, name: p.name, price: p.price, quantity: counts[index] || 0 }))
+    .filter((line) => line.quantity > 0 && !products[line.index].soldOut && line.price >= 0);
+  const total = items.reduce((sum, line) => sum + line.price * line.quantity, 0);
+  const count = items.reduce((sum, line) => sum + line.quantity, 0);
+  const step = (index, delta) => setCounts((prev) => ({ ...prev, [index]: Math.max(0, Math.min(99, (prev[index] || 0) + delta)) }));
+  async function issue() {
+    const order = council
+      ? await call('issueCouncilOnsiteOrder', { items: items.map((line) => ({ menuId: products[line.index].id, quantity: line.quantity })) }, { limitedUseAppCheckTokens: true })
+      : await desk('order', { boothId, items });
+    setQr({ value: order.paymentUrl || makePaymentUrl(order), total, items, issuedAt: Date.now() });
+    setCounts({});
+  }
+  return (
+    <div className="bm-panel">
+      <div className="bm-card">
+        <label className="bm-switch">
+          <span><b>현장 QR 결제</b><small>끄면 이미 발급한 QR도 결제가 안 돼요</small></span>
+          <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === null || busy}
+            onChange={(e) => { const next = e.target.checked; run(async () => { const r = await desk('setOnsiteQrEnabled', { boothId, enabled: next }); setEnabled(r.enabled); setQr(null); }); }} />
+        </label>
+        {settingsError && <p className="bm-message" role="status">QR 설정을 불러오지 못했어요. {settingsError}</p>}
+      </div>
+      <div className="bm-card">
+        <div className="bm-card__head"><h3>결제할 상품 선택</h3><button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={refresh}>새로고침</button></div>
+        <p className="bm-sub">{enabled === false ? '현장 QR 결제가 꺼져 있어 결제 QR을 띄울 수 없어요.' : '수량을 정하고 아래 버튼으로 결제 QR을 띄워요.'}</p>
+        {productsError ? <p className="bm-message" role="status">상품 목록을 불러오지 못했어요. {productsError}</p>
+          : products === null ? <p className="bm-note">상품을 불러오는 중이에요…</p>
+          : products.length === 0 ? <p className="bm-note">등록된 메뉴가 없어요.{canStock ? ' 부스 정보 탭에서 메뉴를 추가하세요.' : ''}</p>
+          : <ul className="bm-products">
+            {products.map((p, index) => (
+              <li key={`${index}-${p.name}`} className={p.soldOut ? 'sold' : ''}>
+                <span className="bm-products__name"><b>{p.name}{p.soldOut && <em className="bm-tag">{council ? '판매 중지' : '재료 소진'}</em>}</b><small>{won(p.price)}</small></span>
+                {canStock && (
+                  <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy}
+                    onClick={() => run(async () => { await desk('stock', { boothId, index, name: p.name, soldOut: !p.soldOut }); refresh(); })}>
+                    {p.soldOut ? '판매 재개' : '소진'}
+                  </button>
+                )}
+                {!p.soldOut && p.price >= 0 && (
+                  <span className="bm-stepper" aria-label={`${p.name} 수량`}>
+                    <button type="button" className="plain" aria-label={`${p.name} 하나 빼기`} disabled={!counts[index] || enabled === false} onClick={() => step(index, -1)}>−</button>
+                    <output>{counts[index] || 0}</output>
+                    <button type="button" className="plain" aria-label={`${p.name} 하나 더하기`} disabled={enabled === false} onClick={() => step(index, 1)}>+</button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>}
+      </div>
+      {message && <p className="bm-message" role="status">{message}</p>}
+      <div className="bm-paybar">
+        <span><small>합계 {count}개</small><strong>{won(total)}</strong></span>
+        <button type="button" className="plain bm-btn bm-btn--primary" disabled={busy || !items.length || enabled !== true} onClick={() => run(issue)}>결제 QR 발급</button>
+      </div>
+      {qr && <PaymentQrSheet qr={qr} onClose={() => setQr(null)} />}
+    </div>
+  );
+}
+
+// 구매자가 휴대폰으로 찍기 쉽게 QR을 화면 가득 크게 띄운다. 발급 후 3분 동안 유효하다.
+function PaymentQrSheet({ qr, onClose }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => {
+    let lock;
+    navigator.wakeLock?.request('screen').then((l) => { lock = l; }).catch(() => {});
+    return () => { lock?.release?.().catch(() => {}); };
+  }, []);
+  const left = Math.max(0, QR_SECONDS - Math.floor((now - qr.issuedAt) / 1000));
+  return (
+    <div className="bm-qr" role="dialog" aria-modal="true" aria-label="현장 결제 QR">
+      <p className="bm-qr__amount">{won(qr.total)}</p>
+      <p className="bm-qr__items">{qr.items.map((line) => `${line.name} ${line.quantity}개`).join(' · ')}</p>
+      <div className={`bm-qr__code${left === 0 ? ' expired' : ''}`}>
+        <QRCodeSVG value={qr.value} size={512} level="M" title={`${won(qr.total)} 현장 결제 QR`} />
+        {left === 0 && <span>시간이 지났어요. 닫고 다시 띄워 주세요.</span>}
+      </div>
+      <p className="bm-qr__hint">구매자가 축제은행 앱의 <b>QR 결제</b>로 찍어요</p>
+      <p className={`bm-qr__timer${left <= 30 ? ' soon' : ''}`}>{left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} 남음` : '만료됨'}</p>
+      <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" onClick={onClose}>닫기</button>
+    </div>
+  );
+}
+
+// 예약 관리: 학생회 운영실 대기열과 같은 방식이다.
+// 앞 10팀은 순서 없이 처리하고, 누른 처리는 바로 서버로 보낸다.
+// 되돌리기 어려운 처리(미수령, 학생회 수령)는 먼저 확인 창을 띄우고, 잘못 누른 처리는 '기록'에서 되돌린다.
+const PROCESS_WINDOW = 10;
+const GRACE_MS = 60000;
+const IN_LINE = ['waiting', 'called', 'preparing', 'ready'];
+const SHORT_LABELS = { picked_up: '수령', ready: '준비 완료', held: '보류', no_show: '미수령' };
+const DONE_LABELS = { picked_up: '수령 완료', ready: '준비 완료', held: '보류', no_show: '미수령' };
+const COUNCIL_ACTIONS = { picked_up: 'pickup', held: 'hold', no_show: 'no_show' };
+const HISTORY_TYPES = { pickup: '수령 완료', hold: '보류', no_show: '미수령', cancel: '취소', undo: '되돌림', cooking_start: '조리 시작', cooking_complete: '조리 완료' };
+const BOARD_HELP = {
+  queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리 · 잘못 누르면 기록에서 되돌려요`,
+  held: '보류한 팀은 줄에서 빠져 여기 모여요',
+  no_show: '1분 안에 오면 수령으로 바꿀 수 있어요',
+  history: '최근 10분 처리 · 팀마다 가장 최근 처리만 되돌려요',
+  councilHistory: '최근 처리 기록 · 수령은 되돌릴 수 없어요',
+};
+const clock = (ms) => new Date(ms).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul' });
+
+function QueueTab({ boothId, council, scope }) {
+  const [rows, setRows] = useState(null);
+  const [view, setView] = useState('queue');
+  const [busy, setBusy] = useState({});
+  const [message, setMessage] = useState('');
+  const [history, setHistory] = useState(null);
+  const [, tick] = useState(0);
+  const canDecide = scope !== 'worker';
+  // 학생회 기록은 학생회 예약 서버의 운영 기록을 쓰고, 1관리자만 볼 수 있다.
+  const showHistory = !council || scope === 'admin';
+  async function load() {
+    const result = await desk('queue', { boothId });
+    setRows(result.rows || []);
+  }
+  async function loadHistory() {
+    if (!council) return;
+    setHistory((await call('recentReservationHistory')).rows || []);
+  }
+  useEffect(() => {
+    load().catch((error) => setMessage(friendlyError(error)));
+    // 다른 직원이 처리한 내용도 보이게 15초마다 새로 읽는다.
+    const poll = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000);
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => { clearInterval(poll); clearInterval(timer); };
+  }, [boothId]);
+  useEffect(() => {
+    if (view === 'history') loadHistory().catch((error) => setMessage(friendlyError(error)));
+  }, [view, boothId]);
+
+  const all = rows || [];
+  const line = all.filter((r) => IN_LINE.includes(r.status));
+  const held = all.filter((r) => r.status === 'held');
+  const missed = all.filter((r) => r.status === 'no_show' && r.missedAt).sort((a, b) => b.missedAt - a.missedAt).slice(0, 20);
+  const handled = all.filter((r) => r.handledAt).sort((a, b) => b.handledAt - a.handledAt);
+  const graceLeft = (r) => Math.ceil((GRACE_MS - (Date.now() - r.missedAt)) / 1000);
+  const label = (r) => (council && r.reservationNo ? r.reservationNo : `${r.number}번`);
+  const who = (r) => `${label(r)} ${r.name || ''}`.trim();
+
+  // 줄마다 누를 수 있는 처리. 부스는 서버가 알려 준 처리만, 학생회는 운영실과 같은 규칙으로 정한다.
+  function actionsFor(r, index) {
+    if (council) {
+      if (r.status === 'no_show') return graceLeft(r) > 0 ? ['picked_up'] : [];
+      if (r.status === 'held') return canDecide ? ['picked_up', 'no_show'] : ['picked_up'];
+      if (index >= PROCESS_WINDOW) return [];
+      return canDecide ? ['picked_up', 'no_show', 'held'] : ['picked_up'];
+    }
+    if (r.status === 'no_show' && graceLeft(r) <= 0) return [];
+    return [r.next, ...(r.alternatives || [])].filter(Boolean);
+  }
+  // 되돌리기 어려운 처리만 한 번 더 묻는다.
+  function confirmText(r, next) {
+    if (next === 'no_show') return `${who(r)}을(를) 미수령 처리할까요?\n1분 안에 오면 미수령 탭에서 수령으로 바꿀 수 있어요.`;
+    if (council && next === 'picked_up') return `${who(r)}을(를) 수령 완료로 처리할까요?\n학생회 예약은 수령 처리를 되돌릴 수 없어요.`;
+    return '';
+  }
+
+  async function run(id, work, done) {
+    if (busy[id]) return;
+    setBusy((prev) => ({ ...prev, [id]: true }));
+    setMessage('');
+    try { await work(); setMessage(done); } catch (error) { setMessage(friendlyError(error)); }
+    setBusy((prev) => { const copy = { ...prev }; delete copy[id]; return copy; });
+    load().catch((error) => setMessage(friendlyError(error)));
+    if (view === 'history') loadHistory().catch(() => {});
+  }
+  function act(r, next) {
+    const ask = confirmText(r, next);
+    if (ask && !window.confirm(ask)) return;
+    run(r.id, () => (council
+      ? call('staffAction', { reservationId: r.id, action: COUNCIL_ACTIONS[next], operationId: crypto.randomUUID() })
+      : desk('advance', { boothId, rowId: r.id, next })), `${who(r)} ${DONE_LABELS[next]} 처리했어요.`);
+  }
+  function undoBooth(r) {
+    if (!window.confirm(`${who(r)}의 '${DONE_LABELS[r.status] || statusText[r.status]}' 처리를 되돌릴까요?\n'${statusText[r.previous] || r.previous}' 상태로 돌아가요.`)) return;
+    run(r.id, () => desk('undo', { boothId, rowId: r.id, status: r.status }), `${who(r)}을(를) ${statusText[r.previous] || r.previous} 상태로 되돌렸어요.`);
+  }
+  function undoCouncil(h) {
+    if (!window.confirm(`${h.reservationNo}의 '${HISTORY_TYPES[h.type] || h.type}' 처리를 되돌릴까요?\n원래 기록은 지워지지 않아요.`)) return;
+    run(h.id, () => call('undoReservationEvent', { eventId: h.id, operationId: crypto.randomUUID() }), `${h.reservationNo}을(를) 되돌렸어요.`);
+  }
+
+  // 매초 다시 그리므로 컴포넌트가 아닌 함수로 그린다(버튼이 새로 만들어지지 않게).
+  function row(r, { position = null, actions = [], sub = '' } = {}) {
+    const later = actions.length === 0 && position;
+    const sending = !!busy[r.id];
+    return (
+      <li key={r.id} className={`bm-q${sending ? ' is-pending' : ''}${later ? ' bm-q--later' : ''}`}>
+        {position ? <span className="bm-q__pos">{position}</span> : null}
+        <span className="bm-q__info">
+          <b>{label(r)} <span>{r.name || '예약'}</span></b>
+          <small>{[r.onsite && '현장 결제', sub || r.menu, ['preparing','ready'].includes(r.status) && statusText[r.status]].filter(Boolean).join(' · ')}</small>
+        </span>
+        {actions.length > 0 && (
+          <span className="bm-q__actions">
+            {actions.map((next, i) => (
+              <button key={next} type="button" disabled={sending} className={`plain bm-qbtn${i === 0 ? ' bm-qbtn--main' : ''}`} aria-label={`${label(r)} ${DONE_LABELS[next]}`} onClick={() => act(r, next)}>
+                {SHORT_LABELS[next] || next}
+              </button>
+            ))}
+          </span>
+        )}
+      </li>
+    );
+  }
+  function historyRow(key, title, sub, onUndo, sending) {
+    return (
+      <li key={key} className={`bm-q${sending ? ' is-pending' : ''}`}>
+        <span className="bm-q__info"><b>{title}</b><small>{sub}</small></span>
+        {onUndo && <span className="bm-q__actions"><button type="button" disabled={sending} className="plain bm-qbtn bm-qbtn--undo" onClick={onUndo}>되돌리기</button></span>}
+      </li>
+    );
+  }
+
+  let list;
+  if (rows === null) list = <p className="bm-note">불러오는 중이에요…</p>;
+  else if (view === 'held') {
+    list = held.length ? <ul className="bm-qlist">{held.map((r) => row(r, { actions: actionsFor(r) }))}</ul> : <p className="bm-empty">보류한 팀이 없어요.</p>;
+  } else if (view === 'no_show') {
+    list = missed.length ? (
+      <ul className="bm-qlist">
+        {missed.map((r) => { const left = graceLeft(r); return row(r, { actions: actionsFor(r), sub: `${r.menu ? `${r.menu} · ` : ''}${left > 0 ? `${left}초 남음` : '만료됨'}` }); })}
+      </ul>
+    ) : <p className="bm-empty">미수령 팀이 없어요.</p>;
+  } else if (view === 'history') {
+    if (council) {
+      list = history === null ? <p className="bm-note">기록을 불러오는 중이에요…</p>
+        : history.length ? <ul className="bm-qlist">{history.slice(0, 30).map((h) => historyRow(h.id,
+          <>{h.reservationNo} <span>{HISTORY_TYPES[h.type] || h.type}</span></>,
+          `${clock(h.occurredAt)} · ${h.actorNameSnapshot || '처리자 미확인'}`, h.undoable ? () => undoCouncil(h) : null, !!busy[h.id]))}</ul>
+        : <p className="bm-empty">처리 기록이 없어요.</p>;
+    } else {
+      list = handled.length ? <ul className="bm-qlist">{handled.map((r) => historyRow(r.id,
+        <>{label(r)} <span>{r.name || '예약'}</span></>,
+        `${clock(r.handledAt)} · ${statusText[r.previous] || r.previous} → ${DONE_LABELS[r.status] || statusText[r.status]}`, () => undoBooth(r), !!busy[r.id]))}</ul>
+        : <p className="bm-empty">최근 10분 안에 처리한 팀이 없어요.</p>;
+    }
+  } else {
+    const front = line.slice(0, PROCESS_WINDOW);
+    const rest = line.slice(PROCESS_WINDOW);
+    list = line.length ? (
+      <ul className="bm-qlist">
+        {front.map((r, i) => row(r, { position: i + 1, actions: actionsFor(r, i) }))}
+        {rest.length > 0 && <li className="bm-qlist__divider">{PROCESS_WINDOW + 1}번째부터는 앞 팀이 빠지면 처리할 수 있어요</li>}
+        {rest.map((r, i) => row(r, { position: PROCESS_WINDOW + i + 1 }))}
+      </ul>
+    ) : <p className="bm-empty">지금 기다리는 팀이 없어요.</p>;
+  }
+
+  const counts = { queue: line.length, held: held.length, no_show: missed.filter((r) => graceLeft(r) > 0).length, history: council ? null : handled.length };
+  const views = [['queue', '대기열'], ['held', '보류'], ['no_show', '미수령'], ...(showHistory ? [['history', '기록']] : [])];
+  return (
+    <div className="bm-panel">
+      <div className="bm-card bm-board">
+        <div className="bm-board__switch" role="tablist" aria-label="보기 선택">
+          {views.map(([key, text]) => (
+            <button key={key} type="button" role="tab" aria-selected={view === key} className={`plain${view === key ? ' on' : ''}`} onClick={() => setView(key)}>
+              {text} {counts[key] !== null && <b>{rows ? counts[key] : '·'}</b>}
+            </button>
+          ))}
+        </div>
+        <p className="bm-sub">{BOARD_HELP[council && view === 'history' ? 'councilHistory' : view]}</p>
+        {list}
+        {!canDecide && <p className="bm-note">보류·미수령 처리는 부스 관리자가 해요.</p>}
+      </div>
+      {message && <p className="bm-message" role="status">{message}</p>}
+    </div>
+  );
+}
+
+function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
+  const roomValue = (b) => (b.roomId && b.floor ? `${b.floor}:${b.floor === 5 && b.roomId === 'math2' ? 'math1' : b.roomId}` : '');
+  const [form, setForm] = useState(() => ({
+    name: booth.name || '', category: booth.category || categories[0] || '기타', description: booth.description || '', shortcutUrl: booth.shortcutUrl || '',
+    products: (booth.products || []).map((p) => ({ name: p.name || '', price: String(p.price ?? ''), description: p.description || '' })),
+    batchSize: String(booth.batchSize ?? 1), acceptIssuedQr: booth.acceptIssuedQr !== false, visible: !!booth.visible, room: roomValue(booth),
+  }));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
+  const setProduct = (index, patch) => set({ products: form.products.map((p, i) => (i === index ? { ...p, ...patch } : p)) });
+  const categoryOptions = categories.length ? categories : [form.category];
+  const [floorText, roomId] = (form.room || '').split(':');
+  async function save(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setMessage('저장 중이에요…');
+    try {
+      const products = form.products.map((p) => ({ name: p.name.trim(), price: Number(p.price), description: p.description.trim() }));
+      const result = await call('saveFestivalBooth', {
+        ...(creating ? {} : { id: booth.id }), name: form.name.trim(), category: form.category, shortcutUrl: form.shortcutUrl.trim(), description: form.description.trim(),
+        products, batchSize: Number(form.batchSize), acceptIssuedQr: form.acceptIssuedQr,
+        // 휴식 상태는 부스 카드의 휴식 버튼으로만 바꾼다. 저장할 때는 지금 값을 그대로 보낸다.
+        breakActive: booth.breakActive === true,
+        floor: Number(floorText), roomId, visible: form.visible,
+      }, { limitedUseAppCheckTokens: true });
+      setMessage('저장했어요.');
+      onSaved(creating ? result?.boothId : null);
+    } catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
+  }
+  return (
+    <form className="bm-panel bm-form" onSubmit={save}>
+      <div className="bm-card">
+        <h3>지도에서 이렇게 보여요</h3>
+        <div className="bm-preview">
+          <b>{form.name || '부스 이름'}</b>
+          <small>{[floorText && `${floorText}층`, roomName(rooms, { roomId, floor: Number(floorText) }), form.category].filter(Boolean).join(' · ')}</small>
+          {form.description && <p>{form.description}</p>}
+          {form.products.filter((p) => p.name).length > 0 && <ul>{form.products.filter((p) => p.name).map((p, i) => <li key={i}>{p.name} · {won(p.price)}</li>)}</ul>}
+        </div>
+      </div>
+      <div className="bm-card">
+        <h3>기본 정보</h3>
+        <label className="bm-field">부스 이름<input required maxLength={60} value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
+        <label className="bm-field">분류<select value={form.category} onChange={(e) => set({ category: e.target.value })}>{categoryOptions.map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label className="bm-field">소개<textarea maxLength={500} rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
+        <label className="bm-field">바로가기 주소 <small>(선택)</small><input type="url" inputMode="url" maxLength={2048} placeholder="https://" value={form.shortcutUrl} onChange={(e) => set({ shortcutUrl: e.target.value })} /></label>
+      </div>
+      <div className="bm-card">
+        <h3>메뉴 <small>{form.products.length}개</small></h3>
+        {form.products.map((p, index) => (
+          <fieldset key={index} className="bm-menu">
+            <legend>메뉴 {index + 1}</legend>
+            <div className="bm-menu__row">
+              <label className="bm-field">이름<input required maxLength={60} value={p.name} onChange={(e) => setProduct(index, { name: e.target.value })} /></label>
+              <label className="bm-field bm-menu__price">가격(원)<input required type="number" inputMode="numeric" min="0" max="1000000" step="1" value={p.price} onChange={(e) => setProduct(index, { price: e.target.value })} /></label>
+            </div>
+            <label className="bm-field">설명 <small>(선택)</small><input maxLength={200} value={p.description} onChange={(e) => setProduct(index, { description: e.target.value })} /></label>
+            <button type="button" className="plain bm-btn bm-btn--danger bm-btn--sm" onClick={() => set({ products: form.products.filter((_, i) => i !== index) })}>이 메뉴 삭제</button>
+          </fieldset>
+        ))}
+        <button type="button" className="plain bm-btn bm-btn--add bm-btn--block" disabled={form.products.length >= 30}
+          onClick={() => set({ products: [...form.products, { name: '', price: '', description: '' }] })}>+ 메뉴 추가</button>
+      </div>
+      <div className="bm-card">
+        <h3>예약·결제 설정</h3>
+        <label className="bm-field">한 번에 입장·처리하는 팀 수<input required type="number" inputMode="numeric" min="1" step="1" value={form.batchSize} onChange={(e) => set({ batchSize: e.target.value })} /></label>
+        <p className="bm-sub">5팀으로 정하면 앞에 5팀이 남았을 때 대기 알림을 보내요.</p>
+        <label className="bm-switch">
+          <span><b>먼저 발급한 QR 받기</b><small>휴식 전에 발급한 QR을 허용합니다. 품절 상품은 결제할 수 없습니다.</small></span>
+          <input type="checkbox" role="switch" checked={form.acceptIssuedQr} onChange={(e) => set({ acceptIssuedQr: e.target.checked })} />
+        </label>
+      </div>
+      {admin && (
+        <div className="bm-card bm-card--admin">
+          <h3>1관리자 전용</h3>
+          <label className="bm-field">위치<select required value={form.room} onChange={(e) => set({ room: e.target.value })}>
+            <option value="" disabled>장소를 고르세요</option>
+            {rooms.map((r) => <option key={`${r.floor}:${r.id}`} value={`${r.floor}:${r.id}`}>{r.floor}층 {r.name}</option>)}
+          </select></label>
+          <label className="bm-switch">
+            <span><b>지도에 공개</b><small>끄면 손님 지도와 목록에서 숨겨요</small></span>
+            <input type="checkbox" role="switch" checked={form.visible} onChange={(e) => set({ visible: e.target.checked })} />
+          </label>
+          <a className="bm-inline-link" href={base + 'admin.html'}>부스 관리자 배정은 관리 → 권한 관리에서 해요 ›</a>
+        </div>
+      )}
+      {message && <p className="bm-message" role="status">{message}</p>}
+      <div className="bm-savebar"><button type="submit" className="plain bm-btn bm-btn--primary bm-btn--block" disabled={busy}>{creating ? '부스 등록' : '저장'}</button></div>
+    </form>
+  );
+}
+
+function SalesTab({ boothId, requests, revision }) {
+  const [sales, setSales] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [pages,setPages] = useState([null]);
+  const after = pages.at(-1);
+  const sequence = useRef(0);
+  async function load() {
+    const token = ++sequence.current;
+    const data = await desk('sales',{boothId,after});
+    if (sequence.current === token) setSales(data);
+  }
+  useEffect(()=>{ setSales(null); load().catch(error=>setMessage(friendlyError(error)));
+    return ()=>{ sequence.current++; };
+  },[boothId,after,revision]);
+  async function refund(row, decline=false) {
+    if (busy || !window.confirm(decline ? '환불 요청을 거절할까요?' : won(row.amount)+' 결제를 환불할까요?')) return;
+    setBusy(true); setMessage('');
+    try {
+      const result = await desk(decline?'declineRefund':'refund',{boothId,saleId:row.id});
+      setMessage(({already_refunded:'이미 환불된 결제입니다.',declined:'요청을 거절했어요.',refunded:'환불했어요.'})[result.status]);
+      await load();
+    } catch(error) {setMessage(friendlyError(error));} finally {setBusy(false);}
+  }
+  const typeText = {payment:'결제', refund:'환불', cancellation:'결제 취소', reservation_payment:'예약 결제'};
+  const reversed = type => type==='refund' || type==='cancellation';
+  return (
+    <div className="bm-panel">
+      <div className="bm-card bm-total">
+        <small>순매출 (부스 계좌 잔액)</small>
+        <strong>{sales ? won(sales.balance) : '…'}</strong>
+        <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => load().catch((error) => setMessage(friendlyError(error)))}>새로고침</button>
+      </div>
+      <div className="bm-card">
+        {requests.length>0 && <section><h3>환불 요청</h3><ul className="bm-sales">{requests.map(r=><li key={r.id}>
+          <span>{r.studentId || '학번 없음'} · {r.memo} · {won(r.amount)}</span>
+          <button disabled={busy} onClick={()=>refund(r)}>승인</button><button disabled={busy} onClick={()=>refund(r,true)}>거절</button>
+        </li>)}</ul></section>}
+        <h3>판매 내역 {sales && <small>총 결제 {sales.count}건 · 주문 상품 {sales.units ?? 0}개(환불 전)</small>}</h3>
+        {sales === null ? <p className="bm-note">불러오는 중이에요…</p>
+          : sales.rows.length === 0 ? <p className="bm-note">아직 판매 내역이 없어요.</p>
+          : <ul className="bm-sales">
+            {sales.rows.map((r) => (
+              <li key={r.id}>
+                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type}</small></span>
+                <strong className={reversed(r.type) ? 'minus' : ''}>{reversed(r.type) ? '−' : ''}{won(r.amount)}</strong>
+                {r.type === 'payment' && r.refundStatus !== 'approved' && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
+              </li>
+            ))}
+          </ul>}
+        {pages.length>1 && <button className="secondary" onClick={()=>setPages(p=>p.slice(0,-1))}>이전 15건</button>}
+        {sales?.next && <button className="secondary" onClick={()=>setPages(p=>[...p,sales.next])}>다음 15건</button>}
+      </div>
+      {message && <p className="bm-message" role="status">{message}</p>}
+    </div>
+  );
+}

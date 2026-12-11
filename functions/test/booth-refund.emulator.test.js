@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { processOrderPayment } from '../bank/index.js';
+import { festivalDesk } from '../bank/festival-desk.js';
+import { activeLine } from '../bank/booth-wait.js';
+
+test('booth refunds remove only the last onsite entitlement from the active queue', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db = getFirestore();
+  const booth = db.doc('info/booths/items/refund-test');
+  const payer = db.doc('users/refund-payer'), shop = db.doc('users/booth-2113');
+  const rep = db.doc('users/refund-rep');
+  await Promise.all([
+    booth.set({name:'Test',floor:2,roomId:'c1-3', merchantUid:shop.id, managerUids:[rep.id], products:[{name:'free',price:0}],visible:true}),
+    payer.set({name:'Test', role:'member', status:'active', balance:1000}),
+    shop.set({role:'settlement',systemMerchant:true,settlementBoothId:booth.id, status:'active', balance:0}),
+    rep.set({role:'booth_rep', status:'active', boothSession:{boothId:booth.id,authTime:1}})
+  ]);
+  const run = (fn, uid, data) => fn.run({auth:{uid,token:{auth_time:1}},data});
+  const reserve = operationId => run(festivalDesk,payer.id,{action:'reserve',boothId:booth.id,operationId,items:[{index:0,name:'free',price:0,quantity:1}]});
+  const refund = saleId => run(festivalDesk,rep.id,{action:'refund',boothId:booth.id,saleId});
+  const line = () => activeLine(db,booth.id);
+  async function pay(orderId) {
+    const ref = db.collection('bank/checkout/orders').doc(orderId);
+    await ref.set({festivalBoothId:booth.id, shopUid:shop.id, amount:100, status:'pending',
+      expiresAt:Timestamp.fromMillis(Date.now()+60000)});
+    return (await run(processOrderPayment,payer.id,{orderId})).transactionId;
+  }
+  for (const legacy of [false,true]) {
+    const first = 'first-order-'+legacy, second = 'second-order-'+legacy;
+    const a = await pay(first), b = await pay(second);
+    const row = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-'+first);
+    if (legacy) {
+      await row.update({paymentCount:FieldValue.delete()});
+      await Promise.all([first,second].map(id=>db.doc('bank/checkout/orders/'+id).update({waitRowId:FieldValue.delete()})));
+    }
+    await Promise.all([refund(a),refund(a)]);
+    assert.equal((await row.get()).get('paymentCount'),1);
+    assert.equal((await line()).length,1);
+    await refund(b);
+    assert.equal((await row.get()).get('status'),'cancelled');
+    assert.deepEqual(await line(),[]);
+    assert.equal((await payer.get()).get('balance'),1000);
+    assert.equal((await shop.get()).get('balance'),0);
+  }
+  const sale = await pay('order-before-online');
+  const booking = await reserve('online-after-payment');
+  await run(processOrderPayment,payer.id,{orderId:booking.orderId});
+  await refund(sale);
+  assert.equal((await line()).length,1);
+  const [free] = await line();
+  await db.doc('reservation/'+booth.id).collection('tickets').doc(free.id).update({status:'picked_up'});
+  const collected = await pay('collected-order');
+  const collectedRow = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-collected-order');
+  await collectedRow.update({status:'picked_up'});
+  await refund(collected);
+  assert.equal((await collectedRow.get()).get('status'),'picked_up');
+  for (const next of ['held','no_show']) {
+    const orderId = 'onsite-' + next;
+    const before = (await payer.get()).get('balance');
+    const saleId = await pay(orderId);
+    const rowId = 'payment-' + orderId;
+    const move = status => run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId,next:status});
+    await move(next);
+    assert.equal((await payer.get()).get('balance'),before - 100);
+    assert.deepEqual(await line(),[]);
+    if (next === 'no_show') {
+      await assert.rejects(refund(saleId),{code:'failed-precondition'});
+      assert.equal((await payer.get()).get('balance'),before-100);
+      assert.equal((await db.doc('reservation/'+booth.id+'/tickets/'+rowId).get()).get('status'),'no_show');
+      continue;
+    }
+    await refund(saleId);
+    assert.equal((await payer.get()).get('balance'),before);
+    assert.equal((await db.doc('reservation/'+booth.id+'/tickets/'+rowId).get()).get('status'),'cancelled');
+    await assert.rejects(move('picked_up'),{code:'failed-precondition'});
+  }
+});

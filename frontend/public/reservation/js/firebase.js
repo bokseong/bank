@@ -7,7 +7,6 @@ import { getFunctions } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase
 export const firebaseConfig = {
   apiKey: 'AIzaSyCRa76LiXlBo2KG-lOFV32RVSVHm0L56uQ',
   authDomain: 'hs-bokseong.firebaseapp.com',
-  databaseURL: 'https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app',
   projectId: 'hs-bokseong',
   storageBucket: 'hs-bokseong.firebasestorage.app',
   messagingSenderId: '923295250107',

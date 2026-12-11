@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn(){ return request.auth != null; }
+    function route(uid){ return /databases/$(database)/documents/users/_directory/profileIds/$(uid); }
+    function profileId(uid){ return exists(route(uid)) ? get(route(uid)).data.profileId : uid; }
+    function userPath(uid){ return /databases/$(database)/documents/users/$(profileId(uid)); }
+    function me(){ return get(userPath(request.auth.uid)); }
+    function config(){ return get(/databases/$(database)/documents/info/site).data; }
+    function roleIs(values){ return signedIn() && me().data.get('uid',request.auth.uid) == request.auth.uid && me().data.status == 'active' && me().data.role in values; }
+    function admin1(){ return roleIs(['admin1', 'admin']); }
+    function depositChecker(){ return roleIs(['deposit_checker', 'admin1', 'admin']); }
+    function active(){ return signedIn() && me().data.get('uid',request.auth.uid) == request.auth.uid && me().data.status == 'active' && config().systemOpen == true; }
+    match /users/{uid} {
+      // 일반 회원 생성·탈퇴는 Callable Function에서 학번 레지스트리와 함께 처리한다.
+      allow create: if false;
+      allow get: if signedIn() && ((uid == profileId(request.auth.uid) &&
+        (resource == null || resource.data.get('uid', uid) == request.auth.uid)) || admin1());
+      // 잔액 변경은 Callable Function의 Admin SDK 트랜잭션에서만 수행한다.
+      // 관리자 권한·상태 변경도 Callable Function과 감사 로그를 통해서만 수행한다.
+      allow list: if admin1();
+      allow update: if false;
+      allow delete: if false;
+    }
+    match /users/_directory/profileIds/{uid} { allow get: if signedIn() && (uid == request.auth.uid || admin1()); }
+    match /users/_directory/studentIds/{id} { allow read, write: if false; }
+    match /users/_directory/profileChangeRequests/{id} { allow read, write: if false; }
+    match /bank/ledger/transactions/{id} {
+      allow create: if false;
+      allow read: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
+      allow update,delete: if false;
+    }
+    match /bank/checkout/orders/{id} {
+      allow get: if admin1() || (active() && resource.data.get('bookingUid',request.auth.uid) == request.auth.uid && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (signedIn() && resource.data.payerUid == request.auth.uid);
+      allow list: if admin1();
+      allow write: if false;
+    }
+    match /bank/topup/topUpOrders/{id} {
+      allow get: if depositChecker() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow list: if depositChecker() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    match /bank/topup/topupAmountLocks/{id} { allow read, write: if false; }
+    match /bank/topup/depositEvents/{id} { allow read: if depositChecker(); allow write: if false; }
+    match /bank/topup/collectorDevices/{id} { allow read: if admin1(); allow write: if false; }
+    match /auditLogs/{id} { allow read, write: if false; }
+    // 현금 환급·출금 기능은 운영하지 않는다. 기존 정산 요청도 클라이언트에서 접근할 수 없다.
+    match /bank/ledger/refundRequests/{id} { allow read, write: if false; }
+    match /bank/ledger/cancellationRequests/{id} {
+      allow get: if signedIn() && (request.auth.uid in resource.data.participantUids || admin1());
+      allow list: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
+      // 요청 생성·동의·잔액 되돌리기는 App Check를 강제한 Callable Function만 수행한다.
+      allow create, update, delete: if false;
+    }
+    match /info/booths/items/{boothId}/staff/refunds {
+      allow get: if admin1() || (roleIs(['booth_rep','class_rep']) &&
+        me().data.boothSession.boothId == boothId &&
+        me().data.boothSession.authTime == request.auth.token.auth_time &&
+        request.auth.uid in get(/databases/$(database)/documents/info/booths/items/$(boothId)).data.managerUids);
+    }
+    match /info/site {
+      allow read: if signedIn();
+       allow create, update: if false;
+      allow delete: if false;
+    }
+    match /reservation/council/settings/{doc} { allow read: if true; }
+    match /reservation/council/tickets/{id} { allow read: if admin1(); }
+    match /reservation/council/staffProfiles/{uid} { allow read: if admin1() || (signedIn() && request.auth.uid == uid); }
+    // 학생회를 찾아라 빙고: 본인 판만 읽고, 쓰기는 Cloud Functions만 한다.
+    match /bingo/state/boards/{uid} { allow read: if signedIn() && request.auth.uid == uid; allow write: if false; }
+    match /{document=**} { allow read,write: if false; }
+  }
+}

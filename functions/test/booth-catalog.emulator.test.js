@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {getFirestore} from 'firebase-admin/firestore';
+import {saveFestivalBooth, setFestivalBoothManager, listFestivalBooths, listManagedFestivalBooths, festivalDesk, processOrderPayment} from '../bank/index.js';
+
+test('saved booth products supply the catalog and QR order price', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db = getFirestore();
+  const id = 'catalog-test';
+  const auth = {uid:'catalog-rep',token:{auth_time:1}};
+  await db.doc('users/'+auth.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:id,authTime:1}});
+  await db.doc('info/booths/items/'+id).set({managerUids:[auth.uid],floor:2,roomId:'c1-1'});
+  const product = {name:'음료',price:1200,description:'주스'};
+  await saveFestivalBooth.run({auth,data:{id,name:'카페',products:[product]}});
+  const desk = (action,fields={}) => festivalDesk.run({auth,data:{action,boothId:id,...fields}});
+  assert.deepEqual((await desk('products')).products,[{...product,soldOut:false}]);
+  const {orderId} = await desk('order',{index:0,name:product.name});
+  const order = (await db.doc('bank/checkout/orders/'+orderId).get()).data();
+  assert.equal(order.productName,product.name);
+  assert.equal(order.amount,1200);
+  const snack = {name:'과자',price:500,description:''};
+  await saveFestivalBooth.run({auth,data:{id,name:'카페',products:[product,snack],acceptIssuedQr:false}});
+  const items = [product,snack].map((p,index)=>({index,name:p.name,price:p.price,quantity:index+2}));
+  const first = await desk('order',{items});
+  const second = await desk('order',{items});
+  assert.notEqual(first.orderId,second.orderId);
+  const payer = db.doc('users/cart-payer');
+  await payer.set({name:'Test',role:'member',status:'active',balance:5000});
+  const pay = () => processOrderPayment.run({auth:{uid:payer.id,token:{}},data:{orderId:first.orderId}});
+  await desk('stock',{index:1,name:snack.name,soldOut:true});
+  await assert.rejects(pay,{code:'failed-precondition'});
+  await desk('stock',{index:1,name:snack.name,soldOut:false});
+  const results = await Promise.all([pay(),pay()]);
+  assert.equal(results[0].transactionId,results[1].transactionId);
+  assert.equal((await payer.get()).get('balance'),1100);
+  assert.equal((await db.doc('users/booth-2111').get()).get('balance'),3900);
+  assert.equal((await db.collection('reservation/'+id+'/tickets').get()).size,1);
+  const admin = {uid:'catalog-admin',token:{}};
+  await db.doc('users/'+admin.uid).set({role:'admin1',status:'active'});
+  const move = roomId => saveFestivalBooth.run({auth:admin,data:{id,name:'카페',products:[product,snack],roomId,floor:1}});
+  await move('club1');
+  assert.equal((await db.doc('users/booth-131').get()).get('balance'),3900);
+  assert.equal((await db.doc('users/booth-2111').get()).exists,false);
+  await db.doc('users/booth-132').set({role:'settlement',balance:40});
+  await assert.rejects(move('club2'),{code:'already-exists'});
+  await desk('refund',{saleId:results[0].transactionId});
+  assert.equal((await db.doc('users/booth-131').get()).get('balance'),0);
+  assert.equal((await payer.get()).get('balance'),5000);
+
+});
+
+test('room codes follow the portrait map from west to east within each building and floor', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const {boothProfileId} = await import('../bank/booth-settlement.js');
+  const read = path => readFile(new URL(path,import.meta.url),'utf8').then(JSON.parse);
+  const rooms = await read('../../frontend/public/festival/maps/rooms.json');
+  const {floors} = await read('../../scripts/assets/festival-map-plan.json');
+  const seen = new Set();
+  for (const [floor, shapes] of Object.entries(floors)) {
+    for (const building of shapes.filter(s => s.t === 'building')) {
+      const wing = {'본관동':1,'후관동':2,'복성관':3}[building.text];
+      const spaces = rooms.filter(room => {
+        const x = room.x + room.w/2, y = room.y + room.h/2;
+        return room.floor === Number(floor) && x >= building.x && x <= building.x + building.w &&
+          y >= building.y && y <= building.y + building.h;
+      }).sort((a,b) => (a.x+a.w/2)-(b.x+b.w/2) || b.y-a.y);
+      let ordinal = 0;
+      for (const room of spaces) {
+        const suffix = room.kind === 'class' ? room.id.slice(1).replace('-','') : String(ordinal++);
+        const id = boothProfileId({floor:room.floor,roomId:room.id});
+        assert.equal(id,'booth-'+floor+wing+suffix);
+        assert.ok(!seen.has(id));
+        seen.add(id);
+      }
+      assert.ok(ordinal <= 10);
+    }
+  }
+  assert.equal(seen.size,rooms.length);
+});
+
+test('new booths use the settlement ID and old booth references remain assignable', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore();
+  const booths=db.collection('info/booths/items');
+  const admin={uid:'booth-id-admin',token:{auth_time:1}};
+  const rep={uid:'booth-id-rep',token:{auth_time:1}};
+  await db.doc('users/'+admin.uid).set({role:'admin1',status:'active'});
+  await db.doc('users/'+rep.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:'booth-110',authTime:1}});
+  const place={roomId:'nurse',floor:1,name:'보건실'};
+  const create=overrides=>saveFestivalBooth.run({auth:admin,data:{...place,products:[],...overrides}});
+  await assert.rejects(create({id:'custom-booth'}),{code:'invalid-argument'});
+  assert.equal((await create()).boothId,'booth-110');
+  await assert.rejects(create(),{code:'already-exists'});
+  const assign=(location,boothId)=>setFestivalBoothManager.run({auth:admin,data:{uid:rep.uid,assigned:true,location,boothId}});
+  assert.equal((await assign(place)).boothId,'booth-110');
+  assert.equal((await saveFestivalBooth.run({auth:rep,data:{id:'booth-110',...place,roomId:'av',products:[]}})).boothId,'booth-110');
+  assert.equal((await booths.doc('booth-110').get()).get('roomId'),'nurse');
+  await assert.rejects(create({id:'booth-110',roomId:'av'}),{code:'failed-precondition'});
+  const special={roomId:'av',floor:1,name:'시청각실'};
+  const assigned=await assign(special,'room-1-av');
+  assert.equal(assigned.boothId,'booth-120');
+  assert.equal((await booths.doc('room-1-av').get()).exists,false);
+  const legacy={roomId:'steam',floor:1,name:'특별실'};
+  await booths.doc('legacy-special').set(legacy);
+  assert.equal((await assign(legacy)).boothId,'legacy-special');
+  await assert.rejects(create(legacy),{code:'already-exists'});
+  await booths.doc('legacy-special').update({category:'게임',visible:true});
+  const expected=['전시','체험','먹거리','기타'];
+  for (const result of [await listFestivalBooths.run({}),await listManagedFestivalBooths.run({auth:admin})]) {
+    assert.deepEqual(result.categories,expected);
+    assert.equal(result.booths.find(booth=>booth.id==='legacy-special').category,'체험');
+  }
+  await create({...legacy,id:'legacy-special',category:'체험',visible:true});
+  assert.equal((await booths.doc('legacy-special').get()).get('category'),'게임');
+  await assert.rejects(create({...legacy,id:'legacy-special',category:'기부'}),{code:'invalid-argument'});
+});

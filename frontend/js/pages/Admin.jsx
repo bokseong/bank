@@ -2,13 +2,17 @@ import { collection, getCountFromServer, query, where } from "firebase/firestore
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
+import { displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
 import { useUserList } from "../app/useUserList";
 import { HistoryList } from "../components/HistoryList";
 import { friendlyError, validAmount, won } from "../domain";
 import { db, functions } from "../firebase";
 
 const auditCategories = { operations: "운영 설정", transactions: "거래", reservations: "예약" };
+function formatAuditValue(value) {
+  if (Array.isArray(value)) return value.map(item => typeof item === "object" ? JSON.stringify(item) : String(item)).join(", ") || "없음";
+  return String(value ?? "—");
+}
 const auditActions = { create: "생성", update: "변경", delete: "삭제", audit_read: "관리자 로그 열람" };
 
 function ActivityLogPanel() {
@@ -35,11 +39,13 @@ function ActivityLogPanel() {
     {error && <p role="alert">{error}</p>}
     {rows?.length === 0 && <p>해당 기록이 없습니다.</p>}
     {rows?.map(row => <details key={row.id}>
-      <summary>{new Date(row.at).toLocaleString("ko-KR")} · {auditActions[row.action] || row.action} · {auditCategories[row.collection] || row.collection}</summary>
-      {row.actorUid && <p>처리자 UID · {row.actorUid}</p>}
+      <summary>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })} KST · {auditActions[row.action] || row.action} · {auditCategories[row.collection] || row.collection}</summary>
+      {(row.actorName || row.actorUid) && <p>처리자 · {row.actorName || "이름 미확인"}{row.actorUid && <> · UID {row.actorUid}</>}</p>}
+      {row.userUid && row.userUid !== row.actorUid && <p>대상 사용자 · {row.userName || "이름 미확인"} · UID {row.userUid}</p>}
+      {row.documentPath && <p>문서 경로 · <code>{row.documentPath}</code></p>}
       {row.fields?.length > 0 && <p>변경 항목 · {row.fields.join(", ")}</p>}
       {Object.keys({...row.before, ...row.after}).map(field =>
-        <div key={field}>{field} · {String(row.before?.[field] ?? "—")} → {String(row.after?.[field] ?? "—")}</div>)}
+        <div key={field}>{field} · {formatAuditValue(row.before?.[field])} → {formatAuditValue(row.after?.[field])}</div>)}
     </details>)}
   </section>;
 }
@@ -83,11 +89,11 @@ export function PaymentRecoveryAdmin() {
       setMessage(`처리 결과: ${result.data.status}`);
     } catch (error) { setMessage(friendlyError(error)); setBusy(false); }
   }
-  const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", external: "외부 결제 알림 실패", audit: "최근 결제 로그 누락" };
+  const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", audit: "최근 결제 로그 누락" };
   return <section className="panel"><h2>결제 처리 확인</h2>
     <p>처리 중인 예약 환불, 실패한 결제 알림과 최근 거래 100건의 로그 누락을 확인합니다.</p>
     <button type="button" className="secondary" disabled={busy} onClick={load}>상태 확인</button>
-    {rows.map(row => <div className="external-merchant-row" key={row.kind + row.id}><div><b>{labels[row.kind]}</b><small>{row.id}</small>{row.at > 0 && <small>{new Date(row.at).toLocaleString("ko-KR")}</small>}{row.error && <small>{row.error}</small>}</div><button type="button" disabled={busy} onClick={() => retry(row)}>다시 처리</button></div>)}
+    {rows.map(row => <div className="external-merchant-row" key={row.kind + row.id}><div><b>{labels[row.kind]}</b><small>{row.id}</small>{row.at > 0 && <small>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })}</small>}{row.error && <small>{row.error}</small>}</div><button type="button" disabled={busy} onClick={() => retry(row)}>다시 처리</button></div>)}
     {message && <p role="status">{message}</p>}
   </section>;
 }
@@ -130,7 +136,7 @@ export function ProfileChangeRequestAdmin() {
   </section>;
 }
 
-function FestivalBoothManagers({ users }) {
+function FestivalBoothManagers({ users, refreshUser }) {
   const [booths, setBooths] = useState([]), [selection, setSelection] = useState({}), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [rooms, setRooms] = useState([]);
   async function load() {
@@ -158,12 +164,28 @@ function FestivalBoothManagers({ users }) {
     } catch (error) { setMessage(friendlyError(error)); }
     finally { setBusy(false); }
   }
+  async function linkMerchant(uid, boothId) {
+    if (!boothId || !window.confirm('기존 상점의 잔액과 거래 기록을 선택한 부스에 연결할까요?')) return;
+    setBusy(true);
+    try {
+      await httpsCallable(functions,'festivalDesk')({action:'linkMerchant',uid,boothId});
+      await refreshUser(uid);
+      await load();
+      setMessage('기존 상점 정산 계정을 연결했습니다.');
+    } catch (error) {setMessage(friendlyError(error));}
+    finally {setBusy(false);}
+  }
   const eligible = users.filter(user => user.status === "active" && normalizeRole(user.role) === "booth_rep");
   function location(booth) {
     const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
     return `${booth.floor}층 · ${room?.name || booth.roomId} · ${booth.name}`;
   }
   return <section className="panel">
+    {users.filter(u=>!u.systemMerchant && normalizeRole(u.role)==='shop').map(u=><div key={u.id}>
+      <label>{u.name} · 기존 상점 정산 연결<select disabled={busy} value={selection[u.id] || ''} onChange={e=>setSelection({...selection,[u.id]:e.target.value})}>
+        <option value="">원래 부스를 선택하세요</option>{booths.map(b=><option key={b.id} value={b.id}>{location(b)}</option>)}</select></label>
+      <button disabled={busy || !selection[u.id]} onClick={()=>linkMerchant(u.id,selection[u.id])}>잔액·거래 내역 연결</button>
+    </div>)}
     <h2>반 부스 담당자 지정</h2>
     {!eligible.length && <p>활성 상태의 부스 대표가 없습니다. 위 계정 현황에서 등급을 변경하세요.</p>}
     {eligible.map(user => {
@@ -188,7 +210,7 @@ function FestivalBoothManagers({ users }) {
           {selected.kind && <label>{classroom ? "학년" : "층"}<select value={selected.group || ""} onChange={e => update({ kind: selected.kind, group: e.target.value })}><option value="">선택하세요</option>{groups.map(n => <option key={n} value={n}>{n}{classroom ? "학년" : "층"}</option>)}</select></label>}
           {selected.group && <label>{classroom ? "반" : "특수실"}<select value={selected.roomId || ""} onChange={e => update({ ...selected, roomId: e.target.value, boothId: "" })}><option value="">선택하세요</option>{filtered.map(item => <option key={item.id} value={item.id}>{classroom ? item.id.split("-")[1] + "반" : item.name}</option>)}</select></label>}
           {existing.length > 1 && <label>부스<select value={selected.boothId || ""} onChange={e => update({ ...selected, boothId: e.target.value })}><option value="">선택하세요</option>{existing.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-          <button disabled={busy || !room || (existing.length > 0 && !target) || alreadyAssigned} onClick={() => change(target || (classroom ? "class-" + room.id.slice(1) : `room-${room.floor}-${room.id}`), user.id, true, existing.length ? null : room)}>{alreadyAssigned ? "지정됨" : "지정"}</button>
+          <button disabled={busy || !room || (existing.length > 0 && !target) || alreadyAssigned} onClick={() => change(target || "", user.id, true, existing.length ? null : room)}>{alreadyAssigned ? "지정됨" : "지정"}</button>
         </div>
       </article>;
     })}
@@ -200,7 +222,12 @@ export function Admin({ config, profile }) {
   const [form, setForm] = useState(config),
     [msg, setMsg] = useState(""),
     [section, setSection] = useState("general"),
-    [counts, setCounts] = useState(null);
+    [counts, setCounts] = useState(null),
+    [directory, setDirectory] = useState(null);
+  async function showDirectory() {
+    try { setDirectory((await httpsCallable(functions,'listVisibleMembers')({})).data.members); }
+    catch (error) { setMsg(friendlyError(error)); }
+  }
   const canManage = isAdmin1(profile);
   // 계정 표는 '권한 관리' 탭을 열 때만 읽는다.
   const { users, loading, reload, refreshUser } = useUserList(canManage && section === "roles", "createdAt", () => setMsg("계정 목록을 불러올 수 없습니다."));
@@ -214,16 +241,8 @@ export function Admin({ config, profile }) {
     } catch { setCounts(null); }
   }
   useEffect(() => { if (canManage && section === "general") void loadCounts(); }, [canManage, section]);
-  const [workBooths,setWorkBooths] = useState([]);
-  useEffect(() => {
-    if (canManage && section === 'roles') httpsCallable(functions,'festivalDesk')({action:'choices'}).then(r=>setWorkBooths(r.data.booths)).catch(e=>setMsg(friendlyError(e)));
-  }, [canManage,section]);
-  async function assignWork(uid,boothId) {
-    try { await httpsCallable(functions,'festivalDesk')({action:'assign',uid,boothId}); await refreshUser(uid); }
-    catch(e) { setMsg(friendlyError(e)); }
-  }
   async function changeRole(u, role) {
-    const current = normalizeRole(u.role);
+    const current = displayRole(u);
     if (role === current) return;
     // 휴대폰에서 표를 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
     const warning = ["field_admin", "admin3"].includes(role) ? "\n2·3급 관리자는 일반회원·부스 대표에게 포인트를 충전할 수 있습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
@@ -251,7 +270,7 @@ export function Admin({ config, profile }) {
     if (!min || !max || min > max)
       return setMsg("결제 최소·최대 금액을 확인하세요.");
     try {
-      await httpsCallable(functions, "saveOperationalConfig", { limitedUseAppCheckTokens: true })({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: Math.min(Math.max(validAmount(form.topupOrderExpirySeconds) || 60, 60), 600) } });
+      await httpsCallable(functions, "saveOperationalConfig", { limitedUseAppCheckTokens: true })({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: 60 } });
       setMsg("운영 설정이 저장되었습니다.");
       alert("운영 설정이 저장되었습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
@@ -267,6 +286,10 @@ export function Admin({ config, profile }) {
         </div>
         {!canManage && <p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p>}
       </section>
+      {!canManage && <section className="panel"><h3>회원 조회</h3>
+        <button type="button" className="secondary" onClick={showDirectory}>회원 목록 조회</button>
+        {directory && <ul>{directory.map((u,i)=><li key={i}>{u.studentId} {u.name} · {roles[u.role] || u.role}</li>)}</ul>}
+      </section>}
       {msg && <p className="notice">{msg}</p>}
       {canManage && section === "audit" && <ActivityLogPanel />}
       {section === "general" && canManage && <>
@@ -317,11 +340,7 @@ export function Admin({ config, profile }) {
             </label>
           ))}
         </div>
-        <label>
-          자동 충전 입금 기한(초)
-          <input inputMode="numeric" value={form.topupOrderExpirySeconds || 60} onChange={(e) => setForm({ ...form, topupOrderExpirySeconds: e.target.value.replace(/\D/g, "") })} />
-          <small>60초부터 600초까지 설정할 수 있습니다. 이미 발급된 충전 요청에는 적용되지 않습니다.</small>
-        </label>
+        <p>자동 충전 입금 기한은 1분이며, 만료 전에 한 번 더 1분 연장할 수 있습니다.</p>
         <button>운영 설정 저장</button>
       </form>
       </>}
@@ -340,9 +359,9 @@ export function Admin({ config, profile }) {
                 <tr key={u.id}>
                   <td>{u.name || "-"}</td>
                   <td>{u.studentId || "-"}</td>
-                  <td>{roles[normalizeRole(u.role)] || u.role}{u.role==='field_admin' && <label>현재 근무 부스<select value={u.workBooth || ''} onChange={e=>assignWork(u.id,e.target.value)}><option value="">근무 종료</option><option value="council">학생회 부스</option>{workBooths.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}</td>
+                  <td>{roles[displayRole(u)] || u.role}</td>
                   <td>{won(u.balance)}</td>
-                  <td><select disabled={isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={normalizeRole(u.role)} onChange={(e) => changeRole(u, e.target.value)}><option value="member">일반회원</option><option value="booth_rep">부스 대표</option>{u.role === "shop" || u.role === "booth" ? <option value="shop">기존 상점</option> : null}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
+                  <td><select disabled={normalizeRole(u.role)==="shop" || isProtectedAccount(profile.id, u.id, u)} aria-label={`${u.name} 변경할 권한`} value={displayRole(u)} onChange={(e) => changeRole(u, e.target.value)}>{!u.isTeacher && <option value="member">일반회원</option>}<option value="teacher">교사</option><option value="booth_rep">부스 대표</option>{normalizeRole(u.role)==="shop" && <option disabled value="shop">정산 연결 대기</option>}{u.role==="settlement" && <option disabled value="settlement">부스 정산 계정</option>}<option value="field_admin">2급 관리자</option><option value="admin3">3급 관리자</option><option value="deposit_checker">입금 확인 담당자</option><option value="admin1">1급 관리자</option></select></td>
                   <td><span className={`account-status ${u.status === "suspended" ? "suspended" : "active"}`}>{u.status === "suspended" ? "정지" : "활성"}</span></td>
                   <td><button className={u.status === "suspended" ? "secondary" : "danger"} disabled={isProtectedAccount(profile.id, u.id, u)} onClick={() => changeStatus(u)}>{u.status === "suspended" ? "정지 해제" : "계정 정지"}</button></td>
                 </tr>
@@ -351,7 +370,7 @@ export function Admin({ config, profile }) {
           </table>
         </div>
       </section>
-      <FestivalBoothManagers users={users} />
+      <FestivalBoothManagers users={users} refreshUser={refreshUser} />
       <ProfileChangeRequestAdmin />
       <HistoryList admin />
       </>}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><title>오뎅</title>
+<rect width="120" height="120" fill="#eef5ff"/>
+<path d="M22 70h76l-6 30a8 8 0 0 1-8 6H36a8 8 0 0 1-8-6z" fill="#2f5fae"/>
+<ellipse cx="60" cy="70" rx="38" ry="9" fill="#e7b96a"/>
+<ellipse cx="60" cy="70" rx="38" ry="9" fill="none" stroke="#244b8c" stroke-width="3"/>
+<g stroke="#8a6a3f" stroke-width="3" stroke-linecap="round"><path d="M46 14v62"/><path d="M74 14v62"/></g>
+<g fill="#e9a94e" stroke="#c4822c" stroke-width="2">
+<path d="M34 26q12-6 24 0q-12 6-24 0zM34 26q12 6 24 0v6q-12 6-24 0zM34 32q12 6 24 0q-12-6-24 0z"/>
+<path d="M34 40q12-6 24 0v18q-12 6-24 0z"/>
+<path d="M62 22q12-6 24 0v14q-12 6-24 0z"/>
+<path d="M62 40q12-6 24 0v14q-12 6-24 0z"/>
+</g>
+<g fill="none" stroke="#c4822c" stroke-width="1.5" opacity=".7"><path d="M38 47q8 3 16 0"/><path d="M66 29q8 3 16 0"/><path d="M66 47q8 3 16 0"/></g>
+<g fill="none" stroke="#9fb7dd" stroke-width="2.5" stroke-linecap="round"><path d="M28 60q-4-6 0-12"/><path d="M92 60q4-6 0-12"/></g>
+</svg>

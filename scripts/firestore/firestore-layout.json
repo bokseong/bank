@@ -1,0 +1,39 @@
+{
+  "default": {
+    "transactions": "bank/ledger/transactions",
+    "cancellationRequests": "bank/ledger/cancellationRequests",
+    "refundRequests": "bank/ledger/refundRequests",
+    "orders": "bank/checkout/orders",
+    "externalCheckouts": "bank/checkout/externalCheckouts",
+    "reservationCheckouts": "bank/checkout/reservationCheckouts",
+    "externalMerchantRequests": "bank/checkout/externalMerchantRequests",
+    "externalMerchants": "bank/checkout/externalMerchants",
+    "externalMerchantSettlements": "bank/checkout/externalMerchantSettlements",
+    "shops": "bank/checkout/shops",
+    "collectorDevices": "bank/topup/collectorDevices",
+    "depositEvents": "bank/topup/depositEvents",
+    "topUpOrderQueues": "bank/topup/topUpOrderQueues",
+    "topUpOrders": "bank/topup/topUpOrders",
+    "topUpQueueCounters": "bank/topup/topUpQueueCounters",
+    "topUpUserLocks": "bank/topup/topUpUserLocks",
+    "topupAmountLocks": "bank/topup/topupAmountLocks",
+    "studentIds": "users/_directory/studentIds",
+    "profileChangeRequests": "users/_directory/profileChangeRequests",
+    "waitAlertSettings": "reservation/_alerts/waitAlertSettings",
+    "waitPushDevices": "reservation/_alerts/waitPushDevices",
+    "waitAlertProgress": "reservation/_alerts/waitAlertProgress",
+    "privateConfig": "info/internal/privateConfig",
+    "festivalBooths": "info/booths/items"
+  },
+  "reservation": {
+    "bankAccess": "reservation/council/bankAccess",
+    "counters": "reservation/council/counters",
+    "operations": "reservation/council/operations",
+    "paymentSessions": "reservation/council/paymentSessions",
+    "pickupArchives": "reservation/council/pickupArchives",
+    "reservationEvents": "reservation/council/reservationEvents",
+    "operationEvents": "reservation/council/operationEvents",
+    "staffProfiles": "reservation/council/staffProfiles",
+    "reservations": "reservation/council/tickets"
+  }
+}
