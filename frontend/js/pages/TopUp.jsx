@@ -81,8 +81,8 @@ export function AutoTopUp({ profile, config }) {
   return <>
     <section className="panel auto-topup">
       <h2>상품권 구매·자동 충전</h2>
-      <p><b>{profile.name}</b> 본인 계정에만 충전됩니다. 입금자명을 바꾸지 않아도 됩니다. 시스템이 발급한 <b>정확한 입금 금액</b>을 학생회 계좌로 송금하면, 운영 기기의 은행 입금 알림과 자동으로 대조해 선택한 포인트를 지급합니다.</p>
-      {!enabled && <p className="error">자동 계좌 충전이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요.</p>}
+      <p><b>{profile.name}</b> 본인 계정에만 충전됩니다. 시스템이 발급한 <b>정확한 입금 금액</b>을 학생회 계좌로 송금하면, 운영 기기의 은행 입금 알림과 자동으로 대조해 선택한 포인트를 지급합니다.</p>
+      {!enabled && <p className="error">충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요.</p>}
       <form onSubmit={createOrder}>
         <fieldset className="topup-package-grid" disabled={!enabled || busy}>
           <legend>구매할 상품권 <small>합계 {won(AUTO_TOPUP_PACKAGES.reduce((sum, amount) => sum + amount * Number(cart[amount] || 0), 0))} / 최대 20,000원</small></legend>
@@ -90,9 +90,10 @@ export function AutoTopUp({ profile, config }) {
         </fieldset>
         <button disabled={!enabled || busy}>{busy ? "고유 금액을 발급하는 중…" : "입금 금액 발급"}</button>
       </form>
-      <p className="hint">1,000원·5,000원·10,000원·15,000원·20,000원 상품권을 함께 선택할 수 있습니다. 합계가 20,000원을 넘거나 현금 충전이 필요하면 기부 부스에 문의해 주세요.</p>
+      <p className="hint">결제 금액은 상품권 금액보다 몇십 원 적게 안내됩니다. 입금하신 분을 확인하기 위한 것이니, 안내된 금액을 그대로 이체해 주세요.</p>
+      <p className="hint">결제 후 포인트가 들어오지 않거나, 현금으로 포인트를 충전하고 싶으시면 기부 부스로 문의해 주세요.</p>
     </section>
-    {queue && <section className="panel topup-order"><h2>고유 금액 배정 대기</h2><p>현재 같은 충전 금액의 고유 코드가 모두 사용 중입니다. 사용자가 많으니 잠시 기다려 주세요.</p><p><b>대기 순번: {queue.position || 1}번</b> · 고유 금액이 생기면 최대 15초 안에 선착순으로 배정합니다.</p><button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button></section>}
+    {queue && <section className="panel topup-order"><h2>고유 금액 배정 대기</h2><p>사용자가 많으니 잠시 기다려 주세요.</p><p><b>대기 순번: {queue.position || 1}번</b> · 고유 금액이 생기면 최대 15초 안에 선착순으로 배정합니다.</p><button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button></section>}
     {order && <section className="panel topup-order">
       <h2>{order.status === "paid" ? "충전 완료" : (expired || order.status === "expired") ? "처리됨 · 기한 만료 (미지급)" : "송금 안내"}</h2>
       {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 자동 충전되었습니다. 지갑 잔액과 거래 내역에서 확인해 주세요.</p> : (expired || order.status === "expired") ? <p>입금 확인 전에는 포인트가 지급되지 않습니다. 기한 안에 입금했다면 운영 본부에 확인을 요청하세요.</p> : <>
@@ -104,10 +105,10 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
         <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>1분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">어느 은행 앱에서든 평소처럼 송금하면 됩니다. 입금자명·메모는 바꾸지 마세요. 화면에 표시된 고유 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
+        <p className="hint">어느 은행 앱에서든 평소처럼 송금하면 됩니다. 화면에 표시된 고유 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
       </>}
     </section>}
-    <section className="panel"><h2>정산 안내</h2><p>포인트는 현금으로 환급하거나 출금하지 않습니다. 축제 종료 후 남은 포인트는 지역 불우이웃 돕기 센터에 기부할 예정입니다. 결제 건 환불·결제 취소는 거래 내역에서 상대방 동의로 즉시 처리됩니다.</p></section>
+    <section className="panel"><h2>정산 안내</h2><p>개인이 포인트로 전환한 돈은 다시 환급되지 않습니다. 축제 종료 후 각 부스에서 받은 포인트만큼 부스에 돈을 분배하고 남은 금액은 기부할 예정입니다. 결제 건 환불·결제 취소는 거래 내역에서 상대방 동의로 즉시 처리됩니다.</p></section>
     {msg && <p className="notice">{msg}</p>}
   </>;
 }
