@@ -5,6 +5,14 @@ import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
+  listCollectorAccounts: () => ({
+    accounts: Object.entries(DB)
+      .filter(([path, user]) => path.startsWith("users/") && user.status === "active" &&
+        !user.systemMerchant && ["admin1", "deposit_checker"].includes(user.role))
+      .map(([path, user]) => ({
+        uid: path.slice(6), email: path.slice(6) + "@example.test", name: user.name, role: user.role,
+      })),
+  }),
   registerCollectorDevice: () => { throw new Error("미리보기에서는 실제 수집기를 등록할 수 없습니다."); },
   waitAlertSettings: ({action, boothId, enabled, extra, inherit}) => {
     const key = 'preview-wait-alert-settings';

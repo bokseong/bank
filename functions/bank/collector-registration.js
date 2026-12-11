@@ -5,6 +5,37 @@ import { HttpsError } from "firebase-functions/v2/https";
 import { normalizeRole } from "./bank-roles.js";
 import { readProfile } from "./profile-path.js";
 
+const collectorRoles = ["admin1", "admin", "deposit_checker"];
+
+function eligibleProfile(profile) {
+  return profile.exists && profile.get("status") === "active" && !profile.get("systemMerchant") &&
+    collectorRoles.includes(profile.get("role"));
+}
+
+export async function collectorAccounts(db) {
+  const snapshot = await db.collection("users").where("role", "in", collectorRoles).get();
+  const profiles = new Map();
+  for (const profile of snapshot.docs) {
+    if (eligibleProfile(profile)) profiles.set(profile.get("uid") || profile.id, profile);
+  }
+  // Firestore holds the role. Firebase Authentication holds the current sign-in email.
+  const identifiers = Array.from(profiles.keys(), uid => ({uid}));
+  const accounts = [];
+  for (let start = 0; start < identifiers.length; start += 100) {
+    const {users} = await getAuth().getUsers(identifiers.slice(start, start + 100));
+    for (const user of users) {
+      if (user.disabled || !user.email) continue;
+      const profile = profiles.get(user.uid);
+      accounts.push({
+        uid: user.uid, email: user.email, name: profile.get("name") || "",
+        role: normalizeRole(profile.get("role")),
+      });
+    }
+  }
+  accounts.sort((a, b) => a.name.localeCompare(b.name, "ko") || a.email.localeCompare(b.email));
+  return {accounts};
+}
+
 function invalid(message) {
   throw new HttpsError("invalid-argument", message);
 }
@@ -45,6 +76,9 @@ export async function registerDevice(db, request, requireActiveRole) {
     if (error.code === "auth/user-not-found") throw new HttpsError("not-found", "이 이메일로 가입한 계정을 찾을 수 없습니다.");
     throw error;
   }
+  if (request.data.uid !== undefined && request.data.uid !== user.uid) {
+    throw new HttpsError("failed-precondition", "담당 계정이 변경되었습니다. 목록을 새로고침한 뒤 다시 선택하세요.");
+  }
   const ref = db.collection("bank/topup/collectorDevices").doc(deviceId);
   const updatedBy = request.auth.uid;
   const timestamp = FieldValue.serverTimestamp();
@@ -52,8 +86,7 @@ export async function registerDevice(db, request, requireActiveRole) {
     return db.runTransaction(async tx => {
       await authorize(tx);
       const profile = await readProfile(db, user.uid, tx);
-      if (!profile.exists || profile.get("status") !== "active" || profile.get("systemMerchant") ||
-          !["admin1", "deposit_checker"].includes(normalizeRole(profile.get("role")))) {
+      if (!eligibleProfile(profile)) {
         throw new HttpsError("failed-precondition", "담당 계정은 활성 상태인 1급 관리자 또는 입금 확인 담당자여야 합니다.");
       }
       const snap = await tx.get(ref);

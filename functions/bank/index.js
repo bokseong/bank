@@ -1,4 +1,4 @@
-import { registerDevice } from "./collector-registration.js";
+import { collectorAccounts, registerDevice } from "./collector-registration.js";
 import net from "node:net";
 import {cancelWithdrawalReservations} from './withdrawal.js';
 import {withAuditDetails} from './audit-details.js';
@@ -1108,6 +1108,11 @@ function ambiguousDeposit(previous, event) {
   return previous.keyHash === depositDigest(event.notificationKey) ||
     Boolean(sender && sender === previous.senderHash);
 }
+
+export const listCollectorAccounts = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+  await requireActiveRole(request, ["admin1"]);
+  return collectorAccounts(db);
+});
 
 export const registerCollectorDevice = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
