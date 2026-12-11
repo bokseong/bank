@@ -1,5 +1,5 @@
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
-import { ShieldCheck, WalletCards } from "lucide-react";
+import { CalendarCheck, Map, QrCode } from "lucide-react";
 import { useState } from "react";
 import { InstallLink } from "../components/DownloadShortcut";
 import { ProviderButtons } from "../components/ProviderButtons";
@@ -70,17 +70,23 @@ export function Auth() {
           복성페이
         </div>
         <h1>
-          결제 시스템
+          축제, 결제부터
+          <br />
+          지도·예약까지
         </h1>
-        <p>안전하고 빠르게 결제하세요!</p>
+        <p>포인트 충전과 QR 결제, 부스 지도와 예약을 복성페이 하나로.</p>
         <div className="hero-points">
           <span>
-            <ShieldCheck />
-            거래 기록 보호
+            <QrCode />
+            QR 결제·충전
           </span>
           <span>
-            <WalletCards />
-            실시간 잔액 확인
+            <Map />
+            부스 지도
+          </span>
+          <span>
+            <CalendarCheck />
+            부스 예약
           </span>
         </div>
       </section>
