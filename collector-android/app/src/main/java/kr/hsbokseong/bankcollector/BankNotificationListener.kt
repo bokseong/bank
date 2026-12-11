@@ -42,7 +42,8 @@ class BankNotificationListener : NotificationListenerService() {
       Regex("([0-9,]+)\\s*원\\s*(?:입금|받음)"),
     )
     val amount = patterns.firstNotNullOfOrNull { it.find(text)?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull() }
-    return amount?.takeIf { it in 970L..20_000L }
+    // 1원 테스트 충전(1~30원)도 읽는다. 맞는 신청이 없는 금액은 서버가 검토 목록으로 보낸다.
+    return amount?.takeIf { it in 1L..20_000L }
   }
   private fun parseSender(text: String): String = Regex("(?:입금자|보낸 분|보낸사람)\\s*[:：]?\\s*([가-힣A-Za-z0-9*]{2,40})").find(text)?.groupValues?.getOrNull(1) ?: ""
 }

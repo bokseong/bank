@@ -20,13 +20,13 @@ export function AutoTopUp({ profile, config }) {
     try { await navigator.clipboard.writeText(String(value)); setMsg(`${label}을(를) 복사했습니다.`); }
     catch { setMsg("복사하지 못했습니다. 길게 눌러 직접 복사해 주세요."); }
   }
-  async function createOrder(e) {
+  async function createOrder(e, test = false) {
     e.preventDefault();
-    if (!amount || amount > TOPUP_MAX) return setMsg("충전 금액은 1,000원부터 20,000원까지 고를 수 있어요.");
+    if (!test && (!amount || amount > TOPUP_MAX)) return setMsg("충전 금액은 1,000원부터 20,000원까지 고를 수 있어요.");
     setBusy(true); setMsg("");
     try {
       const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
-      const result = await call({ packageQuantities: topUpPackages(amount) });
+      const result = await call(test ? { test: true } : { packageQuantities: topUpPackages(amount) });
       if (result.data?.queued) {
         setQueue({ id: result.data.queueId, sequence: result.data.sequence, position: 1 });
         setAmount(0);
@@ -116,6 +116,7 @@ export function AutoTopUp({ profile, config }) {
           </div>
           <button className="topup-submit" disabled={!enabled || busy || !amount}>{busy ? "입금 금액을 받는 중…" : "입금 금액 받기"}</button>
         </form>
+        {config.topupTestEnabled === true && <button type="button" className="plain topup-test" disabled={!enabled || busy} onClick={(e) => createOrder(e, true)}>1원 테스트 충전</button>}
         <p className="hint">포인트가 들어오지 않으면 기부 부스로 문의해 주세요.</p>
         <details className="topup-more">
           <summary>환불·정산 안내</summary>
@@ -139,7 +140,7 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
         <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>1분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">누가 보냈는지 확인하려고 충전 금액보다 몇십 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 보내면 자동으로 충전돼요.</p>
+        <p className="hint">{order.test ? "테스트 충전이에요. 이 금액을 보내면 보낸 만큼 포인트로 충전돼요." : "누가 보냈는지 확인하려고 충전 금액보다 몇 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 보내면 자동으로 충전돼요."}</p>
         <button type="button" className="plain topup-cancel" disabled={busy} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "done" && <div className="topup-order">
