@@ -50,9 +50,9 @@ export function Signup({ uid }) {
     <h1>회원가입</h1>
     <form onSubmit={submit}>
       <fieldset disabled={busy}>
-        <legend>선생님이신가요?</legend>
-        <label className="signup-option"><input type="radio" name="type" required checked={isTeacher} onChange={() => { setType("teacher"); setError(""); }} />예, 교사입니다</label>
-        <label className="signup-option"><input type="radio" name="type" required checked={type === "student"} onChange={() => { setType("student"); setError(""); }} />아니요, 학생입니다</label>
+        <legend>학생이신가요?</legend>
+        <label className="signup-option"><input type="radio" name="type" required checked={type === "student"} onChange={() => { setType("student"); setError(""); }} />네, 학생입니다</label>
+        <label className="signup-option"><input type="radio" name="type" required checked={isTeacher} onChange={() => { setType("teacher"); setError(""); }} />아니요, 교사입니다</label>
       </fieldset>
       {type && <fieldset disabled={busy}>
         <legend>가입 정보</legend>
