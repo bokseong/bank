@@ -13,6 +13,7 @@ import { won } from "../domain";
 const tileColors = {
   "reservations.html": "soft-blue",
   "festival/": "blue",
+  "festival/?view=list": "soft-blue",
   "reservation/": "red",
   "topup.html": "green",
   "history.html": "purple",
@@ -55,6 +56,7 @@ export function HomeDashboard({ profile }) {
     ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id)
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리"}] : []),
     { href: "festival/", icon: Map, title: "부스 지도" },
+    { href: "festival/?view=list", icon: ListOrdered, title: "예약하기" },
     ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스 예약" }] : []),
     ...(profile.role === "admin1" ? [{href:"reservation/admin.html", icon:CookingPot, title:"학생회 예약 운영실"}] : []),
     ...(canPay ? [{ href: "reservations.html", icon: ListOrdered, title: "내 대기 현황" }] : []),

@@ -161,6 +161,7 @@ $('#list-filters').onreset = () => {
   });
 };
 for (const [id, showMap] of [['#map-tab',true],['#list-tab',false]]) $(id).onclick = () => { $('#map-view').hidden = !showMap; $('#list-view').hidden = showMap; $('#map-tab').setAttribute('aria-pressed',showMap); $('#list-tab').setAttribute('aria-pressed',!showMap); };
+if (new URLSearchParams(location.search).get('view') === 'list') $('#list-tab').click();
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
 async function reload() {
   await renderMap(); renderList(); await ensureAppCheck();
