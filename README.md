@@ -64,3 +64,23 @@ frontend/
 └── css/
     └── style.css                ← 배너 디자인
 ```
+
+```
+GitHub Pages
+└── 배너 이미지 파일 저장
+
+Firestore
+└── info
+    └── banners
+        └── items
+            ├── banner-001
+            ├── banner-002
+            └── banner-003
+
+1급 관리자 페이지
+├── 배너 등록 및 삭제
+├── 노출 순서 변경
+├── 노출 시작·종료 시간 설정
+├── 특정 부스 바로가기 연결
+└── 공개·비공개 설정
+```
