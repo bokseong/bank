@@ -62,9 +62,9 @@ function rejectReplayedAppCheck(request) {
   }
 }
 const boothManagementRoles = ["admin1", "booth_rep"];
-async function requireActiveRole(request, acceptedRoles) {
+async function requireActiveRole(request, acceptedRoles, tx) {
   requireSignedIn(request);
-  const profile = await readProfile(db, request.auth.uid);
+  const profile = await readProfile(db, request.auth.uid, tx);
   if (!profile.exists || profile.get("systemMerchant") || normalizeRole(profile.get("role")) === "shop" || profile.data().status !== "active" || !acceptedRoles.includes(normalizeRole(profile.data().role))) {
     throw new HttpsError("permission-denied", "이 작업을 수행할 권한이 없습니다.");
   }
@@ -1079,22 +1079,25 @@ export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck:
 // 이 경로는 활성 App Check와 Android Keystore 서명·등록 기기·이벤트 중복 방지로 검증한다.
 export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  const collectorProfile = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
-  if (!["admin1", "admin"].includes(collectorProfile.role) && request.auth.token.collector !== true) throw new HttpsError("permission-denied", "등록된 입금 수집기만 사용할 수 있습니다.");
+  requireSignedIn(request);
+  if (request.auth.token?.collector !== true || (request.data?.collectorUid != null && request.data.collectorUid !== request.auth.uid)) throw new HttpsError("permission-denied", "등록된 입금 수집기만 사용할 수 있습니다.");
   const raw = request.data?.event || {};
   const amount = positiveInteger(raw.amount, "입금 금액");
   const receivedAt = positiveInteger(raw.receivedAt, "수신 시각");
   const deviceId = String(raw.deviceId || "").trim(), notificationKey = String(raw.notificationKey || "").trim().slice(0, 200), sourcePackage = String(raw.sourcePackage || "").trim().slice(0, 160), nonce = String(raw.nonce || "").trim().slice(0, 120), signature = String(raw.signature || "");
   if (!deviceId || !notificationKey || !sourcePackage || !nonce || !signature) throw new HttpsError("invalid-argument", "입금 알림 정보가 완전하지 않습니다.");
   if (Math.abs(Date.now() - receivedAt) > MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "너무 오래된 알림입니다.");
-  const deviceSnap = await db.doc(`bank/topup/collectorDevices/${deviceId}`).get();
-  const device = deviceSnap.data();
-  const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
-  if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") throw new HttpsError("permission-denied", "등록되지 않은 수집기입니다.");
+  const deviceRef = db.doc(`bank/topup/collectorDevices/${deviceId}`);
   const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, senderName: safeSenderName(raw.senderName), nonce };
-  if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) throw new HttpsError("permission-denied", "수집기 서명을 검증하지 못했습니다.");
   const eventId = eventHash(event), eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), lockRef = db.doc(`bank/topup/topupAmountLocks/${amount}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
+    // Re-check both assignment and device in the transaction that credits points.
+    await requireActiveRole(request, ["deposit_checker"], tx);
+    const deviceSnap = await tx.get(deviceRef);
+    const device = deviceSnap.data();
+    const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
+    if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") throw new HttpsError("permission-denied", "등록되지 않은 수집기입니다.");
+    if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) throw new HttpsError("permission-denied", "수집기 서명을 검증하지 못했습니다.");
     const [seen, lock] = await Promise.all([tx.get(eventRef), tx.get(lockRef)]);
     if (seen.exists) return { state: "duplicate" };
     if (!packageAllowed) {
