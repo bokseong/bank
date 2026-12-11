@@ -67,7 +67,7 @@ export function Auth() {
       <section className="hero">
         <div className="mark">
           <SchoolLogo />
-          복성고 축제은행
+          복성페이
         </div>
         <h1>
           결제 시스템

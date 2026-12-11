@@ -71,7 +71,7 @@ async function initialize() {
     if (!member?.canReserve) {
       showLanding();
       show(qs('.landing-actions'), false);
-      qs('#landing-view .section-heading p').textContent = member ? '현재 계정 또는 모드에서는 개인 예약을 이용할 수 없습니다.' : '은행에 로그인한 뒤 예약을 이용하세요.';
+      qs('#landing-view .section-heading p').textContent = member ? '현재 계정 또는 모드에서는 개인 예약을 이용할 수 없습니다.' : '복성페이에 로그인한 뒤 예약을 이용하세요.';
       return;
     }
     await loadSettings();
@@ -200,7 +200,7 @@ function renderReservation(reservation, recovered) {
   help.textContent = '';
 
   if (status === 'payment_pending') {
-    label.textContent = '결제 확인 중'; value.textContent = '대기열 등록 전'; help.textContent = '축제은행 결제 확인 후 자동으로 예약 대기열에 등록됩니다.';
+    label.textContent = '결제 확인 중'; value.textContent = '대기열 등록 전'; help.textContent = '복성페이 결제 확인 후 자동으로 예약 대기열에 등록됩니다.';
   } else if (status === 'held') {
     // 직원이 보류한 예약: 줄에서 빠져 따로 기다린다. 부스에 오면 바로 받을 수 있다.
     label.textContent = '보류 중'; value.textContent = '부스로 와 주세요'; help.textContent = '직원에게 예약번호를 말하면 바로 받을 수 있어요.';

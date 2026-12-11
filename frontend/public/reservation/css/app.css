@@ -314,7 +314,7 @@ small { color: var(--muted); font-weight: 500; }
 .staff-entry .button { flex: 0 0 auto; min-height: 44px; }
 .staff-login-link { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 10px; color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
-/* 예약 상태: 포인트 결제 예약 취소(축제은행 환불) 안내 */
+/* 예약 상태: 포인트 결제 예약 취소(복성페이 환불) 안내 */
 .refund-note { display: grid; gap: 6px; margin-top: 12px; padding: 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-button); background: var(--surface-3); font-size: 13px; line-height: 1.5; color: var(--muted); }
 .refund-note strong { color: var(--text); font-size: 14px; }
 .refund-note .button { margin-top: 6px; }

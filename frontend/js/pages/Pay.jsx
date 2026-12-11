@@ -172,7 +172,7 @@ export function Pay({ profile, config }) {
                 className="secondary"
                 onClick={() => booking ? location.assign(`${base}index.html`) : setInvoice(null)}
               >
-                {booking ? "은행 홈으로" : "다시 스캔"}
+                {booking ? "홈으로" : "다시 스캔"}
               </button>
             </form>
           )}

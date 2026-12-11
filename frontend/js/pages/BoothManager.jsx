@@ -393,7 +393,7 @@ function PaymentQrSheet({ qr, onClose }) {
         <QRCodeSVG value={qr.value} size={512} level="M" title={`${won(qr.total)} 현장 결제 QR`} />
         {left === 0 && <span>시간이 지났어요. 닫고 다시 띄워 주세요.</span>}
       </div>
-      <p className="bm-qr__hint">구매자가 축제은행 앱의 <b>QR 결제</b>로 찍어요</p>
+      <p className="bm-qr__hint">구매자가 복성페이 앱의 <b>QR 결제</b>로 찍어요</p>
       <p className={`bm-qr__timer${left <= 30 ? ' soon' : ''}`}>{left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} 남음` : '만료됨'}</p>
       <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" onClick={onClose}>닫기</button>
     </div>

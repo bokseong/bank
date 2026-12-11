@@ -12,7 +12,7 @@ const ago = (minutes) => Timestamp.fromMillis(now - minutes * 60000);
 
 export const DB = {
   "info/site": {
-    festivalName: "복성고 축제은행",
+    festivalName: "복성페이",
     announcement: "오늘 축제는 오후 4시까지 운영합니다.",
     systemOpen: true, paymentsEnabled: true, topupEnabled: true, autoTopupEnabled: true, refundEnabled: true,
     minPayment: 100, maxPayment: 20000, maxTopupAmount: 50000, qrExpirySeconds: 180, topupOrderExpirySeconds: 60,

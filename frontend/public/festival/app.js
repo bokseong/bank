@@ -510,7 +510,7 @@ function showError(error) { $('#message').textContent = error.message || '정보
 async function reload() {
   await renderMap(); renderList(); await ensureAppCheck();
   const [data, council] = await Promise.all([listBooths().then(r => r.data), councilBooth()]);
-  const name = typeof data.festivalName === 'string' && data.festivalName.trim() ? data.festivalName.trim() : '복성고 축제은행';
+  const name = typeof data.festivalName === 'string' && data.festivalName.trim() ? data.festivalName.trim() : '복성페이';
   if ($('#site-name')) $('#site-name').textContent = name;
   document.title = `부스 지도 · ${name}`;
   categories = (data.categories || []).filter(name => typeof name === 'string' && name);

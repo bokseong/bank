@@ -34,17 +34,17 @@ async function subscribe(publicKey, askPermission = true) {
 const notificationGuides = [
   {
     id: 'chrome', title: 'Android · Chrome',
-    web: '축제은행 탭에서 알림을 켤 수 있습니다. 차단했다면 더보기(⋮) → 사이트 제어 → 권한 → 알림에서 ‘허용’을 선택하세요.',
+    web: '복성페이 탭에서 알림을 켤 수 있습니다. 차단했다면 더보기(⋮) → 사이트 제어 → 권한 → 알림에서 ‘허용’을 선택하세요.',
     shots: [
       {src: 'images/alert-help/chrome-menu.webp', width: 640, height: 832, caption: '① 오른쪽 위 더보기(⋮)를 누르고 ‘사이트 제어’를 고르세요.'},
       {src: 'images/alert-help/chrome-permissions.webp', width: 640, height: 390, caption: '② ‘권한’을 눌러 알림을 ‘허용’으로 바꾸세요.'},
     ],
-    pwa: 'Chrome 메뉴에서 축제은행을 설치한 뒤 홈 화면 아이콘으로 여세요. 차단했다면 같은 주소를 Chrome에서 열어 사이트 권한을 확인하세요. 휴대폰의 앱 알림 설정에서도 축제은행 또는 Chrome의 알림을 켜 주세요.',
+    pwa: 'Chrome 메뉴에서 복성페이를 설치한 뒤 홈 화면 아이콘으로 여세요. 차단했다면 같은 주소를 Chrome에서 열어 사이트 권한을 확인하세요. 휴대폰의 앱 알림 설정에서도 복성페이 또는 Chrome의 알림을 켜 주세요.',
   },
   {
     id: 'ios', title: 'iPhone·iPad · Safari 또는 Chrome',
-    web: 'iOS·iPadOS 16.4 이상에서 축제은행을 열고 공유 → 홈 화면에 추가를 누르세요. ‘웹 앱으로 열기’가 보이면 켜 주세요. 대기 알림은 홈 화면 아이콘으로 열어야 받을 수 있습니다.',
-    pwa: '홈 화면의 축제은행 아이콘으로 열고 알림을 허용하세요. 이미 차단했다면 기기 설정 → 알림에서 홈 화면에 추가한 앱 이름을 선택하고 ‘알림 허용’을 켜 주세요.',
+    web: 'iOS·iPadOS 16.4 이상에서 복성페이를 열고 공유 → 홈 화면에 추가를 누르세요. ‘웹 앱으로 열기’가 보이면 켜 주세요. 대기 알림은 홈 화면 아이콘으로 열어야 받을 수 있습니다.',
+    pwa: '홈 화면의 복성페이 아이콘으로 열고 알림을 허용하세요. 이미 차단했다면 기기 설정 → 알림에서 홈 화면에 추가한 앱 이름을 선택하고 ‘알림 허용’을 켜 주세요.',
   },
 ];
 

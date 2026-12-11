@@ -152,7 +152,7 @@ async function initialize() {
     // 주문자는 로그인한 은행 계정으로 정해진다(서버도 계정의 학번·이름을 쓴다).
     member = { studentId: String(data.profile.studentId || ''), name: String(data.profile.name || '') };
   } catch(error) {
-    qs('#reserve-loading').textContent = bankAuth.currentUser ? friendlyError(error) : '은행에 로그인한 뒤 예약하세요.';
+    qs('#reserve-loading').textContent = bankAuth.currentUser ? friendlyError(error) : '복성페이에 로그인한 뒤 예약하세요.';
     return;
   }
   try {
@@ -246,7 +246,7 @@ qs('#reserve-form').addEventListener('submit', (event) => {
 function confirmOrder() {
   if (paymentInProgress) return;
   const total = orderItems().reduce((sum, item) => sum + item.price * item.quantity, 0);
-  qs('#order-dialog-text').textContent = total === 0 ? '다음 결제 화면에서 상품과 수량을 확인하면 포인트 차감 없이 접수돼요.' : `합계 ${formatPrice(total)}을 축제은행 포인트로 결제해요.`;
+  qs('#order-dialog-text').textContent = total === 0 ? '다음 결제 화면에서 상품과 수량을 확인하면 포인트 차감 없이 접수돼요.' : `합계 ${formatPrice(total)}을 복성페이 포인트로 결제해요.`;
   qs('#order-dialog').returnValue = ''; // Esc로 닫으면 이전 값이 남으므로 비운다.
   qs('#order-dialog').showModal();
 }

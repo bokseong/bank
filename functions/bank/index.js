@@ -1422,7 +1422,7 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
 // Festival map data is separate from payment and legacy reservation records.
 export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async () => {
   const [snapshot, config] = await Promise.all([db.collection('info/booths/items').limit(300).get(), db.doc('info/site').get()]);
-  const festivalName = String(config.data()?.festivalName || '').trim() || '복성고 축제은행';
+  const festivalName = String(config.data()?.festivalName || '').trim() || '복성페이';
   return { festivalName, categories: festivalCategories, booths: snapshot.docs.filter(doc => doc.data().visible === true).map(doc => {
     const b = doc.data();
     return { id: doc.id, shortcutUrl: b.shortcutUrl || "", category: publicBoothCategory(b.category), roomId: b.roomId, floor: b.floor, name: b.name, description: b.description, products: b.products, breakActive: b.breakActive === true || b.breakUntil > Date.now() };

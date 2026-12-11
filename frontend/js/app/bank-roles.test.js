@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, normalizeRole, paymentRoles } from "../../../functions/bank/bank-roles.js";
 
-describe("축제은행 등급별 권한", () => {
+describe("복성페이 등급별 권한", () => {
   it("이전 등급 명칭도 같은 결제·자동 충전 정책을 적용한다", () => {
     for (const [old, current] of [["class_rep", "booth_rep"], ["student", "member"], ["booth", "shop"], ["admin", "admin1"], ["field_admin", "admin2"]]) {
       expect(normalizeRole(old)).toBe(current);

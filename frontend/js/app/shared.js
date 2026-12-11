@@ -62,7 +62,7 @@ export const isAdmin2 = (profile) => normalizeRole(profile?.role) === "admin2" |
 export const isDepositChecker = (profile) => profile?.role === "deposit_checker";
 
 export const defaultConfig = {
-  festivalName: "복성고 축제은행",
+  festivalName: "복성페이",
   announcement: "",
   systemOpen: true,
   paymentsEnabled: true,
