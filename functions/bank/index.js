@@ -566,6 +566,17 @@ export const getStudentCouncilSummary = onCall({ region: REGION, enforceAppCheck
   };
 });
 
+// Online council reservations use the event window, independently of onsite QR sales.
+function councilBookingDeadline(settings, now = Date.now()) {
+  const start = settings?.reservationStartAt?.toMillis?.();
+  const end = settings?.reservationEndAt?.toMillis?.();
+  if (settings?.acceptingReservations !== true || settings.breakActive || councilPauseActive(settings, "all") ||
+      !(start <= now && now < end)) {
+    throw new HttpsError("failed-precondition", "현재 학생회 부스 예약 접수 시간이 아니거나 접수가 중지되었습니다.");
+  }
+  return end;
+}
+
 // This endpoint is server-to-server only. A reservation is never trusted merely because a browser supplied an amount.
 export const createReservationCheckout = onRequest({ region: REGION, secrets: [reservationPaymentSecret], cors: false }, async (req, res) => {
   try {
@@ -575,7 +586,9 @@ export const createReservationCheckout = onRequest({ region: REGION, secrets: [r
     if (!/^[A-Za-z0-9_-]{8,160}$/.test(reservationId) || !/^R-\d{4,}$/.test(reservationNo) || !menuName) throw new HttpsError("invalid-argument", "예약 결제 정보가 올바르지 않습니다.");
     const checkoutRef = db.doc(`bank/checkout/reservationCheckouts/${reservationId}`), merchantRef = db.doc(`users/${RESERVATION_MERCHANT_UID}`);
     const checkout = await db.runTransaction(async (tx) => {
-      const [existing, merchantSnap, ticketSnap] = await tx.getAll(checkoutRef, merchantRef, db.doc(`reservation/council/tickets/${reservationId}`));
+      const [existing, merchantSnap, ticketSnap, event] = await tx.getAll(checkoutRef, merchantRef,
+        db.doc(`reservation/council/tickets/${reservationId}`), db.doc("reservation/council/settings/event"));
+      const deadline = councilBookingDeadline(event.data());
       const ticket = ticketSnap.data();
       if (!ticket?.customerUid || ticket.currentStatus !== "payment_pending" || ticket.menuPrice !== amount || ticket.reservationNo !== reservationNo) {
         throw new HttpsError("failed-precondition", "결제 가능한 예약을 확인해 주세요.");
@@ -593,7 +606,7 @@ export const createReservationCheckout = onRequest({ region: REGION, secrets: [r
       if (!merchantSnap.exists) {
         tx.create(merchantRef, { name: "복성고 학생회 부스", studentId: "SYSTEM", role: "settlement", status: "active", balance: 0, systemMerchant: true, updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() });
       }
-      const expiresAt = ticket.createdAt.toMillis() + RESERVATION_CHECKOUT_TTL_MS;
+      const expiresAt = Math.min(ticket.createdAt.toMillis() + RESERVATION_CHECKOUT_TTL_MS, deadline);
       if (expiresAt <= Date.now()) throw new HttpsError("failed-precondition", "예약 결제 시간이 만료되었습니다.");
       const data = { bookingUid:ticket.customerUid, reservationId, reservationNo, amount, menuName, merchantUid: RESERVATION_MERCHANT_UID, status: "pending", createdAt: FieldValue.serverTimestamp(), expiresAt: Timestamp.fromMillis(expiresAt), callbackState: "pending" };
       tx.create(checkoutRef, data);
@@ -614,8 +627,11 @@ export const getReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
   if (!snapshot.exists) throw new HttpsError("not-found", "결제 요청을 찾을 수 없습니다.");
   const item = snapshot.data();
   if (item.bookingUid && item.bookingUid !== request.auth.uid) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
-  if (item.status === "pending" && item.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "결제 시간이 만료되었습니다. 예약 페이지에서 다시 시도해 주세요.");
-  return { checkout: { id: snapshot.id, reservationNo: item.reservationNo, menuName: item.menuName, amount: item.amount, status: item.status, expiresAt: item.expiresAt?.toMillis?.() || null } };
+  const expiresAt = item.status === "pending"
+    ? Math.min(item.expiresAt?.toMillis?.() || 0, councilBookingDeadline((await db.doc("reservation/council/settings/event").get()).data()))
+    : item.expiresAt?.toMillis?.();
+  if (item.status === "pending" && expiresAt <= Date.now()) throw new HttpsError("failed-precondition", "결제 시간이 만료되었습니다. 예약 페이지에서 다시 시도해 주세요.");
+  return { checkout: { id: snapshot.id, reservationNo: item.reservationNo, menuName: item.menuName, amount: item.amount, status: item.status, expiresAt: expiresAt || null } };
 });
 
 export const extendReservationPayment = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
@@ -642,8 +658,10 @@ export const extendReservationPayment = onCall({ region: REGION, enforceAppCheck
     if (council && ticket.currentStatus !== "payment_pending") {
       throw new HttpsError("failed-precondition", "이미 처리된 예약입니다.");
     }
-    if (currentExpiry !== expectedExpiry) return {expiresAt:currentExpiry};
-    const expiresAt = currentExpiry + 60_000;
+    const deadline = council ? councilBookingDeadline((await tx.get(db.doc("reservation/council/settings/event"))).data()) : Infinity;
+    if (Math.min(currentExpiry, deadline) !== expectedExpiry) return {expiresAt:Math.min(currentExpiry, deadline)};
+    const expiresAt = Math.min(currentExpiry + 60_000, deadline);
+    if (expiresAt <= currentExpiry) throw new HttpsError("failed-precondition", "예약 마감 시각 이후로 연장할 수 없습니다.");
     if (!council) {
       const guard = db.doc(`reservation/${order.festivalBoothId}/bookingLimits/${request.auth.uid}`);
       const limits = (await tx.get(guard)).data();
@@ -680,8 +698,8 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     const ticket = (await tx.get(db.doc(`reservation/council/tickets/${checkoutId}`))).data();
     const settings = (await tx.get(db.doc('reservation/council/settings/event'))).data();
     const menuIds = (ticket?.items || [{menuId:ticket?.menuId}]).map(item => item.menuId);
-    if (settings?.acceptingReservations === false ||
-        ['all', ...menuIds].some(key => councilPauseActive(settings, key))) {
+    councilBookingDeadline(settings);
+    if (menuIds.some(key => councilPauseActive(settings, key))) {
       throw new HttpsError('failed-precondition','판매가 중지된 메뉴는 결제할 수 없습니다.');
     }
     if ((checkout.bookingUid || ticket?.customerUid) !== request.auth.uid) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
@@ -792,6 +810,17 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
     }
     if (existing.exists) return { status: existing.data().status, retry: true };
     await rejectMissedRefund(tx, db, payment);
+    // Read the same ticket that staff update. A completed/archived pickup
+    // must never reserve money from the council account, even temporarily.
+    const ticket = await tx.get(db.collection("reservation/council/tickets").doc(payment.reservationId));
+    if (payment.reservationStatus === "picked_up" || !ticket.exists ||
+        ["picked_up", "cancelled"].includes(ticket.get("currentStatus"))) {
+      return {status:"declined"};
+    }
+    if (ticket.get("paymentStatus") !== "paid" || ticket.get("paymentTransactionId") !== id ||
+        ticket.get("menuPrice") !== payment.amount || (ticket.get("customerUid") && ticket.get("customerUid") !== request.auth.uid)) {
+      throw new HttpsError("failed-precondition", "원결제 확인 중입니다. 잠시 후 다시 시도해 주세요.");
+    }
     if (payer.data()?.status !== "active") throw new HttpsError("failed-precondition", "계정 상태를 확인하세요.");
     if (config.data()?.refundEnabled === false) throw new HttpsError("failed-precondition", "환불이 중지되어 있습니다.");
     const amount = positiveInteger(payment.amount, "예약 결제 금액");

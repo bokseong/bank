@@ -73,6 +73,9 @@ test("QR settlement, mutual refunds, reservation decisions and audit access", as
     const id = "reservation_" + decision;
     await db.doc("bank/ledger/transactions/" + id).set({ type: "reservation_payment", payerUid: "payer", boothUid: "reservation-system",
       boothName: "예약", reservationId: "reservation123", participantUids: ["payer","reservation-system"], amount: 200 });
+    await db.doc("reservation/council/tickets/reservation123").set({
+      customerUid:"payer", paymentTransactionId:id, paymentStatus:"paid", menuPrice:200, currentStatus:"waiting"
+    });
     const before = [await balance("payer"), await balance("reservation-system")];
     await assert.rejects(run(requestReservationRefund, "other", { transactionId: id }), { code: "permission-denied" });
     await run(requestReservationRefund, "payer", { transactionId: id });

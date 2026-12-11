@@ -121,6 +121,10 @@ test('council onsite QR obeys the booth switch and settles as one council ticket
   assert.equal(ticket.get('paymentStatus'),'paid');
   assert.equal((await buyer.get()).get('balance'),20000-ticket.get('menuPrice'));
 
+  await db.doc('reservation/council/settings/event').set({
+    acceptingReservations:true, reservationStartAt:Timestamp.fromMillis(Date.now()-60000),
+    reservationEndAt:Timestamp.fromMillis(Date.now()+600000)
+  });
   const id='booking-extension-council';
   const expiresAt=Date.now()+300000;
   const checkout=db.doc('bank/checkout/reservationCheckouts/'+id);
@@ -138,6 +142,9 @@ test('council checkout uses the original five-minute deadline and cannot be reop
   const db = getFirestore();
   const reservationId = 'council-checkout-window';
   const createdAt = Date.now()-30000;
+  const event = db.doc('reservation/council/settings/event');
+  await event.set({acceptingReservations:true, reservationStartAt:Timestamp.fromMillis(createdAt),
+    reservationEndAt:Timestamp.fromMillis(createdAt+600000)});
   const body = {reservationId,reservationNo:'R-1001',amount:3000,menuName:'메뉴'};
   await db.doc('reservation/council/tickets/'+reservationId).set({
     customerUid:'checkout-owner',currentStatus:'payment_pending',createdAt:Timestamp.fromMillis(createdAt),
@@ -155,6 +162,9 @@ test('council checkout uses the original five-minute deadline and cannot be reop
     return res.statusCode;
   }
   assert.equal(await open(),200);
+  await event.update({reservationEndAt:Timestamp.fromMillis(Date.now()-1)});
+  assert.equal(await open(),400);
+  await event.update({reservationEndAt:Timestamp.fromMillis(createdAt+600000)});
   const ref=db.doc('bank/checkout/reservationCheckouts/'+reservationId);
   assert.equal((await ref.get()).get('expiresAt').toMillis(),createdAt+300000);
   const expiredAt=Date.now()-1000;
