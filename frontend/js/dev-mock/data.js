@@ -59,6 +59,7 @@ const order = (id, name, studentId, requestedPoints, subsidy, minutesLeft, exten
 const pending = [order("o1", "이서연", "10108", 10000, 27, 1), order("o2", "최지우", "10122", 5000, 19, 0.5, 1)];
 
 export const CALLS = {
+  cancelTopUpRequestV2: { state: "cancelled" },
   // 충전 화면에서 고른 금액이 상품권 장수(packageQuantities)로 바뀌어 오는지 미리보기에서 확인한다.
   createTopUpOrderV2: ({ packageQuantities = {} }) => {
     const requestedPoints = Object.entries(packageQuantities).reduce((sum, [unit, count]) => sum + Number(unit) * Number(count || 0), 0);

@@ -878,3 +878,4 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .auto-topup .topup-actions{margin:16px 0 12px}
 .auto-topup .topup-actions button{flex:1;margin:0;min-height:48px;padding:10px 6px;white-space:nowrap}
 .topup-order .topup-submit{margin-top:16px}
+.shell .auto-topup .topup-cancel{display:block;width:100%;min-height:48px;margin:4px 0 0;background:none;border:0;color:var(--color-danger);font-weight:700;text-decoration:underline}

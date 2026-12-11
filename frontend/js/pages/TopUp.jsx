@@ -73,6 +73,17 @@ export function AutoTopUp({ profile, config }) {
       setBusy(false);
     }
   }
+  async function cancelRequest() {
+    if (busy || !(queue?.id || order?.id)) return;
+    if (!window.confirm(queue ? "충전 신청을 취소할까요?" : "이미 송금했다면 취소하지 마세요. 충전 신청을 취소할까요?")) return;
+    setBusy(true); setMsg("");
+    try {
+      await httpsCallable(functions, "cancelTopUpRequestV2", { limitedUseAppCheckTokens: true })(queue ? { queueId: queue.id } : { orderId: order.id });
+      if (queue) setQueue(null); else setOrder((current) => current ? { ...current, status: "cancelled" } : current);
+      setFollowId(null);
+    } catch (error) { setMsg(friendlyError(error)); }
+    finally { setBusy(false); }
+  }
   const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
   const changeAmount = (next) => setAmount(Math.max(0, Math.min(TOPUP_MAX, next)));
   const pendingOrder = Boolean(order && order.status === "pending" && !expired);
@@ -117,6 +128,7 @@ export function AutoTopUp({ profile, config }) {
         <p>지금 충전하는 사람이 많아요. 순서가 되면 이 화면이 송금 안내로 바뀌어요.</p>
         <p><b>대기 순번 {queue.position || 1}번</b></p>
         <button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button>
+        <button type="button" className="plain topup-cancel" disabled={busy} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "transfer" && <div className="topup-order">
         <h2>이 금액을 보내 주세요</h2>
@@ -128,6 +140,7 @@ export function AutoTopUp({ profile, config }) {
         </dl>
         <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>1분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
         <p className="hint">누가 보냈는지 확인하려고 충전 금액보다 몇십 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 보내면 자동으로 충전돼요.</p>
+        <button type="button" className="plain topup-cancel" disabled={busy} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "done" && <div className="topup-order">
         <h2>{order.status === "paid" ? "충전 완료" : "입금 기한이 지났어요"}</h2>

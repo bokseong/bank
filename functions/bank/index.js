@@ -1227,7 +1227,7 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "연결된 충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
     if (order.status === "paid") return { state: "already_confirmed", transactionId: order.transactionId || null };
-    if (!["pending", "expired"].includes(order.status) || Number(order.transferAmount) !== Number(event.amount)) throw new HttpsError("failed-precondition", "충전 요청 상태 또는 입금 금액이 일치하지 않습니다.");
+    if (!["pending", "expired", "cancelled"].includes(order.status) || Number(order.transferAmount) !== Number(event.amount)) throw new HttpsError("failed-precondition", "충전 요청 상태 또는 입금 금액이 일치하지 않습니다.");
     const createdAt = order.createdAt?.toMillis?.() || 0, expiresAt = order.expiresAt?.toMillis?.() || 0, receivedAt = Number(event.receivedAt || 0);
     if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt || receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
     const userRef = await profileRef(db, order.uid, tx), lockRef = db.doc(`bank/topup/topupAmountLocks/${Number(event.amount)}`), userLockRef = db.doc(`bank/topup/topUpUserLocks/${order.uid}`);
@@ -1271,6 +1271,31 @@ export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
     if (userLockSnap.exists && userLockSnap.data().itemId === orderId) tx.update(userLockRef, { reuseAfter: Timestamp.fromMillis(expiresAt.toMillis() + TOPUP_LOCK_GRACE_MS), updatedAt: FieldValue.serverTimestamp() });
     return { expiresAt: expiresAt.toMillis() };
   });
+});
+
+// 사용자가 본인의 입금 대기 요청(고유 금액 발급 주문 또는 배정 대기열)을 취소한다.
+// 이미 송금했을 수도 있으므로 고유 금액 잠금은 원래 기한까지 그대로 두어 다른 사람에게
+// 같은 금액이 발급되지 않게 하고, 늦게 들어온 입금은 입금 확인 담당자가 검토해 지급한다.
+export const cancelTopUpRequestV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  rejectReplayedAppCheck(request);
+  await requireActiveRole(request, autoTopupRoles);
+  const orderId = String(request.data?.orderId || "").trim(), queueId = String(request.data?.queueId || "").trim();
+  if (Boolean(orderId) === Boolean(queueId) || orderId.length > 160 || queueId.length > 160) throw new HttpsError("invalid-argument", "취소할 충전 요청을 찾을 수 없습니다.");
+  const ref = orderId ? db.doc(`bank/topup/topUpOrders/${orderId}`) : db.doc(`bank/topup/topUpOrderQueues/${queueId}`);
+  const itemId = orderId || queueId, activeStatus = orderId ? "pending" : "waiting";
+  const result = await db.runTransaction(async (tx) => {
+    const userLockRef = db.doc(`bank/topup/topUpUserLocks/${request.auth.uid}`);
+    const [snap, userLockSnap] = await Promise.all([tx.get(ref), tx.get(userLockRef)]);
+    if (!snap.exists || snap.data().uid !== request.auth.uid || (orderId && snap.data().version !== 2)) throw new HttpsError("not-found", "취소할 충전 요청을 찾을 수 없습니다.");
+    const item = snap.data();
+    if (item.status === "paid") throw new HttpsError("failed-precondition", "이미 충전이 완료되어 취소할 수 없습니다.");
+    if (item.status !== activeStatus) return { state: "already_closed", status: item.status };
+    tx.update(ref, { status: "cancelled", cancelledAt: FieldValue.serverTimestamp() });
+    if (userLockSnap.exists && userLockSnap.data().itemId === itemId) tx.update(userLockRef, { state: "cancelled", updatedAt: FieldValue.serverTimestamp() });
+    return { state: "cancelled" };
+  });
+  await safeRtdbLog(`audit/transactions/collector/${orderId ? "orders" : "queues"}/${itemId}`, { event: "cancelled_by_user", uid: request.auth.uid, state: result.state, at: Date.now() });
+  return result;
 });
 
 // 만료된 주문과 대기열은 주기적으로 종료해 선두 대기자가 영구히 막히지 않게 한다.
