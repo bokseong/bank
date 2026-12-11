@@ -1,9 +1,9 @@
-import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
+import { collection, getCountFromServer, getDocs, limit, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
-import { useUserList } from "../app/useUserList";
+import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
 import { HistoryList } from "../components/HistoryList";
 import { friendlyError, validAmount, won } from "../domain";
 import { db, functions } from "../firebase";
@@ -141,7 +141,46 @@ export function ProfileChangeRequestAdmin() {
   </section>;
 }
 
-function FestivalBoothManagers({ users, refreshUser }) {
+// 부스 대표·정산 대기 계정은 수가 적어 이 등급들만 읽는다.
+const BOOTH_ROLES = ["booth_rep", "class_rep", "shop", "booth"];
+
+// 담당자 지정 화면 안에서 학번·이름으로 찾아 바로 부스 대표로 바꾼다.
+function AddBoothRep({ changeRole, onAdded }) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const found = useUserQuery(() => setError("계정을 찾을 수 없습니다."));
+  async function search(e) {
+    e.preventDefault();
+    const constraints = userSearchConstraints(text);
+    setError("");
+    if (!constraints) return setError("학번이나 이름을 입력하세요.");
+    await found.run(constraints);
+  }
+  async function promote(u) {
+    if (await changeRole(u, "booth_rep")) { await found.run(); await onAdded(); }
+  }
+  return <div className="adm-add-rep">
+    <h3>부스 대표 추가</h3>
+    <form className="adm-search" onSubmit={search}>
+      <input type="search" aria-label="학번이나 이름" value={text} onChange={e => setText(e.target.value)} placeholder="학번이나 이름" />
+      <button type="submit" disabled={found.loading}>{found.loading ? "찾는 중…" : "찾기"}</button>
+    </form>
+    {error && <p className="error">{error}</p>}
+    {found.loaded && !found.users.length && <p className="hint">찾는 계정이 없어요.</p>}
+    <ul className="adm-acc-list">{found.users.map(u => {
+      const role = normalizeRole(u.role);
+      const ready = role === "booth_rep";
+      const blocked = !["member", "teacher"].includes(displayRole(u)) && !ready;
+      return <li key={u.id}><div className="adm-acc__head">
+        <span><b>{u.name || "-"}</b><small>{u.studentId || "학번 없음"} · {roles[displayRole(u)] || u.role}{u.status === "suspended" ? " · 정지" : ""}</small></span>
+        {ready ? <span className="account-status active">부스 대표</span>
+          : <button type="button" className="adm-promote" disabled={blocked || u.status === "suspended"} onClick={() => promote(u)}>부스 대표로</button>}
+      </div>{blocked && <small className="hint">관리자·정산 계정은 '계정과 등급'에서 바꿔 주세요.</small>}</li>;
+    })}</ul>
+  </div>;
+}
+
+function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
   const [booths, setBooths] = useState([]), [selection, setSelection] = useState({}), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [rooms, setRooms] = useState([]);
   async function load() {
@@ -192,7 +231,8 @@ function FestivalBoothManagers({ users, refreshUser }) {
       <button disabled={busy || !selection[u.id]} onClick={()=>linkMerchant(u.id,selection[u.id])}>잔액·거래 내역 연결</button>
     </div>)}
     <h2>반 부스 담당자 지정</h2>
-    {!eligible.length && <p>활성 상태의 부스 대표가 없습니다. 위 계정 현황에서 등급을 변경하세요.</p>}
+    <AddBoothRep changeRole={changeRole} onAdded={reloadReps} />
+    {!eligible.length && <p>활성 상태의 부스 대표가 없습니다. 위 '부스 대표 추가'에서 계정을 찾아 지정하세요.</p>}
     {eligible.map(user => {
       const selected = selection[user.id] || {};
       const update = next => setSelection(items => ({ ...items, [user.id]: next }));
@@ -344,15 +384,45 @@ function AdminHome({ config, onOpen }) {
   </div>;
 }
 
-function AccountList({ profile, users, loading, reload, changeRole, changeStatus }) {
-  const [search, setSearch] = useState("");
-  const keyword = search.trim();
-  const shown = keyword ? users.filter(u => `${u.name || ""} ${u.studentId || ""}`.includes(keyword)) : users;
+const accountFilters = [
+  ["admins", "관리자", [where("role", "in", ["admin1", "admin", "field_admin", "admin3", "admin2", "deposit_checker"])]],
+  ["reps", "부스 대표", [where("role", "in", ["booth_rep", "class_rep"])]],
+  ["teachers", "교사", [where("isTeacher", "==", true)]],
+  ["suspended", "정지", [where("status", "==", "suspended")]],
+  ["pending", "정산 대기", [where("role", "in", ["shop", "booth"])]],
+];
+
+// 계정 전체(축제 당일 200명 이상)를 한꺼번에 읽지 않는다. 검색이나 구분 하나를 눌렀을 때 그 계정만 읽는다.
+function AccountList({ profile, accounts, changeRole, changeStatus }) {
+  const [text, setText] = useState(""), [filter, setFilter] = useState(""), [error, setError] = useState("");
+  const { users, loading, loaded, run, reload } = accounts;
+  async function search(e) {
+    e.preventDefault();
+    const constraints = userSearchConstraints(text);
+    setError("");
+    if (!constraints) return setError("학번이나 이름을 입력하세요.");
+    setFilter("");
+    await run(constraints);
+  }
+  async function pick([key, , constraints]) {
+    setError(""); setFilter(key); setText("");
+    await run([...constraints, limit(USER_QUERY_LIMIT * 2)]);
+  }
+  const cap = filter ? USER_QUERY_LIMIT * 2 : USER_QUERY_LIMIT;
   return <section className="panel adm-accounts">
-    <div className="section-heading"><h2>계정 {users.length ? `${users.length}명` : ""}</h2><button type="button" className="secondary" onClick={() => void reload()} disabled={loading}><RefreshCw /> {loading ? "불러오는 중…" : "새로고침"}</button></div>
-    <label>이름이나 학번으로 찾기<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="예: 김민준, 10101" /></label>
+    <form className="adm-search" onSubmit={search}>
+      <input type="search" aria-label="학번이나 이름" value={text} onChange={e => setText(e.target.value)} placeholder="학번이나 이름" />
+      <button type="submit" disabled={loading}>{loading ? "찾는 중…" : "찾기"}</button>
+    </form>
+    <div className="adm-chips" role="group" aria-label="구분으로 보기">
+      {accountFilters.map(item => <button key={item[0]} type="button" className={`plain adm-chip ${filter === item[0] ? "is-on" : ""}`} aria-pressed={filter === item[0]} disabled={loading} onClick={() => pick(item)}>{item[1]}</button>)}
+    </div>
+    {error && <p className="error">{error}</p>}
+    {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 구분을 눌러 필요한 계정만 불러오세요.</p>}
+    {loaded && <div className="adm-acc-meta"><span>{users.length}명{users.length >= cap ? ` (최대 ${cap}명까지 보여요)` : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
+    {loaded && !users.length && <p className="empty">찾는 계정이 없어요.</p>}
     <ul className="adm-acc-list">
-      {shown.map(u => {
+      {users.map(u => {
         const locked = isProtectedAccount(profile.id, u.id, u);
         const suspended = u.status === "suspended";
         return <li key={u.id} className={suspended ? "is-suspended" : ""}>
@@ -371,7 +441,6 @@ function AccountList({ profile, users, loading, reload, changeRole, changeStatus
         </li>;
       })}
     </ul>
-    {!loading && keyword && !shown.length && <p className="empty">찾는 계정이 없어요.</p>}
   </section>;
 }
 
@@ -386,7 +455,12 @@ export function Admin({ config, profile }) {
   }
   const canManage = isAdmin1(profile);
   // 계정 목록은 '계정과 등급'·'부스 담당자 지정'을 열 때만 읽는다.
-  const { users, loading, reload, refreshUser } = useUserList(canManage && (view === "accounts" || view === "booths"), "createdAt", () => setMsg("계정 목록을 불러올 수 없습니다."));
+  const onError = () => setMsg("계정 목록을 불러올 수 없습니다.");
+  const accounts = useUserQuery(onError);
+  const reps = useUserQuery(onError);
+  // 담당자 지정은 부스 대표·정산 대기 계정만 읽는다.
+  useEffect(() => { if (canManage && view === "booths") void reps.run([where("role", "in", BOOTH_ROLES)]); }, [canManage, view]);
+  const refreshUser = uid => Promise.all([accounts.refreshUser(uid), reps.refreshUser(uid)]);
   useEffect(() => setForm(config), [config]);
   useEffect(() => setMsg(""), [view]);
   function open(to) {
@@ -403,7 +477,8 @@ export function Admin({ config, profile }) {
       await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role, status: u.status === "suspended" ? "suspended" : "active" });
       void refreshUser(u.id);
       setMsg(`${u.name} 계정의 권한을 ${roles[role]}(으)로 변경했습니다.`);
-    } catch (e) { setMsg(friendlyError(e)); }
+      return true;
+    } catch (e) { setMsg(friendlyError(e)); return false; }
   }
   async function changeStatus(u) {
     const status = u.status === "suspended" ? "active" : "suspended";
@@ -449,8 +524,8 @@ export function Admin({ config, profile }) {
       {view === "council" && <StudentCouncilSummary />}
       {view === "recovery" && <PaymentRecoveryAdmin />}
       {view === "history" && <HistoryList admin />}
-      {view === "accounts" && <AccountList profile={profile} users={users} loading={loading} reload={reload} changeRole={changeRole} changeStatus={changeStatus} />}
-      {view === "booths" && <FestivalBoothManagers users={users} refreshUser={refreshUser} />}
+      {view === "accounts" && <AccountList profile={profile} accounts={accounts} changeRole={changeRole} changeStatus={changeStatus} />}
+      {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
         <div className="toggle-grid">
           {operationSwitches.map(([k, label]) => (

@@ -1,5 +1,5 @@
 import { profileAccess } from '../../public/profile-access.js';
-import { collection, doc, getDoc, getDocs, orderBy, query, onSnapshot } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, onSnapshot, where } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
 import { db } from "../firebase";
 
@@ -26,4 +26,39 @@ export function useUserList(enabled, field, onError) {
   }
   useEffect(() => { if (enabled) void reload(); }, [enabled, field]);
   return { users, loading, reload, refreshUser };
+}
+
+// 계정이 수백 개라도 필요한 몇 명만 읽는다: 학번·이름 앞부분 검색이나 등급·상태 구분 하나로만 조회한다.
+export const USER_QUERY_LIMIT = 30;
+export function userSearchConstraints(text) {
+  const value = String(text || "").trim();
+  if (!value) return null;
+  const field = /^\d+$/.test(value) ? "studentId" : "name";
+  return [where(field, ">=", value), where(field, "<=", value + "\uf8ff"), limit(USER_QUERY_LIMIT)];
+}
+
+export function useUserQuery(onError) {
+  const [users, setUsers] = useState([]),
+    [loading, setLoading] = useState(false),
+    [loaded, setLoaded] = useState(false);
+  const errorRef = useRef(onError);
+  errorRef.current = onError;
+  const lastRef = useRef(null);
+  async function run(constraints = lastRef.current) {
+    if (!constraints) return;
+    lastRef.current = constraints;
+    setLoading(true);
+    try {
+      const snap = await getDocs(query(collection(db, "users"), ...constraints));
+      setUsers(snap.docs.map((d) => ({ id: d.data().uid || d.id, ...d.data() })).filter((u) => u.name || u.studentId));
+      setLoaded(true);
+    } catch { errorRef.current?.(); } finally { setLoading(false); }
+  }
+  async function refreshUser(uid) {
+    try {
+      const snap = await profileAccess(db, uid, {doc,onSnapshot}).get(getDoc);
+      setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { id: uid, ...snap.data() } : u)) : list.filter((u) => u.id !== uid));
+    } catch { /* 다음 조회 때 반영된다. */ }
+  }
+  return { users, loading, loaded, run, refreshUser, reload: () => run() };
 }
