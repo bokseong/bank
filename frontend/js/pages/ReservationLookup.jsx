@@ -115,7 +115,8 @@ export function ReservationLookup({ profile }) {
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
   const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
   const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;
-  const visibleRows = managerBooth && otherRows
+  const managingQueue = managerBooth || (profile.role === 'admin1' && scope && scope !== 'council');
+  const visibleRows = managingQueue && otherRows
     ? [...otherRows.filter(row => row.next), ...otherRows.filter(row => !row.next)]
     : otherRows;
   const scopePicker = (workBooth || profile.role === 'admin1') && <label className={personal ? 'wt-scope' : undefined}>조회 대상
@@ -193,12 +194,14 @@ export function ReservationLookup({ profile }) {
   return <section className={managerBooth ? "panel shop-home shop-reservations" : "panel"}>
     <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
     {scopePicker}
+    {profile.role === 'admin1' && !managerBooth && scope &&
+      <a className="bm-inline-link" href={base + 'booth-management.html?booth=' + encodeURIComponent(scope)}>이 부스 운영 설정 ›</a>}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
     {updateError && <p role="alert">{updateError}</p>}
     {choiceError && <p role="alert">{choiceError}</p>}
     {council.length > 0 && <CouncilWaits rows={council}/>}
     {!managerBooth && (!council.length || otherRows?.length > 0) && <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>}
-    {managerBooth && otherRows?.some(row => row.next) && <p>대기 중인 앞 10팀은 순서와 관계없이 선택해 처리할 수 있습니다.</p>}
+    {managingQueue && otherRows?.some(row => row.next) && <p>대기 중인 앞 10팀은 순서와 관계없이 선택해 처리할 수 있습니다.</p>}
     {!current ? <p role="status">예약을 불러오는 중입니다.</p>
       : current.error ? <p role="alert">{current.error}</p>
       : !council.length && !otherRows?.length ? <p>현재 대기 중인 팀이 없습니다.</p>

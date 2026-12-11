@@ -13,7 +13,7 @@ import SiteFooter from "../footer";
 import { detectInstallEnvironment } from "../install";
 import SchoolLogo from "../logo";
 import { About } from "../pages/About";
-import { Admin } from "../pages/Admin";
+import { Admin, navigateBackFromAdmin } from "../pages/Admin";
 import { Signup } from "../pages/Signup";
 import { Auth } from "../pages/Auth";
 import { DepositReview } from "../pages/DepositReview";
@@ -157,7 +157,10 @@ export function AuthenticatedApp() {
             </button>
           </div>
         </header>
-      ) : <TopBar title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName} />}
+      ) : <TopBar
+        title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
+        onBack={page === "admin.html" && isAdmin1(profile) ? navigateBackFromAdmin : undefined}
+      />}
       {config.announcement && (
         <div className="announcement">
           <strong className="announcement-label">공지</strong>

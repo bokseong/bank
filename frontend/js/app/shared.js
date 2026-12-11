@@ -81,7 +81,7 @@ export function navigateBackWithAnimation(fallback = `${base}index.html`) {
   const root = document.documentElement;
   if (root.dataset.backNavigationPending === "true") return;
   const navigate = () => {
-    if (window.history.length > 1) {
+    if (window.navigation?.canGoBack ?? (window.history.length > 1)) {
       window.history.back();
       return;
     }
@@ -93,9 +93,16 @@ export function navigateBackWithAnimation(fallback = `${base}index.html`) {
   }
   root.dataset.backNavigationPending = "true";
   root.classList.add("page-leaving");
-  window.addEventListener("pageshow", () => {
+  // Same-document history changes do not fire pageshow.
+  const listeners = new AbortController();
+  const timer = window.setTimeout(navigate, 180);
+  function restorePage() {
+    window.clearTimeout(timer);
+    listeners.abort();
     delete root.dataset.backNavigationPending;
     root.classList.remove("page-leaving");
-  }, { once: true });
-  window.setTimeout(navigate, 180);
+  }
+  for (const event of ["pageshow", "popstate", "hashchange"]) {
+    window.addEventListener(event, restorePage, { signal: listeners.signal });
+  }
 }
