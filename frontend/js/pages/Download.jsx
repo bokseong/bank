@@ -53,8 +53,8 @@ export function DownloadPage() {
             <p></p>
             <p>설치가 안된다면?</p>
             <ol>
-              <li>Android: Chrome 메뉴(⋮)에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b> 또는 <b>홈페이지 우측 하단 다운로드</b> 표시 클릭</li>
-              <li>iPhone·iPad: Safari 공유 메뉴에서 <b>홈 화면에 추가</b> 또는 <b>홈페이지 우측 하단 다운로드</b> 표시 클릭</li>
+              <li>Android: Chrome 메뉴(⋮)에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b></li>
+              <li>iPhone·iPad: Safari 공유 메뉴에서 <b>홈 화면에 추가</b></li>
             </ol>
 
           </article>
