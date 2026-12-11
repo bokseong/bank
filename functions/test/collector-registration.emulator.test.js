@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
-import { registerCollectorDevice } from "../bank/index.js";
+import { listCollectorAccounts, registerCollectorDevice } from "../bank/index.js";
 
 test("only an active grade-one admin can enroll an eligible collector", async () => {
   assert.equal(process.env.GCLOUD_PROJECT, "demo-festival-bank");
@@ -22,19 +22,32 @@ test("only an active grade-one admin can enroll an eligible collector", async ()
   const ref = db.doc("bank/topup/collectorDevices/" + data.deviceId);
   const request = {auth:{uid:actor, token:{}}, data};
   const call = (input = data) => registerCollectorDevice.run({...request, data:input});
+  const list = async () => (await listCollectorAccounts.run(request)).accounts;
+  await assert.rejects(listCollectorAccounts.run({}), {code:"unauthenticated"});
   await assert.rejects(registerCollectorDevice.run({data}), {code:"unauthenticated"});
   await assert.rejects(registerCollectorDevice.run({...request, app:{alreadyConsumed:true}}), {code:"unauthenticated"});
   for (const role of ["admin2","admin3","deposit_checker","booth_rep","teacher","member"]) {
     await actorRef.update({role});
+    await assert.rejects(list(), {code:"permission-denied"});
     await assert.rejects(call(), {code:"permission-denied"});
   }
   await actorRef.update({role:"admin1", status:"suspended"});
   await assert.rejects(call(), {code:"permission-denied"});
   await actorRef.update({status:"active"});
-  await targetRef.update({role:"member"});
+  await auth.createUser({uid:actor, email:"admin-collector@example.org"});
+  await targetRef.update({name:"담당자"});
+  const accounts = await list();
+  assert.deepEqual(accounts.find(item => item.uid === target), {uid:target, email, name:"담당자", role:"deposit_checker"});
+  assert.equal(accounts.find(item => item.uid === actor).role, "admin1");
+  await assert.rejects(call({...data, uid:actor}), {code:"failed-precondition"});
+  for (const change of [{status:"suspended"}, {systemMerchant:true}, {role:"admin2"}, {role:"member"}]) {
+    await targetRef.update({role:"deposit_checker", status:"active", systemMerchant:false, ...change});
+    assert.equal((await list()).some(item => item.uid === target), false);
+  }
   await assert.rejects(call(), {code:"failed-precondition"});
   await targetRef.update({role:"deposit_checker"});
   await auth.updateUser(target,{disabled:true});
+  assert.equal((await list()).some(item => item.uid === target), false);
   await assert.rejects(call(), {code:"failed-precondition"});
   await auth.updateUser(target,{disabled:false});
   for (const wrong of [{publicKeySpki:"broken"}, {deviceId:"a/b"}, {allowedPackages:["*"]}]) {
@@ -42,7 +55,7 @@ test("only an active grade-one admin can enroll an eligible collector", async ()
   }
   assert.equal((await ref.get()).exists, false);
   assert.deepEqual((await auth.getUser(target)).customClaims, {otherClaim:true});
-  await Promise.all([call(), call()]);
+  await Promise.all([call({...data, uid:target}), call()]);
   const snap = await ref.get();
   assert.equal(snap.get("status"), "active");
   assert.equal(snap.get("uid"), target);
