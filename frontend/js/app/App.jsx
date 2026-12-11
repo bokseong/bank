@@ -1,7 +1,7 @@
 import { ReservationLookup } from '../pages/ReservationLookup';
 import { BoothManager } from '../pages/BoothManager';
 import { signOut } from "firebase/auth";
-import { Banknote, Building2, ClipboardCheck, History, LogOut, Settings, ShieldCheck, Utensils } from "lucide-react";
+import { LogOut, ShieldCheck } from "lucide-react";
 import React, { useEffect } from "react";
 import { AccessDenied } from "../components/AccessDenied";
 import { TopBar } from "../components/TopBar";
@@ -26,6 +26,7 @@ import { AccountWaitNotifications } from "../components/WaitAlerts";
 
 import { AutoTopUp } from "../pages/TopUp";
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
+import { accountShortcuts } from "../components/QuickNav";
 import { useSession } from "./useSession";
 
 export function App() {
@@ -136,39 +137,7 @@ export function AuthenticatedApp() {
   else if (page === "payment.html" && paymentRoles.includes(profile.role))
     content = <Pay profile={profile} config={config} />;
   else content = <AccessDenied />;
-  const tabs = shopMode ? [
-    // 부스 모드의 홈이 곧 부스 관리 화면이다.
-    ["index.html", Building2, "부스 관리"],
-    ["reservations.html", ClipboardCheck, "부스 예약"],
-  ] : autoTopupRoles.includes(profile.role)
-      ? [
-          ["index.html", Building2, "홈"],
-          ["reservation/", Utensils, "학생회 부스"],
-          ["topup.html", Banknote, "충전"],
-          ["history.html", History, "내역"],
-          ["settings.html", Settings, "설정"],
-        ]
-      : ["field_admin", "admin3"].includes(profile.role)
-          ? [
-            ["index.html", Building2, "홈"],
-            ["admin.html", ShieldCheck, "관리"],
-            ["points.html", Banknote, "충전"],
-            ["history.html", History, "거래"],
-            ["settings.html", Settings, "내 정보"],
-          ]
-          : isDepositChecker(profile)
-            ? [
-              ["index.html", Building2, "홈"],
-              ["deposit.html", ClipboardCheck, "입금 확인"],
-              ["settings.html", Settings, "내 정보"],
-            ]
-          : [
-            ["index.html", Building2, "홈"],
-            ["admin.html", ShieldCheck, "관리"],
-            ["points.html", Banknote, "충전"],
-            ["history.html", History, "거래"],
-            ["settings.html", Settings, "내 정보"],
-          ];
+  const tabs = accountShortcuts(profile, config);
   return (
     <div className={`shell${page === "index.html" ? " home-shell" : ""}`}>
       {page === "index.html" ? (

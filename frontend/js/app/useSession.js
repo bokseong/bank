@@ -8,7 +8,7 @@ import { friendlyError } from "../domain";
 import { auth, db, functions } from "../firebase";
 import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 
-export function useSession() {
+export function useSession({ publicPage = false } = {}) {
   const [s, setS] = useState({
     loading: true,
     user: null,
@@ -39,11 +39,11 @@ export function useSession() {
           // 경우가 있다. 첫 화면은 서버에서 확인된 값으로만 구성해 표시 깜빡임을 막는다.
           let [p, configSnapshot, token] = await Promise.all([access.get(getDocFromServer), getDocFromServer(configRef), user.getIdTokenResult()]);
           if (auth.currentUser?.uid !== user.uid) return;
-          if (!p.exists() && isRootAdmin(user)) {
+          if (!publicPage && !p.exists() && isRootAdmin(user)) {
             await httpsCallable(functions, 'provisionUserProfile')({bootstrapRoot:true});
             p = await access.get(getDocFromServer);
           }
-          if (!p.exists() && !signupPage) {
+          if (!publicPage && !p.exists() && !signupPage) {
             window.location.replace(`${base}signup.html`);
             return;
           }
@@ -81,7 +81,7 @@ export function useSession() {
           }));
         }
       }),
-    [signupPage],
+    [signupPage, publicPage],
   );
   useEffect(() => {
     if (!s.user || signupPage) return;
