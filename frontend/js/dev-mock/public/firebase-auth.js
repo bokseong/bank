@@ -4,7 +4,7 @@ const OUT_KEY = "dev-mock-public-signed-out";
 // 실제 SDK(browserSessionPersistence)처럼 로그인 상태를 sessionStorage에 남긴다(값은 backend.js가 처음에 맞춘다).
 const AUTH_KEY = "firebase:authUser:mock:[DEFAULT]";
 const userFor = (role) => ({ getIdTokenResult: async () => ({ claims: { auth_time: 1 } }), uid: `mock-${role}`, email: `${role}@example.com`, displayName: "미리보기 사용자", isAnonymous: false, providerData: [{ providerId: "google.com" }], getIdToken: async () => "mock-token" });
-const signedIn = () => ROLE !== "out" && sessionStorage.getItem(OUT_KEY) !== "1";
+const signedIn = () => (ROLE !== "out" || location.pathname.includes("/festival/")) && sessionStorage.getItem(OUT_KEY) !== "1";
 const listeners = new Set();
 let auth = null;
 function setUser(user) {

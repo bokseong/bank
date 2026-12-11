@@ -1,3 +1,4 @@
+import { accountLinks } from '../account-shortcuts.js';
 import { profileAccess } from '../profile-access.js';
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261117-1';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261117-1';
@@ -543,34 +544,62 @@ function focusBoothFromUrl() {
   if (booth) showOnMap({ type: 'booth', booth, floor: booth.floor, label: booth.name }).catch(showError);
 }
 let authRevision = 0;
-let stopBankProfile;
+let stopBankProfile, stopSite;
 let canReserve = false;
-function updateBankShortcuts(profile, authTime) {
-  const active = profile?.status === 'active';
-  const role = profile?.role === 'class_rep' ? 'booth_rep' : profile?.role;
-  const payment = $('#bank-payment');
-  const topup = $('#bank-topup');
-  payment.hidden = !active || (profile?.boothSession && profile.boothSession.authTime === authTime) || !['member', 'teacher', 'student', 'booth_rep', 'admin1', 'admin', 'admin2', 'admin3', 'field_admin'].includes(role);
-  canReserve = !payment.hidden;
+const shortcutIcons = $('#shortcut-icons').content;
+const legacyRoles = new Map([['student', 'member'], ['class_rep', 'booth_rep'], ['admin', 'admin1'], ['field_admin', 'admin2']]);
+
+function updateBankShortcuts(profile, config) {
+  const links = accountLinks(profile, config);
+  $('.festival-shortcuts').replaceChildren(...links.map(([file, icon, label]) => {
+    const link = document.createElement('a');
+    link.href = '../' + file;
+    link.append(shortcutIcons.querySelector(`[data-icon="${icon}"]`).cloneNode(true), label);
+    return link;
+  }));
+  // 상세 팝업의 예약 가능 여부는 QR 결제 바로가기의 표시 여부와 독립적이다.
+  canReserve = profile?.status === 'active' && !profile.systemMerchant && !profile.boothSession &&
+    ['member', 'teacher', 'booth_rep', 'admin1', 'admin2', 'admin3'].includes(profile.role);
   const booking = $('#class-reserve');
   if (booking) booking.hidden = !canReserve;
-  topup.hidden = payment.hidden;
-  topup.href = ['admin1', 'admin', 'admin2', 'admin3', 'field_admin'].includes(role) ? '../points.html' : '../topup.html';
 }
 
 onAuthStateChanged(auth, async user => {
   const revision = ++authRevision;
   stopBankProfile?.();
+  stopSite?.();
   updateBankShortcuts(null);
   manageable = new Set();
   if (!user) return;
-  const token = await user.getIdTokenResult();
-  if (revision !== authRevision) return;
-  stopBankProfile = profileAccess(getFirestore(), user.uid, {doc,onSnapshot}).watch( snapshot => {
+  const token = await user.getIdTokenResult().catch(() => null);
+  if (!token || revision !== authRevision) return;
+  const db = getFirestore();
+  let profile, config;
+  const render = () => updateBankShortcuts(config ? profile : null, config);
+  stopSite = onSnapshot(doc(db, 'info', 'site'), {includeMetadataChanges:true}, snapshot => {
     if (revision !== authRevision || snapshot.metadata.fromCache) return;
-    updateBankShortcuts(snapshot.data(), token.claims.auth_time);
-    updateManageable(snapshot.data(), revision).catch(() => {});
-  }, () => { if (revision === authRevision) updateBankShortcuts(null); });
+    config = {systemOpen: true, ...snapshot.data()};
+    render();
+  }, () => {
+    if (revision !== authRevision) return;
+    config = null;
+    render();
+  });
+  stopBankProfile = profileAccess(db, user.uid, {doc,onSnapshot}).watch(snapshot => {
+    if (revision !== authRevision || snapshot.metadata.fromCache) return;
+    const data = snapshot.data();
+    profile = data && {
+      ...data, role: legacyRoles.get(data.role) ?? data.role,
+      boothSession: data.boothSession?.authTime === token.claims.auth_time ? data.boothSession : null,
+    };
+    render();
+    updateManageable(profile, revision).catch(() => {});
+  }, () => {
+    if (revision !== authRevision) return;
+    profile = null;
+    manageable = new Set();
+    render();
+  });
 });
 // 1관리자는 모든 부스, 부스 관리자는 배정된 부스, 현장 관리자는 근무 부스에 '이 부스 관리하기'를 보여 준다.
 async function updateManageable(profile, revision) {
