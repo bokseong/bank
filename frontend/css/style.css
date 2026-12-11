@@ -792,3 +792,42 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .wa-guide-shot{margin:8px 0 14px}
 .wa-guide-shot img{display:block;width:100%;max-width:300px;height:auto;border:1px solid var(--color-border);border-radius:10px}
 .wa-guide-shot figcaption{margin-top:6px;font-size:14px;line-height:1.45;color:var(--color-text)}
+
+/* 관리 첫 화면(시안 B: 처리할 일 먼저 + 묶음 메뉴) */
+.adm{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.adm-state{display:flex;align-items:center;gap:8px;margin:0 4px;font-size:15px;font-weight:800;color:var(--color-primary-dark)}
+.adm-state>span{width:10px;height:10px;border-radius:50%;background:var(--color-primary)}
+.adm-state--off{color:var(--color-danger)}.adm-state--off>span{background:var(--color-danger)}
+.adm-todo{background:var(--color-surface);border-radius:18px;padding:16px 16px 6px;box-shadow:0 4px 14px var(--color-focus-ring)}
+.adm-todo h2{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:18px;font-weight:800}
+.adm-count{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 7px;border-radius:13px;background:var(--color-accent);color:var(--color-accent-text);font-size:14px}
+.adm-empty{margin:4px 0 12px;color:var(--color-text-muted);font-size:15px}
+.adm-req{display:flex;flex-direction:column;gap:8px;padding:12px 0;border-top:1px solid var(--color-border-soft)}
+.adm-req>span,.adm-link>span:first-child{display:flex;flex-direction:column;min-width:0}
+.adm-req b,.adm-link b{font-size:16px}
+.adm-req small,.adm-link small{font-size:14px;color:var(--color-text-muted);overflow-wrap:anywhere}
+.adm-req__actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.adm-req__actions button{min-height:44px;margin:0;font-size:15px;font-weight:800}
+.shell .adm-reject{border:1px solid var(--color-danger);background:var(--color-surface);color:var(--color-danger)}
+.adm-link{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:60px;padding:8px 0;border-top:1px solid var(--color-border-soft);text-decoration:none;color:var(--color-text)}
+.adm-list .adm-link:first-child{border-top:0}
+.adm-link__go{font-size:22px;color:var(--color-text-muted)}
+.adm-group{margin:8px 8px 0;font-size:14px;font-weight:800;color:var(--color-text-muted)}
+.adm-list{background:var(--color-surface);border-radius:16px;padding:0 16px}
+.adm-sub{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:4px}
+.adm-sub h2{margin:0 4px;font-size:22px}
+.shell .adm-back{min-height:44px;padding:0 8px 0 4px;margin:0;border:0;background:transparent;color:var(--color-primary-dark);font-size:15px;font-weight:800}
+.adm-sub+.panel,.adm-sub+.notice{margin-top:12px}
+.adm-acc-list{list-style:none;margin:12px 0 0;padding:0}
+.adm-acc-list li{display:flex;flex-direction:column;gap:8px;padding:12px 0;border-top:1px solid var(--color-border-soft)}
+.adm-acc__head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.adm-acc__head>span:first-child{display:flex;flex-direction:column;min-width:0}
+.adm-acc__head small{color:var(--color-text-muted);font-size:14px}
+.adm-acc__actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.adm-acc__actions select{margin:0;min-height:44px}
+.adm-acc__actions button{min-height:44px;margin:0;white-space:nowrap}
+.adm-accounts .section-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.adm-accounts .section-heading h2{margin:0}
+.adm-accounts .section-heading button{width:auto;display:inline-flex;align-items:center;gap:6px}
+.adm-accounts .section-heading svg{width:16px}
+.admin-settings .toggle-grid{grid-template-columns:1fr;margin-top:0}
