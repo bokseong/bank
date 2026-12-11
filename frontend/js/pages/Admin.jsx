@@ -305,8 +305,9 @@ const operationSwitches = [
   ["topupEnabled", "충전 신청"],
   ["autoTopupEnabled", "은행 알림 자동 충전"],
   ["refundEnabled", "환불·결제 취소"],
+  ["topupTestEnabled", "1원 테스트 충전"],
 ];
-const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", topupEnabled: "충전", autoTopupEnabled: "자동 충전", refundEnabled: "환불" };
+const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", topupEnabled: "충전", autoTopupEnabled: "자동 충전", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
 const roleOptions = ["member", "teacher", "booth_rep", "admin2", "admin3", "deposit_checker", "admin1"];
 
 function currentView() {
@@ -578,6 +579,9 @@ export function Admin({ config, profile }) {
         </div>
         <label>사이트 이름<input value={form.festivalName || ""} onChange={(e) => setForm({ ...form, festivalName: e.target.value })} /></label>
         <label>전체 공지<input value={form.announcement || ""} onChange={(e) => setForm({ ...form, announcement: e.target.value })} /></label>
+        <label>입금 받을 계좌 이름<input value={form.bankAccountLabel || ""} maxLength={60} placeholder="예: 농협 복성고 학생회" onChange={(e) => setForm({ ...form, bankAccountLabel: e.target.value })} /></label>
+        <label>입금 받을 계좌번호<input value={form.bankAccountNumber || ""} maxLength={32} inputMode="numeric" placeholder="예: 000-0000-0000-00" onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} /></label>
+        <p className="hint">충전 송금 안내에 이 계좌가 나옵니다. '1원 테스트 충전'을 켜면 충전 화면에 테스트 버튼이 생겨 1원부터 보낸 만큼 포인트로 충전됩니다. 테스트가 끝나면 꺼 주세요.</p>
         <p className="hint">자동 충전 입금 기한은 1분이며, 만료 전에 한 번 더 1분 연장할 수 있습니다. 바꾼 뒤 아래 저장을 눌러야 반영됩니다.</p>
         <button>운영 설정 저장</button>
       </form>}
