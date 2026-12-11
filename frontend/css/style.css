@@ -870,3 +870,11 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .topup-more{font-size:14px;line-height:1.6;color:var(--color-text-muted)}
 .topup-more summary{padding:10px 0;font-weight:700;color:var(--color-text);cursor:pointer}
 .topup-more p{margin:0 0 6px}
+/* 충전 단계 화면(대기·송금 안내·결과): 금액 고르기와 같은 자리에 바꿔 보여 준다. */
+.auto-topup .topup-order{max-width:none}
+.topup-order h2{margin:4px 0 8px;font-size:22px}
+.topup-order>p{margin:0 0 8px;line-height:1.6;color:var(--color-text-muted)}
+.topup-order .topup-amount{margin:12px 0 4px}
+.auto-topup .topup-actions{margin:16px 0 12px}
+.auto-topup .topup-actions button{flex:1;margin:0;min-height:48px;padding:10px 6px;white-space:nowrap}
+.topup-order .topup-submit{margin-top:16px}
