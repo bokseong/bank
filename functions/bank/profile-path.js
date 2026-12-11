@@ -8,7 +8,7 @@ export function profileId(uid, data) {
   if (data.systemMerchant || ['settlement', 'shop', 'booth'].includes(data.role)) return uid;
   const studentId = String(data.studentId || '');
   const number = /^\d{1,10}$/.test(studentId) ? studentId : '';
-  const grade = {admin1: 1, field_admin: 2, admin3: 3}[normalizeRole(data.role)];
+  const grade = {admin1: 1, admin2: 2, admin3: 3}[normalizeRole(data.role)];
   if (grade) return 'admin' + grade + '-' + (number || uid);
   if (data.isTeacher || data.role === 'teacher') return 't-' + uid;
   return number || uid;

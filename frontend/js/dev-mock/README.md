@@ -3,8 +3,8 @@
 로그인 없이 가짜 데이터로 은행 화면을 띄우는 개발용 모드다. 실제 Firebase에는 전혀 연결하지 않는다.
 `npm run build`(배포 빌드)에는 포함되지 않는다.
 
-- 등급은 화면 아래 가운데의 **미리보기 선택칸**으로 고른다: 일반회원 `member`, 부스 대표 `booth_rep`, 상점 `shop`, 1급 관리자 `admin1`, 2급 관리자 `field_admin`, 3급 관리자 `admin3`, 입금 확인 `deposit_checker`
-  - 예전 값(`admin2`, `class_rep`, `admin`, `staff`)은 새 등급으로 바꿔 읽는다(`admin2` → 3급 관리자).
+- 등급은 화면 아래 가운데의 **미리보기 선택칸**으로 고른다: 일반회원 `member`, 부스 대표 `booth_rep`, 상점 `shop`, 1급 관리자 `admin1`, 2급 관리자 `admin2`, 3급 관리자 `admin3`, 입금 확인 `deposit_checker`
+  - 예전 값(`field_admin`, `class_rep`, `admin`, `staff`)은 새 등급으로 바꿔 읽는다(`field_admin` → 2급 관리자).
   - 고른 등급은 브라우저에 저장돼(`public/role.js`) 은행·학생회 부스·부스 지도 어느 화면으로 넘어가도 유지된다.
   - 주소 끝에 `?role=admin1`처럼 붙여도 되고, 붙이면 그 등급이 저장된다.
 - 파일을 저장하면 화면이 바로 바뀐다(핫 리로드).

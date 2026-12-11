@@ -51,7 +51,7 @@ export function CouncilWaits({ rows }) {
 
 export function ReservationLookup({ profile }) {
   const managerBooth = profile.boothSession?.boothId;
-  const workBooth = profile.role === 'field_admin' && profile.workBooth;
+  const workBooth = profile.role === 'admin2' && profile.workBooth;
   const [scope, setScope] = useState(managerBooth || '');
   const [revision, setRevision] = useState(0);
   const [alerts,setAlerts] = useState(null);

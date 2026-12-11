@@ -49,7 +49,7 @@ let councilQr = true;
 const fail = (message) => Object.assign(new Error(message), { code: "functions/permission-denied" });
 const inBoothMode = () => ["booth_rep", "admin1"].includes(ROLE) && new URLSearchParams(location.search).get("mode") === "booth";
 export const MOCK_BOOTH_SESSION = inBoothMode() ? { boothId: "tteok-23", authTime: 1 } : null;
-const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep" && inBoothMode() && boothId === "tteok-23" ? "manager" : ROLE === "field_admin" && boothId === "council" ? "worker" : null);
+const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep" && inBoothMode() && boothId === "tteok-23" ? "manager" : ROLE === "admin2" && boothId === "council" ? "worker" : null);
 const view = (b) => ({ ...b, products: b.products.map((p) => ({ ...p })) });
 const nextOf = { waiting: "picked_up", preparing: "ready", ready: "picked_up" };
 
@@ -108,6 +108,18 @@ export const BOOTH_HANDLERS = {
     throw fail("부스 담당자 모드가 필요합니다.");
   },
   listFestivalBooths: () => ({ festivalName: "복성고 축제은행", categories: CATEGORIES, booths: Object.values(booths).filter((b) => b.visible).map(view) }),
+  // 관리 > 부스 담당자 지정: 기존 부스에 담당자를 붙이거나 떼고, 빈 장소면 부스를 새로 만든다.
+  setFestivalBoothManager: ({ boothId, uid, assigned, location }) => {
+    let id = boothId;
+    if (!id && assigned && location) {
+      id = `booth-${location.floor}-${location.roomId}`;
+      booths[id] ??= { id, name: location.name, floor: location.floor, roomId: location.roomId, category: "기타", visible: false, managerUids: [], products: [] };
+    }
+    const booth = booths[id];
+    if (!booth) throw fail("부스를 찾을 수 없습니다.");
+    booth.managerUids = assigned ? [...new Set([...(booth.managerUids || []), uid])] : (booth.managerUids || []).filter((v) => v !== uid);
+    return { ok: true, boothId: id };
+  },
   saveFestivalBooth: (input) => {
     const id = input.id || `booth-${input.floor}${String(Object.keys(booths).length + 1).padStart(2, "0")}`;
     booths[id] = { ...(booths[id] || { managerUids: [], onsiteQrEnabled: true }), ...input, id };

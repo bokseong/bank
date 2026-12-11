@@ -23,7 +23,7 @@ const HANDLERS = {
   },
   updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
   listVisibleMembers: () => ({members:Object.entries(DB).filter(([path,u])=>path.startsWith('users/') &&
-    !u.systemMerchant && (ROLE==='admin1' || u.role!=='admin1' && (ROLE==='field_admin' || u.role!=='field_admin')))
+    !u.systemMerchant && (ROLE==='admin1' || u.role!=='admin1' && (ROLE==='admin2' || u.role!=='admin2')))
     .map(([,u])=>({name:u.name,studentId:u.studentId,role:u.role}))}),
   findTopupRecipients: ({ term }) => ({
     users: Object.entries(DB)

@@ -121,7 +121,7 @@ export function AuthenticatedApp() {
       : <AccessDenied />;
   } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
   // 부스 관리: 1관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
-  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || (profile.role === 'field_admin' && profile.workBooth)
+  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || (profile.role === 'admin2' && profile.workBooth)
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
   else if (page === "bingo-officer.html") content = creditOperatorRoles.includes(profile.role) ? <BingoOfficer profile={profile} /> : <AccessDenied />;

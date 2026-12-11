@@ -8,7 +8,7 @@ test('council staff can complete the first reservation without cooking steps', a
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db = getFirestore();
-  await getFirestore().doc('users/operator').set({role:'field_admin', workBooth:'council', status:'active'});
+  await getFirestore().doc('users/operator').set({role:'admin2', workBooth:'council', status:'active'});
   await db.doc('reservation/council/settings/event').set({noShowGraceSeconds:60});
   const reservations = db.collection('reservation/council/tickets');
   const states = ['waiting','preparing','ready'];

@@ -34,7 +34,7 @@ export function userSearchConstraints(text) {
   const value = String(text || "").trim();
   if (!value) return null;
   const field = /^\d+$/.test(value) ? "studentId" : "name";
-  return [where(field, ">=", value), where(field, "<=", value + "\uf8ff"), limit(USER_QUERY_LIMIT)];
+  return [where(field, ">=", value), where(field, "<=", value + "\uf8ff")];
 }
 
 export function useUserQuery(onError) {
@@ -60,7 +60,7 @@ export function useUserQuery(onError) {
       const snap = await getDocs(query(collection(db, "users"), ...constraints));
       if (lastRef.current !== spec) return;
       const docs = spec.pageSize ? snap.docs.slice(0, spec.pageSize) : snap.docs;
-      const page = docs.map(d => ({ id: d.data().uid || d.id, ...d.data() })).filter(u => u.name || u.studentId);
+      const page = docs.map(d => ({ id: d.data().uid || d.id, ...d.data() })).filter(u => u.name || u.studentId || u.role);
       setUsers(previous => after ? [...new Map([...previous, ...page].map(u => [u.id, u])).values()] : page);
       setCursor(spec.pageSize && snap.size > spec.pageSize ? docs.at(-1) : null);
       setLoaded(true);

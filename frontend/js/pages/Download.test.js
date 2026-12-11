@@ -20,7 +20,7 @@ it.each([
   [{ role: "booth_rep" }, true, member],
   [{ role: "booth_rep", boothSession: {} }, true, booth],
   [{ role: "admin1", boothSession: {} }, true, booth],
-  [{ role: "field_admin" }, true, admin],
+  [{ role: "admin2" }, true, admin],
   [{ role: "admin3" }, true, admin],
   [{ role: "deposit_checker" }, true, ["index.html", "deposit.html", "settings.html"]],
   [{ role: "admin1" }, false, admin],

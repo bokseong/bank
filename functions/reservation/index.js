@@ -119,7 +119,7 @@ function ownedBy(row, user) {
 async function getProfile(request, role = 'admin', openSession = false) {
   const bank = await bankIdentity(request);
   const admin = ['admin1','admin'].includes(bank.role);
-  const councilWorker = bank.role === 'field_admin' && bank.workBooth === 'council';
+  const councilWorker = ['admin2','field_admin'].includes(bank.role) && bank.workBooth === 'council';
   if (!admin && !(role === 'field' && councilWorker)) throw new HttpsError('permission-denied', '예약 운영 권한이 없습니다.');
   if (openSession && admin) {
     await db.runTransaction(async tx => {

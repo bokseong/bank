@@ -3,7 +3,7 @@
 // - 1관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
 //   부스 대표처럼 한 부스의 부스 모드로 들어가 쓸 수도 있다.
 // - 부스 관리자(booth_rep): 배정된 부스만. '부스 모드'(비밀번호 재로그인)로 들어가야 관리할 수 있다.
-// - 현장 관리자(field_admin): 근무 부스의 판매·예약 탭만.
+// - 현장 관리자(admin2): 근무 부스의 판매·예약 탭만.
 // 서버(functions/bank/festival-desk.js, saveFestivalBooth)가 같은 규칙으로 다시 확인한다.
 import { useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
@@ -40,7 +40,7 @@ async function loadBooths(profile) {
     return { admin: !!data.admin, categories: data.categories || [], booths: role === 'admin1' ? [...booths, COUNCIL] : booths };
   }
   if (role === 'booth_rep') return { admin: false, categories: [], booths: (await desk('choices')).booths || [] };
-  if (role === 'field_admin' && profile.workBooth) {
+  if (role === 'admin2' && profile.workBooth) {
     if (profile.workBooth === 'council') return { admin: false, categories: [], booths: [COUNCIL] };
     const data = await call('listFestivalBooths');
     const booth = (data.booths || []).find((b) => b.id === profile.workBooth) || { id: profile.workBooth, name: '근무 부스' };
@@ -89,7 +89,7 @@ export function BoothManager({ profile }) {
   const council = boothId === 'council' && !creating;
   const scope = role === 'admin1' ? 'admin'
     : role === 'booth_rep' ? (session?.boothId === boothId ? 'manager' : 'locked')
-    : role === 'field_admin' && profile.workBooth === boothId ? 'worker' : null;
+    : role === 'admin2' && profile.workBooth === boothId ? 'worker' : null;
   const canPick = (role === 'admin1' || role === 'booth_rep') && !session && data.booths.length > 1;
   return (
     <section className="bm">

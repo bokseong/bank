@@ -8,7 +8,7 @@ export const roles = {
     booth_rep: "부스 대표",
     shop: "기존 정산 계정", settlement: "부스 정산 계정",
     admin1: "1급 관리자",
-    field_admin: "2급 관리자",
+    admin2: "2급 관리자",
     admin3: "3급 관리자",
     deposit_checker: "입금 확인 담당자",
   },
@@ -57,7 +57,7 @@ export { paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isPro
 
 export const isAdmin1 = (profile) => profile?.role === "admin1";
 
-export const isAdmin2 = (profile) => profile?.role === "admin2" || isAdmin1(profile);
+export const isAdmin2 = (profile) => normalizeRole(profile?.role) === "admin2" || isAdmin1(profile);
 
 export const isDepositChecker = (profile) => profile?.role === "deposit_checker";
 

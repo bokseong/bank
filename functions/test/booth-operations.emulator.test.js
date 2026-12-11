@@ -11,7 +11,7 @@ test('refund inbox, 15-sale pages, manager visibility and terminal archive',asyn
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
   const db=getFirestore(),rtdb=getDatabase(),batch=db.batch(),boothId='ops-booth';
   t.after(()=>rtdb.goOffline());
-  for (const role of ['member','admin1','field_admin','admin3','booth_rep']) batch.set(db.doc('users/ops-'+role),{
+  for (const role of ['member','admin1','admin2','field_admin','admin3','booth_rep']) batch.set(db.doc('users/ops-'+role),{
     uid:'ops-'+role,name:'ops-'+role,role,status:'active',studentId:'2101',balance:0,
     ...(role==='booth_rep' ? {boothSession:{boothId,authTime:123}} : {})});
   batch.set(db.doc('users/ops-shop'),{role:'settlement',systemMerchant:true,balance:1000,settlementBoothId:boothId});
@@ -21,9 +21,11 @@ test('refund inbox, 15-sale pages, manager visibility and terminal archive',asyn
     boothUid:'ops-shop',participantUids:['ops-member','ops-shop'],createdAt:new Date(1000+i)});
   await batch.commit();
   const desk=(action,extra={})=>festivalDesk.run({auth:{uid:'ops-booth_rep',token:{auth_time:123}},data:{action,boothId,...extra}});
-  for (const [actor,expected] of [['admin1',3],['field_admin',2],['admin3',1]]) {
+  for (const [actor,expected] of [['admin1',4],['field_admin',3],['admin2',3],['admin3',1]]) {
     const {members}=await call(listVisibleMembers,'ops-'+actor);
-    assert.equal(members.filter(x=>x.name.startsWith('ops-')&&['admin1','field_admin','admin3'].includes(x.role)).length,expected);
+    assert.ok(!members.some(x=>x.role==='field_admin'));
+    if (actor==='admin3') assert.ok(!members.some(x=>['admin1','admin2'].includes(x.role)));
+    assert.equal(members.filter(x=>x.name.startsWith('ops-')&&['admin1','admin2','admin3'].includes(x.role)).length,expected);
   }
   await assert.rejects(call(listVisibleMembers,'ops-member'),{code:'permission-denied'});
   await assert.rejects(call(setFestivalBoothManager,'ops-field_admin',{boothId,uid:'ops-booth_rep',assigned:false}),{code:'permission-denied'});

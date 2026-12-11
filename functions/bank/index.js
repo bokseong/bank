@@ -482,10 +482,10 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
   await requireActiveRole(request, ["admin1", "admin"]);
   const uid = String(request.data?.uid || "").trim();
   const requestedRole = String(request.data?.role || "").trim();
-  const role = requestedRole === "class_rep" ? "booth_rep" : requestedRole;
+  const role = ["class_rep", "field_admin"].includes(requestedRole) ? normalizeRole(requestedRole) : requestedRole;
   const status = String(request.data?.status || "").trim();
   if (!uid || uid.length > 160 || uid === request.auth.uid) throw new HttpsError("invalid-argument", "다른 사용자 계정만 변경할 수 있습니다.");
-  if (!["member", "teacher", "booth_rep", "field_admin", "admin3", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
+  if (!["member", "teacher", "booth_rep", "admin2", "admin3", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
 
@@ -1362,8 +1362,8 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
 export const listVisibleMembers = onCall({region:REGION,enforceAppCheck:true}, async request => {
   const actor = await requireActiveRole(request, creditOperatorRoles);
   const role = normalizeRole(actor.role);
-  const targets = ['member','student','teacher','booth_rep','class_rep','deposit_checker','admin3','admin2'];
-  if (role === 'field_admin') targets.push('field_admin');
+  const targets = ['member','student','teacher','booth_rep','class_rep','deposit_checker','admin3'];
+  if (role === 'admin2') targets.push('admin2','field_admin');
   const members = db.collection('users');
   const visible = role === 'admin1' ? members : members.where('role','in',targets);
   const result = await visible.select('name','studentId','role','systemMerchant').get();
@@ -1373,7 +1373,7 @@ export const listVisibleMembers = onCall({region:REGION,enforceAppCheck:true}, a
 });
 
 export const findTopupRecipients = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  const actor = await requireActiveRole(request, ["field_admin", "admin3"]);
+  const actor = await requireActiveRole(request, ["admin2", "admin3"]);
   const term = String(request.data?.term || "").trim();
   if (term.length > 20) throw new HttpsError("invalid-argument", "이름 또는 학번을 확인하세요.");
   let recipients = db.collection("users").where("status", "==", "active");

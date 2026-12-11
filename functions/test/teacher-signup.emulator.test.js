@@ -31,9 +31,10 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
   await db.doc('users/role-editor').set({role:'admin1',status:'active'});
   await db.doc('users/1234').update({balance:123});
   let previous = '1234';
-  for (const [role,id] of [['field_admin','admin2-1234'],['admin3','admin3-1234'],['admin1','admin1-1234'],['member','1234']]) {
+  for (const [role,id] of [['admin2','admin2-1234'],['admin3','admin3-1234'],['admin1','admin1-1234'],['member','1234']]) {
     await updateUserAccess.run({...operator,data:{...operator.data,role}});
     const profile = await db.doc('users/'+id).get();
+    assert.equal(profile.get('role'),role);
     assert.equal(profile.get('uid'),'student-a');
     assert.equal(profile.get('balance'),123);
     assert.equal((await db.doc('users/'+previous).get()).exists,false);
