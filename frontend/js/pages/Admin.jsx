@@ -1,4 +1,4 @@
-import { collection, getCountFromServer, getDocs, limit, query, where } from "firebase/firestore";
+import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -154,7 +154,7 @@ function AddBoothRep({ changeRole, onAdded }) {
     const constraints = userSearchConstraints(text);
     setError("");
     if (!constraints) return setError("학번이나 이름을 입력하세요.");
-    await found.run(constraints);
+    await found.run(constraints, USER_QUERY_LIMIT);
   }
   async function promote(u) {
     if (await changeRole(u, "booth_rep")) { await found.run(); await onAdded(); }
@@ -183,6 +183,7 @@ function AddBoothRep({ changeRole, onAdded }) {
 function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
   const [booths, setBooths] = useState([]), [selection, setSelection] = useState({}), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [rooms, setRooms] = useState([]);
+  const [category, setCategory] = useState("unplaced"), [filterText, setFilterText] = useState(""), [editing, setEditing] = useState("");
   async function load() {
     setBusy(true);
     try {
@@ -203,6 +204,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
     try {
       await httpsCallable(functions, "setFestivalBoothManager", { limitedUseAppCheckTokens: true })({ boothId, uid, assigned, location: room && { roomId: room.id, floor: room.floor, name: room.name } });
       setSelection(items => ({ ...items, [uid]: "" }));
+      setEditing("");
       setMessage(assigned ? "담당 부스를 지정했습니다." : "담당 부스를 해제했습니다.");
       await load();
     } catch (error) { setMessage(friendlyError(error)); }
@@ -220,20 +222,46 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
     finally {setBusy(false);}
   }
   const eligible = users.filter(user => user.status === "active" && normalizeRole(user.role) === "booth_rep");
+  const merchants = users.filter(u => !u.systemMerchant && normalizeRole(u.role) === "shop");
   function location(booth) {
     const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
     return `${booth.floor}층 · ${room?.name || booth.roomId} · ${booth.name}`;
   }
-  return <section className="panel">
-    {users.filter(u=>!u.systemMerchant && normalizeRole(u.role)==='shop').map(u=><div key={u.id}>
-      <label>{u.name} · 기존 상점 정산 연결<select disabled={busy} value={selection[u.id] || ''} onChange={e=>setSelection({...selection,[u.id]:e.target.value})}>
-        <option value="">원래 부스를 선택하세요</option>{booths.map(b=><option key={b.id} value={b.id}>{location(b)}</option>)}</select></label>
-      <button disabled={busy || !selection[u.id]} onClick={()=>linkMerchant(u.id,selection[u.id])}>잔액·거래 내역 연결</button>
-    </div>)}
-    <h2>반 부스 담당자 지정</h2>
-    <AddBoothRep changeRole={changeRole} onAdded={reloadReps} />
-    {!eligible.length && <p>활성 상태의 부스 대표가 없습니다. 위 '부스 대표 추가'에서 계정을 찾아 지정하세요.</p>}
-    {eligible.map(user => {
+  // 담당 부스가 있는 교실 학년(g1~g3) 또는 특수실(special)로 나눈다.
+  function groupsOf(user) {
+    const mine = booths.filter(booth => booth.managerUids?.includes(user.id));
+    if (!mine.length) return ["unplaced"];
+    return [...new Set(mine.map(booth => {
+      const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
+      return room?.kind === "class" ? `g${Number(room.id.slice(1).split("-")[0])}` : "special";
+    }))];
+  }
+  const categories = [["unplaced", "장소 미지정"], ["g1", "1학년"], ["g2", "2학년"], ["g3", "3학년"], ["special", "특수실"], ["merchant", "정산 연결 대기"]]
+    .map(([key, label]) => [key, label, key === "merchant" ? merchants.length : eligible.filter(u => groupsOf(u).includes(key)).length]);
+  const keyword = filterText.trim();
+  const match = u => !keyword || `${u.name || ""} ${u.studentId || ""}`.includes(keyword);
+  const shownReps = category === "merchant" ? [] : eligible.filter(u => groupsOf(u).includes(category) && match(u));
+  const shownMerchants = category === "merchant" ? merchants.filter(match) : [];
+  async function added() {
+    await reloadReps();
+    setCategory("unplaced");
+  }
+  return <section className="panel adm-booths">
+    <AddBoothRep changeRole={changeRole} onAdded={added} />
+    <h3 className="adm-booths__title">부스 대표 {eligible.length}명</h3>
+    <div className="adm-chips" role="group" aria-label="구분으로 보기">
+      {categories.map(([key, label, count]) => <button key={key} type="button" className={`plain adm-chip ${category === key ? "is-on" : ""}`} aria-pressed={category === key} onClick={() => setCategory(key)}>{label} {count}</button>)}
+    </div>
+    <input className="adm-filter" type="search" aria-label="이 구분에서 이름·학번 거르기" value={filterText} onChange={e => setFilterText(e.target.value)} placeholder="이 구분에서 이름·학번 거르기" />
+    {message && <p className="notice" role="status">{message}</p>}
+    {category !== "merchant" && !shownReps.length && <p className="empty">{keyword ? "찾는 부스 대표가 없어요." : category === "unplaced" ? "장소를 정하지 않은 부스 대표가 없어요." : "이 구분에 지정된 부스 대표가 없어요."}</p>}
+    {category === "merchant" && !shownMerchants.length && <p className="empty">정산을 연결할 기존 상점 계정이 없어요.</p>}
+    {shownMerchants.map(u => <article className="booth-assignment" key={u.id}>
+      <label>{u.name} · 기존 상점 정산 연결<select disabled={busy} value={selection[u.id] || ''} onChange={e => setSelection({ ...selection, [u.id]: e.target.value })}>
+        <option value="">원래 부스를 선택하세요</option>{booths.map(b => <option key={b.id} value={b.id}>{location(b)}</option>)}</select></label>
+      <button disabled={busy || !selection[u.id]} onClick={() => linkMerchant(u.id, selection[u.id])}>잔액·거래 내역 연결</button>
+    </article>)}
+    {shownReps.map(user => {
       const selected = selection[user.id] || {};
       const update = next => setSelection(items => ({ ...items, [user.id]: next }));
       const classroom = selected.kind === "class";
@@ -246,20 +274,22 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
       const target = existing.length === 1 ? existing[0].id : selected.boothId;
       const alreadyAssigned = booths.find(b => b.id === target)?.managerUids?.includes(user.id);
       const assigned = booths.filter(booth => booth.managerUids?.includes(user.id));
+      // 처음 지정할 때만 장소 선택을 펼쳐 두고, 이미 장소가 있으면 버튼을 눌렀을 때만 연다.
+      const formOpen = !assigned.length || editing === user.id;
       return <article className="booth-assignment" key={user.id}>
-        <div><b>{user.name} · {user.studentId}</b>
-          {assigned.map(booth => <div key={booth.id}>{location(booth)} <button disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button></div>)}
+        <div className="adm-rep__head"><b>{user.name} · {user.studentId}</b>
+          {assigned.length > 0 && <button type="button" className="plain adm-edit" aria-expanded={formOpen} onClick={() => setEditing(formOpen ? "" : user.id)}>{formOpen ? "닫기" : "장소 추가·변경"}</button>}
         </div>
-        <div>
+        {assigned.map(booth => <div className="adm-rep__booth" key={booth.id}><span>{location(booth)}</span>{formOpen && <button type="button" className="danger" disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button>}</div>)}
+        {formOpen && <div className="adm-rep__form">
           <label>진행 장소<select value={selected.kind || ""} onChange={e => update({ kind: e.target.value })}><option value="">선택하세요</option><option value="class">교실</option><option value="special">특수실</option></select></label>
           {selected.kind && <label>{classroom ? "학년" : "층"}<select value={selected.group || ""} onChange={e => update({ kind: selected.kind, group: e.target.value })}><option value="">선택하세요</option>{groups.map(n => <option key={n} value={n}>{n}{classroom ? "학년" : "층"}</option>)}</select></label>}
           {selected.group && <label>{classroom ? "반" : "특수실"}<select value={selected.roomId || ""} onChange={e => update({ ...selected, roomId: e.target.value, boothId: "" })}><option value="">선택하세요</option>{filtered.map(item => <option key={item.id} value={item.id}>{classroom ? item.id.split("-")[1] + "반" : item.name}</option>)}</select></label>}
           {existing.length > 1 && <label>부스<select value={selected.boothId || ""} onChange={e => update({ ...selected, boothId: e.target.value })}><option value="">선택하세요</option>{existing.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
           <button disabled={busy || !room || (existing.length > 0 && !target) || alreadyAssigned} onClick={() => change(target || "", user.id, true, existing.length ? null : room)}>{alreadyAssigned ? "지정됨" : "지정"}</button>
-        </div>
+        </div>}
       </article>;
     })}
-    {message && <p role="status">{message}</p>}
   </section>;
 }
 
@@ -386,6 +416,7 @@ function AdminHome({ config, onOpen }) {
 
 const accountFilters = [
   ["admins", "관리자", [where("role", "in", ["admin1", "admin", "field_admin", "admin3", "admin2", "deposit_checker"])]],
+  ["members", "일반회원", [where("role", "in", ["member", "student"])]],
   ["reps", "부스 대표", [where("role", "in", ["booth_rep", "class_rep"])]],
   ["teachers", "교사", [where("isTeacher", "==", true)]],
   ["suspended", "정지", [where("status", "==", "suspended")]],
@@ -395,20 +426,19 @@ const accountFilters = [
 // 계정 전체(축제 당일 200명 이상)를 한꺼번에 읽지 않는다. 검색이나 구분 하나를 눌렀을 때 그 계정만 읽는다.
 function AccountList({ profile, accounts, changeRole, changeStatus }) {
   const [text, setText] = useState(""), [filter, setFilter] = useState(""), [error, setError] = useState("");
-  const { users, loading, loaded, run, reload } = accounts;
+  const { users, loading, loaded, hasMore, run, more, reload } = accounts;
   async function search(e) {
     e.preventDefault();
     const constraints = userSearchConstraints(text);
     setError("");
     if (!constraints) return setError("학번이나 이름을 입력하세요.");
     setFilter("");
-    await run(constraints);
+    await run(constraints, USER_QUERY_LIMIT);
   }
   async function pick([key, , constraints]) {
     setError(""); setFilter(key); setText("");
-    await run([...constraints, limit(USER_QUERY_LIMIT * 2)]);
+    await run(constraints, USER_QUERY_LIMIT);
   }
-  const cap = filter ? USER_QUERY_LIMIT * 2 : USER_QUERY_LIMIT;
   return <section className="panel adm-accounts">
     <form className="adm-search" onSubmit={search}>
       <input type="search" aria-label="학번이나 이름" value={text} onChange={e => setText(e.target.value)} placeholder="학번이나 이름" />
@@ -419,7 +449,7 @@ function AccountList({ profile, accounts, changeRole, changeStatus }) {
     </div>
     {error && <p className="error">{error}</p>}
     {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 구분을 눌러 필요한 계정만 불러오세요.</p>}
-    {loaded && <div className="adm-acc-meta"><span>{users.length}명{users.length >= cap ? ` (최대 ${cap}명까지 보여요)` : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
+    {loaded && <div className="adm-acc-meta"><span>{users.length}명{hasMore ? " 이상" : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
     {loaded && !users.length && <p className="empty">찾는 계정이 없어요.</p>}
     <ul className="adm-acc-list">
       {users.map(u => {
@@ -441,6 +471,7 @@ function AccountList({ profile, accounts, changeRole, changeStatus }) {
         </li>;
       })}
     </ul>
+    {hasMore && <button type="button" className="secondary adm-more" disabled={loading} onClick={() => void more()}>{loading ? "불러오는 중…" : `${USER_QUERY_LIMIT}명 더 보기`}</button>}
   </section>;
 }
 

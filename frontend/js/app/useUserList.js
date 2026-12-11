@@ -34,23 +34,26 @@ export function userSearchConstraints(text) {
   const value = String(text || "").trim();
   if (!value) return null;
   const field = /^\d+$/.test(value) ? "studentId" : "name";
-  return [where(field, ">=", value), where(field, "<=", value + "\uf8ff"), limit(USER_QUERY_LIMIT)];
+  return [where(field, ">=", value), where(field, "<=", value + "\uf8ff")];
 }
 
+// max를 주면 그만큼만 읽고, more()로 USER_QUERY_LIMIT명씩 더 읽는다.
 export function useUserQuery(onError) {
   const [users, setUsers] = useState([]),
     [loading, setLoading] = useState(false),
-    [loaded, setLoaded] = useState(false);
+    [loaded, setLoaded] = useState(false),
+    [hasMore, setHasMore] = useState(false);
   const errorRef = useRef(onError);
   errorRef.current = onError;
   const lastRef = useRef(null);
-  async function run(constraints = lastRef.current) {
+  async function run(constraints = lastRef.current?.constraints, max = lastRef.current?.max) {
     if (!constraints) return;
-    lastRef.current = constraints;
+    lastRef.current = { constraints, max };
     setLoading(true);
     try {
-      const snap = await getDocs(query(collection(db, "users"), ...constraints));
+      const snap = await getDocs(query(collection(db, "users"), ...constraints, ...(max ? [limit(max)] : [])));
       setUsers(snap.docs.map((d) => ({ id: d.data().uid || d.id, ...d.data() })).filter((u) => u.name || u.studentId));
+      setHasMore(!!max && snap.size >= max);
       setLoaded(true);
     } catch { errorRef.current?.(); } finally { setLoading(false); }
   }
@@ -60,5 +63,6 @@ export function useUserQuery(onError) {
       setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { id: uid, ...snap.data() } : u)) : list.filter((u) => u.id !== uid));
     } catch { /* 다음 조회 때 반영된다. */ }
   }
-  return { users, loading, loaded, run, refreshUser, reload: () => run() };
+  const more = () => lastRef.current?.max && run(lastRef.current.constraints, lastRef.current.max + USER_QUERY_LIMIT);
+  return { users, loading, loaded, hasMore, run, more, refreshUser, reload: () => run() };
 }
