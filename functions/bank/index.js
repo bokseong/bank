@@ -1,3 +1,4 @@
+import { registerDevice } from "./collector-registration.js";
 import net from "node:net";
 import {cancelWithdrawalReservations} from './withdrawal.js';
 import {withAuditDetails} from './audit-details.js';
@@ -1107,6 +1108,11 @@ function ambiguousDeposit(previous, event) {
   return previous.keyHash === depositDigest(event.notificationKey) ||
     Boolean(sender && sender === previous.senderHash);
 }
+
+export const registerCollectorDevice = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+  rejectReplayedAppCheck(request);
+  return registerDevice(db, request, requireActiveRole);
+});
 
 // Flutter cloud_functions는 1회용 App Check 토큰 옵션을 제공하지 않는다.
 // 이 경로는 활성 App Check와 Android Keystore 서명·등록 기기·이벤트 중복 방지로 검증한다.

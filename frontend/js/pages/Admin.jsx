@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
 import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
+import { CollectorRegistration } from "../components/CollectorRegistration";
 import { HistoryList } from "../components/HistoryList";
 import { friendlyError, validAmount, won } from "../domain";
 import { db, functions } from "../firebase";
@@ -296,7 +297,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
 // 관리 첫 화면(시안 B '할 일 먼저'). 메뉴를 누르면 주소 끝(#settings 등)이 바뀌어
 // 휴대폰의 뒤로 가기로 첫 화면에 돌아올 수 있다.
 const adminViews = {
-  settings: "운영 설정", council: "학생회 예약 정산", recovery: "결제 처리 확인",
+  collector: "입금 수집기 등록", settings: "운영 설정", council: "학생회 예약 정산", recovery: "결제 처리 확인",
   accounts: "계정과 등급", booths: "부스 담당자 지정", history: "전체 결제 내역", audit: "감사 로그",
 };
 const operationSwitches = [
@@ -400,6 +401,7 @@ function AdminHome({ config, onOpen }) {
     <div className="adm-list" role="group" aria-label="운영 메뉴">
       <MenuLink to="settings" title="운영 설정" note={operationSummary(config)} onOpen={onOpen} />
       <MenuLink to="council" title="학생회 예약 정산" note={council ? `보유 ${won(council.studentCouncilBalance)} · ${council.reservationPaymentCount}건` : "누적 결제와 보유 포인트"} onOpen={onOpen} />
+      <MenuLink to="collector" title={adminViews.collector} note="자동 입금에 사용할 기기와 담당 계정 연결" onOpen={onOpen} />
       <MenuLink to="recovery" title="결제 처리 확인" note="환불·결제 알림·로그 누락 점검" onOpen={onOpen} />
     </div>
     <h2 className="adm-group">사람과 부스</h2>
@@ -562,6 +564,7 @@ export function Admin({ config, profile }) {
         <h2>{adminViews[view]}</h2>
       </div>
       {msg && <p className="notice">{msg}</p>}
+      {view === "collector" && <CollectorRegistration />}
       {view === "audit" && <ActivityLogPanel />}
       {view === "council" && <StudentCouncilSummary />}
       {view === "recovery" && <PaymentRecoveryAdmin />}
