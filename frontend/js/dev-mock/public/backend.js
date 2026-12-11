@@ -178,12 +178,6 @@ const handlers = {
     item.currentStatus = event.previousStatus; event.undoable = false; addEvent(state, "undo", item);
     return {};
   },
-  setSoldOut({ mode }, state) {
-    needAdmin();
-    state.settings.acceptingReservations = mode === "reopen";
-    if (mode === "cancel_waiting") state.reservations.filter((r) => ["waiting", "held"].includes(r.currentStatus)).forEach((r) => Object.assign(r, { currentStatus: "cancelled", cancelMemo: "재료 소진" }));
-    return {};
-  },
   manageBooth({ action, notice, targets = [], reason, note = "", minutes = null, target }, state) {
     needAdmin();
     const s = state.settings;

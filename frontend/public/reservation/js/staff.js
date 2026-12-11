@@ -8,7 +8,6 @@ import { qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statu
 const getStaffSession = httpsCallable(functions, 'getStaffSession');
 const staffAction = httpsCallable(functions, 'staffAction');
 const undoReservationEvent = httpsCallable(functions, 'undoReservationEvent');
-const setSoldOut = httpsCallable(functions, 'setSoldOut');
 
 let profile = null;
 let settings = null;
@@ -158,18 +157,6 @@ qs('#dialog-content').addEventListener('click', async (event) => {
     }
   } catch (error) { showToast(friendlyError(error), 5000); }
 });
-
-qs('#sold-out-button').addEventListener('click', () => {
-  qs('#sold-out-summary').textContent = `지금 대기 ${reservations.length}팀 · ${settings?.acceptingReservations ? '예약 받는 중' : '새 예약 마감'}`;
-  qs('#sold-out-dialog').showModal();
-});
-qsa('[data-mode]').forEach((button) => button.addEventListener('click', async () => {
-  if (!confirm(button.dataset.mode === 'cancel_waiting' ? `대기 ${reservations.length}팀을 모두 취소할까요?` : '새 예약만 막을까요?')) return;
-  try {
-    await setSoldOut({ mode: button.dataset.mode, operationId: operationId() });
-    qs('#sold-out-dialog').close(); showToast('재료 소진 상태를 반영했습니다.');
-  } catch (error) { showToast(friendlyError(error), 5000); }
-}));
 
 qsa('[data-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog').close()));
 qs('#login-form').addEventListener('submit', async (event) => {

@@ -782,42 +782,6 @@ export const undoReservationEvent = checkedCall(async (request) => {
   return { ok: true };
 });
 
-export const setSoldOut = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin');
-  const mode = String(request.data?.mode || '');
-  if (!['stop_new', 'cancel_waiting', 'reopen'].includes(mode)) throw new HttpsError('invalid-argument', '지원하지 않는 모드입니다.');
-  const operationId = parseOperationId(request.data?.operationId);
-  await db.runTransaction(async tx => {
-    const current = await tx.get(SETTINGS_REF);
-    const pauses = {...current.get('pauses')};
-    if (mode === 'cancel_waiting') {
-      pauses.all = {reason:'sold_out', note:'', until:null, startedAt:Timestamp.now()};
-    } else if (mode === 'reopen' && pauses.all?.reason === 'sold_out') {
-      delete pauses.all;
-    }
-    const update = {acceptingReservations:mode === 'reopen', operationKind:mode,
-      updatedBy:profile.uid, updatedAt:FieldValue.serverTimestamp()};
-    if (current.exists) tx.update(SETTINGS_REF, {...update, pauses});
-    else tx.set(SETTINGS_REF, {...DEFAULT_SETTINGS, ...update, pauses});
-  });
-  let cancelled = 0;
-  if (mode === 'cancel_waiting') {
-    const active = await db.collection('reservation/council/tickets').where('currentStatus', 'in', QUEUED).get();
-    for (const document of active.docs) {
-      const eventNo = await allocateNumber('reservationEvent', 'H');
-      await db.runTransaction(async (transaction) => {
-        const fresh = await transaction.get(document.ref);
-        if (!fresh.exists || !QUEUED.includes(fresh.data().currentStatus) || fresh.data().paymentStatus === 'paid') return;
-        const reservation = fresh.data();
-        const added = await addReservationEvent(transaction, document.ref, reservation, { eventNo, type: 'cancel', actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, previousSnapshot: snapshotState(reservation), memo: '재료 소진', undoable: true });
-        transaction.update(document.ref, { currentStatus: 'cancelled', teamsAhead: null, cancelMemo: '재료 소진', lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() });
-        cancelled += 1;
-      });
-    }
-  }
-  return { ok: true, cancelled };
-});
-
 export const updateSettings = checkedCall(async (request) => {
   const profile = await getProfile(request, 'admin');
   const data = request.data || {};

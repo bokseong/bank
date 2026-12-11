@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getFirestore, Timestamp} from 'firebase-admin/firestore';
-import {issueCouncilOnsiteOrder, setSoldOut, createReservation, getPublicSettings, startReservationPayment} from '../index.js';
+import {issueCouncilOnsiteOrder, manageBooth, createReservation, getPublicSettings, startReservationPayment} from '../index.js';
 import {processOrderPayment, payReservationCheckout, extendReservationPayment, getReservationCheckout} from '../../bank/index.js';
 
 test('council stock exhaustion blocks issued and new QR until reopened',async()=>{
@@ -17,13 +17,14 @@ test('council stock exhaustion blocks issued and new QR until reopened',async()=
   batch.set(db.doc('info/site'),{systemOpen:true,paymentsEnabled:true});
   await batch.commit();
   const issue=()=>call(issueCouncilOnsiteOrder,admin,{items:[{menuId:'odeng',quantity:1}]});
-  const stock=mode=>call(setSoldOut,admin,{mode,operationId:randomUUID()});
   const {orderId}=await issue();
-  await stock('cancel_waiting');
+  await call(manageBooth,admin,{action:'pause',targets:['all'],reason:'sold_out',minutes:null,operationId:randomUUID()});
+  assert.equal((await call(getPublicSettings,buyer,{})).pause.reason,'sold_out');
   await assert.rejects(issue(),{code:'failed-precondition'});
   await assert.rejects(call(processOrderPayment,buyer,{orderId}),{code:'failed-precondition'});
   assert.equal((await db.doc('users/'+buyer).get()).get('balance'),2000);
-  await stock('reopen');
+  await call(manageBooth,admin,{action:'resume',target:'all',operationId:randomUUID()});
+  assert.equal((await call(getPublicSettings,buyer,{})).pause,null);
   const first=await call(processOrderPayment,buyer,{orderId});
   const repeat=await call(processOrderPayment,buyer,{orderId});
   assert.equal(first.transactionId,repeat.transactionId);
