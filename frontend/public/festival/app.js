@@ -239,7 +239,8 @@ $('#clear-filters').onclick = () => { Object.assign(filter, { q: '', floor: 0, o
 
 // ── 보기 전환: 지도(화면 전체) · 전체 목록 · 부스 관리 ──
 // 목록으로 갈 때 브라우저 기록에 한 칸을 쌓는다. 그래서 왼쪽 아래 뒤로가기 버튼과 휴대폰 뒤로 가기가 지도로 돌아온다.
-let mode = 'map';
+const reservationPage = document.body.dataset.initialView === 'list';
+let mode = reservationPage ? 'list' : 'map';
 function setMode(next) {
   if (next === mode) return;
   mode = next;
@@ -440,7 +441,7 @@ async function chooseHit(hit) {
 }
 async function showOnMap(hit) {
   backToMap();
-  if (floor !== hit.floor) { floor = hit.floor; await renderMap(); }
+  if (floor !== hit.floor || !$('#map').querySelector('svg')) { floor = hit.floor; await renderMap(); }
   const roomId = hit.type === 'booth' ? canonicalRoom(hit.booth.roomId, hit.booth.floor) : hit.room.id;
   const node = $('#map').querySelector(`[data-room="${CSS.escape(roomId)}"]`);
   if (node) focusNode(node);
@@ -508,7 +509,8 @@ document.addEventListener('click', e => { if (!e.target.closest?.('#map-fab')) c
 
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
 async function reload() {
-  await renderMap(); renderList(); await ensureAppCheck();
+  if (!reservationPage) await renderMap();
+  renderList(); await ensureAppCheck();
   const [data, council] = await Promise.all([listBooths().then(r => r.data), councilBooth()]);
   const name = typeof data.festivalName === 'string' && data.festivalName.trim() ? data.festivalName.trim() : '복성고 축제은행';
   if ($('#site-name')) $('#site-name').textContent = name;
@@ -516,7 +518,8 @@ async function reload() {
   categories = (data.categories || []).filter(name => typeof name === 'string' && name);
   booths = data.booths || [];
   if (!booths.some(b => b.id === 'council')) booths.push(council);
-  await renderMap(); renderList();
+  if (!reservationPage) await renderMap();
+  renderList();
 }
 // 은행 부스 관리 화면의 '지도에서 보기'는 ?booth=부스id로 열어 그 부스 위치를 바로 보여 준다.
 function focusBoothFromUrl() {

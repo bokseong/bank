@@ -94,7 +94,7 @@ export function BoothManager({ profile }) {
   return (
     <section className="bm">
       <h1 className="bm-title">부스 관리</h1>
-      {session && <a className="bm-chip" href={`${base}festival/?view=list`}>예약하기</a>}
+      {session && <a className="bm-chip" href={`${base}festival/reserve.html`}>예약하기</a>}
       {data.booths.length === 0 && !creating && <p className="bm-note">관리할 부스가 없어요. 1관리자에게 부스 배정을 요청하세요.</p>}
       {(data.booths.length > 0 || data.admin) && (
         <BoothPicker booths={data.booths} value={creating ? '' : boothId} canPick={canPick} admin={data.admin} creating={creating}
