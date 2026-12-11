@@ -19,10 +19,36 @@ function category(root, collection, fields, database) {
   if (database==='reservation' && root!=='settings' && root!=='staffProfiles') return 'reservations';
   return 'operations';
 }
-function details(data,fields) {
+// Keep business document IDs visible. Other IDs can be QR codes or device credentials.
+function auditPath(parts) {
+  const publicPaths = [
+    /^users\/[^/]+$/,
+    /^bank\/ledger\/(transactions|cancellationRequests|refundRequests)\/[^/]+$/,
+    /^info\/(site|booths\/items\/[^/]+(?:\/staff\/refunds)?)$/,
+    /^reservation\/[^/]+\/(tickets|settings)\/[^/]+$/,
+  ];
+  const path = parts.join('/');
+  if (publicPaths.some(pattern => pattern.test(path))) return path;
+  return parts.map((part, index) => {
+    if (index % 2 === 0 || (index === 1 && ['bank','info','reservation','bingo'].includes(parts[0]))) return part;
+    return 'id-' + hash(parts.slice(0,index + 1).join('/')).slice(0,20);
+  }).join('/');
+}
+
+function details(data,fields,booth) {
   const values = {};
   for (const field of fields) {
-    if (!allowedValues.has(field)) continue;
+    if (booth && field === 'products' && Array.isArray(data.products)) {
+      values.products = data.products.slice(0,30).map(product => ({
+        name: String(product?.name || '').slice(0,60),
+        price: Number.isFinite(product?.price) ? product.price : null,
+        soldOut: product?.soldOut === true,
+        description: String(product?.description || '').slice(0,200),
+      }));
+      continue;
+    }
+    const boothFields = ['name','description','onsiteQrEnabled','batchSize','acceptIssuedQr'];
+    if (!allowedValues.has(field) && !(booth && boothFields.includes(field))) continue;
     const value = data[field];
     if (typeof value === 'boolean' || Number.isFinite(value)) values[field] = value;
     else if (typeof value === 'string') values[field] = value.slice(0,160);
@@ -61,23 +87,29 @@ export function activityRecord(event,database) {
   const onsitePayment = action === 'create' && next.paymentMethod === 'onsite' && next.currentAction === 'payment_confirmed';
   const eventNo = onsitePayment ? 'onsite-'+parts.at(-1) : next.lastEventId;
   const transition = database==='reservation' && collection==='reservations' && eventNo && eventNo!==old.lastEventId && next.currentAction;
+  const booth = physical.length === 4 && physical.slice(0,3).join('/') === 'info/booths/items';
   let actorUid = null;
-  if (event.authType === 'unknown' && event.authId) actorUid = event.authId;
+  if (event.authType === 'unknown' && event.authId && !event.authId.includes('@')) actorUid = event.authId;
+  else if (booth && fields.includes('operatorChangedAt')) actorUid = next.updatedBy;
+  else if (root === 'users' && !before.exists && next.createdAt && after.updateTime?.isEqual(next.createdAt) && next.termsAcceptedAt) actorUid = next.uid;
+  else if (root === 'cancellationRequests' && !before.exists) actorUid = next.requesterUid;
+  else if (root === 'cancellationRequests' && fields.includes('status')) actorUid = next.consentedBy || next.declinedBy;
   else if (transition && next.currentAction !== 'payment_confirmed') actorUid = next.handledBy;
   else if (fields.includes('adminChangeAt') || (root==='settings' && fields.includes('updatedAt'))) actorUid = next.updatedBy;
-  else if (collection === 'classReservations') actorUid = before.exists ? next.handledBy : next.uid;
+  else if (collection === 'classReservations' && !before.exists) actorUid = next.uid;
+  else if (collection === 'classReservations' && ['handledAt','handledBy'].some(key=>fields.includes(key))) actorUid = next.handledBy;
   else if (root === 'profileChangeRequests' && fields.includes('resolvedAt')) actorUid = next.resolvedBy;
-  else if (root === 'transactions' && !before.exists) actorUid = next.processedBy || (next.type !== 'topup' ? next.payerUid : null);
+  else if (root === 'transactions' && !before.exists) actorUid = ledgerActor(next);
   else if (!before.exists && collection === 'reservations' && next.currentAction === 'apply') actorUid = next.customerUid;
   else if (fields.includes('reviewedBy')) actorUid = next.reviewedBy;
   else if (fields.includes('confirmedBy')) actorUid = next.confirmedBy;
   // Document IDs can themselves be student IDs, device credentials or identifiers.
-  const row={at,action,collection,database,resource:hash(database+'/'+path),actorUid:auditUid(actorUid),
+  const row={at,action,collection,database,documentPath:auditPath(physical),firestoreDatabase:event.database || '(default)',resource:hash(database+'/'+path),actorUid:auditUid(actorUid),
     userUid:auditUid(next.customerUid || next.uid || next.payerUid || old.customerUid || old.uid || old.payerUid),
     userName:collection === 'reservations' ? next.studentName || old.studentName || null
       : root === 'users' || collection === 'classReservations' ? next.name || old.name || null : null,
     fields:fields.filter(k=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k)),
-    before:details(old,fields),after:details(next,fields)};
+    before:details(old,fields,booth),after:details(next,fields,booth)};
   const history = transition ? {
     actionVersion:next.actionVersion || 0, targetEventId:next.currentAction==='undo' ? old.lastEventId : null,
     eventNo,reservationId:parts.at(-1),reservationNo:next.reservationNo || null,type:next.currentAction,
@@ -89,10 +121,25 @@ export function activityRecord(event,database) {
   const operation = kind ? {type:kind,actorUid:actorUid || null,actorNameSnapshot:actorUid || '',occurredAt:at,content:fields.join(', ')} : null;
   return {key,category:category(root,collection,fields,database),row,history,operation};
 }
+function ledgerActor(data) {
+  if (data.processedBy === 'mutual_consent') return auditUid(data.confirmedBy);
+  if (data.processedBy) return auditUid(data.processedBy);
+  return ['payment','reservation_payment'].includes(data.type) ? auditUid(data.payerUid) : null;
+}
+
 async function saveChange(event,database) {
   const entry=activityRecord(event,database);
   if (!entry) return;
-  const row=await withAuditDetails(getFirestore(),entry.row);
+  const db = getFirestore();
+  if (!entry.row.actorUid && entry.row.collection === 'users' && entry.row.fields.includes('balance') &&
+      entry.row.fields.includes('lastTransactionId')) {
+    const id = event.data.after.data()?.lastTransactionId;
+    if (typeof id === 'string' && id && !id.includes('/')) {
+      const transaction = await db.collection('bank/ledger/transactions').doc(id).get();
+      if (transaction.exists) entry.row.actorUid = ledgerActor(transaction.data());
+    }
+  }
+  const row=await withAuditDetails(db,entry.row);
   const updates={['audit/'+entry.category+'/entries/'+entry.key]:row};
   const historyDetails={actorNameSnapshot:row.actorName,userUid:row.userUid,userName:row.userName,occurredAtKst:row.atKst};
   if (entry.history) updates['audit/reservations/history/'+entry.history.eventNo]={...entry.history,...historyDetails};

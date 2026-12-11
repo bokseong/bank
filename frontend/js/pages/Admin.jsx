@@ -9,6 +9,10 @@ import { friendlyError, validAmount, won } from "../domain";
 import { db, functions } from "../firebase";
 
 const auditCategories = { operations: "운영 설정", transactions: "거래", reservations: "예약" };
+function formatAuditValue(value) {
+  if (Array.isArray(value)) return value.map(item => typeof item === "object" ? JSON.stringify(item) : String(item)).join(", ") || "없음";
+  return String(value ?? "—");
+}
 const auditActions = { create: "생성", update: "변경", delete: "삭제", audit_read: "관리자 로그 열람" };
 
 function ActivityLogPanel() {
@@ -38,9 +42,10 @@ function ActivityLogPanel() {
       <summary>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })} KST · {auditActions[row.action] || row.action} · {auditCategories[row.collection] || row.collection}</summary>
       {(row.actorName || row.actorUid) && <p>처리자 · {row.actorName || "이름 미확인"}{row.actorUid && <> · UID {row.actorUid}</>}</p>}
       {row.userUid && row.userUid !== row.actorUid && <p>대상 사용자 · {row.userName || "이름 미확인"} · UID {row.userUid}</p>}
+      {row.documentPath && <p>문서 경로 · <code>{row.documentPath}</code></p>}
       {row.fields?.length > 0 && <p>변경 항목 · {row.fields.join(", ")}</p>}
       {Object.keys({...row.before, ...row.after}).map(field =>
-        <div key={field}>{field} · {String(row.before?.[field] ?? "—")} → {String(row.after?.[field] ?? "—")}</div>)}
+        <div key={field}>{field} · {formatAuditValue(row.before?.[field])} → {formatAuditValue(row.after?.[field])}</div>)}
     </details>)}
   </section>;
 }
