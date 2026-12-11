@@ -5,6 +5,7 @@ import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
+  registerCollectorDevice: () => { throw new Error("미리보기에서는 실제 수집기를 등록할 수 없습니다."); },
   waitAlertSettings: ({action, boothId, enabled, extra, inherit}) => {
     const key = 'preview-wait-alert-settings';
     const settings = JSON.parse(localStorage.getItem(key) || '{"enabled":true,"extra":[],"booths":{}}');
