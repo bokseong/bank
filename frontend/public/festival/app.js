@@ -565,5 +565,5 @@ async function updateManageable(profile, revision) {
   const { data } = await listDeskChoices();
   if (revision === authRevision) manageable = new Set((data.booths || []).map(b => b.id));
 }
-if (history.state?.festivalMode === 'list') setMode('list'); else if (history.state?.festivalMode) history.replaceState(null, '');
+if (history.state?.festivalMode === 'list' || new URLSearchParams(location.search).get('view') === 'list') setMode('list'); else if (history.state?.festivalMode) history.replaceState(null, '');
 try { rooms = await (await fetch('./maps/rooms.json')).json(); await reload(); focusBoothFromUrl(); } catch(error) { showError(error); }
