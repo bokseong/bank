@@ -959,9 +959,9 @@ function normalizeTopUpCart(raw) {
 
 async function allocateTopUpOrderV2({ uid, cart, config, queueRef = null }) {
   const userLockRef = db.doc(`bank/topup/topUpUserLocks/${uid}`);
-  const start = crypto.randomInt(MIN_TOPUP_DISCOUNT, MAX_TOPUP_DISCOUNT + 1);
-  for (let offset = 0; offset <= MAX_TOPUP_DISCOUNT - MIN_TOPUP_DISCOUNT; offset += 1) {
-    const subsidyAmount = MIN_TOPUP_DISCOUNT + ((start - MIN_TOPUP_DISCOUNT + offset) % (MAX_TOPUP_DISCOUNT - MIN_TOPUP_DISCOUNT + 1));
+  // 학생회 부담을 줄이려고 1원 차감부터 차례로 비어 있는 고유 금액을 찾는다.
+  // 같은 충전 금액을 동시에 신청한 사람이 적으면 대부분 1~2원만 덜 받는다.
+  for (let subsidyAmount = MIN_TOPUP_DISCOUNT; subsidyAmount <= MAX_TOPUP_DISCOUNT; subsidyAmount += 1) {
     const transferAmount = cart.total - subsidyAmount;
     const lockRef = db.doc(`bank/topup/topupAmountLocks/${transferAmount}`);
     const orderRef = db.collection("bank/topup/topUpOrders").doc();

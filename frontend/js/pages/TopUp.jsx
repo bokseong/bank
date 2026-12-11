@@ -139,7 +139,7 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
         <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>1분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">누가 보냈는지 확인하려고 충전 금액보다 몇십 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 보내면 자동으로 충전돼요.</p>
+        <p className="hint">누가 보냈는지 확인하려고 충전 금액보다 몇 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 보내면 자동으로 충전돼요.</p>
         <button type="button" className="plain topup-cancel" disabled={busy} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "done" && <div className="topup-order">
