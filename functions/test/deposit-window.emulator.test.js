@@ -22,6 +22,17 @@ test('one minute to deposit, one owner extension, signed notification credits on
   const event={deviceId:'auto-collector',notificationKey:'entry',sourcePackage:'bank.test',receivedAt:Date.now(),amount:order.transferAmount,senderName:'',nonce:'test-nonce'};
   await db.doc('bank/topup/collectorDevices/'+event.deviceId).set({uid:checker,status:'active',allowedPackages:[event.sourcePackage],publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
   event.signature=sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
+  // Same signed notification, registered device and collector claim after a role change.
+  const profile = db.doc('users/'+checker);
+  for (const role of ['admin1','admin','admin2','admin3','member','teacher','booth_rep']) {
+    await profile.update({role});
+    await assert.rejects(call(ingestDepositNotificationV2,checker,{event}),{code:'permission-denied'});
+  }
+  await profile.update({role:'deposit_checker',status:'suspended'});
+  await assert.rejects(call(ingestDepositNotificationV2,checker,{event}),{code:'permission-denied'});
+  await profile.update({status:'active'});
+  await assert.rejects(ingestDepositNotificationV2.run({auth:{uid:checker,token:{}},data:{event}}),{code:'permission-denied'});
+  assert.equal((await db.doc('users/'+member).get()).get('balance'),0);
   assert.equal((await call(ingestDepositNotificationV2,checker,{event})).state,'paid');
   assert.equal((await call(ingestDepositNotificationV2,checker,{event})).state,'duplicate');
   assert.equal((await db.doc('users/'+member).get()).get('balance'),1000);

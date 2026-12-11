@@ -19,7 +19,11 @@ test("collector roles and unregistered app notifications require review", async 
   await db.doc("bank/topup/collectorDevices/" + deviceId).set({uid: "checkAdmin", status: "active", publicKeySpki: publicKey.export({type:"spki",format:"der"}).toString("base64"), allowedPackages: ["com.trusted.bank"]});
   const event = {deviceId, notificationKey: "notice-1", sourcePackage: "com.other.bank", receivedAt: Date.now(), amount: 9876, senderName: "", nonce: "nonce-one"};
   event.signature = sign("sha256", Buffer.from([event.deviceId,event.notificationKey,event.sourcePackage,event.receivedAt,event.amount,event.senderName,event.nonce].join("|")), privateKey).toString("base64");
-  const request = {auth:{uid:"checkAdmin",token:{}},data:{event}};
+  await assert.rejects(ingestDepositNotificationV2.run({auth:{uid:"checkAdmin",token:{collector:true}},data:{event}}), {code:"permission-denied"});
+  const request = {auth:{uid:"checkCollector",token:{collector:true}},data:{event,collectorUid:"checkCollector"}};
+  await assert.rejects(ingestDepositNotificationV2.run(request), {code:"permission-denied"});
+  await db.doc("bank/topup/collectorDevices/" + deviceId).update({uid:"checkCollector"});
+  await assert.rejects(ingestDepositNotificationV2.run({...request,data:{event,collectorUid:"checkAdmin"}}), {code:"permission-denied"});
   assert.equal((await ingestDepositNotificationV2.run(request)).state, "review_required");
   assert.equal((await ingestDepositNotificationV2.run(request)).state, "duplicate");
   assert.ok((await listPendingTopUpOrdersV2.run({auth:{uid:"checkAdmin"},data:{}})).reviews.some(row => row.sourcePackage === "com.other.bank"));
