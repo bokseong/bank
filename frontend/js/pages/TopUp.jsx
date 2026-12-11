@@ -1,12 +1,12 @@
 import { Timestamp, collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { useEffect, useState } from "react";
-import { AUTO_TOPUP_PACKAGES } from "../app/shared";
+import { TOPUP_MAX, TOPUP_QUICK_ADDS, TOPUP_STEP, topUpPackages } from "../app/topup";
 import { friendlyError, won } from "../domain";
 import { db, functions } from "../firebase";
 
 export function AutoTopUp({ profile, config }) {
-  const [cart, setCart] = useState(() => Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0]))), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now());
+  const [amount, setAmount] = useState(0), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now());
   const enabled = config.autoTopupEnabled === true && config.topupEnabled !== false;
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
@@ -22,20 +22,19 @@ export function AutoTopUp({ profile, config }) {
   }
   async function createOrder(e) {
     e.preventDefault();
-    const requestedPoints = AUTO_TOPUP_PACKAGES.reduce((sum, amount) => sum + amount * Number(cart[amount] || 0), 0);
-    if (!requestedPoints || requestedPoints > 20000) return setMsg("상품권 구매 금액은 한 번에 1,000원 이상, 20,000원 이하로 선택해 주세요.");
+    if (!amount || amount > TOPUP_MAX) return setMsg("충전 금액은 1,000원부터 20,000원까지 고를 수 있어요.");
     setBusy(true); setMsg("");
     try {
       const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
-      const result = await call({ packageQuantities: cart });
+      const result = await call({ packageQuantities: topUpPackages(amount) });
       if (result.data?.queued) {
         setQueue({ id: result.data.queueId, sequence: result.data.sequence, position: 1 });
-        setCart(Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0])));
+        setAmount(0);
         setMsg("현재 같은 충전 금액 신청자가 많습니다. 대기열에 등록했으며, 고유 금액이 생기면 선착순으로 자동 배정합니다.");
         return;
       }
       setOrder({ id: result.data.orderId, ...result.data, status: "pending", expiresAt: Timestamp.fromMillis(result.data.expiresAt) });
-      setCart(Object.fromEntries(AUTO_TOPUP_PACKAGES.map((amount) => [amount, 0])));
+      setAmount(0);
       setMsg("고유 입금 금액을 발급했습니다. 안내 금액 그대로 송금해 주세요.");
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
@@ -78,20 +77,36 @@ export function AutoTopUp({ profile, config }) {
     }
   }
   const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
+  const changeAmount = (next) => setAmount(Math.max(0, Math.min(TOPUP_MAX, next)));
+  const step = order && order.status === "pending" && !expired ? 3 : queue ? 2 : 1;
   return <>
     <section className="panel auto-topup">
-      <h2>상품권 구매·자동 충전</h2>
-      <p><b>{profile.name}</b> 본인 계정에만 충전됩니다. 시스템이 발급한 <b>정확한 입금 금액</b>을 학생회 계좌로 송금하면, 운영 기기의 은행 입금 알림과 자동으로 대조해 선택한 포인트를 지급합니다.</p>
+      <ol className="topup-steps" aria-label="충전 순서">
+        {["금액 고르기", "입금 금액 받기", "송금"].map((label, index) => <li key={label} className={index + 1 === step ? "on" : undefined} aria-current={index + 1 === step ? "step" : undefined}>{index + 1} {label}</li>)}
+      </ol>
       {!enabled && <p className="error">충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요.</p>}
       <form onSubmit={createOrder}>
-        <fieldset className="topup-package-grid" disabled={!enabled || busy}>
-          <legend>구매할 상품권 <small>합계 {won(AUTO_TOPUP_PACKAGES.reduce((sum, amount) => sum + amount * Number(cart[amount] || 0), 0))} / 최대 20,000원</small></legend>
-          {AUTO_TOPUP_PACKAGES.map((packageAmount) => <label key={packageAmount}>{won(packageAmount)}<input aria-label={`${won(packageAmount)} 수량`} inputMode="numeric" value={cart[packageAmount] || ""} onChange={(e) => setCart({ ...cart, [packageAmount]: Math.min(20, Number(e.target.value.replace(/\D/g, "") || 0)) })} placeholder="0" /></label>)}
-        </fieldset>
-        <button disabled={!enabled || busy}>{busy ? "고유 금액을 발급하는 중…" : "입금 금액 발급"}</button>
+        <div className="topup-picker" role="group" aria-labelledby="topup-amount-title">
+          <h2 id="topup-amount-title">충전할 금액</h2>
+          <div className="topup-stepper">
+            <button type="button" className="plain topup-step-down" aria-label="1,000원 빼기" disabled={!enabled || busy || amount <= 0} onClick={() => changeAmount(amount - TOPUP_STEP)}>−</button>
+            <output aria-live="polite">{won(amount)}</output>
+            <button type="button" className="topup-step-up" aria-label="1,000원 더하기" disabled={!enabled || busy || amount >= TOPUP_MAX} onClick={() => changeAmount(amount + TOPUP_STEP)}>+</button>
+          </div>
+          <div className="topup-quick">
+            {TOPUP_QUICK_ADDS.map((add) => <button key={add} type="button" className="plain" disabled={!enabled || busy || amount + add > TOPUP_MAX} onClick={() => changeAmount(amount + add)}>+{add.toLocaleString("ko-KR")}</button>)}
+            <button type="button" className="plain" disabled={!enabled || busy || amount >= TOPUP_MAX} onClick={() => changeAmount(TOPUP_MAX)}>최대</button>
+          </div>
+          <p className="topup-limits"><span>1,000원 단위</span><span>최대 20,000원</span></p>
+        </div>
+        <button className="topup-submit" disabled={!enabled || busy || !amount}>{busy ? "입금 금액을 받는 중…" : "입금 금액 받기"}</button>
       </form>
-      <p className="hint">결제 금액은 상품권 금액보다 몇십 원 적게 안내됩니다. 입금하신 분을 확인하기 위한 것이니, 안내된 금액을 그대로 이체해 주세요.</p>
-      <p className="hint">결제 후 포인트가 들어오지 않거나, 현금으로 포인트를 충전하고 싶으시면 기부 부스로 문의해 주세요.</p>
+      <p className="hint">포인트가 들어오지 않으면 기부 부스로 문의해 주세요.</p>
+      <details className="topup-more">
+        <summary>환불·정산 안내</summary>
+        <p>충전한 포인트는 현금으로 돌려드리지 않아요. 남은 금액은 축제 후 기부돼요.</p>
+        <p>결제 취소·환불은 거래 내역에서 요청해 주세요.</p>
+      </details>
     </section>
     {queue && <section className="panel topup-order"><h2>고유 금액 배정 대기</h2><p>사용자가 많으니 잠시 기다려 주세요.</p><p><b>대기 순번: {queue.position || 1}번</b> · 고유 금액이 생기면 최대 15초 안에 선착순으로 배정합니다.</p><button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button></section>}
     {order && <section className="panel topup-order">
@@ -105,11 +120,9 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
         <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>1분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">어느 은행 앱에서든 평소처럼 송금하면 됩니다. 화면에 표시된 고유 금액을 위 기한 안에 송금해야 하며, 만료·불일치 건은 기부 부스에 문의해 주세요.</p>
+        <p className="hint">누가 보냈는지 확인하려고 충전 금액보다 몇십 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요.</p>
       </>}
     </section>}
-    <section className="panel"><h2>정산 안내</h2><p>포인트로 바꾼 돈은 다시 현금으로 돌려드리지 않습니다. 축제가 끝나면 각 부스가 받은 포인트만큼 부스에 돈을 나눠 드리고, 쓰지 않고 남은 금액은 기부할 예정입니다.</p>
-<p>결제를 취소하거나 환불받고 싶으면 거래 내역에서 요청해 주세요. 상대방이 동의하면 바로 처리되고, 환불은 포인트로 돌아옵니다.</p></section>
     {msg && <p className="notice">{msg}</p>}
   </>;
 }
