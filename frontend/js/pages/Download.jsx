@@ -51,7 +51,7 @@ export function DownloadPage() {
             <button type="button" onClick={installPwa}>웹 앱 설치</button>
             {installMessage && <p className="install-message" role="status">{installMessage}</p>}
             <p></p>
-            <p><b>버튼으로 다운로드가 안될 시 해결 방법<b/></p>
+            <p><b>버튼으로 다운로드가 안될 시 해결 방법</b></p>
             <ol>
               <li>Android: Chrome 메뉴(⋮)에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b></li>
               <li>iPhone·iPad: Safari 공유 메뉴에서 <b>홈 화면에 추가</b></li>
