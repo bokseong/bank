@@ -1,7 +1,7 @@
 {
   "id": "/bank/",
-  "name": "복성고 축제은행",
-  "short_name": "축제은행",
+  "name": "복성페이",
+  "short_name": "복성페이",
   "description": "복성고 축제 포인트 충전·QR 결제 서비스",
   "lang": "ko",
   "start_url": "/bank/index.html",

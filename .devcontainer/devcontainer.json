@@ -1,5 +1,5 @@
 {
-  "name": "축제은행 프런트 미리보기",
+  "name": "복성페이 프런트 미리보기",
   "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
   "features": {
     "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {}

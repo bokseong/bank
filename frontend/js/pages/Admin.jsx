@@ -545,7 +545,7 @@ export function Admin({ config, profile }) {
   }
 
   if (!canManage) return <>
-    <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>축제은행 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.autoTopupEnabled ? "허용" : "중지"}</dd></div></dl></section>
+    <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.autoTopupEnabled ? "허용" : "중지"}</dd></div></dl></section>
     <section className="panel"><h3>회원 조회</h3>
       <button type="button" className="secondary" onClick={showDirectory}>회원 목록 조회</button>
       {directory && <ul>{directory.map((u,i)=><li key={i}>{u.studentId} {u.name} · {roles[displayRole(u)] || u.role}</li>)}</ul>}
@@ -576,7 +576,7 @@ export function Admin({ config, profile }) {
             </label>
           ))}
         </div>
-        <label>축제은행 이름<input value={form.festivalName || ""} onChange={(e) => setForm({ ...form, festivalName: e.target.value })} /></label>
+        <label>사이트 이름<input value={form.festivalName || ""} onChange={(e) => setForm({ ...form, festivalName: e.target.value })} /></label>
         <label>전체 공지<input value={form.announcement || ""} onChange={(e) => setForm({ ...form, announcement: e.target.value })} /></label>
         <p className="hint">자동 충전 입금 기한은 1분이며, 만료 전에 한 번 더 1분 연장할 수 있습니다. 바꾼 뒤 아래 저장을 눌러야 반영됩니다.</p>
         <button>운영 설정 저장</button>

@@ -107,7 +107,7 @@ export const BOOTH_HANDLERS = {
     if (inBoothMode()) return { admin: false, categories: CATEGORIES, booths: [view(booths["tteok-23"])] };
     throw fail("부스 담당자 모드가 필요합니다.");
   },
-  listFestivalBooths: () => ({ festivalName: "복성고 축제은행", categories: CATEGORIES, booths: Object.values(booths).filter((b) => b.visible).map(view) }),
+  listFestivalBooths: () => ({ festivalName: "복성페이", categories: CATEGORIES, booths: Object.values(booths).filter((b) => b.visible).map(view) }),
   // 관리 > 부스 담당자 지정: 기존 부스에 담당자를 붙이거나 떼고, 빈 장소면 부스를 새로 만든다.
   setFestivalBoothManager: ({ boothId, uid, assigned, location }) => {
     let id = boothId;

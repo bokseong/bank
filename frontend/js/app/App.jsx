@@ -61,7 +61,7 @@ const pageTitles = {
 // 로그인 전·불러오는 중 화면에도 하위 페이지라면 뒤로가기 막대를 둔다.
 function WithTopBar({ page, children }) {
   if (page === "index.html") return children;
-  return <><TopBar title={pageTitles[page] || "복성고 축제은행"} />{children}</>;
+  return <><TopBar title={pageTitles[page] || "복성페이"} />{children}</>;
 }
 
 export function AuthenticatedApp() {
@@ -107,7 +107,7 @@ export function AuthenticatedApp() {
     return (
       <WithTopBar page={page}><main className="pending">
         <ShieldCheck />
-        <h1>현재 축제은행 운영 시간이 아닙니다</h1>
+        <h1>현재 복성페이 운영 시간이 아닙니다</h1>
         <p>{config.announcement}</p>
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main></WithTopBar>

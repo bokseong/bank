@@ -130,7 +130,7 @@ const handlers = {
   },
   startReservationPayment({ reservationId }, state) {
     const item = state.reservations.find((r) => r.id === reservationId); if (!item) throw fail("not-found", "예약이 없습니다.");
-    // 실제로는 축제은행 결제 화면으로 이동한다. 미리보기에서는 결제가 바로 끝난 것으로 본다.
+    // 실제로는 복성페이 결제 화면으로 이동한다. 미리보기에서는 결제가 바로 끝난 것으로 본다.
     Object.assign(item, { currentStatus: "waiting", paymentStatus: "paid", paymentTransactionId: `t${item.id}` });
     return { paymentUrl: "./index.html" };
   },
@@ -205,7 +205,7 @@ const handlers = {
     const rows = [["예약번호", "학번", "이름", "주문", "상태"], ...state.reservations.map((r) => [r.reservationNo, r.studentIdNormalized, r.studentName, r.menuName, r.currentStatus])];
     return { filename: `mock-${type || "all"}.csv`, content: rows.map((row) => row.join(",")).join("\n") };
   },
-  listFestivalBooths(_input, state) { return { festivalName: "복성고 축제은행", categories: festivalCategories, booths: state.booths.filter((b) => b.visible).map(mockBoothCategory) }; },
+  listFestivalBooths(_input, state) { return { festivalName: "복성페이", categories: festivalCategories, booths: state.booths.filter((b) => b.visible).map(mockBoothCategory) }; },
   listManagedFestivalBooths(_input, state) {
     if (ROLE === "out") throw fail("unauthenticated", "로그인이 필요합니다.");
     return ROLE === "admin" ? { admin: true, categories: festivalCategories, booths: state.booths.map(mockBoothCategory) } : { admin: false, categories: festivalCategories, booths: state.booths.filter((b) => b.managerUids.includes("mock-member")).map(mockBoothCategory) };

@@ -1,8 +1,8 @@
-# 복성고 축제은행
+# 복성페이
 
-학생회와 축제 준비 위원회가 운영하는 축제은행에서는 부스를 찾고, 포인트로 결제하고, 예약한 부스의 대기 순서를 확인할 수 있습니다. 이 문서는 축제은행을 이용할 때 지켜야 할 사항과 개인정보를 처리하는 이유를 안내합니다. 회원가입 화면에서 이용약관과 개인정보 수집·이용 내용을 각각 확인하고 동의할 수 있습니다.
+학생회와 축제 준비 위원회가 운영하는 복성페이에서는 부스를 찾고, 포인트로 결제하고, 예약한 부스의 대기 순서를 확인할 수 있습니다. 이 문서는 복성페이를 이용할 때 지켜야 할 사항과 개인정보를 처리하는 이유를 안내합니다. 회원가입 화면에서 이용약관과 개인정보 수집·이용 내용을 각각 확인하고 동의할 수 있습니다.
 
-[축제은행 홈](https://bokseong.github.io/bank/) · [사이트 이용약관 및 개인정보 안내](https://bokseong.github.io/bank/about.html) · [내 대기 현황](https://bokseong.github.io/bank/reservations.html)
+[복성페이 홈](https://bokseong.github.io/bank/) · [사이트 이용약관 및 개인정보 안내](https://bokseong.github.io/bank/about.html) · [내 대기 현황](https://bokseong.github.io/bank/reservations.html)
 
 ## 이용약관
 

@@ -10,10 +10,10 @@ export function parseOrderQr(text){
   if (/^https?:/.test(text)) {
     const url = new URL(text);
     const {orderId,shopId} = Object.fromEntries(url.searchParams);
-    if (!orderId || !shopId || url.href !== makePaymentUrl({orderId,shopId})) throw new Error('축제은행 결제 링크를 확인하세요.');
+    if (!orderId || !shopId || url.href !== makePaymentUrl({orderId,shopId})) throw new Error('복성페이 결제 링크를 확인하세요.');
     text = makeOrderQr({orderId,shopId});
   }
-const parts=String(text||'').split('|');if(parts.length!==3||parts[0]!=='BK1')throw new Error('복성고 축제은행 주문 QR이 아닙니다.');let orderId,shopId;try{orderId=decodeURIComponent(parts[1]);shopId=decodeURIComponent(parts[2])}catch{throw new Error('올바르지 않은 주문 QR입니다.')}if(!/^[A-Za-z0-9_-]{10,}$/.test(orderId)||!/^[A-Za-z0-9_-]{10,}$/.test(shopId))throw new Error('올바르지 않은 주문 QR입니다.');return {orderId,shopId}}
+const parts=String(text||'').split('|');if(parts.length!==3||parts[0]!=='BK1')throw new Error('복성페이 주문 QR이 아닙니다.');let orderId,shopId;try{orderId=decodeURIComponent(parts[1]);shopId=decodeURIComponent(parts[2])}catch{throw new Error('올바르지 않은 주문 QR입니다.')}if(!/^[A-Za-z0-9_-]{10,}$/.test(orderId)||!/^[A-Za-z0-9_-]{10,}$/.test(shopId))throw new Error('올바르지 않은 주문 QR입니다.');return {orderId,shopId}}
 
 // The caller binds both operations to one immutable order ID.
 export async function settleQrOrder({charge, read, payerUid}) {

@@ -23,7 +23,7 @@ class CollectorHealthService : Service() {
 
   private fun createChannel() {
     val channel = NotificationChannel(CHANNEL_ID, "입금 수집 상태", NotificationManager.IMPORTANCE_LOW)
-    channel.description = "복성고 축제은행 입금 알림 수집기의 실행 상태를 표시합니다."
+    channel.description = "복성페이 입금 알림 수집기의 실행 상태를 표시합니다."
     getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
   }
 

@@ -15,7 +15,7 @@ export function About() {
         <section className="about-intro">
           <span>ABOUT THE SERVICE</span>
           <h1>사이트 정보</h1>
-          <p>축제은행에서 포인트를 충전하고 결제할 수 있습니다. 부스 지도에서 체험할 곳을 찾고, 내 대기 현황에서 예약 순서를 확인하세요.</p>
+          <p>복성페이에서 포인트를 충전하고 결제할 수 있습니다. 부스 지도에서 체험할 곳을 찾고, 내 대기 현황에서 예약 순서를 확인하세요.</p>
         </section>
         <section className="info-card">
           <h2>운영 및 문의 창구</h2>

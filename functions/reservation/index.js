@@ -380,7 +380,7 @@ export const createReservation = checkedCall(async (request) => {
   if ((!studentId && !user.isTeacher && user.role !== 'teacher') || !studentName) throw new HttpsError('failed-precondition','은행 계정 정보를 확인하세요.');
   const token = String(request.data?.customerToken || '');
   const paymentMethod = request.data?.paymentMethod ?? 'points';
-  // 현장(현금) 결제 예약은 받지 않는다. 현금은 축제은행 포인트 충전 때 내거나 부스에 직접 문의한다.
+  // 현장(현금) 결제 예약은 받지 않는다. 현금은 복성페이 포인트 충전 때 내거나 부스에 직접 문의한다.
   if (paymentMethod !== 'points') throw new HttpsError('invalid-argument', '포인트 결제만 할 수 있어요. 현금 결제는 부스에 직접 문의해 주세요.');
   let order;
   // Accept the former single-menu payload during the static-site deployment window.
@@ -510,7 +510,7 @@ export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets
       const queueOrder = (counter.get('value') || 0) + 1;
       transaction.set(counterRef,{value:queueOrder},{merge:true});
       const currentStatus = 'waiting';
-      const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'payment_confirmed', actorType: 'system', actorUid: null, actorName: '축제은행', operationId: `bank-${transactionId}`, undoable: false });
+      const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'payment_confirmed', actorType: 'system', actorUid: null, actorName: '복성페이', operationId: `bank-${transactionId}`, undoable: false });
       transaction.update(ref, { currentStatus, queueOrder, teamsAhead: active.size, queueIndexAtCreation: active.size, requiredCookUids: [], completedCookUids: [], cookingStartedAt: null, paymentStatus: 'paid', paymentTransactionId: transactionId, paidAt: FieldValue.serverTimestamp(), lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() });
       return true;
     });
@@ -543,7 +543,7 @@ export const authorizeBankRefund = onRequest({ region: 'asia-northeast3', secret
       })) return 'declined';
       await normalizeQueue(tx, { removeId: reservationId });
       tx.update(ref, { currentStatus: 'cancelled', paymentStatus: 'refund_authorized', bankRefundId: originalPaymentId,
-        teamsAhead: null, cancelMemo: '축제은행 포인트 환불', lastEventId: null, updatedAt: FieldValue.serverTimestamp() });
+        teamsAhead: null, cancelMemo: '복성페이 포인트 환불', lastEventId: null, updatedAt: FieldValue.serverTimestamp() });
       return 'approved';
     });
     if (decision === 'missing') {
