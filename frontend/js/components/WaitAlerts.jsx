@@ -34,7 +34,11 @@ async function subscribe(publicKey, askPermission = true) {
 const notificationGuides = [
   {
     id: 'chrome', title: 'Android · Chrome',
-    web: '축제은행 탭에서 알림을 켤 수 있습니다. 차단했다면 더보기(⋮) → 사이트 관리 → 권한 → 알림에서 ‘허용’을 선택하세요.',
+    web: '축제은행 탭에서 알림을 켤 수 있습니다. 차단했다면 더보기(⋮) → 사이트 제어 → 권한 → 알림에서 ‘허용’을 선택하세요.',
+    shots: [
+      {src: 'images/alert-help/chrome-menu.webp', width: 640, height: 832, caption: '① 오른쪽 위 더보기(⋮)를 누르고 ‘사이트 제어’를 고르세요.'},
+      {src: 'images/alert-help/chrome-permissions.webp', width: 640, height: 390, caption: '② ‘권한’을 눌러 알림을 ‘허용’으로 바꾸세요.'},
+    ],
     pwa: 'Chrome 메뉴에서 축제은행을 설치한 뒤 홈 화면 아이콘으로 여세요. 차단했다면 같은 주소를 Chrome에서 열어 사이트 권한을 확인하세요. 휴대폰의 앱 알림 설정에서도 축제은행 또는 Chrome의 알림을 켜 주세요.',
   },
   {
@@ -49,9 +53,13 @@ function PermissionHelp({dialog}) {
   const currentGuide = ios ? 'ios' : android ? 'chrome' : null;
   return <dialog ref={dialog} aria-label="Chrome·Safari 알림 안내">
     <h3>Chrome·Safari 알림 안내</h3>
-    {notificationGuides.map(({id, title, web, pwa}) => <details key={id} open={id === currentGuide}>
+    {notificationGuides.map(({id, title, web, pwa, shots = []}) => <details key={id} open={id === currentGuide}>
       <summary>{title}</summary>
       <p><strong>웹으로 열었을 때</strong><br/>{web}</p>
+      {shots.map(shot => <figure key={shot.src} className="wa-guide-shot">
+        <img src={base + shot.src} width={shot.width} height={shot.height} alt="" loading="lazy"/>
+        <figcaption>{shot.caption}</figcaption>
+      </figure>)}
       <p><strong>홈 화면 앱(PWA)으로 열었을 때</strong><br/>{pwa}</p>
     </details>)}
     <p>설정을 마치면 알림을 받을 화면으로 돌아와 다시 연결해 주세요.</p>
