@@ -385,6 +385,7 @@ function AdminHome({ config, onOpen }) {
 }
 
 const accountFilters = [
+  ["members", "일반회원", [where("role", "in", ["member", "student"])]],
   ["admins", "관리자", [where("role", "in", ["admin1", "admin", "field_admin", "admin3", "admin2", "deposit_checker"])]],
   ["reps", "부스 대표", [where("role", "in", ["booth_rep", "class_rep"])]],
   ["teachers", "교사", [where("isTeacher", "==", true)]],
@@ -393,9 +394,11 @@ const accountFilters = [
 ];
 
 // 계정 전체(축제 당일 200명 이상)를 한꺼번에 읽지 않는다. 검색이나 구분 하나를 눌렀을 때 그 계정만 읽는다.
-function AccountList({ profile, accounts, changeRole, changeStatus }) {
-  const [text, setText] = useState(""), [filter, setFilter] = useState(""), [error, setError] = useState("");
-  const { users, loading, loaded, run, reload } = accounts;
+function AccountList({ profile, accounts, filter, setFilter, changeRole, changeStatus }) {
+  const [text, setText] = useState(""), [error, setError] = useState("");
+  const { users, loading, loaded, run, reload, hasMore, loadMore } = accounts;
+  const membersOnly = filter === "members";
+  const visibleUsers = membersOnly ? users.filter(u => displayRole(u) === "member" && !u.systemMerchant) : users;
   async function search(e) {
     e.preventDefault();
     const constraints = userSearchConstraints(text);
@@ -406,7 +409,8 @@ function AccountList({ profile, accounts, changeRole, changeStatus }) {
   }
   async function pick([key, , constraints]) {
     setError(""); setFilter(key); setText("");
-    await run([...constraints, limit(USER_QUERY_LIMIT * 2)]);
+    if (key === "members") await run(constraints, USER_QUERY_LIMIT * 2);
+    else await run([...constraints, limit(USER_QUERY_LIMIT * 2)]);
   }
   const cap = filter ? USER_QUERY_LIMIT * 2 : USER_QUERY_LIMIT;
   return <section className="panel adm-accounts">
@@ -419,10 +423,10 @@ function AccountList({ profile, accounts, changeRole, changeStatus }) {
     </div>
     {error && <p className="error">{error}</p>}
     {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 구분을 눌러 필요한 계정만 불러오세요.</p>}
-    {loaded && <div className="adm-acc-meta"><span>{users.length}명{users.length >= cap ? ` (최대 ${cap}명까지 보여요)` : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
-    {loaded && !users.length && <p className="empty">찾는 계정이 없어요.</p>}
+    {loaded && <div className="adm-acc-meta"><span>{visibleUsers.length}명{!membersOnly && users.length >= cap ? ` (최대 ${cap}명까지 보여요)` : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
+    {loaded && !visibleUsers.length && !hasMore && <p className="empty">찾는 계정이 없어요.</p>}
     <ul className="adm-acc-list">
-      {users.map(u => {
+      {visibleUsers.map(u => {
         const locked = isProtectedAccount(profile.id, u.id, u);
         const suspended = u.status === "suspended";
         return <li key={u.id} className={suspended ? "is-suspended" : ""}>
@@ -441,6 +445,7 @@ function AccountList({ profile, accounts, changeRole, changeStatus }) {
         </li>;
       })}
     </ul>
+    {membersOnly && hasMore && <button type="button" className="secondary" disabled={loading} onClick={loadMore}>일반회원 더 보기</button>}
   </section>;
 }
 
@@ -456,6 +461,7 @@ export function Admin({ config, profile }) {
   const canManage = isAdmin1(profile);
   // 계정 목록은 '계정과 등급'·'부스 담당자 지정'을 열 때만 읽는다.
   const onError = () => setMsg("계정 목록을 불러올 수 없습니다.");
+  const [filter, setFilter] = useState("");
   const accounts = useUserQuery(onError);
   const reps = useUserQuery(onError);
   // 담당자 지정은 부스 대표·정산 대기 계정만 읽는다.
@@ -524,7 +530,7 @@ export function Admin({ config, profile }) {
       {view === "council" && <StudentCouncilSummary />}
       {view === "recovery" && <PaymentRecoveryAdmin />}
       {view === "history" && <HistoryList admin />}
-      {view === "accounts" && <AccountList profile={profile} accounts={accounts} changeRole={changeRole} changeStatus={changeStatus} />}
+      {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} />}
       {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
         <div className="toggle-grid">

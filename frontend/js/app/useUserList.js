@@ -1,5 +1,5 @@
 import { profileAccess } from '../../public/profile-access.js';
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, onSnapshot, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, onSnapshot, startAfter, where } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
 import { db } from "../firebase";
 
@@ -44,15 +44,35 @@ export function useUserQuery(onError) {
   const errorRef = useRef(onError);
   errorRef.current = onError;
   const lastRef = useRef(null);
-  async function run(constraints = lastRef.current) {
-    if (!constraints) return;
-    lastRef.current = constraints;
+  const [cursor, setCursor] = useState(null);
+  async function fetchPage(spec, after = null) {
+    if (!spec) return;
     setLoading(true);
+    if (!after) {
+      setCursor(null);
+      setLoaded(false);
+      setUsers([]);
+    }
     try {
+      const constraints = [...spec.constraints];
+      if (after) constraints.push(startAfter(after));
+      if (spec.pageSize) constraints.push(limit(spec.pageSize + 1));
       const snap = await getDocs(query(collection(db, "users"), ...constraints));
-      setUsers(snap.docs.map((d) => ({ id: d.data().uid || d.id, ...d.data() })).filter((u) => u.name || u.studentId));
+      if (lastRef.current !== spec) return;
+      const docs = spec.pageSize ? snap.docs.slice(0, spec.pageSize) : snap.docs;
+      const page = docs.map(d => ({ id: d.data().uid || d.id, ...d.data() })).filter(u => u.name || u.studentId);
+      setUsers(previous => after ? [...new Map([...previous, ...page].map(u => [u.id, u])).values()] : page);
+      setCursor(spec.pageSize && snap.size > spec.pageSize ? docs.at(-1) : null);
       setLoaded(true);
-    } catch { errorRef.current?.(); } finally { setLoading(false); }
+    } catch {
+      if (lastRef.current === spec) errorRef.current?.();
+    } finally {
+      if (lastRef.current === spec) setLoading(false);
+    }
+  }
+  function run(constraints, pageSize) {
+    if (constraints) lastRef.current = { constraints, pageSize };
+    return fetchPage(lastRef.current);
   }
   async function refreshUser(uid) {
     try {
@@ -60,5 +80,6 @@ export function useUserQuery(onError) {
       setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { id: uid, ...snap.data() } : u)) : list.filter((u) => u.id !== uid));
     } catch { /* 다음 조회 때 반영된다. */ }
   }
-  return { users, loading, loaded, run, refreshUser, reload: () => run() };
+  return { users, loading, loaded, run, refreshUser, reload: () => run(),
+    hasMore: !!cursor, loadMore: () => cursor && fetchPage(lastRef.current, cursor) };
 }

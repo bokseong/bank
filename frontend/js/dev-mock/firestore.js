@@ -22,6 +22,7 @@ export function doc(base, ...p) {
 }
 export const where = (f, op, v) => ({ t: "where", f, op, v });
 export const orderBy = (f, d = "asc") => ({ t: "orderBy", f, d });
+export const startAfter = (snapshot) => ({ t: "startAfter", id: snapshot.id });
 export const limit = (n) => ({ t: "limit", n });
 export const query = (c, ...cs) => ({ ...c, constraints: [...c.constraints, ...cs] });
 
@@ -53,6 +54,7 @@ function runQuery(q) {
       const r = x > y ? 1 : x < y ? -1 : 0;
       return c.d === "desc" ? -r : r;
     });
+    if (c.t === "startAfter") rows = rows.slice(rows.findIndex(row => row.id === c.id) + 1);
     if (c.t === "limit") rows = rows.slice(0, c.n);
   }
   const docs = rows.map((r) => docSnap(r.path, r.id));
