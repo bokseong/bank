@@ -58,7 +58,8 @@
   inset: auto 0 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   padding: 4px max(8px, calc((100% - 700px) / 2)) calc(4px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--color-border-soft);
   background: var(--color-surface);
@@ -70,7 +71,8 @@
   gap: 3px;
   min-height: 48px;
   color: var(--color-primary-text);
-  font-size: .78rem;
+  font-size: min(.78rem, 3.5vw);
+  white-space: nowrap;
   font-weight: 700;
   text-decoration: none;
   border-radius: 10px;
@@ -92,7 +94,6 @@ button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-st
 .booth-row__meta { color: var(--color-text-muted); font-size: .85rem; font-weight: 500; word-break: keep-all; }
 .booth-row__break { flex: none; padding: 3px 8px; border-radius: 99px; background: var(--color-accent-soft); color: var(--color-accent-text); font-size: .78rem; font-weight: 800; }
 .booth-row__more { flex: none; color: var(--color-primary-text); font-size: 1.4rem; line-height: 1; }
-.festival-shortcuts a[hidden] { display: none; }
 
 /* 지도 가시성: 부스만 파랑으로 또렷하게, 나머지 교실은 흰색, 시설실(화장실·승강기 등)은 흐리게. SVG 원본 색을 덮어쓴다. */
 :root { --map-room: #ffffff; --map-room-stroke: #aab6ca; --map-room-text: #3d4b66; --map-facility: #eef1f6; --map-facility-text: #8590a6; --map-wall: #6f7b92; --map-booth: #cfe0ff; --map-booth-hover: #b7d0ff; }
