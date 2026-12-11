@@ -89,7 +89,25 @@ function detail(b) {
   };
   $('#detail').showModal();
 }
-$('#close').onclick = () => $('#detail').close();
+const detailDialog = $('#detail');
+$('#close').onclick = () => detailDialog.close();
+
+// 배경과 팝업 안쪽 여백 모두 dialog가 클릭 대상으로 잡히므로 좌표로 구분한다.
+function onDetailBackdrop(event) {
+  if (event.target !== detailDialog) return false;
+  const { left, right, top, bottom } = detailDialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+let pressedBackdrop = false;
+detailDialog.addEventListener('pointerdown', event => {
+  pressedBackdrop = event.isPrimary && event.button === 0 && onDetailBackdrop(event);
+});
+detailDialog.addEventListener('pointercancel', () => { pressedBackdrop = false; });
+detailDialog.addEventListener('click', event => {
+  if (pressedBackdrop && onDetailBackdrop(event)) detailDialog.close();
+  pressedBackdrop = false;
+});
+
 async function renderMap() {
   const response = await fetch(`./maps/floor${floor}.svg`); if (!response.ok) throw Error('지도를 불러오지 못했습니다.');
   const svg = new DOMParser().parseFromString(await response.text(), 'image/svg+xml').documentElement;
