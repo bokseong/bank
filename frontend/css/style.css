@@ -789,3 +789,6 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .wa-switch:disabled{opacity:.5}
 .wa-switch:focus-visible>span{outline:2px solid var(--color-primary);outline-offset:2px}
 .shell .wa-help{align-self:center;min-height:44px;margin:0;padding:0 12px;border:0;background:transparent;color:var(--color-primary-dark);font-size:14px;font-weight:700}
+.wa-guide-shot{margin:8px 0 14px}
+.wa-guide-shot img{display:block;width:100%;max-width:300px;height:auto;border:1px solid var(--color-border);border-radius:10px}
+.wa-guide-shot figcaption{margin-top:6px;font-size:14px;line-height:1.45;color:var(--color-text)}
