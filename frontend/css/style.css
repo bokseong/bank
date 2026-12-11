@@ -840,3 +840,15 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .adm-add-rep .adm-acc-list li{border-color:var(--color-border)}
 .shell .adm-promote{min-height:44px;margin:0;width:auto;padding:0 14px;white-space:nowrap}
 .admin-settings .toggle-grid{grid-template-columns:1fr;margin-top:0}
+.shell .adm-more{width:100%;min-height:48px;margin-top:12px}
+.adm-booths__title{margin:4px 0 0;font-size:17px}
+.adm-filter{margin:12px 0 0;min-height:48px}
+.adm-booths .booth-assignment{display:flex;flex-direction:column;gap:8px;padding:14px 0;border-top:1px solid var(--color-border-soft)}
+.adm-booths .booth-assignment:first-of-type{margin-top:8px}
+.adm-booths .booth-assignment label{margin:0}
+.adm-rep__head{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
+.shell .adm-edit{min-height:44px;margin:0;padding:0 12px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:var(--color-primary-dark);font-size:14px;font-weight:800;white-space:nowrap}
+.adm-rep__booth{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;color:var(--color-text-muted)}
+.adm-rep__booth button{width:auto;min-height:44px;margin:0;padding:0 14px}
+.adm-rep__form{display:flex;flex-direction:column;gap:10px}
+.adm-rep__form>button{min-height:48px;margin:0}
