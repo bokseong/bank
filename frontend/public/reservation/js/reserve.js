@@ -2,7 +2,7 @@ import { auth as bankAuth } from './firebase-staff.js?v=20261117-1';
 await bankAuth.authStateReady();
 import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
-import { qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast } from './shared.js';
+import { reservationHours, watchReservationHours, qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast } from './shared.js?v=20261211-window';
 import { availableMenuItems, findMenu, formatPrice } from './menu.js';
 
 const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
@@ -28,7 +28,21 @@ function isConnectionError(error) {
     || /network|fetch|internet|connection/i.test(String(error?.message || ''));
 }
 
+const scheduleRefresh = boothId ? () => {} : watchReservationHours(() => settings, async () => {
+  const response = await getPublicSettings();
+  if (paymentInProgress) return;
+  const previousItems = JSON.stringify(orderItems());
+  settings = response.data;
+  renderReservationScreen();
+  if (currentStep > 1 && previousItems !== JSON.stringify(orderItems())) {
+    if (qs('#order-dialog').open) qs('#order-dialog').close('cancel');
+    showStep(1);
+    showToast('메뉴가 변경됐습니다. 주문 내용을 다시 확인해 주세요.');
+  }
+}, () => member && !paymentInProgress);
+
 function renderReservationScreen() {
+  scheduleRefresh();
   const menus = Array.isArray(settings?.menus) && settings.menus.length ? settings.menus : boothId ? [] : availableMenuItems();
   availableMenus = menus;
   if (boothId && settings?.boothName) {
@@ -41,11 +55,12 @@ function renderReservationScreen() {
   renderMenus();
   const notice = qs('#reserve-notice');
   notice.textContent = settings?.notice || '';
-  show(notice, Boolean(settings?.notice));
+  show(notice, currentStep === 1 && Boolean(settings?.notice));
   qs('#reserve-state').textContent = settings?.backendUnavailable
     ? '메뉴를 미리 선택할 수 있습니다. 예약을 완료하려면 인터넷 연결이 필요합니다.'
     : settings?.acceptingNow ? '' : settings?.pause ? `지금은 예약을 잠시 받지 않아요 · ${settings.pause.label} · ${pauseUntilText(settings.pause.until)}` : '현재 새 예약 접수가 중지되었습니다. 기존 예약은 조회할 수 있습니다.';
-  show(qs('#reserve-state'), Boolean(settings?.backendUnavailable) || !settings?.acceptingNow);
+  if (!boothId && !settings?.backendUnavailable && !settings?.pause) qs('#reserve-state').textContent = reservationHours(settings);
+  show(qs('#reserve-state'), !boothId || !settings?.acceptingNow);
   show(qs('#reserve-card'), true);
   updateSummary();
 }
@@ -230,12 +245,14 @@ async function submitReservation() {
   finally {
     qs('#step-back').disabled = false;
     paymentInProgress = false;
+    scheduleRefresh();
     updateSummary();
   }
 }
 
 qs('#reserve-form').addEventListener('submit', (event) => {
   event.preventDefault();
+  if (!settings?.acceptingNow && !settings?.backendUnavailable) return;
   if (currentStep === 1) {
     if (!orderItems().length) { showToast('메뉴를 먼저 담아 주세요.'); return; }
     goToConfirm();

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {getFirestore} from 'firebase-admin/firestore';
-import {issueCouncilOnsiteOrder, setSoldOut} from '../index.js';
-import {processOrderPayment} from '../../bank/index.js';
+import {getFirestore, Timestamp} from 'firebase-admin/firestore';
+import {issueCouncilOnsiteOrder, setSoldOut, createReservation, getPublicSettings, startReservationPayment} from '../index.js';
+import {processOrderPayment, payReservationCheckout, extendReservationPayment, getReservationCheckout} from '../../bank/index.js';
 
 test('council stock exhaustion blocks issued and new QR until reopened',async()=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
@@ -28,4 +28,44 @@ test('council stock exhaustion blocks issued and new QR until reopened',async()=
   const repeat=await call(processOrderPayment,buyer,{orderId});
   assert.equal(first.transactionId,repeat.transactionId);
   assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);
+});
+
+test('council online window gates display, creation, checkout, extension and final debit',async t=>{
+  const realFetch=globalThis.fetch;
+  globalThis.fetch=(url,options)=>{
+    if (String(url).includes('cloudfunctions.net')) throw new Error('Unexpected remote call');
+    return realFetch(url,options);
+  };
+  t.after(()=>{globalThis.fetch=realFetch;});
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), buyer='window-member', token='a'.repeat(64);
+  const call=(fn,data={})=>fn.run({auth:{uid:buyer,token:{}},data});
+  const event=db.doc('reservation/council/settings/event');
+  const now=Date.now(), end=now+120000;
+  const open={acceptingReservations:true,reservationStartAt:Timestamp.fromMillis(now-60000),reservationEndAt:Timestamp.fromMillis(end)};
+  await db.doc('users/'+buyer).set({role:'member',status:'active',name:'학생',studentId:'2911',balance:2000});
+  const create=()=>call(createReservation,{customerToken:token,menuId:'odeng',operationId:randomUUID()});
+  await event.set(open);
+  assert.equal((await call(getPublicSettings)).acceptingNow,true);
+  const id=(await create()).reservation.id;
+  const ticket=db.doc('reservation/council/tickets/'+id);
+  const checkout=db.doc('bank/checkout/reservationCheckouts/'+id);
+  await ticket.update({paymentCheckoutId:id});
+  const expiresAt=now+90000;
+  await checkout.set({bookingUid:buyer,status:'pending',amount:1000,expiresAt:Timestamp.fromMillis(expiresAt)});
+  const extend=()=>call(extendReservationPayment,{id,council:true,expiresAt});
+  assert.equal((await extend()).expiresAt,end);
+  assert.equal((await call(getReservationCheckout,{checkoutId:id})).checkout.expiresAt,end);
+  for (const change of [{reservationStartAt:Timestamp.fromMillis(now+60000)}, {reservationEndAt:Timestamp.fromMillis(now-1)},
+      {reservationEndAt:null}, {acceptingReservations:false}, {breakActive:true}, {pauses:{all:{reason:'break',until:null}}}]) {
+    await event.set({...open,...change});
+    assert.equal((await call(getPublicSettings)).acceptingNow,false);
+    for (const attempt of [create,extend,()=>call(startReservationPayment,{reservationId:id,customerToken:token}),
+      ()=>call(getReservationCheckout,{checkoutId:id}),()=>call(payReservationCheckout,{checkoutId:id})]) {
+      await assert.rejects(attempt(),{code:'failed-precondition'});
+    }
+    assert.equal((await checkout.get()).get('status'),'pending');
+    assert.equal((await db.doc('users/'+buyer).get()).get('balance'),2000);
+  }
 });

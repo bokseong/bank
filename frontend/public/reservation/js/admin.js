@@ -4,7 +4,7 @@ import { auth, db } from './firebase-staff.js?v=20261117-1';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
-import { qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, setBusy } from './shared.js';
+import { reservationHours, qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, setBusy } from './shared.js?v=20261211-window';
 import { availableMenuItems } from './menu.js';
 
 const staffAction = httpsCallable(functions, 'staffAction');
@@ -187,13 +187,18 @@ function queueAction(id, action) {
     .finally(() => { pending.delete(id); renderBoard(); });
 }
 
-function renderOperations() {
-  // 운영 화면 위에는 지금 멈춘 것만 한 줄로 알려 준다(바꾸는 건 설정 탭에서).
+function renderAvailability() {
   const pauses = activePauses();
   const breakNotice = qs('#admin-break-notice');
-  breakNotice.textContent = pauses.length ? '접수 중지 · ' + pauses.map((pause) => `${targetName(pause.target)}(${pauseLabel(pause)})`).join(', ') : '';
-  show(breakNotice, pauses.length > 0);
+  const acceptingNow = settings.acceptingReservations === true && !settings.breakActive && !pauses.some(p => p.target === 'all');
+  const hours = reservationHours({ ...settings, acceptingNow });
+  const detail = pauses.map(p => `${targetName(p.target)}(${pauseLabel(p)})`).join(', ');
+  breakNotice.textContent = detail ? `${hours} · 중지 메뉴 · ${detail}` : hours;
+  show(breakNotice, true);
+}
 
+function renderOperations() {
+  renderAvailability();
   renderBoard();
   renderBooth();
 }
@@ -266,9 +271,9 @@ function renderBooth() {
   qs('#pause-active').innerHTML = pauses.length ? pauses.map((pause) => `<div class="pause-item${pause.target === 'all' ? ' pause-item--all' : ''}">
       <div><strong>${escapeHtml(targetName(pause.target))} 중지</strong><span>${escapeHtml(pauseLabel(pause))} · ${untilText(pause.untilMs)}</span></div>
       <div class="pause-item__actions">${pause.untilMs === null ? '' : `<button type="button" class="button button--secondary" data-pause-extend="${escapeHtml(pause.target)}">+5분</button>`}<button type="button" class="button button--primary" data-pause-resume="${escapeHtml(pause.target)}">다시 열기</button></div>
-    </div>`).join('') : '<p class="pause-active__none">지금은 모든 메뉴의 예약을 받고 있어요.</p>';
+    </div>`).join('') : '<p class="pause-active__none">별도로 중지된 메뉴가 없습니다.</p>';
 }
-setInterval(() => { if (!qs('[data-panel="booth"]').hidden && !qs('[data-panel="booth"]').classList.contains('hidden')) renderBooth(); }, 30000);
+setInterval(() => { if (document.hidden) return; renderAvailability(); if (!qs('[data-panel="booth"]').hidden && !qs('[data-panel="booth"]').classList.contains('hidden')) renderBooth(); }, 30000);
 
 qs('#notice-input').addEventListener('input', () => { noticeDirty = true; qs('#notice-length').textContent = `${qs('#notice-input').value.length}/100`; });
 async function saveNotice(notice) {
@@ -323,7 +328,7 @@ qs('#pause-active').addEventListener('click', async (event) => {
   const target = (resume || extend).dataset[resume ? 'pauseResume' : 'pauseExtend'];
   try {
     await manageBooth({ action: resume ? 'resume' : 'extend', target, minutes: 5, operationId: operationId() });
-    showToast(resume ? `${targetName(target)} 예약을 다시 받습니다.` : `${targetName(target)} 중지를 5분 늘렸습니다.`);
+    showToast(resume ? `${targetName(target)} 접수 중지를 해제했습니다. 예약 시간에 맞춰 접수됩니다.` : `${targetName(target)} 중지를 5분 늘렸습니다.`);
   } catch (error) { showToast(friendlyError(error), 5000); }
 });
 

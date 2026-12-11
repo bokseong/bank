@@ -2,7 +2,7 @@ import { auth as bankAuth } from './firebase-staff.js?v=20261117-1';
 await bankAuth.authStateReady();
 import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
-import { qs, show, escapeHtml, operationId, friendlyError, showToast, setBusy } from './shared.js';
+import { reservationHours, watchReservationHours, qs, show, escapeHtml, operationId, friendlyError, showToast, setBusy } from './shared.js?v=20261211-window';
 
 const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
 const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1:' + bankAuth.currentUser?.uid;
@@ -18,6 +18,7 @@ let settings = null;
 let recoveredTimer = null;
 let recoveredReservations = [];
 let noShowTimer = null;
+const refundReservation = httpsCallable(functions, 'requestReservationRefund', { limitedUseAppCheckTokens: true });
 
 function readSessions() {
   try {
@@ -71,15 +72,17 @@ async function initialize() {
     if (!member?.canReserve) {
       showLanding();
       show(qs('.landing-actions'), false);
+      show(qs('#reservation-hours'), false);
       qs('#landing-view .section-heading p').textContent = member ? '현재 계정 또는 모드에서는 개인 예약을 이용할 수 없습니다.' : '복성페이에 로그인한 뒤 예약을 이용하세요.';
       return;
     }
     await loadSettings();
     if (session?.reservationId && session?.token) startTokenPolling();
     else if (session?.studentName && session?.recoveryCode) startRecoveredPolling();
-    else showLanding();
+    else showLanding(false);
   } catch (error) {
     showLanding();
+    qs('#reservation-hours').textContent = '예약 시간을 확인하지 못했습니다. 새로고침해 주세요.';
     showToast(friendlyError(error), 6000);
   } finally {
     show(qs('#loading-view'), false);
@@ -94,6 +97,12 @@ async function loadSettings() {
 
 function renderSettings() {
   if (!settings) return;
+  scheduleRefresh();
+  qs('#reservation-hours').textContent = reservationHours(settings);
+  const link = qs('#new-reservation');
+  if (settings.acceptingNow) link.href = './reserve.html';
+  else link.removeAttribute('href');
+  show(link, settings.acceptingNow === true);
   renderQueue();
   const notice = qs('#global-notice');
   notice.textContent = settings.notice || '';
@@ -117,18 +126,17 @@ function renderQueue() {
   const known = Number.isInteger(count) && count >= 0;
   show(qs('#queue-status'), known);
   if (!known) return;
+  show(qs('#queue-help'), settings.acceptingNow === true);
   qs('#queue-count').textContent = count ? `${count}팀` : '없음';
   const time = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
   qs('#queue-help').textContent = `${count ? `지금 주문하면 앞에 ${count}팀이 있어요` : '지금 주문하면 바로 준비해요'} · ${time} 기준`;
 }
 
-// 첫 화면을 보고 있는 동안 30초마다 대기 팀 수를 새로 받는다(화면이 숨겨져 있으면 건너뜀).
-setInterval(() => {
-  if (document.hidden || qs('#landing-view').classList.contains('hidden') || !settings) return;
-  loadSettings().catch(() => {});
-}, 30000);
+const scheduleRefresh = watchReservationHours(() => settings, loadSettings,
+  () => settings && !qs('#landing-view').classList.contains('hidden'));
 
-function showLanding() {
+function showLanding(refresh = true) {
+  if (refresh && settings) loadSettings().catch(() => scheduleRefresh());
   show(qs('#landing-view'), true);
   show(qs('#reservation-view'), false);
 }
@@ -226,10 +234,25 @@ function renderReservation(reservation, recovered) {
   show(qs('#pay-button'), canPay);
   show(qs('#cancel-button'), canCancel && !reservation.paidWithPoints);
   show(qs('#bank-refund'), !recovered && reservation.paidWithPoints && ['waiting', 'called', 'held'].includes(status) && !reservation.cookingStartedAt);
+  const refund = qs('#refund-ticket');
+  refund.dataset.transactionId = reservation.paymentTransactionId || '';
+  show(refund, Boolean(reservation.paymentTransactionId) && !recovered);
   if (!recovered && session?.token) saveSession({ ...session, reservationNo: reservation.reservationNo, menuName: reservation.menuName });
   renderSavedReservations();
   if (status === 'no_show') noShowTimer = setTimeout(() => renderReservation(reservation, recovered), 1000);
 }
+
+qs('#refund-ticket').addEventListener('click', async ({ currentTarget: button }) => {
+  const transactionId = button.dataset.transactionId;
+  if (!transactionId || button.disabled || !window.confirm(`${qs('#reservation-no').textContent} 예약을 취소하고 결제한 포인트를 환불받을까요?`)) return;
+  button.disabled = true;
+  try {
+    const { data } = await refundReservation({ transactionId });
+    showToast(({ processing: '환불을 접수했습니다. 결제 내역에서 결과를 확인하세요.',
+      approved: '환불이 완료되었습니다.', declined: '수령 완료 등으로 환불할 수 없는 예약입니다.' })[data.status], 5000);
+  } catch (error) { showToast(friendlyError(error), 5000); }
+  finally { button.disabled = false; }
+});
 
 qs('#cancel-button').addEventListener('click', () => qs('#cancel-dialog').showModal());
 qs('#pay-button').addEventListener('click', async () => {

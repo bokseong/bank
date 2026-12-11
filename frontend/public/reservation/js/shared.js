@@ -51,6 +51,43 @@ export function seoulDateTimeToIso(value) {
   return `${text}:00+09:00`;
 }
 
+// The server decides availability. Refresh at the next boundary even on devices
+// whose local time zone or wall clock differs from the event clock.
+export function reservationHours(settings) {
+  const { reservationStartAt: start, reservationEndAt: end } = settings;
+  if (!start || !end) return '예약 접수 시간이 설정되지 않았습니다.';
+  const now = settings.serverNow ?? Date.now();
+  const from = start.toMillis?.() ?? Date.parse(start);
+  const to = end.toMillis?.() ?? Date.parse(end);
+  if (!(from < to)) return '예약 접수 시간을 확인해 주세요.';
+  const state = now < from ? '접수 전' : now >= to ? '접수 마감'
+    : settings.acceptingNow ? '접수 중' : '접수 중지';
+  return `${state} · ${formatDateTime(start)} ~ ${formatDateTime(end)} (한국 시간)`;
+}
+
+export function watchReservationHours(getSettings, refresh, visible) {
+  let timer;
+  let pending = false;
+  async function update() {
+    if (document.hidden || !visible() || pending) return;
+    pending = true;
+    try { await refresh(); }
+    catch { schedule(null); }
+    finally { pending = false; }
+  }
+  function schedule(settings) {
+    clearTimeout(timer);
+    const now = settings?.serverNow ?? Date.now();
+    const delays = [settings?.reservationStartAt, settings?.reservationEndAt, settings?.pause?.until,
+      ...(settings?.menus || []).map(menu => menu.paused?.until)]
+      .map(time => Date.parse(time) - now).filter(delay => delay > 0);
+    timer = setTimeout(update, Math.min(30000, ...delays) + 50);
+  }
+  document.addEventListener('visibilitychange', update);
+  window.addEventListener('pageshow', event => { if (event.persisted) update(); });
+  return () => schedule(getSettings());
+}
+
 export function showToast(message, timeout = 3200) {
   const toast = qs('#toast');
   if (!toast) return;

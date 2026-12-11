@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import express from 'express';
-import { getFirestore } from 'firebase-admin/firestore';
+import { createRequire } from 'node:module';
 import { getDatabase } from 'firebase-admin/database';
-import { authorizeBankRefund } from '../index.js';
+import { requestReservationRefund, settleReservationRefund } from '../../bank/index.js';
+import { authorizeBankRefund, staffAction } from '../index.js';
+
+// Trigger snapshots must use the same Firestore SDK instance as the bank transaction.
+const { getFirestore } = createRequire(new URL('../../bank/index.js', import.meta.url))('firebase-admin/firestore');
 
 test('reservation refund endpoint gates cancellation on kitchen state and signature', async t => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
@@ -17,6 +21,52 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   t.after(() => new Promise(resolve => server.close(resolve)));
   const url = 'http://127.0.0.1:' + server.address().port;
+  // Drive the real signed callback locally. Never send payment data to a deployed function.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => String(input).endsWith('/authorizeBankRefund')
+    ? realFetch(url, init) : realFetch(input, init);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const call = (fn, uid, data) => fn.run({auth:{uid,token:{}},data});
+  const buyer = 'refund-owner', shop = 'reservation-system';
+  const ledger = db.collection('bank/ledger/transactions');
+  const jobs = db.collection('bank/ledger/cancellationRequests');
+  await Promise.all([
+    db.doc('users/'+buyer).set({status:'active',role:'member',balance:0}),
+    db.doc('users/'+shop).set({status:'active',role:'settlement',balance:750,systemMerchant:true}),
+    db.doc('users/refund-admin').set({status:'active',role:'admin1'}),
+    db.doc('info/site').set({refundEnabled:true})
+  ]);
+  const balance = async uid => (await db.doc('users/'+uid).get()).get('balance');
+  for (const kind of ['online', 'onsite', 'picked_up']) {
+    const sale = ledger.doc(), ticket = db.collection('reservation/council/tickets').doc();
+    await sale.set({type:'reservation_payment',reservationId:ticket.id,payerUid:buyer,
+      boothUid:shop,boothName:'학생회',amount:250,participantUids:[buyer,shop]});
+    await ticket.set({customerUid:buyer,menuPrice:250,currentStatus:'waiting',queueOrder:-1,
+      paymentMethod:kind==='onsite'?'onsite':'points',paymentStatus:'paid',paymentTransactionId:sale.id});
+    const refund = () => call(requestReservationRefund,buyer,{transactionId:sale.id});
+    const pickup = () => call(staffAction,'refund-admin',{reservationId:ticket.id,action:'pickup',operationId:randomUUID()});
+    const before = await balance(buyer);
+    if (kind === 'picked_up') {
+      await pickup();
+      assert.equal((await sale.get()).get('reservationStatus'),'picked_up');
+      assert.equal((await refund()).status,'declined');
+      await ticket.delete();
+      assert.equal((await refund()).status,'declined');
+      assert.equal((await jobs.doc(sale.id).get()).exists,false);
+      assert.equal(await balance(buyer),before);
+      assert.equal(await balance(shop),250);
+      continue;
+    }
+    assert.equal((await refund()).status,'processing');
+    await assert.rejects(pickup(),{code:'failed-precondition'});
+    const job = await jobs.doc(sale.id).get();
+    await Promise.all([settleReservationRefund.run({data:job}), refund()]);
+    assert.equal((await refund()).status,'approved');
+    assert.equal((await ticket.get()).get('currentStatus'),'cancelled');
+    assert.equal(await balance(buyer),before+250);
+    assert.equal((await ledger.where('originalTransactionId','==',sale.id).get()).size,1);
+    await ticket.delete();
+  }
   for (const [id, status, started, expected] of [
     ['waitingOrder','waiting',null,'approved'], ['cookingOrder','preparing',1,'declined'],
     ['heldOrder','held',1,'declined'], ['pickupOrder','picked_up',1,'declined'],
