@@ -6,7 +6,6 @@ import { getDatabase } from 'firebase-admin/database';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
-import { setGlobalOptions } from 'firebase-functions/v2/options';
 import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvRows, koreaDate, PAUSE_REASONS, pauseLabel, activePauses } from './lib.js';
 import { MENU_ITEMS, availableMenuItems, findMenu } from './menu.js';
 
@@ -16,11 +15,12 @@ if (!getApps().length) {
     databaseURL: 'https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app'
   });
 }
-setGlobalOptions({ region: 'asia-northeast3', maxInstances: 20, timeoutSeconds: 60, invoker: 'public' });
+const runtime = { serviceAccount: 'festival-runtime@hs-bokseong.iam.gserviceaccount.com', region: 'asia-northeast3', maxInstances: 20, timeoutSeconds: 60 };
+const httpOptions = { ...runtime, invoker: 'public' };
 
 function checkedCall(options, handler) {
-  if (typeof options === 'function') return onCall({ enforceAppCheck: true }, options);
-  return onCall({ ...options, enforceAppCheck: true }, handler);
+  if (typeof options === 'function') return onCall({ ...httpOptions, enforceAppCheck: true }, options);
+  return onCall({ ...httpOptions, ...options, enforceAppCheck: true }, handler);
 }
 
 const db = getFirestore();
@@ -42,6 +42,7 @@ const IN_LINE = ACTIVE.filter((status) => status !== 'held');
 const PROCESS_WINDOW = 10;
 const SETTINGS_REF = db.doc('reservation/council/settings/event');
 const BANK_CHECKOUT_URL = 'https://asia-northeast3-hs-bokseong.cloudfunctions.net/createReservationCheckout';
+const paymentRuntime = 'festival-payments@hs-bokseong.iam.gserviceaccount.com';
 const reservationPaymentSecret = defineSecret('RESERVATION_PAYMENT_SHARED_SECRET');
 const rtdb = getDatabase();
 
@@ -464,7 +465,7 @@ export const createReservation = checkedCall(async (request) => {
   return { ...result, recoveryCode };
 });
 
-export const startReservationPayment = checkedCall({ secrets: [reservationPaymentSecret] }, async (request) => {
+export const startReservationPayment = checkedCall({ serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async (request) => {
   const user = await customerIdentity(request);
   const reservationId = String(request.data?.reservationId || '').trim();
   const token = String(request.data?.customerToken || '');
@@ -503,7 +504,7 @@ export const startReservationPayment = checkedCall({ secrets: [reservationPaymen
   });
 });
 
-export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets: [reservationPaymentSecret], cors: false }, async (request, response) => {
+export const confirmBankPayment = onRequest({ ...httpOptions, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret], cors: false }, async (request, response) => {
   try {
     const input = verifyBankCallback(request);
     const reservationId = String(input.reservationId || '').trim(), checkoutId = String(input.checkoutId || '').trim(), transactionId = String(input.bankTransactionId || '').trim();
@@ -537,7 +538,7 @@ export const confirmBankPayment = onRequest({ region: 'asia-northeast3', secrets
   }
 });
 
-export const authorizeBankRefund = onRequest({ region: 'asia-northeast3', secrets: [reservationPaymentSecret], cors: false }, async (request, response) => {
+export const authorizeBankRefund = onRequest({ ...httpOptions, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret], cors: false }, async (request, response) => {
   try {
     const { purpose, reservationId, originalPaymentId, amount } = verifyBankCallback(request);
     if (purpose !== 'refund' || !/^[\w-]{8,160}$/.test(reservationId) || !/^[\w-]{8,160}$/.test(originalPaymentId)) {
@@ -729,6 +730,7 @@ export const staffAction = checkedCall(async (request) => {
 // A durable job is committed with pickup. A failed RTDB write leaves the
 // source intact. A repeated delivery resumes cleanup using the same receipt.
 export const archivePickup = onDocumentCreated({
+  ...runtime,
   document: 'reservation/council/pickupArchives/{id}', retry: true
 }, async (event) => {
   const id = event.params.id;
