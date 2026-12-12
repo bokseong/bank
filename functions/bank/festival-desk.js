@@ -254,12 +254,12 @@ export const festivalDesk = onCall(options, async request => {
       }
       const productName = items.length === 1 ? items[0].name : items[0].name + ' 외 ' + (items.length - 1) + '종';
       const merchantUid = await assignSettlement(tx, db, ref, booth);
-      const result = {orderId:order.id,shopId:merchantUid};
       const qrSeconds = Number(config.qrExpirySeconds);
       const until = now + (booking ? 300000 : (Number.isInteger(qrSeconds) && qrSeconds >= 60 && qrSeconds <= 300 ? qrSeconds : 180) * 1000);
+      const result = {orderId:order.id,shopId:merchantUid,expiresAt:until};
       if (booking) tx.set(guard,{lastAt:now,pending:[...pending,{id:order.id,until}]});
       tx.create(order,{...(booking ? {source:'boothReservation',bookingUid:auth.uid,bookingResult:result} : {}),shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(until)});
-      return {orderId:order.id,shopId:merchantUid,expiresAt:until};
+      return result;
     }
     const accounts = [...new Set([booth.merchantUid,...(booth.legacyMerchantUids || [])].filter(Boolean))];
     const ledger = db.collection('bank/ledger/transactions');
