@@ -247,7 +247,7 @@ export const festivalDesk = onCall(options, async request => {
       });
       if (booking && (quantity > 30 || amount > 500000)) throw new HttpsError('invalid-argument','한 예약의 수량 또는 금액 한도를 넘었습니다.');
       const config = (await tx.get(db.doc('info/site'))).data() || {};
-      if (booking && config.systemOpen === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
+      if (config.systemOpen === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
       if (booking && pending.length >= 3) throw new HttpsError('resource-exhausted','미결제 예약은 최대 3건입니다.');
       if (!Number.isSafeInteger(quantity) || !Number.isSafeInteger(amount) || (amount > 0 && amount < (config.minPayment || 1)) || amount > (config.maxPayment || 1000000)) {
         throw new HttpsError('failed-precondition','합계가 결제 가능 금액 범위를 벗어났습니다.');

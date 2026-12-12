@@ -6,7 +6,7 @@ const blocked = message => { throw new HttpsError('failed-precondition', message
 
 // A live ticket takes precedence while staff can undo a missed pickup. Its
 // minimal settlement receipt is written atomically with archival.
-export async function missedSale(tx, db, sale, knownOrder) {
+export async function missedSale(tx, db, sale, knownOrder, checkingRefund = false) {
   let boothId, rowId;
   if (sale.type === 'reservation_payment') {
     boothId = 'council';
@@ -21,13 +21,20 @@ export async function missedSale(tx, db, sale, knownOrder) {
       if (priorId && priorId !== rowId) {
         const prior = await tx.get(db.doc('reservation/'+boothId+'/tickets/'+priorId));
         if (prior.get('source') === 'onsite' && prior.get('uid') === sale.payerUid &&
-            prior.get('createdAt')?.toMillis() <= sale.createdAt?.toMillis() && prior.get('status') === 'no_show') return true;
+            prior.get('createdAt')?.toMillis() <= sale.createdAt?.toMillis()) {
+          if (prior.get('status') === 'no_show') return true;
+          rowId = priorId;
+        }
       }
     }
   }
   if (!boothId || !rowId) return false;
   const root = db.doc('reservation/'+boothId);
   const [live, receipt] = await tx.getAll(root.collection('tickets').doc(rowId), root.collection('missedReceipts').doc(rowId));
+  if (checkingRefund && sale.type === 'payment' && !receipt.exists &&
+      (!live.exists || live.get('uid') !== sale.payerUid || live.get('status') === 'picked_up')) {
+    blocked('수령을 완료했거나 대기표를 확인할 수 없는 결제는 환불할 수 없습니다.');
+  }
   if (live.exists) {
     return (live.get('uid') || live.get('customerUid')) === sale.payerUid &&
       (live.get('currentStatus') || live.get('status')) === 'no_show';
@@ -36,7 +43,7 @@ export async function missedSale(tx, db, sale, knownOrder) {
 }
 
 export async function rejectMissedRefund(tx, db, sale, order) {
-  if (await missedSale(tx, db, sale, order)) blocked('미수령 결제는 회원 탈퇴를 확정할 때만 환불됩니다.');
+  if (await missedSale(tx, db, sale, order, true)) blocked('미수령 결제는 회원 탈퇴를 확정할 때만 환불됩니다.');
 }
 
 // Read the complete settlement plan before writing anything. If the user

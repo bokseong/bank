@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { processOrderPayment } from '../bank/index.js';
+import {archiveTicket} from '../bank/ticket-archive.js';
+import { processOrderPayment, createPaymentReversalRequest } from '../bank/index.js';
 import { festivalDesk } from '../bank/festival-desk.js';
 import { activeLine } from '../bank/booth-wait.js';
 
@@ -55,8 +56,14 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   const collected = await pay('collected-order');
   const collectedRow = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-collected-order');
   await collectedRow.update({status:'picked_up'});
-  await refund(collected);
-  assert.equal((await collectedRow.get()).get('status'),'picked_up');
+  const afterPickup = (await payer.get()).get('balance');
+  for (const archived of [false,true]) {
+    if (archived) await archiveTicket(await collectedRow.get(),Date.now()+660000);
+    assert.equal((await collectedRow.get()).exists,!archived);
+    await assert.rejects(refund(collected),{code:'failed-precondition'});
+    await assert.rejects(run(createPaymentReversalRequest,payer.id,{transactionId:collected,kind:'refund'}),{code:'failed-precondition'});
+    assert.equal((await payer.get()).get('balance'),afterPickup);
+  }
   for (const next of ['held','no_show']) {
     const orderId = 'onsite-' + next;
     const before = (await payer.get()).get('balance');
