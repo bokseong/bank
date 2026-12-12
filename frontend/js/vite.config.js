@@ -2,10 +2,42 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const pages=['index','signup','bingo','bingo-officer','wallet','booth-management','reservations','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
 const appBase='/bank/';
+// GitHub Pages also serves the unbundled festival and reservation pages.
+// Add the same policy to every generated HTML file, before any resource tags.
+const securityHead = {
+  name: 'pages-security',
+  apply: 'build',
+  writeBundle({dir}) {
+    const policy = [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "form-action 'self'",
+      "script-src 'self' https://www.gstatic.com/firebasejs/ https://www.gstatic.com/recaptcha/ https://www.google.com/recaptcha/ https://apis.google.com https://www.googletagmanager.com",
+      "script-src-attr 'none'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "connect-src 'self' https://*.googleapis.com https://www.google.com/recaptcha/ https://www.gstatic.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://hs-bokseong.firebaseapp.com https://asia-northeast3-hs-bokseong.cloudfunctions.net",
+      "frame-src 'self' https://hs-bokseong.firebaseapp.com https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://accounts.google.com https://apis.google.com",
+      "worker-src 'self' blob:",
+      "media-src 'self' blob:",
+    ].join('; ');
+    const tags = `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="strict-origin-when-cross-origin">`;
+    for (const name of readdirSync(dir, {recursive:true}).filter(file=>file.endsWith('.html'))) {
+      const path = resolve(dir, name);
+      const html = readFileSync(path, 'utf8');
+      if (!/<head>/i.test(html) || /<script\b(?![^>]*\bsrc\s*=)[^>]*>/i.test(html)) {
+        throw new Error(`Check security policy and inline scripts in ${name}`);
+      }
+      writeFileSync(path, html.replace(/<head>(\s*<meta charset=[^>]+>)?/i, head=>head+tags));
+    }
+  },
+};
 const pwaHead={
   name:'pwa-head',
   transformIndexHtml(html){
@@ -66,4 +98,4 @@ const devMock={
     });
   },
 };
-export default defineConfig({root,base:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}});
+export default defineConfig({root,base:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock,securityHead],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}});

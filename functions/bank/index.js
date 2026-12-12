@@ -1,3 +1,4 @@
+import './runtime.js';
 import { collectorAccounts, registerDevice } from "./collector-registration.js";
 import net from "node:net";
 import {cancelWithdrawalReservations} from './withdrawal.js';
@@ -52,6 +53,8 @@ const MAX_NOTIFICATION_AGE_MS = 4 * 60 * 60 * 1000;
 const RESERVATION_CHECKOUT_TTL_MS = 5 * 60 * 1000;
 const RESERVATION_MERCHANT_UID = "reservation-system";
 const RESERVATION_CALLBACK_URL = "https://asia-northeast3-hs-bokseong.cloudfunctions.net/confirmBankPayment";
+const collectorRuntime = 'festival-collector@hs-bokseong.iam.gserviceaccount.com';
+const paymentRuntime = 'festival-payments@hs-bokseong.iam.gserviceaccount.com';
 const reservationPaymentSecret = defineSecret("RESERVATION_PAYMENT_SHARED_SECRET");
 
 function requireSignedIn(request) { if (!request.auth) throw new HttpsError("unauthenticated", "로그인이 필요합니다."); }
@@ -579,7 +582,7 @@ function councilBookingDeadline(settings, now = Date.now()) {
 }
 
 // This endpoint is server-to-server only. A reservation is never trusted merely because a browser supplied an amount.
-export const createReservationCheckout = onRequest({ region: REGION, secrets: [reservationPaymentSecret], cors: false }, async (req, res) => {
+export const createReservationCheckout = onRequest({ region: REGION, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret], cors: false }, async (req, res) => {
   try {
     const input = parseReservationRequest(req);
     const reservationId = String(input.reservationId || "").trim(), reservationNo = String(input.reservationNo || "").trim();
@@ -685,7 +688,7 @@ function councilPauseActive(settings, key) {
   return !Number.isFinite(until) || until > Date.now();
 }
 
-export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async (request) => {
+export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
@@ -729,7 +732,7 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
 
 // A completed bank transfer must eventually create its reservation even if the
 // cross-project callback had a temporary outage while the customer was paying.
-export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", secrets: [reservationPaymentSecret] }, async () => {
+export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async () => {
   const pending = await db.collection("bank/checkout/reservationCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
   const due = pending.docs.filter((item) => {
     const data = item.data();
@@ -775,7 +778,7 @@ export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tru
   return { rows: [...rows(refunds, "refund").filter(row => refunds.docs.find(doc => doc.id === row.id)?.data().channel === "reservation"), ...rows(reservationCallbacks, "reservation"), ...missingLogs] };
 });
 
-export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async request => {
+export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
   const id = String(request.data?.id || "");
@@ -804,7 +807,7 @@ export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tr
   throw new HttpsError("invalid-argument", "처리 종류를 확인해 주세요.");
 });
 
-export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, secrets: [reservationPaymentSecret] }, async request => {
+export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const id = request.data?.transactionId;
@@ -849,7 +852,7 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
 });
 
 export const settleReservationRefund = onDocumentCreated({
-  region: REGION, document: "bank/ledger/cancellationRequests/{id}", retry: true, secrets: [reservationPaymentSecret],
+  region: REGION, document: "bank/ledger/cancellationRequests/{id}", retry: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret],
 }, event => finishReservationRefund(event.data.ref));
 
 async function finishReservationRefund(job) {
@@ -1126,22 +1129,29 @@ function ambiguousDeposit(previous, event) {
     Boolean(sender && sender === previous.senderHash);
 }
 
-export const listCollectorAccounts = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+export const listCollectorAccounts = onCall({ region: REGION, serviceAccount: collectorRuntime, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1"]);
   return collectorAccounts(db);
 });
 
-export const registerCollectorDevice = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const registerCollectorDevice = onCall({ region: REGION, serviceAccount: collectorRuntime, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   return registerDevice(db, request, requireActiveRole);
 });
+
+// Log only the rejection category. Never log the notification, signature or device identity.
+function rejectCollector(reason, message) {
+  logger.warn("collector authorization rejected", {reason});
+  throw new HttpsError("permission-denied", message);
+}
 
 // Flutter cloud_functions는 1회용 App Check 토큰 옵션을 제공하지 않는다.
 // 이 경로는 활성 App Check와 Android Keystore 서명·등록 기기·이벤트 중복 방지로 검증한다.
 export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
-  if (request.auth.token?.collector !== true || (request.data?.collectorUid != null && request.data.collectorUid !== request.auth.uid)) throw new HttpsError("permission-denied", "등록된 입금 수집기만 사용할 수 있습니다.");
+  if (request.auth.token?.collector !== true) rejectCollector("claim_missing", "등록된 입금 수집기만 사용할 수 있습니다.");
+  if (request.data?.collectorUid != null && request.data.collectorUid !== request.auth.uid) rejectCollector("session_changed", "등록된 입금 수집기만 사용할 수 있습니다.");
   const raw = request.data?.event || {};
   const amount = positiveInteger(raw.amount, "입금 금액");
   const receivedAt = positiveInteger(raw.receivedAt, "수신 시각");
@@ -1156,12 +1166,17 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   const eventId = eventHash(event), eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), lockRef = db.doc(`bank/topup/topupAmountLocks/${amount}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     // Re-check both assignment and device in the transaction that credits points.
-    await requireActiveRole(request, ["deposit_checker", "admin1"], tx);
+    try {
+      await requireActiveRole(request, ["deposit_checker", "admin1"], tx);
+    } catch (error) {
+      if (error.code === "permission-denied") rejectCollector("account_ineligible", error.message);
+      throw error;
+    }
     const deviceSnap = await tx.get(deviceRef);
     const device = deviceSnap.data();
     const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
-    if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") throw new HttpsError("permission-denied", "등록되지 않은 수집기입니다.");
-    if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) throw new HttpsError("permission-denied", "수집기 서명을 검증하지 못했습니다.");
+    if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") rejectCollector("device_ineligible", "등록되지 않은 수집기입니다.");
+    if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) rejectCollector("signature_invalid", "수집기 서명을 검증하지 못했습니다.");
     // 동일 기기의 재시도와 다른 기기가 전송한 사본 모두 원래 처리 결과에 묶는다.
     const guardRef = depositGuard(amount), copyRef = guardRef.collection("copies").doc(eventId);
     const [seen, copy, lock, guard] = await tx.getAll(eventRef, copyRef, lockRef, guardRef);
