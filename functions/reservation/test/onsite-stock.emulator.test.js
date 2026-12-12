@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import express from 'express';
+import {getDatabase} from 'firebase-admin/database';
+import {confirmBankPayment} from '../index.js';
+import {createReservationCheckout} from '../../bank/index.js';
 import {getFirestore, Timestamp} from 'firebase-admin/firestore';
 import {issueCouncilOnsiteOrder, manageBooth, createReservation, getPublicSettings, startReservationPayment, getCustomerReservation, lookupReservation} from '../index.js';
 import {processOrderPayment, payReservationCheckout, extendReservationPayment, getReservationCheckout} from '../../bank/index.js';
 
 test('council stock exhaustion blocks issued and new QR until reopened',async()=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore(), admin='stock-admin', buyer='stock-buyer';
   const call=(fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
   const batch=db.batch();
@@ -31,6 +36,60 @@ test('council stock exhaustion blocks issued and new QR until reopened',async()=
   const repeat=await call(processOrderPayment,buyer,{orderId});
   assert.equal(first.transactionId,repeat.transactionId);
   assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);
+});
+
+test('council checkout verifies owner, deadline, amount and delivers one signed payment locally',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  for (const host of [process.env.FIRESTORE_EMULATOR_HOST, process.env.FIREBASE_DATABASE_EMULATOR_HOST]) {
+    assert.match(host || '', /^(localhost|127\.0\.0\.1):/);
+  }
+  const app=express();
+  app.use(express.json({verify(req,res,buf){req.rawBody=buf;}}));
+  app.post('/createReservationCheckout',createReservationCheckout);
+  app.post('/confirmBankPayment',confirmBankPayment);
+  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+  const realFetch=globalThis.fetch;
+  globalThis.fetch=(url,options)=>{
+    const target=new URL(url);
+    if (target.hostname.endsWith('cloudfunctions.net')) return realFetch('http://127.0.0.1:'+server.address().port+target.pathname,options);
+    return realFetch(url,options);
+  };
+  t.after(()=>{globalThis.fetch=realFetch;getDatabase().goOffline();server.close();});
+  const db=getFirestore(), buyer='council-local-buyer', other='council-local-other';
+  const call=(fn,data,uid=buyer)=>fn.run({auth:{uid,token:{}},data});
+  const config=db.doc('info/site');
+  await config.set({systemOpen:true,paymentsEnabled:true});
+  await db.doc('reservation/council/settings/event').set({acceptingReservations:true,
+    reservationStartAt:new Date(Date.now()-60000),reservationEndAt:new Date(Date.now()+600000)});
+  for (const uid of [buyer,other]) await db.doc('users/'+uid).set({role:'member',status:'active',name:'Test',studentId:'2111',balance:2000});
+  const merchant=db.doc('users/reservation-system');
+  await merchant.set({role:'settlement',systemMerchant:true,status:'active',balance:0});
+  const customerToken='b'.repeat(64);
+  const {reservation}=await call(createReservation,{customerToken,menuId:'odeng',operationId:randomUUID()});
+  const id=reservation.id, data={checkoutId:id};
+  await call(startReservationPayment,{reservationId:id,customerToken});
+  const order=db.doc('bank/checkout/reservationCheckouts/'+id);
+  const original=(await order.get()).data();
+  const legacy={...original};
+  delete legacy.bookingUid;
+  await order.set(legacy);
+  await assert.rejects(call(getReservationCheckout,data,other),{code:'permission-denied'});
+  assert.equal((await call(getReservationCheckout,data)).checkout.amount,1000);
+  for (const change of [{amount:999},{expiresAt:null}]) {
+    await order.set({...original,...change});
+    await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
+  }
+  await order.set(original);
+  await config.update({maxPayment:900});
+  await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
+  assert.equal((await merchant.get()).get('balance'),0);
+  await config.update({maxPayment:1000000});
+  assert.equal((await call(payReservationCheckout,data)).alreadyPaid,false);
+  assert.equal((await call(payReservationCheckout,data)).alreadyPaid,true);
+  assert.equal((await order.get()).get('callbackState'),'delivered');
+  assert.equal((await db.doc('reservation/council/tickets/'+id).get()).get('paymentStatus'),'paid');
+  assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);
+  assert.equal((await merchant.get()).get('balance'),1000);
 });
 
 test('council online window gates display, creation, checkout, extension and final debit',async t=>{

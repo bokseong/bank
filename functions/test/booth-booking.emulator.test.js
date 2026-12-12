@@ -32,6 +32,9 @@ test('booth booking snapshots the representative catalog and settles exactly onc
   const updates = await Promise.all([extend(buyer.id,expiresAt),extend(buyer.id,expiresAt)]);
   assert.deepEqual(updates.map(result=>result.expiresAt),[expiresAt+60000,expiresAt+60000]);
   assert.equal((await extend(buyer.id,expiresAt+60000)).expiresAt,expiresAt+120000);
+  const replay = await call(festivalDesk,buyer.id,reserve);
+  assert.equal(replay.orderId,booking.orderId);
+  assert.equal(replay.expiresAt,expiresAt+120000);
   const own = () => call(festivalDesk,buyer.id,{action:'own'});
   assert.ok((await own()).rows.some(row=>row.id === booking.orderId && row.status === 'payment_pending'));
   const tickets = db.collection('reservation/'+booth.id+'/tickets');

@@ -219,7 +219,8 @@ export const festivalDesk = onCall(options, async request => {
       const key = booking ? createHash('sha256').update(JSON.stringify([auth.uid, boothId, id(input.operationId)])).digest('hex') : null;
       const order = booking ? orders.doc(key) : orders.doc();
       const prior = booking ? (await tx.get(order)).data() : null;
-      if (prior) return prior.bookingResult;
+      // 연장 후에도 동일한 주문 ID와 현재 유효한 만료 시각을 돌려준다.
+      if (prior) return {...prior.bookingResult, expiresAt:prior.expiresAt.toMillis()};
       const guard = booking ? db.doc('reservation/'+boothId).collection('bookingLimits').doc(auth.uid) : null;
       const recent = guard ? (await tx.get(guard)).data() : null;
       const now = Date.now();

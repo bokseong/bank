@@ -23,7 +23,9 @@ import { BINGO_CHARACTERS, boardSummary, ticketsFor, refreshCharacterCell, creat
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
-initializeApp({ databaseURL: "https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app" });
+const demoProject = process.env.GCLOUD_PROJECT?.startsWith('demo-') && process.env.GCLOUD_PROJECT;
+initializeApp({ databaseURL: demoProject ? `https://${demoProject}-default-rtdb.firebaseio.com` :
+  "https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app" });
 const db = getFirestore();
 // During the production cutover old revisions drain before the new layout opens.
 // onInit retries on failure and only caches a successful check per instance.
@@ -596,7 +598,7 @@ export const createReservationCheckout = onRequest({ region: REGION, secrets: [r
       if (existing.exists) {
         const data = existing.data();
         if (data.amount !== amount || data.reservationNo !== reservationNo) throw new HttpsError("already-exists", "기존 예약 결제 요청과 일치하지 않습니다.");
-        if (data.status !== "pending" || data.expiresAt?.toMillis?.() <= Date.now()) {
+        if (data.status !== "pending" || !(data.expiresAt?.toMillis?.() > Date.now())) {
           throw new HttpsError("failed-precondition", "예약 결제 시간이 만료되었거나 이미 결제되었습니다.");
         }
         if (!data.bookingUid) tx.update(checkoutRef, { bookingUid:ticket.customerUid });
@@ -626,7 +628,9 @@ export const getReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
   const snapshot = await db.doc(`bank/checkout/reservationCheckouts/${checkoutId}`).get();
   if (!snapshot.exists) throw new HttpsError("not-found", "결제 요청을 찾을 수 없습니다.");
   const item = snapshot.data();
-  if (item.bookingUid && item.bookingUid !== request.auth.uid) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
+  const owner = item.bookingUid || item.payerUid ||
+    (await db.doc(`reservation/council/tickets/${checkoutId}`).get()).get('customerUid');
+  if (owner !== request.auth.uid) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
   const expiresAt = item.status === "pending"
     ? Math.min(item.expiresAt?.toMillis?.() || 0, councilBookingDeadline((await db.doc("reservation/council/settings/event").get()).data()))
     : item.expiresAt?.toMillis?.();
@@ -703,9 +707,13 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     if (menuIds.some(key => councilPauseActive(settings, key))) {
       throw new HttpsError('failed-precondition','판매가 중지된 메뉴는 결제할 수 없습니다.');
     }
-    if ((checkout.bookingUid || ticket?.customerUid) !== request.auth.uid) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
+    if (ticket?.customerUid !== request.auth.uid || (checkout.bookingUid && checkout.bookingUid !== request.auth.uid)) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
     if (ticket?.currentStatus !== "payment_pending" || ticket.paymentCheckoutId !== checkoutId) throw new HttpsError("failed-precondition","결제 가능한 예약을 확인해 주세요.");
-    if (checkout.status !== "pending" || checkout.expiresAt?.toMillis?.() <= Date.now()) throw new HttpsError("failed-precondition", "결제 요청이 만료되었거나 사용할 수 없습니다.");
+    if (checkout.status !== "pending" || !(checkout.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "결제 요청이 만료되었거나 사용할 수 없습니다.");
+    if (!Number.isSafeInteger(checkout.amount) || checkout.amount !== ticket.menuPrice ||
+        checkout.amount < Math.max(1, Number(config.minPayment || 1)) || checkout.amount > Number(config.maxPayment || 1000000)) {
+      throw new HttpsError("failed-precondition", "예약 금액과 결제 한도를 확인해 주세요.");
+    }
     if (config.systemOpen === false || config.paymentsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("failed-precondition", "예약 결제 계정을 준비하지 못했습니다.");
@@ -1139,7 +1147,9 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   const receivedAt = positiveInteger(raw.receivedAt, "수신 시각");
   const deviceId = String(raw.deviceId || "").trim(), notificationKey = String(raw.notificationKey || "").trim().slice(0, 200), sourcePackage = String(raw.sourcePackage || "").trim().slice(0, 160), nonce = String(raw.nonce || "").trim().slice(0, 120), signature = String(raw.signature || "");
   if (!deviceId || !notificationKey || !sourcePackage || !nonce || !signature) throw new HttpsError("invalid-argument", "입금 알림 정보가 완전하지 않습니다.");
-  if (Math.abs(Date.now() - receivedAt) > MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "너무 오래된 알림입니다.");
+  const age = Date.now() - receivedAt;
+  if (age > MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "너무 오래된 알림입니다.", {reason:"notification_expired"});
+  if (age < -MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "기기의 날짜와 시간을 확인하세요.", {reason:"notification_clock_skew"});
   if (deviceId.includes("/") || deviceId.length > 160) throw new HttpsError("invalid-argument", "기기 ID가 올바르지 않습니다.");
   const deviceRef = db.doc(`bank/topup/collectorDevices/${deviceId}`);
   const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, senderName: safeSenderName(raw.senderName), nonce };

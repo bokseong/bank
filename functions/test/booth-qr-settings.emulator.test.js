@@ -5,6 +5,8 @@ import {festivalDesk} from '../bank/index.js';
 
 // 현장 QR 결제 켜기·끄기: 1관리자는 모든 부스, 부스 관리자는 부스 모드로 들어간 자기 부스, 현장 관리자는 근무 부스만.
 test('on-site QR settings are limited to each staff member\'s own booth', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
+  assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(localhost|127\.0\.0\.1):/);
   const db = getFirestore();
   await db.doc('info/booths/items/qr-mine').set({managerUids:['qr-rep'],floor:2,roomId:'c1-2'});
   await db.doc('info/booths/items/qr-other').set({managerUids:[],floor:2,roomId:'c1-3'});
