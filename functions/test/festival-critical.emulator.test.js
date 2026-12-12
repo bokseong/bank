@@ -85,3 +85,13 @@ test('site shutdown prevents manual credits and new council bookings even during
   await assert.rejects(create(uid),{code:'failed-precondition'});
   assert.equal((await user(uid).get()).get('balance'),0);
 });
+
+test('automatic top-up respects the administrator limit',async()=>{
+  const uid='critical-limit';
+  await fixture([uid]);
+  await config.update({maxTopupAmount:5000});
+  await assert.rejects(create(uid),{code:'failed-precondition'});
+  const order=await run(createTopUpOrderV2,uid,{packageQuantities:{5000:1}});
+  assert.equal(order.requestedPoints,5000);
+  await config.update({maxTopupAmount:20000});
+});

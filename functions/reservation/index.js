@@ -373,11 +373,13 @@ export const issueCouncilOnsiteOrder = checkedCall({consumeAppCheckToken:true}, 
         createdAt:FieldValue.serverTimestamp()});
     }
     const ref = db.collection('bank/checkout/orders').doc();
+    const seconds = config.get('qrExpirySeconds');
+    const expiresAt = Date.now() + (Number.isInteger(seconds) && seconds >= 60 && seconds <= 300 ? seconds : 180) * 1000;
     tx.create(ref,{source:'councilOnsite',shopUid:merchant.id,shopName:'복성고 학생회 부스',status:'pending',
       items:order.items,quantity:order.itemCount,amount:order.totalPrice,productName:order.menuName,
-      createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+3*60000)});
+      createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(expiresAt)});
     const query = new URLSearchParams({orderId:ref.id,shopId:merchant.id});
-    return {orderId:ref.id,shopId:merchant.id,paymentUrl:`https://bokseong.github.io/bank/payment.html?${query}`};
+    return {orderId:ref.id,shopId:merchant.id,expiresAt,paymentUrl:`https://bokseong.github.io/bank/payment.html?${query}`};
   });
 });
 
@@ -572,14 +574,28 @@ export const authorizeBankRefund = onRequest({ region: 'asia-northeast3', secret
   }
 });
 
+async function customerReservationView(snapshot) {
+  const data = snapshot.data();
+  const view = publicReservation(snapshot.id, data);
+  if (data.currentStatus !== 'payment_pending') return view;
+  const checkout = await db.doc(`bank/checkout/reservationCheckouts/${snapshot.id}`).get();
+  const info = checkout.data();
+  if (info && info.status !== 'pending') return view;
+  const expiresAt = info?.expiresAt?.toMillis?.() ?? (data.createdAt?.toMillis?.() || 0) + 300000;
+  if (expiresAt && expiresAt <= Date.now()) return {...view,currentStatus:'expired'};
+  return view;
+}
+
 export const lookupReservation = checkedCall(async (request) => {
   const user = await customerIdentity(request);
   let studentId;
   let studentName;
   let recoveryCode;
   try {
-    studentId = user.studentId ? normalizeStudentId(request.data?.studentId) : '';
-    studentName = normalizeName(request.data?.studentName);
+    studentId = user.studentId ? String(request.data?.studentId || '').trim() : '';
+    if (studentId && !/^\d{1,10}$/.test(studentId)) throw new Error('학번은 숫자 1~10자리로 입력해 주세요.');
+    studentName = String(request.data?.studentName || '').trim();
+    if (!studentName || studentName.length > 20) throw new Error('이름은 1~20자로 입력해 주세요.');
     recoveryCode = normalizeReservationAccessCode(request.data?.recoveryCode);
   }
   catch (error) { throw new HttpsError('invalid-argument', error.message); }
@@ -590,7 +606,8 @@ export const lookupReservation = checkedCall(async (request) => {
     .sort((left, right) => (right.data().createdAt?.toMillis?.() || 0) - (left.data().createdAt?.toMillis?.() || 0));
   if (!documents.length) throw new HttpsError('not-found', '학번과 이름이 일치하는 예약이 없습니다.');
   const document = documents[0];
-  return { reservation: publicReservation(document.id, document.data()), reservations: documents.map((item) => publicReservation(item.id, item.data())), recoveredViewOnly: true };
+  const reservations = await Promise.all(documents.map(customerReservationView));
+  return { reservation: reservations[0], reservations, recoveredViewOnly: true };
 });
 
 export const getCustomerReservation = checkedCall(async (request) => {
@@ -601,7 +618,7 @@ export const getCustomerReservation = checkedCall(async (request) => {
   const snapshot = await db.doc(`reservation/council/tickets/${reservationId}`).get();
   if (!snapshot.exists) throw new HttpsError('not-found', '예약이 없습니다.');
   if (!ownedBy(snapshot.data(), user) || snapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 token이 일치하지 않습니다.');
-  return { reservation: { ...publicReservation(snapshot.id, snapshot.data()),
+  return { reservation: { ...await customerReservationView(snapshot),
     paymentTransactionId: snapshot.get('paymentTransactionId') || null } };
 });
 

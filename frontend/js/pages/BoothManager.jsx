@@ -339,7 +339,7 @@ function SellTab({ boothId, council, canStock }) {
     const order = council
       ? await call('issueCouncilOnsiteOrder', { items: items.map((line) => ({ menuId: products[line.index].id, quantity: line.quantity })) }, { limitedUseAppCheckTokens: true })
       : await desk('order', { boothId, items });
-    setQr({ value: order.paymentUrl || makePaymentUrl(order), total, items, issuedAt: Date.now() });
+    setQr({ value: order.paymentUrl || makePaymentUrl(order), total, items, issuedAt: Date.now(), expiresAt: order.expiresAt });
     setCounts({});
   }
   return (
@@ -398,7 +398,7 @@ function PaymentQrSheet({ qr, onClose }) {
     navigator.wakeLock?.request('screen').then((l) => { lock = l; }).catch(() => {});
     return () => { lock?.release?.().catch(() => {}); };
   }, []);
-  const left = Math.max(0, QR_SECONDS - Math.floor((now - qr.issuedAt) / 1000));
+  const left = Math.max(0, Math.ceil(((qr.expiresAt || qr.issuedAt + QR_SECONDS * 1000) - now) / 1000));
   return (
     <div className="bm-qr" role="dialog" aria-modal="true" aria-label="현장 결제 QR">
       <p className="bm-qr__amount">{won(qr.total)}</p>

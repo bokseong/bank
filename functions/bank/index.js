@@ -1018,6 +1018,8 @@ async function allocateTopUpOrderV2(request, cart, queueId) {
     }
     if (config.systemOpen === false || config.topupEnabled === false || config.autoTopupEnabled !== true)
       throw new HttpsError('failed-precondition','자동 계좌 충전이 현재 중지되어 있습니다.');
+    if (!basket.test && basket.total > Number(config.maxTopupAmount || MAX_TOPUP_CART_TOTAL))
+      throw new HttpsError('failed-precondition','설정된 최대 충전 금액을 초과했습니다.');
     if (basket.test && config.topupTestEnabled !== true) throw new HttpsError('failed-precondition','1원 테스트 충전이 꺼져 있습니다.');
     // Older user locks included the amount's 10-minute grace period. Check the actual request.
     if (active && ['pending','queued'].includes(active.state) && active.itemId !== id && active.reuseAfter?.toMillis() > now) {

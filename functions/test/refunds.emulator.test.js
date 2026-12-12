@@ -116,6 +116,13 @@ test("ordinary members can query their own Firestore ledger only", async t => {
   await server.doc("bank/ledger/transactions/ownLog").set({ participantUids: [user.uid, "shop"] });
   await server.doc("bank/ledger/transactions/otherLog").set({ participantUids: ["other", "shop"] });
   assert.equal((await getDocs(query(ref, where("participantUids", "array-contains", user.uid)))).size, 1);
+  await server.doc('reservation/council/settings/event').set({notice:'test'});
+  await assert.rejects(getDoc(doc(client,'reservation','council','settings','event')),{code:'permission-denied'});
+  await server.doc('users/'+user.uid).update({role:'admin1'});
+  assert.equal((await getDoc(doc(client,'reservation','council','settings','event'))).get('notice'),'test');
+  await server.doc('users/'+user.uid).update({role:'member',status:'suspended'});
+  await assert.rejects(getDoc(doc(ref,'ownLog')),{code:'permission-denied'});
+  await server.doc('users/'+user.uid).update({status:'active'});
   await assert.rejects(getDocs(ref), { code: "permission-denied" });
   await assert.rejects(getDoc(doc(ref, "otherLog")), { code: "permission-denied" });
   await server.doc("users/" + user.uid).update({ role: "admin2" });
