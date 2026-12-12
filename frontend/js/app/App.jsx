@@ -132,7 +132,7 @@ export function AuthenticatedApp() {
   else if (page === "settings.html") content = <UserSettings profile={profile} />;
   else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
-  else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp profile={profile} config={config} /> : <AccessDenied />;
+  else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp key={profile.id} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview /> : <AccessDenied />;
   else if (page === "payment.html" && paymentRoles.includes(profile.role))
     content = <Pay profile={profile} config={config} />;

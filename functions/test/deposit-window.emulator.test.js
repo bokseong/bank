@@ -156,7 +156,20 @@ test('registered grade 1 and legacy admin devices can auto-credit, revoked devic
     const send=()=>ingestDepositNotificationV2.run({auth:{uid,token:{collector:true}},data:{event}});
     await assert.rejects(send(),{code:'permission-denied'});
     await device.update({status:'active'});
-    assert.equal((await send()).state,'paid');
+    if (role==='admin1') {
+      const site=db.doc('info/site');
+      await site.update({systemOpen:false});
+      const held=await send();
+      assert.equal(held.reason,'system_closed');
+      assert.equal((await db.doc('users/'+buyer).get()).get('balance'),0);
+      const review=()=>resolveTopUpReviewV2.run({auth:{uid,token:{}},data:{eventId:held.eventId}});
+      await assert.rejects(review(),{code:'failed-precondition'});
+      await site.update({systemOpen:true});
+      assert.equal((await review()).state,'paid');
+      assert.equal((await review()).state,'already_confirmed');
+    } else {
+      assert.equal((await send()).state,'paid');
+    }
     await device.update({status:'disabled'});
   }
   assert.equal((await db.doc('users/'+buyer).get()).get('balance'),5000);

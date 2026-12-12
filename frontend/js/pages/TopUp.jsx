@@ -1,13 +1,15 @@
 import { Timestamp, collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TOPUP_MAX, TOPUP_QUICK_ADDS, TOPUP_STEP, topUpPackages } from "../app/topup";
 import { friendlyError, won } from "../domain";
 import { db, functions } from "../firebase";
 
 export function AutoTopUp({ profile, config }) {
   const [amount, setAmount] = useState(0), [followId, setFollowId] = useState(null), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now());
-  const enabled = config.autoTopupEnabled === true && config.topupEnabled !== false;
+  const [restoring, setRestoring] = useState(true);
+  const checking = useRef(false);
+  const enabled = config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
     if (!profile?.id) return undefined;
@@ -28,7 +30,7 @@ export function AutoTopUp({ profile, config }) {
       const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
       const result = await call(test ? { test: true } : { packageQuantities: topUpPackages(amount) });
       if (result.data?.queued) {
-        setQueue({ id: result.data.queueId, sequence: result.data.sequence, position: 1 });
+        setQueue({ id: result.data.queueId, position: result.data.position || 1 });
         setAmount(0);
         return;
       }
@@ -37,26 +39,48 @@ export function AutoTopUp({ profile, config }) {
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   }
+  function applyClaim(data) {
+    if (data.queued) {
+      setQueue({id:data.queueId,position:data.position || 1});
+      return;
+    }
+    setQueue(null);
+    if (data.closed) setMsg("대기 신청이 종료되었습니다. 다시 신청해 주세요.");
+    if (data.orderId && data.expiresAt) {
+      setOrder({id:data.orderId,...data,status:data.status || "pending",expiresAt:Timestamp.fromMillis(data.expiresAt)});
+    }
+  }
+  // Recover by authenticated UID, even if the original queue response never reached this browser.
+  useEffect(() => {
+    let active = true;
+    setQueue(null);
+    setRestoring(true);
+    const resume = httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true });
+    resume({resume:true}).then(({data}) => { if (active) applyClaim(data); })
+      .catch(error => { if (active) setMsg(friendlyError(error)); })
+      .finally(() => { if (active) setRestoring(false); });
+    return () => { active = false; };
+  }, [profile.id]);
   async function claimQueue() {
-    if (!queue?.id || busy) return;
+    if (!queue?.id || busy || checking.current) return;
+    checking.current = true;
     try {
-      const result = await httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true })({ queueId: queue.id });
-      if (result.data?.queued) {
-        setQueue((current) => current ? { ...current, position: result.data.position || current.position } : current);
-        return;
-      }
-      if (result.data?.orderId && result.data?.expiresAt) {
-        setOrder({ id: result.data.orderId, ...result.data, status: "pending", expiresAt: Timestamp.fromMillis(result.data.expiresAt) });
-        setQueue(null);
-      }
+      const {data} = await httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true })({queueId:queue.id});
+      applyClaim(data);
     } catch (error) { setMsg(friendlyError(error)); }
+    finally { checking.current = false; }
   }
   useEffect(() => {
-    if (!queue?.id) return undefined;
-    void claimQueue();
-    const timer = window.setInterval(() => void claimQueue(), 15000);
-    return () => window.clearInterval(timer);
-  }, [queue?.id]);
+    if (!queue?.id || busy) return;
+    const timer = window.setInterval(claimQueue, 15000);
+    window.addEventListener("online",claimQueue);
+    window.addEventListener("focus",claimQueue);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online",claimQueue);
+      window.removeEventListener("focus",claimQueue);
+    };
+  }, [queue?.id,busy]);
   const requestedPoints = Number(order?.requestedPoints || 0);
   const transferAmount = Number(order?.transferAmount || 0);
   async function extendOrder() {
@@ -75,11 +99,11 @@ export function AutoTopUp({ profile, config }) {
   }
   async function cancelRequest() {
     if (busy || !(queue?.id || order?.id)) return;
-    if (!window.confirm(queue ? "충전 신청을 취소할까요?" : "이미 송금했다면 취소하지 마세요. 충전 신청을 취소할까요?")) return;
+    if (!window.confirm(queue && !pendingOrder ? "충전 신청을 취소할까요?" : "이미 송금했다면 취소하지 마세요. 충전 신청을 취소할까요?")) return;
     setBusy(true); setMsg("");
     try {
-      await httpsCallable(functions, "cancelTopUpRequestV2", { limitedUseAppCheckTokens: true })(queue ? { queueId: queue.id } : { orderId: order.id });
-      if (queue) setQueue(null); else setOrder((current) => current ? { ...current, status: "cancelled" } : current);
+      await httpsCallable(functions, "cancelTopUpRequestV2", { limitedUseAppCheckTokens: true })(queue && !pendingOrder ? { queueId: queue.id } : { orderId: order.id });
+      if (queue && !pendingOrder) setQueue(null); else setOrder((current) => current ? { ...current, status: "cancelled" } : current);
       setFollowId(null);
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
@@ -89,10 +113,11 @@ export function AutoTopUp({ profile, config }) {
   const pendingOrder = Boolean(order && order.status === "pending" && !expired);
   // 입금 금액을 받으면 금액 고르기 대신 송금 안내 화면으로 넘어간다. 송금이 끝나거나 기한이 지나면
   // 이번에 따라가던 신청의 결과 화면을 보여 주고, '다시 충전하기'로 처음 화면에 돌아간다.
-  useEffect(() => { if (pendingOrder) setFollowId(order.id); }, [pendingOrder, order?.id]);
-  const view = queue ? "queue" : pendingOrder ? "transfer" : order && order.id === followId ? "done" : "pick";
+  useEffect(() => { if (pendingOrder) { setFollowId(order.id); setQueue(null); } }, [pendingOrder, order?.id]);
+  const view = pendingOrder ? "transfer" : queue ? "queue" : order && order.id === followId ? "done" : "pick";
   const step = { pick: 1, queue: 2, transfer: 3, done: 3 }[view];
   function restart() { setFollowId(null); setMsg(""); }
+  if (restoring) return <section className="panel auto-topup" role="status">충전 신청을 확인하고 있어요.</section>;
   return <>
     <section className="panel auto-topup">
       <ol className="topup-steps" aria-label="충전 순서">

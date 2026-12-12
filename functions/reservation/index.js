@@ -327,7 +327,7 @@ async function normalizeQueue(transaction, mutation = null) {
 }
 
 export const getPublicSettings = checkedCall(async () => {
-  const settings = await ensureSettings();
+  const [settings, site] = await Promise.all([ensureSettings(), db.doc("info/site").get()]);
   // 예약 첫 화면에 보여 줄 대기 팀 수(결제가 끝나 줄에 선 예약). 문서를 읽지 않고 개수만 센다.
   const waiting = await db.collection('reservation/council/tickets').where('currentStatus', 'in', IN_LINE).count().get();
   const now = Date.now();
@@ -343,7 +343,7 @@ export const getPublicSettings = checkedCall(async () => {
     menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: publicPause(pauses[id]) })),
     acceptingReservations: settings.acceptingReservations === true,
     serverNow: now,
-    acceptingNow: open && !boothPause,
+    acceptingNow: site.get("systemOpen") !== false && open && !boothPause,
     reservationStartAt: Number.isFinite(start) ? new Date(start).toISOString() : null,
     reservationEndAt: Number.isFinite(end) ? new Date(end).toISOString() : null,
     notice: settings.notice || '',
@@ -410,7 +410,8 @@ export const createReservation = checkedCall(async (request) => {
     await transaction.get(db.doc('reservation/council/bankAccess/'+user.uid));
     const latest = await customerIdentity(request);
     if (latest.withdrawalId) throw new HttpsError('failed-precondition','탈퇴 처리 중에는 예약할 수 없습니다.');
-    const settingsSnapshot = await transaction.get(SETTINGS_REF);
+    const [settingsSnapshot, site] = await transaction.getAll(SETTINGS_REF, db.doc('info/site'));
+    if (site.get('systemOpen') === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
     if (!settingsSnapshot.exists) throw new HttpsError('failed-precondition', '행사 설정이 아직 준비되지 않았습니다.');
     const settings = settingsSnapshot.data();
     const now = Date.now();
@@ -473,7 +474,8 @@ export const startReservationPayment = checkedCall({ secrets: [reservationPaymen
   if (reservation.paymentMethod === 'onsite') throw new HttpsError('failed-precondition', '현장 결제 예약입니다.');
   if (!ownedBy(reservation, user) || reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 결제를 시작할 수 있습니다.');
   if (reservation.currentStatus !== 'payment_pending') throw new HttpsError('failed-precondition', '결제를 시작할 수 있는 예약 상태가 아닙니다.');
-  const settings = await ensureSettings();
+  const [settings, site] = await Promise.all([ensureSettings(), db.doc('info/site').get()]);
+  if (site.get('systemOpen') === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
   const now = Date.now();
   if (!reservationWindow(settings, now).open) throw new HttpsError('failed-precondition', '현재는 결제를 시작할 수 없습니다.');
   const pauses = activePauses(settings.pauses, now);
