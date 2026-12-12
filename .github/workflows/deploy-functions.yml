@@ -10,12 +10,14 @@ on:
       - 'firebase/firestore.rules'
       - 'firebase/database.rules.json'
       - 'package*.json'
+      - 'scripts/verify-deployment.mjs'
       - '.github/workflows/deploy-functions.yml'
   push:
     branches: [main]
     paths:
       - 'functions/**'
       - 'firebase.json'
+      - 'scripts/verify-deployment.mjs'
       - '.github/workflows/deploy-functions.yml'
   workflow_dispatch:
 
@@ -44,6 +46,7 @@ jobs:
         env:
           RESERVATION_PAYMENT_SHARED_SECRET: emulator-test-only
         run: |
+          node --check scripts/verify-deployment.mjs
           node --check functions/bank/index.js
           node --check functions/reservation/index.js
           npm test
@@ -79,3 +82,5 @@ jobs:
           service_account: github-functions-deploy@hs-bokseong.iam.gserviceaccount.com
       - name: Deploy Functions
         run: ./node_modules/.bin/firebase deploy --only functions --project hs-bokseong --non-interactive
+      - name: Verify function identities and invocation policies
+        run: node scripts/verify-deployment.mjs

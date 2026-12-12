@@ -7,7 +7,7 @@ import {onDocumentWrittenWithAuthContext} from 'firebase-functions/v2/firestore'
 
 const financial = new Set(['transactions','orders','cancellationRequests','refundRequests','reservationCheckouts','externalCheckouts','depositEvents','collectorDevices','externalMerchantSettlements']);
 const technical = new Set(['operations','counters','studentIds','profileIds','topupAmountLocks','bankAccess','pickupArchives','waitAlertProgress','auditLogs','operationEvents','reservationEvents']);
-const allowedValues = new Set(['status','role','balance','amount','type','currentStatus','paymentStatus','lastNumber','number','quantity','price','systemOpen','paymentsEnabled','refundEnabled','autoTopupEnabled','topupEnabled','acceptingReservations','breakActive','visible','enabled','category','floor','roomId','requestedPoints','workBooth','managerUids','boothUid','payerUid','transactionId','originalTransactionId','orderId','processedBy','managerUid','reservationNo','queueOrder','assigned','minPayment','maxPayment','currentAction','source','breakUntil','paymentMethod','menuPrice','lastEventId','operationKind','teamsAhead']);
+const allowedValues = new Set(['status','role','balance','amount','type','currentStatus','paymentStatus','lastNumber','number','quantity','price','systemOpen','reservationsEnabled','paymentsEnabled','refundEnabled','autoTopupEnabled','topupEnabled','acceptingReservations','breakActive','visible','enabled','category','floor','roomId','requestedPoints','workBooth','managerUids','boothUid','payerUid','transactionId','originalTransactionId','orderId','processedBy','managerUid','reservationNo','queueOrder','assigned','minPayment','maxPayment','currentAction','source','breakUntil','paymentMethod','menuPrice','lastEventId','operationKind','teamsAhead']);
 const hash = value=>createHash('sha256').update(value).digest('hex');
 const operationNames = {settings:'설정 변경', reopen:'예약 다시 받기', stop_new:'새 예약 마감', cancel_waiting:'재료 소진', break_start:'쉬는 시간 시작', break_extend:'쉬는 시간 연장', break_end:'쉬는 시간 종료'};
 const region='asia-northeast3';
@@ -141,6 +141,9 @@ async function saveChange(event,database) {
   }
   const row=await withAuditDetails(db,entry.row);
   const updates={['audit/'+entry.category+'/entries/'+entry.key]:row};
+  if (entry.category==='transactions' || (entry.row.collection==='users' && entry.row.fields.includes('balance'))) {
+    updates['internal/reconciliation/change']=entry.key;
+  }
   const historyDetails={actorNameSnapshot:row.actorName,userUid:row.userUid,userName:row.userName,occurredAtKst:row.atKst};
   if (entry.history) updates['audit/reservations/history/'+entry.history.eventNo]={...entry.history,...historyDetails};
   if (entry.operation) updates['audit/operations/history/'+entry.key]={...entry.operation,...historyDetails};

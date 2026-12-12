@@ -220,3 +220,39 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
   const failed=results.find(result=>result.status==='rejected');
   if (failed) throw failed.reason;
 }
+
+// Admin notices contain no names, amounts or transaction IDs.
+export async function alertAdministrators(db,tag,previous) {
+  const admins=await db.collection('users').where('role','in',['admin1','admin']).get();
+  const delivered=new Set(previous);
+  const deliveries=await Promise.allSettled(admins.docs.map(async user=>{
+    const uid=user.get('uid') || user.id;
+    if (user.get('status')!=='active' || user.get('systemMerchant')) return;
+    const settings=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
+    if (!settings.exists || settings.get('enabled')===false) return;
+    const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
+    if (devices.empty) return;
+    const pair=await keys();
+    const results=await Promise.allSettled(devices.docs.map(async device=>{
+      if (delivered.has(device.id)) return;
+      const [fresh,owner,preference]=await db.getAll(user.ref,device.ref,settings.ref);
+      if ((fresh.get('uid') || fresh.id)!==uid || fresh.get('status')!=='active' || normalizeRole(fresh.get('role'))!=='admin1' ||
+          owner.get('uid')!==uid || !preference.exists || preference.get('enabled')===false) return;
+      try {
+        await webpush.sendNotification(subscriptionData(owner.get('subscription')),JSON.stringify({uid,tag,operations:true}),{
+          TTL:600,timeout:10000,topic:digest(tag).slice(0,32),urgency:'high',
+          vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}
+        });
+        delivered.add(device.id);
+      } catch(error) {
+        if (![404,410].includes(error.statusCode)) throw error;
+        await db.runTransaction(async tx=>{
+          const current=await tx.get(device.ref);
+          if (current.updateTime?.isEqual(owner.updateTime)) tx.delete(device.ref);
+        });
+      }
+    }));
+    if (results.some(result=>result.status==='rejected')) throw Error('Push delivery failed');
+  }));
+  return {failed:deliveries.some(result=>result.status==='rejected'),delivered:[...delivered]};
+}

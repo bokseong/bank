@@ -29,6 +29,14 @@ test('booth booking snapshots the representative catalog and settles exactly onc
   assert.ok(expiresAt >= beforeBooking+300000 && expiresAt <= Date.now()+300000);
   const extend = (uid, time) => call(extendReservationPayment,uid,{id:booking.orderId,council:false,expiresAt:time});
   await assert.rejects(extend(rep.id,expiresAt),{code:'permission-denied'});
+  const site=db.doc('info/site');
+  await site.set({reservationsEnabled:false},{merge:true});
+  try {
+    assert.equal((await call(festivalDesk,buyer.id,{action:'catalog',boothId:booth.id})).acceptingNow,false);
+    await assert.rejects(call(festivalDesk,buyer.id,{...reserve,operationId:'another-operation'}),{code:'failed-precondition'});
+    await assert.rejects(extend(buyer.id,expiresAt),{code:'failed-precondition'});
+    await assert.rejects(call(processOrderPayment,buyer.id,{orderId:booking.orderId}),{code:'failed-precondition'});
+  } finally { await site.update({reservationsEnabled:true}); }
   const updates = await Promise.all([extend(buyer.id,expiresAt),extend(buyer.id,expiresAt)]);
   assert.deepEqual(updates.map(result=>result.expiresAt),[expiresAt+60000,expiresAt+60000]);
   assert.equal((await extend(buyer.id,expiresAt+60000)).expiresAt,expiresAt+120000);

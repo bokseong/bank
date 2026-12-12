@@ -80,7 +80,10 @@ test('council checkout verifies owner, deadline, amount and delivers one signed 
     await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
   }
   await order.set(original);
-  await config.update({maxPayment:900});
+  await config.update({reservationsEnabled:false});
+  await assert.rejects(call(createReservation,{customerToken,menuId:'odeng',operationId:randomUUID()}),{code:'failed-precondition'});
+  await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
+  await config.update({reservationsEnabled:true,maxPayment:900});
   await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
   assert.equal((await merchant.get()).get('balance'),0);
   await config.update({maxPayment:1000000});

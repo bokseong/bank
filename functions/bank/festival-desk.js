@@ -132,8 +132,9 @@ export const festivalDesk = onCall(options, async request => {
     if (booking || action === 'catalog') {
       if (session || !paymentRoles.includes(role) || !booth.visible || user.withdrawalId) deny();
       const paused = booth.breakActive || booth.breakUntil > Date.now();
+      const site = action === 'catalog' ? await tx.get(db.doc('info/site')) : null;
       if (action === 'catalog') return {
-        boothName:booth.name, acceptingNow:!paused,
+        boothName:booth.name, acceptingNow:!paused && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
         menus:(booth.products || []).map((p,index)=>({id:String(index), name:p.name, price:p.price,
           description:p.description || '', paused:p.soldOut ? {label:'품절'} : null}))
       };
@@ -221,6 +222,8 @@ export const festivalDesk = onCall(options, async request => {
       const prior = booking ? (await tx.get(order)).data() : null;
       // 연장 후에도 동일한 주문 ID와 현재 유효한 만료 시각을 돌려준다.
       if (prior) return {...prior.bookingResult, expiresAt:prior.expiresAt.toMillis()};
+      const config = (await tx.get(db.doc('info/site'))).data() || {};
+      if (config.systemOpen === false || config.paymentsEnabled === false || (booking && config.reservationsEnabled === false)) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
       const guard = booking ? db.doc('reservation/'+boothId).collection('bookingLimits').doc(auth.uid) : null;
       const recent = guard ? (await tx.get(guard)).data() : null;
       const now = Date.now();
@@ -247,8 +250,6 @@ export const festivalDesk = onCall(options, async request => {
         return {name:product.name,price:product.price,quantity:line.quantity};
       });
       if (booking && (quantity > 30 || amount > 500000)) throw new HttpsError('invalid-argument','한 예약의 수량 또는 금액 한도를 넘었습니다.');
-      const config = (await tx.get(db.doc('info/site'))).data() || {};
-      if (config.systemOpen === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
       if (booking && pending.length >= 3) throw new HttpsError('resource-exhausted','미결제 예약은 최대 3건입니다.');
       if (!Number.isSafeInteger(quantity) || !Number.isSafeInteger(amount) || (amount > 0 && amount < (config.minPayment || 1)) || amount > (config.maxPayment || 1000000)) {
         throw new HttpsError('failed-precondition','합계가 결제 가능 금액 범위를 벗어났습니다.');

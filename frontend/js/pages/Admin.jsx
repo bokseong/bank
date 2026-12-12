@@ -71,13 +71,28 @@ export function StudentCouncilSummary() {
   </section>;
 }
 
+const issueLabels = {
+  balance:"사용자 잔액 불일치", merchant:"부스 매출·정산 잔액 불일치", missing:"계정 없는 잔액",
+  invalid:"원장 형식 오류", payment:"주문·결제 불일치", refund:"환불·취소 불일치",
+  topup:"충전·입금 불일치", review:"입금 검토 필요", delayedRefund:"환불 지연",
+  callback:"예약 결제 반영 지연", scan:"점검 실행 실패"
+};
 export function PaymentRecoveryAdmin() {
+  const [health,setHealth]=useState();
+  useEffect(()=>{
+    let active=true;
+    httpsCallable(functions,"listPaymentRecovery")({summaryOnly:true})
+      .then(({data})=>{if(active) setHealth(data.health ?? null);})
+      .catch(error=>{if(active) setMessage(friendlyError(error));});
+    return ()=>{active=false;};
+  },[]);
   const [rows, setRows] = useState([]), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   async function load() {
     setBusy(true);
     try {
       const result = await httpsCallable(functions, "listPaymentRecovery")();
       setRows(result.data.rows);
+      setHealth(result.data.health ?? null);
       setMessage("");
     } catch (error) { setMessage(friendlyError(error)); }
     finally { setBusy(false); }
@@ -92,6 +107,18 @@ export function PaymentRecoveryAdmin() {
   }
   const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", audit: "최근 결제 로그 누락" };
   return <section className="panel"><h2>결제 처리 확인</h2>
+    <h3>잔액·거래 자동 점검</h3>
+    <p className="hint">변경이 있으면 10분 주기로 대조합니다. 아래 버튼으로 최근 점검 결과를 불러올 수 있습니다.</p>
+    {health===null && <p>아직 점검 결과가 없습니다.</p>}
+    {health && <>
+      <p>최근 점검 {new Date(health.checkedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})}
+        {health.accounts!=null && <> · 계정 {health.accounts}개 · 거래 {health.transactions}건</>}</p>
+      {Object.keys(health.counts).length ? <div role="alert" className="notice">
+        {Object.entries(health.counts).map(([key,count])=><p key={key}>{issueLabels[key] || key} {count}건</p>)}
+        {health.examples.length>0 && <p style={{overflowWrap:"anywhere"}}>관련 거래 ID {health.examples.join(", ")}</p>}
+        <p>입금 검토와 거래 내역을 확인하세요. 점검으로 포인트가 변경되지는 않습니다.</p>
+      </div> : <p>점검 시점에 발견된 이상이 없습니다.</p>}
+    </>}
     <p>처리 중인 예약 환불, 실패한 결제 알림과 최근 거래 100건의 로그 누락을 확인합니다.</p>
     <button type="button" className="secondary" disabled={busy} onClick={load}>상태 확인</button>
     {rows.map(row => <div className="external-merchant-row" key={row.kind + row.id}><div><b>{labels[row.kind]}</b><small>{row.id}</small>{row.at > 0 && <small>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })}</small>}{row.error && <small>{row.error}</small>}</div><button type="button" disabled={busy} onClick={() => retry(row)}>다시 처리</button></div>)}
@@ -303,12 +330,13 @@ const adminViews = {
 const operationSwitches = [
   ["systemOpen", "사이트 운영"],
   ["paymentsEnabled", "결제"],
-  ["topupEnabled", "충전 신청"],
+  ["reservationsEnabled", "온라인 예약·예약 결제"],
+  ["topupEnabled", "충전 신청·지급"],
   ["autoTopupEnabled", "은행 알림 자동 충전"],
   ["refundEnabled", "환불·결제 취소"],
   ["topupTestEnabled", "1원 테스트 충전"],
 ];
-const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", topupEnabled: "충전", autoTopupEnabled: "자동 충전", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
+const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", reservationsEnabled: "온라인 예약", topupEnabled: "충전", autoTopupEnabled: "자동 충전", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
 const roleOptions = ["member", "teacher", "booth_rep", "admin2", "admin3", "deposit_checker", "admin1"];
 
 function currentView() {
@@ -593,6 +621,7 @@ export function Admin({ config, profile }) {
         <label>입금 받을 계좌번호<input value={form.bankAccountNumber || ""} maxLength={32} inputMode="numeric" placeholder="예: 000-0000-0000-00" onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} /></label>
         <p className="hint">충전 송금 안내에 이 계좌가 나옵니다. '1원 테스트 충전'을 켜면 충전 화면에 테스트 버튼이 생겨 1원부터 보낸 만큼 포인트로 충전됩니다. 테스트가 끝나면 꺼 주세요.</p>
         <p className="hint">자동 충전 입금 기한은 1분이며, 만료 전에 한 번 더 1분 연장할 수 있습니다. 바꾼 뒤 아래 저장을 눌러야 반영됩니다.</p>
+        <p className="hint">온라인 예약을 끄면 새 예약과 미결제 예약의 연장·결제가 중지됩니다. 현장 QR은 결제 설정을 따릅니다. 중지 중 수신한 입금 알림은 지급 전에 검토하세요.</p>
         <button>운영 설정 저장</button>
       </form>}
     </>
