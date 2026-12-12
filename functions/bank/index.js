@@ -535,6 +535,7 @@ function normalizeOperationalConfig(input) {
     maxTopupAmount: integer(source.maxTopupAmount, "최대 충전 금액", 1, 100000),
     qrExpirySeconds: integer(source.qrExpirySeconds, "QR 유효 시간", 60, 300),
     topupOrderExpirySeconds: ORDER_TTL_MS / 1000,
+    ...(typeof source.reservationsEnabled === 'boolean' ? {reservationsEnabled:source.reservationsEnabled} : {}),
     systemOpen: source.systemOpen === true, paymentsEnabled: source.paymentsEnabled === true,
     topupEnabled: source.topupEnabled === true, autoTopupEnabled: source.autoTopupEnabled === true,
     refundEnabled: source.refundEnabled === true, forcePaymentPassword: source.forcePaymentPassword === true,
@@ -547,6 +548,7 @@ export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: t
   const next = normalizeOperationalConfig(request.data?.config);
   const configRef = db.doc("info/site");
   await db.runTransaction(async (tx) => {
+    await requireActiveRole(request, ['admin1'], tx);
     tx.set(configRef, { ...next, updatedAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid }, { merge: true });
   });
   return { ok: true };
@@ -592,7 +594,7 @@ export const createReservationCheckout = onRequest({ region: REGION, serviceAcco
     const checkout = await db.runTransaction(async (tx) => {
       const [existing, merchantSnap, ticketSnap, event, site] = await tx.getAll(checkoutRef, merchantRef,
         db.doc(`reservation/council/tickets/${reservationId}`), db.doc("reservation/council/settings/event"), db.doc("info/site"));
-      if (site.get("systemOpen") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
+      if (site.get("systemOpen") === false || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
       const deadline = councilBookingDeadline(event.data());
       const ticket = ticketSnap.data();
       if (!ticket?.customerUid || ticket.currentStatus !== "payment_pending" || ticket.menuPrice !== amount || ticket.reservationNo !== reservationNo) {
@@ -650,7 +652,8 @@ export const extendReservationPayment = onCall({ region: REGION, enforceAppCheck
   }
   const ref = db.doc(`bank/checkout/${council ? "reservationCheckouts" : "orders"}/${id}`);
   return db.runTransaction(async tx => {
-    if ((await tx.get(db.doc("info/site"))).get("systemOpen") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
+    const site = await tx.get(db.doc("info/site"));
+    if (site.get("systemOpen") === false || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","예약 결제가 중지되었습니다.");
     const order = (await tx.get(ref)).data();
     if (!order || (!council && order.source !== "boothReservation")) {
       throw new HttpsError("not-found", "연장할 예약 결제를 찾을 수 없습니다.");
@@ -717,7 +720,7 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
         checkout.amount < Math.max(1, Number(config.minPayment || 1)) || checkout.amount > Number(config.maxPayment || 1000000)) {
       throw new HttpsError("failed-precondition", "예약 금액과 결제 한도를 확인해 주세요.");
     }
-    if (config.systemOpen === false || config.paymentsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
+    if (config.systemOpen === false || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("failed-precondition", "예약 결제 계정을 준비하지 못했습니다.");
     tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
@@ -762,6 +765,10 @@ export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }
 
 export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1", "admin"]);
+  const report=(await rtdb.ref("internal/reconciliation/report").get()).val();
+  const health=report ? {checkedAt:report.checkedAt,counts:report.counts || {},examples:report.examples || [],transactions:report.transactions ?? null,accounts:report.accounts ?? null} : null;
+  await recordAuditRead(request.auth.uid,'payment_recovery');
+  if (request.data?.summaryOnly===true) return {health};
   const [refunds, reservationCallbacks, recent] = await Promise.all([
     db.collection("bank/ledger/cancellationRequests").where("status", "==", "processing").limit(100).get(),
     db.collection("bank/checkout/reservationCheckouts").where("callbackState", "==", "failed").limit(100).get(),
@@ -773,9 +780,8 @@ export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tru
     const snap=await rtdb.ref('audit/transactions/payments/'+doc.id).get();
     return snap.exists() ? snap : rtdb.ref('paymentLogs/'+doc.id).get();
   }));
-  await recordAuditRead(request.auth.uid,'payment_recovery');
   const missingLogs = eligible.filter((_, index) => !checks[index].exists()).map(doc => ({ id: doc.id, kind: "audit", at: doc.data().createdAt?.toMillis?.() || 0, error: "" }));
-  return { rows: [...rows(refunds, "refund").filter(row => refunds.docs.find(doc => doc.id === row.id)?.data().channel === "reservation"), ...rows(reservationCallbacks, "reservation"), ...missingLogs] };
+  return { health, rows: [...rows(refunds, "refund").filter(row => refunds.docs.find(doc => doc.id === row.id)?.data().channel === "reservation"), ...rows(reservationCallbacks, "reservation"), ...missingLogs] };
 });
 
 export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
@@ -1229,7 +1235,9 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     }
     if (ambiguousDeposit(previous, event)) return review("possible_duplicate");
     // Preserve a real deposit received during a shutdown for reconciliation after reopening.
-    if ((await tx.get(db.doc("info/site"))).get("systemOpen") === false) return review("system_closed");
+    const site = await tx.get(db.doc("info/site"));
+    if (site.get("systemOpen") === false) return review("system_closed");
+    if (site.get("topupEnabled") === false || site.get("autoTopupEnabled") === false || (order.test && site.get("topupTestEnabled") === false)) return review("topup_paused");
     const userRef = await profileRef(db, order.uid, tx);
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists || userSnap.data().status !== "active" || !autoTopupRoles.includes(normalizeRole(userSnap.data().role))) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
@@ -1300,7 +1308,8 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
       throw new HttpsError("failed-precondition", "이 충전 요청에 배정된 고유 입금액을 확인할 수 없습니다.");
     }
     if (order.collectorReviewId) throw new HttpsError("failed-precondition", "이미 접수된 알림이 있습니다. 입금 알림 검토에서 은행 거래내역과 대조하세요.");
-    if ((await tx.get(db.doc("info/site"))).get("systemOpen") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
+    const site = await tx.get(db.doc("info/site"));
+    if (site.get("systemOpen") === false || site.get("topupEnabled") === false) throw new HttpsError("failed-precondition","충전이 중지되었습니다.");
     recordDepositPayment(tx, confirmedAmount, orderId, eventRef.id);
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + requestedPoints, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventRef.id, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "manual" });
@@ -1350,7 +1359,8 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     if (!["pending", "expired", "cancelled"].includes(order.status) || Number(order.transferAmount) !== Number(event.amount)) throw new HttpsError("failed-precondition", "충전 요청 상태 또는 입금 금액이 일치하지 않습니다.");
     const createdAt = order.createdAt?.toMillis?.() || 0, expiresAt = order.expiresAt?.toMillis?.() || 0, receivedAt = Number(event.receivedAt || 0);
     if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt || receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
-    if ((await tx.get(db.doc("info/site"))).get("systemOpen") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
+    const site = await tx.get(db.doc("info/site"));
+    if (site.get("systemOpen") === false || site.get("topupEnabled") === false) throw new HttpsError("failed-precondition","충전이 중지되었습니다.");
     const userRef = await profileRef(db, order.uid, tx), lockRef = db.doc(`bank/topup/topupAmountLocks/${Number(event.amount)}`), userLockRef = db.doc(`bank/topup/topUpUserLocks/${order.uid}`);
     const [userSnap, lockSnap, userLockSnap] = await Promise.all([tx.get(userRef), tx.get(lockRef), tx.get(userLockRef)]);
     if (!userSnap.exists || userSnap.data().status !== "active" || !autoTopupRoles.includes(normalizeRole(userSnap.data().role))) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
@@ -1376,7 +1386,8 @@ export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
   if (!orderId || orderId.length > 160) throw new HttpsError("invalid-argument", "충전 요청을 찾을 수 없습니다.");
   const orderRef = db.doc(`bank/topup/topUpOrders/${orderId}`);
   return db.runTransaction(async (tx) => {
-    if ((await tx.get(db.doc("info/site"))).get("systemOpen") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
+    const site = await tx.get(db.doc("info/site"));
+    if (site.get("systemOpen") === false || site.get("topupEnabled") === false || site.get("autoTopupEnabled") === false) throw new HttpsError("failed-precondition","자동 충전이 중지되었습니다.");
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
@@ -1471,7 +1482,7 @@ export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: tru
     const amount = Number(order.amount);
     const freeBoothOrder = order.amount === 0 && order.festivalBoothId && order.items?.length > 0 &&
       order.items.every(item => item.price === 0 && Number.isSafeInteger(item.quantity) && item.quantity > 0);
-    if (config.systemOpen === false || config.paymentsEnabled === false || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
+    if (config.systemOpen === false || config.paymentsEnabled === false || (order.source === "boothReservation" && config.reservationsEnabled === false) || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!shopSnap.exists || shopSnap.data().status !== "active" || !shopSnap.get("systemMerchant") || !["settlement","shop","booth"].includes(shopSnap.get("role"))) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
     let waitRowId;

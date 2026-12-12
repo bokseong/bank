@@ -63,6 +63,7 @@ export const defaultConfig = {
   festivalName: "복성페이",
   announcement: "",
   systemOpen: true,
+  reservationsEnabled: true,
   paymentsEnabled: true,
   topupEnabled: true,
   refundEnabled: true,

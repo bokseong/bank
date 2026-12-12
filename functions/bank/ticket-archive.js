@@ -1,3 +1,4 @@
+import {checkOperations} from './reconciliation.js';
 import {onSchedule} from 'firebase-functions/v2/scheduler';
 import {getFirestore} from 'firebase-admin/firestore';
 import {getDatabase} from 'firebase-admin/database';
@@ -66,6 +67,12 @@ export async function archiveTicket(snapshot, now = Date.now()) {
 
 export const archiveFinishedTickets=onSchedule({region:'asia-northeast3',schedule:'every 10 minutes',
   timeZone:'Asia/Seoul',timeoutSeconds:480,maxInstances:1},async()=>{
+  const results=await Promise.allSettled([archiveTickets(),checkOperations()]);
+  const failed=results.find(result=>result.status==='rejected');
+  if (failed) throw failed.reason;
+});
+
+async function archiveTickets(){
   const tickets=getFirestore().collectionGroup('tickets');
   for (const [field,states] of [['status',['picked_up','cancelled','no_show']],['currentStatus',['cancelled','no_show']]]) {
     const query=tickets.where(field,'in',states).limit(100);
@@ -77,4 +84,4 @@ export const archiveFinishedTickets=onSchedule({region:'asia-northeast3',schedul
       cursor=page.docs.at(-1);
     }
   }
-});
+}

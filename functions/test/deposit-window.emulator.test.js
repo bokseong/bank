@@ -169,11 +169,25 @@ test('registered grade 1 and legacy admin devices can auto-credit, revoked devic
       assert.equal((await db.doc('users/'+buyer).get()).get('balance'),0);
       const review=()=>resolveTopUpReviewV2.run({auth:{uid,token:{}},data:{eventId:held.eventId}});
       await assert.rejects(review(),{code:'failed-precondition'});
-      await site.update({systemOpen:true});
+      await site.update({systemOpen:true,topupEnabled:false});
+      await assert.rejects(review(),{code:'failed-precondition'});
+      assert.equal((await db.doc('users/'+buyer).get()).get('balance'),0);
+      await site.update({topupEnabled:true});
       assert.equal((await review()).state,'paid');
       assert.equal((await review()).state,'already_confirmed');
     } else {
-      assert.equal((await send()).state,'paid');
+      const site=db.doc('info/site');
+      await site.update({autoTopupEnabled:false});
+      try {
+        await assert.rejects(extendTopUpOrderV2.run({auth:{uid:buyer,token:{}},data:{orderId:order.orderId}}),{code:'failed-precondition'});
+        const held=await send();
+        assert.equal(held.reason,'topup_paused');
+        assert.equal((await db.doc('users/'+buyer).get()).get('balance'),2000);
+        assert.equal((await send()).state,'duplicate');
+        const review=()=>resolveTopUpReviewV2.run({auth:{uid,token:{}},data:{eventId:held.eventId}});
+        assert.equal((await review()).state,'paid');
+        assert.equal((await review()).state,'already_confirmed');
+      } finally { await site.update({autoTopupEnabled:true}); }
     }
     await device.update({status:'disabled'});
   }

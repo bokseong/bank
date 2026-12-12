@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {getFirestore,Timestamp} from 'firebase-admin/firestore';
+import {getDatabase} from 'firebase-admin/database';
+import webpush from 'web-push';
+import {listPaymentRecovery} from '../bank/index.js';
+import {reconcile,checkOperations} from '../bank/reconciliation.js';
+
+test('reconcile credits, net sales, pending holds, withdrawals and broken links',()=>{
+  const now=Date.now();
+  const data={
+    users:new Map([['2101',{uid:'s',balance:600}],['m',{systemMerchant:true,balance:400}]]),
+    ledger:new Map([['charge',{type:'topup',uid:'s',amount:1000,cashAmount:990,topUpOrderId:'t',depositEventId:'d'}],
+      ['sale',{type:'payment',payerUid:'s',boothUid:'m',amount:400,orderId:'o'}],
+      ['cash',{type:'adjustment',uid:'closed',amount:10}],['close',{type:'balance_forfeiture',uid:'closed',amount:-10}]]),
+    orders:new Map([['o',{status:'paid',payerUid:'s',shopUid:'m',amount:400,transactionId:'sale'}],
+      ['free',{status:'paid',amount:0}]]),checkouts:new Map(),
+    topups:new Map([['t',{uid:'s',status:'paid',transferAmount:990,requestedPoints:1000,depositEventId:'d',transactionId:'charge'}]]),
+    deposits:new Map([['d',{state:'paid',orderId:'t',amount:990,transactionId:'charge'}]]),refunds:new Map()
+  };
+  const check=()=>reconcile(data,now).counts;
+  assert.deepEqual(check(),{});
+  const hold={channel:'reservation',status:'processing',shopUid:'m',payerUid:'s',amount:400,createdAt:Timestamp.fromMillis(now)};
+  data.refunds.set('sale',hold);
+  data.users.get('m').balance=0;
+  assert.deepEqual(check(),{});
+  assert.equal(reconcile(data,now+610000).counts.delayedRefund,1);
+  hold.status='approved';hold.reversalTransactionId='return';
+  assert.ok(check().refund);
+  data.ledger.set('return',{type:'refund',originalTransactionId:'sale',amount:400,payerUid:'s',boothUid:'m'});
+  data.users.get('2101').balance=1000;
+  assert.deepEqual(check(),{});
+  data.users.get('2101').balance=998;
+  data.users.get('m').balance=2;
+  data.deposits.get('d').amount=989;
+  data.orders.delete('o');
+  assert.deepEqual(check(),{balance:1,merchant:1,topup:1,payment:1});
+});
+
+test('only subscribed active first-level admins get a deduplicated alert, balances stay unchanged',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+  const db=getFirestore(),rt=getDatabase(),root=rt.ref('internal/reconciliation');
+  const sent=[];
+  const original=webpush.sendNotification;
+  webpush.sendNotification=async (sub,body)=>sent.push(JSON.parse(body));
+  t.after(()=>{webpush.sendNotification=original;rt.goOffline();});
+  const batch=db.batch();
+  for (const [uid,role,status,enabled] of [['ops1','admin1','active',true],['ops2','admin2','active',true],
+    ['ops3','admin1','suspended',true],['ops4','admin1','active',false]]){
+    batch.set(db.doc('users/'+uid),{uid,role,status,balance:731});
+    batch.set(db.doc('reservation/_alerts/waitAlertSettings/'+uid),{enabled});
+    batch.set(db.doc('reservation/_alerts/waitPushDevices/'+uid),{uid,subscription:{endpoint:'https://fcm.googleapis.com/'+uid,keys:{auth:'a'.repeat(22),p256dh:'a'.repeat(87)}}});
+  }
+  await batch.commit();
+  await root.remove();
+  await checkOperations();
+  await root.child('change').set('repeat');
+  await checkOperations();
+  assert.deepEqual(sent.map(x=>x.uid),['ops1']);
+  assert.equal(sent[0].operations,true);
+  const summary=uid=>listPaymentRecovery.run({auth:{uid,token:{}},data:{summaryOnly:true}});
+  await assert.rejects(summary('ops2'),{code:'permission-denied'});
+  assert.ok((await summary('ops1')).health.counts.balance>=4);
+  assert.equal((await db.doc('users/ops1').get()).get('balance'),731);
+});
