@@ -209,6 +209,8 @@ function renderReservation(reservation, recovered) {
 
   if (status === 'payment_pending') {
     label.textContent = '결제 확인 중'; value.textContent = '대기열 등록 전'; help.textContent = '복성페이 결제 확인 후 자동으로 예약 대기열에 등록됩니다.';
+  } else if (status === 'expired') {
+    label.textContent = '결제 기한 만료'; value.textContent = '예약 미접수'; help.textContent = '결제 기한이 지나 예약이 접수되지 않았습니다. 다시 신청해 주세요.'; panel.dataset.tone = 'danger';
   } else if (status === 'held') {
     // 직원이 보류한 예약: 줄에서 빠져 따로 기다린다. 부스에 오면 바로 받을 수 있다.
     label.textContent = '보류 중'; value.textContent = '부스로 와 주세요'; help.textContent = '직원에게 예약번호를 말하면 바로 받을 수 있어요.';

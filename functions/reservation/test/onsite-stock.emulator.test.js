@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getFirestore, Timestamp} from 'firebase-admin/firestore';
-import {issueCouncilOnsiteOrder, manageBooth, createReservation, getPublicSettings, startReservationPayment} from '../index.js';
+import {issueCouncilOnsiteOrder, manageBooth, createReservation, getPublicSettings, startReservationPayment, getCustomerReservation, lookupReservation} from '../index.js';
 import {processOrderPayment, payReservationCheckout, extendReservationPayment, getReservationCheckout} from '../../bank/index.js';
 
 test('council stock exhaustion blocks issued and new QR until reopened',async()=>{
@@ -14,10 +14,12 @@ test('council stock exhaustion blocks issued and new QR until reopened',async()=
   batch.set(db.doc('users/'+buyer),{uid:buyer,name:'테스트',role:'member',status:'active',balance:2000});
   batch.set(db.doc('reservation/council/settings/event'),{acceptingReservations:true,pauses:{}});
   batch.set(db.doc('reservation/council/settings/onsiteQr'),{onsiteQrEnabled:true});
-  batch.set(db.doc('info/site'),{systemOpen:true,paymentsEnabled:true});
+  batch.set(db.doc('info/site'),{systemOpen:true,paymentsEnabled:true,qrExpirySeconds:60});
   await batch.commit();
   const issue=()=>call(issueCouncilOnsiteOrder,admin,{items:[{menuId:'odeng',quantity:1}]});
-  const {orderId}=await issue();
+  const {orderId,expiresAt}=await issue();
+  assert.ok(expiresAt >= Date.now()+58000 && expiresAt <= Date.now()+60000);
+  assert.equal((await db.doc('bank/checkout/orders/'+orderId).get()).get('expiresAt').toMillis(),expiresAt);
   await call(manageBooth,admin,{action:'pause',targets:['all'],reason:'sold_out',minutes:null,operationId:randomUUID()});
   assert.equal((await call(getPublicSettings,buyer,{})).pause.reason,'sold_out');
   await assert.rejects(issue(),{code:'failed-precondition'});
@@ -49,12 +51,18 @@ test('council online window gates display, creation, checkout, extension and fin
   const create=()=>call(createReservation,{customerToken:token,menuId:'odeng',operationId:randomUUID()});
   await event.set(open);
   assert.equal((await call(getPublicSettings)).acceptingNow,true);
-  const id=(await create()).reservation.id;
+  const created=await create();
+  const id=created.reservation.id;
   const ticket=db.doc('reservation/council/tickets/'+id);
   const checkout=db.doc('bank/checkout/reservationCheckouts/'+id);
   await ticket.update({paymentCheckoutId:id});
   const expiresAt=now+90000;
   await checkout.set({bookingUid:buyer,status:'pending',amount:1000,expiresAt:Timestamp.fromMillis(expiresAt)});
+  assert.equal((await call(getCustomerReservation,{reservationId:id,customerToken:token})).reservation.currentStatus,'payment_pending');
+  await checkout.update({expiresAt:Timestamp.fromMillis(now-1)});
+  assert.equal((await call(getCustomerReservation,{reservationId:id,customerToken:token})).reservation.currentStatus,'expired');
+  await checkout.update({expiresAt:Timestamp.fromMillis(expiresAt)});
+  assert.equal((await call(lookupReservation,{studentId:'2911',studentName:'학생',recoveryCode:created.recoveryCode})).reservation.id,id);
   const extend=()=>call(extendReservationPayment,{id,council:true,expiresAt});
   assert.equal((await extend()).expiresAt,end);
   assert.equal((await call(getReservationCheckout,{checkoutId:id})).checkout.expiresAt,end);

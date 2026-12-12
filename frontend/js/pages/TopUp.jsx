@@ -10,6 +10,7 @@ export function AutoTopUp({ profile, config }) {
   const [restoring, setRestoring] = useState(true);
   const checking = useRef(false);
   const enabled = config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
+  const topupMax = Math.max(0, Math.floor(Math.min(TOPUP_MAX, Number(config.maxTopupAmount) || TOPUP_MAX) / TOPUP_STEP) * TOPUP_STEP);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
     if (!profile?.id) return undefined;
@@ -24,7 +25,7 @@ export function AutoTopUp({ profile, config }) {
   }
   async function createOrder(e, test = false) {
     e.preventDefault();
-    if (!test && (!amount || amount > TOPUP_MAX)) return setMsg("충전 금액은 1,000원부터 20,000원까지 고를 수 있어요.");
+    if (!test && (!amount || amount > topupMax)) return setMsg(`충전 금액은 1,000원부터 ${topupMax.toLocaleString("ko-KR")}원까지 고를 수 있어요.`);
     setBusy(true); setMsg("");
     try {
       const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
@@ -109,7 +110,7 @@ export function AutoTopUp({ profile, config }) {
     finally { setBusy(false); }
   }
   const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
-  const changeAmount = (next) => setAmount(Math.max(0, Math.min(TOPUP_MAX, next)));
+  const changeAmount = (next) => setAmount(Math.max(0, Math.min(topupMax, next)));
   const pendingOrder = Boolean(order && order.status === "pending" && !expired);
   // 입금 금액을 받으면 금액 고르기 대신 송금 안내 화면으로 넘어간다. 송금이 끝나거나 기한이 지나면
   // 이번에 따라가던 신청의 결과 화면을 보여 주고, '다시 충전하기'로 처음 화면에 돌아간다.
@@ -131,13 +132,13 @@ export function AutoTopUp({ profile, config }) {
             <div className="topup-stepper">
               <button type="button" className="plain topup-step-down" aria-label="1,000원 빼기" disabled={!enabled || busy || amount <= 0} onClick={() => changeAmount(amount - TOPUP_STEP)}>−</button>
               <output aria-live="polite">{won(amount)}</output>
-              <button type="button" className="topup-step-up" aria-label="1,000원 더하기" disabled={!enabled || busy || amount >= TOPUP_MAX} onClick={() => changeAmount(amount + TOPUP_STEP)}>+</button>
+              <button type="button" className="topup-step-up" aria-label="1,000원 더하기" disabled={!enabled || busy || amount >= topupMax} onClick={() => changeAmount(amount + TOPUP_STEP)}>+</button>
             </div>
             <div className="topup-quick">
-              {TOPUP_QUICK_ADDS.map((add) => <button key={add} type="button" className="plain" disabled={!enabled || busy || amount + add > TOPUP_MAX} onClick={() => changeAmount(amount + add)}>+{add.toLocaleString("ko-KR")}</button>)}
-              <button type="button" className="plain" disabled={!enabled || busy || amount >= TOPUP_MAX} onClick={() => changeAmount(TOPUP_MAX)}>최대</button>
+              {TOPUP_QUICK_ADDS.map((add) => <button key={add} type="button" className="plain" disabled={!enabled || busy || amount + add > topupMax} onClick={() => changeAmount(amount + add)}>+{add.toLocaleString("ko-KR")}</button>)}
+              <button type="button" className="plain" disabled={!enabled || busy || amount >= topupMax} onClick={() => changeAmount(topupMax)}>최대</button>
             </div>
-            <p className="topup-limits"><span>1,000원 단위</span><span>최대 20,000원</span></p>
+            <p className="topup-limits"><span>1,000원 단위</span><span>최대 {topupMax.toLocaleString("ko-KR")}원</span></p>
           </div>
           <button className="topup-submit" disabled={!enabled || busy || !amount}>{busy ? "입금 금액을 받는 중…" : "입금 금액 받기"}</button>
         </form>

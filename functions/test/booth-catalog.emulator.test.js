@@ -12,10 +12,12 @@ test('saved booth products supply the catalog and QR order price', async () => {
   await db.doc('users/'+auth.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:id,authTime:1}});
   await db.doc('info/booths/items/'+id).set({managerUids:[auth.uid],floor:2,roomId:'c1-1'});
   const product = {name:'음료',price:1200,description:'주스'};
+  await db.doc('info/site').set({systemOpen:true,paymentsEnabled:true,qrExpirySeconds:60});
   await saveFestivalBooth.run({auth,data:{id,name:'카페',products:[product]}});
   const desk = (action,fields={}) => festivalDesk.run({auth,data:{action,boothId:id,...fields}});
   assert.deepEqual((await desk('products')).products,[{...product,soldOut:false}]);
-  const {orderId} = await desk('order',{index:0,name:product.name});
+  const {orderId,expiresAt} = await desk('order',{index:0,name:product.name});
+  assert.ok(expiresAt >= Date.now()+58000 && expiresAt <= Date.now()+60000);
   const order = (await db.doc('bank/checkout/orders/'+orderId).get()).data();
   assert.equal(order.productName,product.name);
   assert.equal(order.amount,1200);

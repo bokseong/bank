@@ -10,6 +10,7 @@ service cloud.firestore {
     function roleIs(values){ return signedIn() && me().data.get('uid',request.auth.uid) == request.auth.uid && me().data.status == 'active' && me().data.role in values; }
     function admin1(){ return roleIs(['admin1', 'admin']); }
     function depositChecker(){ return roleIs(['deposit_checker', 'admin1', 'admin']); }
+    function activeUser(){ return signedIn() && me().data.get('uid', request.auth.uid) == request.auth.uid && me().data.status == 'active'; }
     function active(){ return signedIn() && me().data.get('uid',request.auth.uid) == request.auth.uid && me().data.status == 'active' && config().systemOpen == true; }
     match /users/{uid} {
       // 일반 회원 생성·탈퇴는 Callable Function에서 학번 레지스트리와 함께 처리한다.
@@ -27,17 +28,17 @@ service cloud.firestore {
     match /users/_directory/profileChangeRequests/{id} { allow read, write: if false; }
     match /bank/ledger/transactions/{id} {
       allow create: if false;
-      allow read: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
+      allow read: if admin1() || (activeUser() && request.auth.uid in resource.data.participantUids);
       allow update,delete: if false;
     }
     match /bank/checkout/orders/{id} {
-      allow get: if admin1() || (active() && resource.data.get('bookingUid',request.auth.uid) == request.auth.uid && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (signedIn() && resource.data.payerUid == request.auth.uid);
+      allow get: if admin1() || (active() && resource.data.get('bookingUid',request.auth.uid) == request.auth.uid && resource.data.status == 'pending' && resource.data.expiresAt > request.time) || (activeUser() && resource.data.payerUid == request.auth.uid);
       allow list: if admin1();
       allow write: if false;
     }
     match /bank/topup/topUpOrders/{id} {
-      allow get: if depositChecker() || (signedIn() && resource.data.uid == request.auth.uid);
-      allow list: if depositChecker() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow get: if depositChecker() || (activeUser() && resource.data.uid == request.auth.uid);
+      allow list: if depositChecker() || (activeUser() && resource.data.uid == request.auth.uid);
       allow create, update, delete: if false;
     }
     match /bank/topup/topupAmountLocks/{id} { allow read, write: if false; }
@@ -47,8 +48,8 @@ service cloud.firestore {
     // 현금 환급·출금 기능은 운영하지 않는다. 기존 정산 요청도 클라이언트에서 접근할 수 없다.
     match /bank/ledger/refundRequests/{id} { allow read, write: if false; }
     match /bank/ledger/cancellationRequests/{id} {
-      allow get: if signedIn() && (request.auth.uid in resource.data.participantUids || admin1());
-      allow list: if admin1() || (signedIn() && request.auth.uid in resource.data.participantUids);
+      allow get: if admin1() || (activeUser() && request.auth.uid in resource.data.participantUids);
+      allow list: if admin1() || (activeUser() && request.auth.uid in resource.data.participantUids);
       // 요청 생성·동의·잔액 되돌리기는 App Check를 강제한 Callable Function만 수행한다.
       allow create, update, delete: if false;
     }
@@ -59,11 +60,11 @@ service cloud.firestore {
         request.auth.uid in get(/databases/$(database)/documents/info/booths/items/$(boothId)).data.managerUids);
     }
     match /info/site {
-      allow read: if signedIn();
+      allow read: if activeUser();
        allow create, update: if false;
       allow delete: if false;
     }
-    match /reservation/council/settings/{doc} { allow read: if true; }
+    match /reservation/council/settings/{doc} { allow read: if admin1(); }
     match /reservation/council/tickets/{id} { allow read: if admin1(); }
     match /reservation/council/staffProfiles/{uid} { allow read: if admin1() || (signedIn() && request.auth.uid == uid); }
     // 학생회를 찾아라 빙고: 본인 판만 읽고, 쓰기는 Cloud Functions만 한다.
