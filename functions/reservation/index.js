@@ -11,7 +11,8 @@ import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvR
 import { MENU_ITEMS, availableMenuItems, findMenu } from './menu.js';
 
 if (!getApps().length) {
-  initializeApp(process.env.FIREBASE_CONFIG ? undefined : {
+  const demoProject = process.env.GCLOUD_PROJECT?.startsWith('demo-') && process.env.GCLOUD_PROJECT;
+  initializeApp(demoProject ? {databaseURL: `https://${demoProject}-default-rtdb.firebaseio.com`} : process.env.FIREBASE_CONFIG ? undefined : {
     databaseURL: 'https://hs-bokseong-default-rtdb.asia-southeast1.firebasedatabase.app'
   });
 }

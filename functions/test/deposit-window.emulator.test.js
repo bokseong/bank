@@ -22,6 +22,11 @@ test('one minute to deposit, one owner extension, signed notification credits on
   const event={deviceId:'auto-collector',notificationKey:'entry',sourcePackage:'bank.test',receivedAt:Date.now(),amount:order.transferAmount,senderName:'',nonce:'test-nonce'};
   await db.doc('bank/topup/collectorDevices/'+event.deviceId).set({uid:checker,status:'active',allowedPackages:[event.sourcePackage],publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
   event.signature=sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
+  for (const [delta,reason] of [[-5,'notification_expired'],[5,'notification_clock_skew']]) {
+    const timed = {...event,receivedAt:Date.now()+delta*3600000};
+    await assert.rejects(call(ingestDepositNotificationV2,checker,{event:timed}),
+      {code:'failed-precondition',details:{reason}});
+  }
   // Same signed notification, registered device and collector claim after a role change.
   const profile = db.doc('users/'+checker);
   for (const role of ['admin2','admin3','member','teacher','booth_rep']) {
