@@ -4,7 +4,60 @@ import { useEffect, useRef, useState } from "react";
 import { isAdmin1, canCreditRole, displayRole, roles } from "../app/shared";
 import { useUserList } from "../app/useUserList";
 import { friendlyError, validAmount, won } from "../domain";
-import { functions } from "../firebase";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { db, functions } from "../firebase";
+
+function TopUpCorrection({user,refreshUser}) {
+  const [rows,setRows]=useState(null), [selected,setSelected]=useState("");
+  const [amount,setAmount]=useState(""), [reason,setReason]=useState("");
+  const [busy,setBusy]=useState(false), [message,setMessage]=useState("");
+  const credit=rows?.find(row=>row.id===selected);
+  async function load() {
+    setBusy(true); setMessage(""); setSelected(""); setAmount(""); setReason("");
+    try {
+      const history=await getDocs(query(collection(db,"bank/ledger/transactions"),where("uid","==",user.id)));
+      const entries=history.docs.map(snapshot=>({...snapshot.data(),id:snapshot.id}));
+      const corrected=new Set(entries.filter(row=>row.type==="topup_correction").map(row=>row.originalTransactionId));
+      setRows(entries.filter(row=>["adjustment","topup"].includes(row.type) && row.amount>0 && !corrected.has(row.id))
+        .sort((a,b)=>(b.createdAt?.toMillis() || 0)-(a.createdAt?.toMillis() || 0)));
+    } catch(error) {setMessage(friendlyError(error));}
+    finally {setBusy(false);}
+  }
+  async function correct(e) {
+    e.preventDefault();
+    if (busy || !credit) return;
+    const points=validAmount(amount,credit.amount);
+    if (!points || !reason.trim()) return setMessage("원래 충전 금액 이내에서 회수할 포인트와 사유를 입력하세요.");
+    if (!window.confirm(`${user.name}님의 ${credit.amount.toLocaleString()}P 충전에서 ${points.toLocaleString()}P를 회수할까요?\n일부만 회수해도 같은 거래는 다시 정정할 수 없습니다.`)) return;
+    setBusy(true);
+    try {
+      const call=httpsCallable(functions,"correctTopUp",{limitedUseAppCheckTokens:true});
+      const {data}=await call({transactionId:credit.id,uid:user.id,amount:points,reason:reason.trim()});
+      setMessage(data.alreadyProcessed ? "이미 반영된 정정입니다." : `${points.toLocaleString()}P를 회수했습니다.`);
+      setRows(rows.filter(row=>row.id!==selected)); setSelected(""); setAmount(""); setReason("");
+      await refreshUser(user.id);
+    } catch(error) {setMessage(friendlyError(error));}
+    finally {setBusy(false);}
+  }
+  return <section className="panel point-control">
+    <h2>충전 정정</h2>
+    <p>위에서 대상 계정을 선택하세요. 원거래당 한 번만 전액 또는 일부를 회수할 수 있습니다. 계좌로 돈이 이체되지는 않습니다.</p>
+    <button type="button" className="secondary" disabled={!user || busy} onClick={load}>{user ? user.name+"님 " : ""}충전 내역 조회</button>
+    {rows && (rows.length ? <form onSubmit={correct}>
+      <label>원래 충전 거래<select required disabled={busy} value={selected} onChange={e=>{setSelected(e.target.value);setMessage("");setAmount("");setReason("");}}>
+        <option value="">선택하세요</option>
+        {rows.map(row=><option key={row.id} value={row.id}>{row.createdAt?.toDate().toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})} · {row.type==="topup"?"입금":"수동"} · {row.amount.toLocaleString()}P · {row.id.slice(-6)}</option>)}
+      </select></label>
+      {credit && <>
+        <small style={{overflowWrap:"anywhere"}}>{credit.memo} · 거래 ID {credit.id}</small>
+        <label>회수할 포인트<input inputMode="numeric" required disabled={busy} value={amount} onChange={e=>setAmount(e.target.value.replace(/\D/g,""))} /></label>
+        <label>정정 사유<input required maxLength={80} disabled={busy} value={reason} onChange={e=>setReason(e.target.value)} /></label>
+        <button className="danger" disabled={busy}>포인트 회수</button>
+      </>}
+    </form> : <p>정정할 수 있는 충전이 없습니다.</p>)}
+    {message && <p role="status" className="notice">{message}</p>}
+  </section>;
+}
 
 export function PointControl({ profile, config }) {
   const [form, setForm] = useState({ uid: "", amount: "", memo: "" }),
@@ -67,5 +120,7 @@ export function PointControl({ profile, config }) {
     <label>충전 금액<input required inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, "") })} placeholder="예: 1000" /></label>
     <label>사유<input maxLength="80" value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="예: 환전소 수기 정산" /></label>
     <button disabled={submitting}>충전 확인 및 저장</button>
-  </form>{msg && <p className="notice">{msg}</p>}</section></>;
+  </form>{msg && <p className="notice">{msg}</p>}</section>
+  {fullAccess && <TopUpCorrection key={form.uid} user={visibleUsers.find(u=>u.id===form.uid)} refreshUser={refreshUser} />}
+  </>;
 }
