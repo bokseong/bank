@@ -11,7 +11,20 @@ export function AutoTopUp({ profile, config }) {
   const checking = useRef(false);
   const enabled = config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
   const topupMax = Math.max(0, Math.floor(Math.min(TOPUP_MAX, Number(config.maxTopupAmount) || TOPUP_MAX) / TOPUP_STEP) * TOPUP_STEP);
-  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  const deadline=order?.expiresAt?.toMillis?.();
+  useEffect(() => {
+    if (!deadline || order?.status!=="pending") return;
+    let timer;
+    function tick() {
+      window.clearTimeout(timer);
+      const time=Date.now();
+      setNow(time);
+      if (deadline>time) timer=window.setTimeout(tick,Math.min(1000,deadline-time));
+    }
+    tick();
+    document.addEventListener("visibilitychange",tick);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange",tick); };
+  }, [deadline,order?.status]);
   useEffect(() => {
     if (!profile?.id) return undefined;
     return onSnapshot(query(collection(db, "bank/topup/topUpOrders"), where("uid", "==", profile.id), orderBy("createdAt", "desc"), limit(1)), (snap) => {
@@ -91,7 +104,7 @@ export function AutoTopUp({ profile, config }) {
       const extend = httpsCallable(functions, "extendTopUpOrderV2", { limitedUseAppCheckTokens: true });
       const {data} = await extend({orderId:order.id});
       setOrder(current => current?.id === order.id ? {...current, expiresAt:Timestamp.fromMillis(data.expiresAt), extensionCount:1} : current);
-      setMsg("입금 기한을 1분 연장했습니다.");
+      setMsg("입금 기한을 2분 연장했습니다.");
     } catch (error) {
       setMsg(friendlyError(error));
     } finally {
@@ -109,7 +122,8 @@ export function AutoTopUp({ profile, config }) {
     } catch (error) { setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   }
-  const expired = order?.expiresAt?.toMillis?.() && order.expiresAt.toMillis() < now;
+  const expired = order?.status === "expired" || (deadline && deadline <= now);
+  const left = Math.max(0, Math.ceil((deadline-now)/1000));
   const changeAmount = (next) => setAmount(Math.max(0, Math.min(topupMax, next)));
   const pendingOrder = Boolean(order && order.status === "pending" && !expired);
   // 입금 금액을 받으면 금액 고르기 대신 송금 안내 화면으로 넘어간다. 송금이 끝나거나 기한이 지나면
@@ -143,7 +157,7 @@ export function AutoTopUp({ profile, config }) {
           <button className="topup-submit" disabled={!enabled || busy || !amount}>{busy ? "입금 금액을 받는 중…" : "입금 금액 받기"}</button>
         </form>
         {config.topupTestEnabled === true && <button type="button" className="plain topup-test" disabled={!enabled || busy} onClick={(e) => createOrder(e, true)}>1원 테스트 충전</button>}
-        <p className="hint">포인트가 들어오지 않으면 기부 부스로 문의해 주세요.</p>
+        <p className="hint">입금 기한은 3분이고, 만료 전에 한 번만 2분 연장할 수 있어요. 기한이 지나면 안내 금액이 다른 사람에게 배정될 수 있어요.</p>
         <details className="topup-more">
           <summary>환불·정산 안내</summary>
           <p>충전한 포인트는 현금으로 돌려드리지 않아요. 남은 금액은 축제 후 기부돼요.</p>
@@ -163,18 +177,20 @@ export function AutoTopUp({ profile, config }) {
         <dl className="topup-details">
           <div><dt>받는 계좌</dt><dd>{order.bankAccountLabel || config.bankAccountLabel}</dd></div>
           <div><dt>계좌번호</dt><dd>{order.bankAccountNumber || config.bankAccountNumber || "관리자 설정 필요"}</dd></div>
-          <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
+          <div><dt>남은 시간</dt><dd role="timer">{Math.floor(left/60)}분 {String(left%60).padStart(2,"0")}초</dd></div>
+          <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
-        <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>1분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">{order.test ? "테스트 충전이에요. 이 금액을 보내면 보낸 만큼 포인트로 충전돼요." : "누가 보냈는지 확인하려고 충전 금액보다 몇 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 보내면 자동으로 충전돼요."}</p>
+        <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>2분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
+        <p className="hint">{order.test ? "테스트 충전이에요. 이 금액을 보내면 보낸 만큼 포인트로 충전돼요." : "누가 보냈는지 확인하려고 충전 금액보다 몇 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 입금자명을 가입한 이름과 같게 해 주세요. 확인이 어려운 입금은 담당자가 대조해요."}</p>
+        <p className="hint">이 기기에서 차례 알림을 켜 두면 입금 기한이 끝날 때도 알림을 받아요.</p>
         <button type="button" className="plain topup-cancel" disabled={busy} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "done" && <div className="topup-order">
         <h2>{order.status === "paid" ? "충전 완료" : "입금 기한이 지났어요"}</h2>
-        {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 충전됐어요. 지갑 잔액과 거래 내역에서 확인할 수 있어요.</p> : <p>입금이 확인되지 않아 포인트는 지급되지 않았어요. 기한 안에 보냈다면 기부 부스에 문의해 주세요.</p>}
+        {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 충전됐어요. 지갑 잔액과 거래 내역에서 확인할 수 있어요.</p> : <div role="alert"><p className="error">이전 안내 금액으로 송금하지 마세요. 다른 사람에게 배정될 수 있어요.</p><p>이미 송금했다면 다시 보내지 말고 기부 부스에 입금 확인을 요청하세요.</p></div>}
         <button type="button" className="topup-submit" onClick={restart}>다시 충전하기</button>
       </div>}
     </section>
-    {msg && <p className="notice">{msg}</p>}
+    {msg && view !== "done" && <p className="notice">{msg}</p>}
   </>;
 }

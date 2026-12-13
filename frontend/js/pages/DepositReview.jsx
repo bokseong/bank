@@ -5,6 +5,7 @@ import { friendlyError, won } from "../domain";
 import { functions } from "../firebase";
 
 const reasons = {
+  reused_amount: "만료 후 재배정된 금액 · 입금자와 신청자 대조 필요",
   possible_duplicate: "같은 금액의 이전 지급 건과 중복 의심",
   unregistered_source: "등록되지 않은 앱", system_closed: "운영 중지 중 접수된 입금",
   order_expired: "알림 처리 시점에 주문이 만료됨", topup_paused: "충전 중지 중 접수된 입금",
@@ -62,7 +63,7 @@ export function DepositReview({fullAccess=false}) {
     } catch (error) { setMsg(friendlyError(error)); setBusy(false); }
   }
   async function extendOrder(order) {
-    if (!window.confirm(`${order.name}의 고유 입금 금액 유효 시간을 한 번 연장합니까?`)) return;
+    if (!window.confirm(`${order.name}의 고유 입금 금액 유효 시간을 2분 연장합니까?`)) return;
     setBusy(true); setMsg("");
     try {
       const call = httpsCallable(functions, "extendTopUpOrderV2", { limitedUseAppCheckTokens: true });
@@ -91,7 +92,7 @@ export function DepositReview({fullAccess=false}) {
   }
   return <section className="panel deposit-review">
     <div className="deposit-review-heading"><div><h2>입금 확인 · {info.orderCount ?? orders.length}건</h2><p>은행 거래내역의 입금 금액과 아래 고유 금액이 정확히 일치할 때만 확정하세요. 확정 처리는 감사 로그에 남습니다.</p></div><button className="secondary" disabled={busy} onClick={()=>load()}><RefreshCw /> 새로고침</button></div>
-    {orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 차감 {won(Number(order.subsidyAmount || 0))}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small><small>기한 {order.expiresAt ? new Date(order.expiresAt).toLocaleTimeString("ko-KR") : "확인 중"}{order.extensionCount ? " · 연장됨" : ""}</small></div><div className="deposit-order-actions"><button disabled={busy || order.needsReview || order.collectorOnly} onClick={() => confirmOrder(order)}>{order.collectorOnly ? "입금 확인기 전용" : order.needsReview ? "아래 알림 검토 필요" : "입금 확인·지급"}</button><button className="secondary" disabled={busy || order.collectorOnly || order.extensionCount === 1} onClick={() => extendOrder(order)}>1회 기한 연장</button></div></article>)}</div>}
+    {orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 차감 {won(Number(order.subsidyAmount || 0))}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small><small>기한 {order.expiresAt ? new Date(order.expiresAt).toLocaleTimeString("ko-KR") : "확인 중"}{order.extensionCount ? " · 연장됨" : ""}</small></div><div className="deposit-order-actions"><button disabled={busy || order.needsReview || order.collectorOnly} onClick={() => confirmOrder(order)}>{order.collectorOnly ? "입금 확인기 전용" : order.needsReview ? "아래 알림 검토 필요" : "입금 확인·지급"}</button><button className="secondary" disabled={busy || order.collectorOnly || order.extensionCount === 1} onClick={() => extendOrder(order)}>2분 연장</button></div></article>)}</div>}
     {pages("orders")}
     <div className="deposit-review-heading late-review-heading">
       <div><h3>입금 알림 검토 · {info.reviewCount ?? reviews.length}건</h3>
@@ -104,6 +105,7 @@ export function DepositReview({fullAccess=false}) {
         <div>
           <strong>{review.held && "보류 · "}{order?.name || "연결되지 않은 입금 알림"}</strong>
           <span>{order?.studentId || review.senderName || "입금자 정보 없음"}</span>
+          {review.reason==="reused_amount" && <small>입금자명 {review.senderName || "미표시"} · 이전 신청자의 송금인지 먼저 확인하세요.</small>}
           <small>알림 금액 {won(review.amount)} · {review.receivedAt ? new Date(review.receivedAt).toLocaleString("ko-KR") : "시각 확인 불가"}</small>
           <small>{order ? `${Number(order.requestedPoints).toLocaleString("ko-KR")}P · ${({expired:"만료",cancelled:"사용자 취소",paid:"이미 지급됨"})[order.status] || "대기"}` : "충전 요청 자동 연결 불가"}</small>
           <small>출처 앱 · {review.sourcePackage || "확인 불가"}</small>

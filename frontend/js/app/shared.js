@@ -75,7 +75,7 @@ export const defaultConfig = {
   bankAccountLabel: "학생회 운영 계좌",
   bankAccountNumber: "",
   qrExpirySeconds: 180,
-  topupOrderExpirySeconds: 60,
+  topupOrderExpirySeconds: 180,
 };
 
 export function navigateBackWithAnimation(fallback = `${base}index.html`) {

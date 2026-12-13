@@ -4,7 +4,7 @@ import {getFirestore} from 'firebase-admin/firestore';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import {createTopUpOrderV2,extendTopUpOrderV2,ingestDepositNotificationV2,confirmTopUpOrderV2,resolveTopUpReviewV2} from '../bank/index.js';
 
-test('one minute to deposit, one owner extension, signed notification credits once',async()=>{
+test('three minutes to deposit, one two-minute owner extension, signed notification credits once',async()=>{
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   const db=getFirestore(), member='deposit-window-member', other='deposit-window-other', checker='deposit-window-checker';
@@ -13,10 +13,10 @@ test('one minute to deposit, one owner extension, signed notification credits on
   const call=(fn,uid,data)=>fn.run({auth:{uid,token:{collector:uid===checker}},data});
   const start=Date.now();
   const order=await call(createTopUpOrderV2,member,{packageQuantities:{1000:1}});
-  assert.ok(order.expiresAt>=start+60000 && order.expiresAt<=Date.now()+60000);
+  assert.ok(order.expiresAt>=start+180000 && order.expiresAt<=Date.now()+180000);
   const input={orderId:order.orderId};
   await assert.rejects(call(extendTopUpOrderV2,other,input),{code:'permission-denied'});
-  assert.equal((await call(extendTopUpOrderV2,member,input)).expiresAt,order.expiresAt+60000);
+  assert.equal((await call(extendTopUpOrderV2,member,input)).expiresAt,order.expiresAt+120000);
   await assert.rejects(call(extendTopUpOrderV2,member,input),{code:'failed-precondition'});
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
   const event={deviceId:'auto-collector',notificationKey:'entry',sourcePackage:'bank.test',receivedAt:Date.now(),amount:order.transferAmount,senderName:'',nonce:'test-nonce'};

@@ -576,7 +576,7 @@ export function Admin({ config, profile }) {
     if (!min || !max || min > max)
       return setMsg("결제 최소·최대 금액을 확인하세요.");
     try {
-      await httpsCallable(functions, "saveOperationalConfig", { limitedUseAppCheckTokens: true })({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: 60 } });
+      await httpsCallable(functions, "saveOperationalConfig", { limitedUseAppCheckTokens: true })({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: 180 } });
       setMsg("운영 설정이 저장되었습니다.");
       alert("운영 설정이 저장되었습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
@@ -620,7 +620,7 @@ export function Admin({ config, profile }) {
         <label>입금 받을 계좌 이름<input value={form.bankAccountLabel || ""} maxLength={60} placeholder="예: 농협 복성고 학생회" onChange={(e) => setForm({ ...form, bankAccountLabel: e.target.value })} /></label>
         <label>입금 받을 계좌번호<input value={form.bankAccountNumber || ""} maxLength={32} inputMode="numeric" placeholder="예: 000-0000-0000-00" onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} /></label>
         <p className="hint">충전 송금 안내에 이 계좌가 나옵니다. '1원 테스트 충전'을 켜면 충전 화면에 테스트 버튼이 생겨 1원부터 보낸 만큼 포인트로 충전됩니다. 테스트가 끝나면 꺼 주세요.</p>
-        <p className="hint">자동 충전 입금 기한은 1분이며, 만료 전에 한 번 더 1분 연장할 수 있습니다. 바꾼 뒤 아래 저장을 눌러야 반영됩니다.</p>
+        <p className="hint">자동 충전은 3분 안에 입금해야 하며, 만료 전에 한 번만 2분 연장할 수 있습니다. 지급 완료 또는 만료 즉시 금액을 다시 배정할 수 있습니다.</p>
         <p className="hint">온라인 예약을 끄면 새 예약과 미결제 예약의 연장·결제가 중지됩니다. 현장 QR은 결제 설정을 따릅니다. 중지 중 수신한 입금 알림은 지급 전에 검토하세요.</p>
         <button>운영 설정 저장</button>
       </form>}

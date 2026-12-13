@@ -18,17 +18,18 @@ function updateTicketItems(current = [], lines = [], direction = 1) {
 }
 
 // Both QR settlement and online booking use this transaction and the same counter.
-export async function joinBooth(tx, ref, booth, uid, name, rowId, source, items = []) {
+export async function joinBooth(tx, ref, booth, uid, name, rowId, source, items = [], context) {
   const rows = ref.firestore.doc('reservation/'+ref.id).collection('tickets');
   const row = rows.doc(rowId), ticket = ref.firestore.doc('reservation/'+ref.id).collection('customerTickets').doc(uid);
-  const [prior, current] = await tx.getAll(row, ticket);
+  const [prior, current] = context ? [context.lookup(row), context.lookup(ticket)] : await tx.getAll(row,ticket);
   const result = (id, number, status) => source === 'onsite' ? {rowId:id, number, status} : {number, status};
   if (prior.exists) {
     if (prior.get('uid') !== uid) throw new HttpsError('already-exists', '이미 사용된 접수 번호입니다.');
     return result(row.id, prior.get('number'), prior.get('status'));
   }
   if (current.exists) {
-    const entry = await tx.get(rows.doc(current.get('rowId')));
+    const active = rows.doc(current.get('rowId'));
+    const entry = context ? context.existing(active) : await tx.get(active);
     if (entry.exists && classStates.includes(entry.get('status'))) {
       if (source === 'reservation' && entry.get('source') === 'onsite') {
         tx.update(entry.ref, {hasReservation:true});
@@ -44,17 +45,19 @@ export async function joinBooth(tx, ref, booth, uid, name, rowId, source, items 
   const number = (booth.lastNumber || 0) + 1;
   tx.create(row, {uid, name, boothName:booth.name, number, status:'preparing', source, ...updateTicketItems([],items), paymentCount:source === 'onsite' ? 1 : 0, createdAt:FieldValue.serverTimestamp()});
   tx.set(ticket, {rowId});
-  tx.update(ref, {lastNumber:number});
+  if (context) booth.lastNumber=number;
+  else tx.update(ref,{lastNumber:number});
   return result(rowId, number, 'preparing');
 }
 
 // One confirmed reservation is one team, even when the same person orders twice.
-export function createBookingTicket(tx, ref, booth, uid, name, rowId, items) {
+export function createBookingTicket(tx, ref, booth, uid, name, rowId, items, context) {
   const number = (booth.lastNumber || 0) + 1;
   const row = ref.firestore.doc('reservation/'+ref.id).collection('tickets').doc(rowId);
   const menu = items.map(item => item.name+' ×'+item.quantity).join(', ');
   tx.create(row,{uid,name,boothName:booth.name,number,status:'waiting',source:'boothReservation',free:items.every(item=>item.price === 0),items,menu,createdAt:FieldValue.serverTimestamp()});
-  tx.update(ref,{lastNumber:number});
+  if (context) booth.lastNumber=number;
+  else tx.update(ref,{lastNumber:number});
   return {rowId,number,status:'waiting'};
 }
 

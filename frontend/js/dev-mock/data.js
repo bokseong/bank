@@ -15,7 +15,7 @@ export const DB = {
     festivalName: "복성페이",
     announcement: "오늘 축제는 오후 4시까지 운영합니다.",
     systemOpen: true, paymentsEnabled: true, topupEnabled: true, autoTopupEnabled: true, topupTestEnabled: true, refundEnabled: true,
-    minPayment: 100, maxPayment: 20000, maxTopupAmount: 50000, qrExpirySeconds: 180, topupOrderExpirySeconds: 60,
+    minPayment: 100, maxPayment: 20000, maxTopupAmount: 50000, qrExpirySeconds: 180, topupOrderExpirySeconds: 180,
     bankAccountLabel: "학생회 운영 계좌", bankAccountNumber: "3333-01-1234567",
   },
   [`users/${ME}`]: {
@@ -58,14 +58,16 @@ const order = (id, name, studentId, requestedPoints, subsidy, minutesLeft, exten
 });
 const pending = [order("o1", "이서연", "10108", 10000, 27, 1), order("o2", "최지우", "10122", 5000, 19, 0.5, 1)];
 
+let mockDeadline;
 export const CALLS = {
+  extendTopUpOrderV2: () => ({expiresAt: mockDeadline + 2 * 60000}),
   cancelTopUpRequestV2: { state: "cancelled" },
   // 충전 화면에서 고른 금액이 상품권 장수(packageQuantities)로 바뀌어 오는지 미리보기에서 확인한다.
   createTopUpOrderV2: ({ packageQuantities = {}, test = false }) => {
-    if (test) return { orderId: "mock-topup-test", test: true, requestedPoints: 1, transferAmount: 1, subsidyAmount: 0, expiresAt: Date.now() + 5 * 60000,
+    if (test) return { orderId: "mock-topup-test", test: true, requestedPoints: 1, transferAmount: 1, subsidyAmount: 0, expiresAt: mockDeadline = Date.now() + 3 * 60000,
       bankAccountLabel: "학생회 계좌(미리보기)", bankAccountNumber: "000-0000-0000" };
     const requestedPoints = Object.entries(packageQuantities).reduce((sum, [unit, count]) => sum + Number(unit) * Number(count || 0), 0);
-    return { orderId: "mock-topup", requestedPoints, transferAmount: requestedPoints - 1, subsidyAmount: 1, expiresAt: Date.now() + 5 * 60000,
+    return { orderId: "mock-topup", requestedPoints, transferAmount: requestedPoints - 1, subsidyAmount: 1, expiresAt: mockDeadline = Date.now() + 3 * 60000,
       bankAccountLabel: "학생회 계좌(미리보기)", bankAccountNumber: "000-0000-0000" };
   },
   listPendingTopUpOrdersV2: {
