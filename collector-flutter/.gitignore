@@ -1,0 +1,27 @@
+# Build inputs that belong only to this machine
+.dart_tool/
+.flutter-plugins*
+.idea/
+build/
+android/.gradle/
+android/.kotlin/
+android/.cxx/
+android/app/.cxx/
+android/local.properties
+android/key.properties
+android/gradlew
+android/gradlew.bat
+android/gradle/wrapper/gradle-wrapper.jar
+**/GeneratedPluginRegistrant.java
+**/google-services.json
+**/firebase_options.dart
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pem
+**/.env*
+**/*.log
+**/*.apk
+**/*.aab
+release/
+*.iml
