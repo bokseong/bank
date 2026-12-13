@@ -329,6 +329,14 @@ async function normalizeQueue(transaction, mutation = null) {
   return queue;
 }
 
+// Keep the list visible for at least the pickup window, including after a console edit.
+function pickupPolicy(settings={}) {
+  const seconds=(value,fallback,min,max)=>Number.isFinite(value)?Math.max(min,Math.min(max,Math.trunc(value))):fallback;
+  const noShowGraceSeconds=seconds(settings.noShowGraceSeconds,60,10,600);
+  const noShowListSeconds=Math.max(noShowGraceSeconds,seconds(settings.noShowListSeconds,180,30,3600));
+  return {noShowGraceSeconds,noShowListSeconds};
+}
+
 export const getPublicSettings = checkedCall(async () => {
   const [settings, site] = await Promise.all([ensureSettings(), db.doc("info/site").get()]);
   // 예약 첫 화면에 보여 줄 대기 팀 수(결제가 끝나 줄에 선 예약). 문서를 읽지 않고 개수만 센다.
@@ -354,8 +362,7 @@ export const getPublicSettings = checkedCall(async () => {
     breakActive: Boolean(boothPause) || settings.breakActive === true,
     breakReason: boothPause ? pauseLabel(boothPause) : settings.breakReason || null,
     breakPlannedEndAt: boothPause ? publicPause(boothPause).until : settings.breakPlannedEndAt?.toDate?.().toISOString() || null,
-    noShowGraceSeconds: settings.noShowGraceSeconds ?? 60,
-    noShowListSeconds: settings.noShowListSeconds ?? 180
+    ...pickupPolicy(settings)
   };
 });
 
@@ -580,10 +587,17 @@ export const authorizeBankRefund = onRequest({ ...httpOptions, serviceAccount: p
 async function customerReservationView(snapshot) {
   const data = snapshot.data();
   const view = publicReservation(snapshot.id, data);
+  if (data.currentStatus === 'no_show') {
+    const {noShowGraceSeconds}=pickupPolicy((await SETTINGS_REF.get()).data());
+    const missed=data.missedAt?.toMillis?.() || 0;
+    return {...view,noShowRemainingMs:Math.max(0,missed+noShowGraceSeconds*1000-Date.now())};
+  }
   if (data.currentStatus !== 'payment_pending') return view;
   const checkout = await db.doc(`bank/checkout/reservationCheckouts/${snapshot.id}`).get();
   const info = checkout.data();
-  if (info && info.status !== 'pending') return view;
+  // Bank commit can precede the reservation callback. Do not offer a second payment.
+  if (info?.status === 'paid') return {...view,paidWithPoints:true,confirmingPayment:true};
+  if (info && info.status !== 'pending') return {...view,currentStatus:'expired'};
   const expiresAt = info?.expiresAt?.toMillis?.() ?? (data.createdAt?.toMillis?.() || 0) + 300000;
   if (expiresAt && expiresAt <= Date.now()) return {...view,currentStatus:'expired'};
   return {...view,paymentRemainingMs:expiresAt-Date.now()};
@@ -700,8 +714,9 @@ export const staffAction = checkedCall(async (request) => {
     const nextStatus = action === 'pickup' ? 'picked_up' : action === 'no_show' ? 'no_show' : action === 'cancel' ? 'cancelled' : 'held';
     let lateSeconds = null;
     if (reservation.currentStatus === 'no_show' && action === 'pickup') {
-      lateSeconds = Math.floor((Date.now() - reservation.missedAt.toMillis()) / 1000);
-      if (lateSeconds > Number(settings.noShowGraceSeconds || 60)) throw new HttpsError('failed-precondition', '미수령 후 수령 가능 시간이 지났습니다.');
+      const elapsed=Date.now()-(reservation.missedAt?.toMillis?.() || 0);
+      lateSeconds = Math.floor(elapsed / 1000);
+      if (elapsed < 0 || elapsed >= pickupPolicy(settings).noShowGraceSeconds*1000) throw new HttpsError('failed-precondition', '미수령 후 수령 가능 시간이 지났습니다.');
     } else if (!ACTIVE.includes(reservation.currentStatus)) throw new HttpsError('failed-precondition', '현재 상태에서는 처리할 수 없습니다.');
     // 줄에 선 팀은 앞 PROCESS_WINDOW팀 안에서만 순서 없이 처리한다. 보류 목록의 팀은 언제든 처리한다.
     if (['pickup', 'no_show', 'hold'].includes(action) && IN_LINE.includes(reservation.currentStatus)) {
@@ -819,8 +834,7 @@ export const updateSettings = checkedCall(async (request) => {
   const updates = {
     eventName, serviceName,
     reservationStartAt: Timestamp.fromDate(start), reservationEndAt: Timestamp.fromDate(end),
-    noShowGraceSeconds: Math.max(10, Math.min(600, Number.isFinite(Number(data.noShowGraceSeconds)) ? Number(data.noShowGraceSeconds) : 60)),
-    noShowListSeconds: Math.max(30, Math.min(3600, Number.isFinite(Number(data.noShowListSeconds)) ? Number(data.noShowListSeconds) : 180)),
+    ...pickupPolicy(data),
     updatedAt: FieldValue.serverTimestamp()
   };
   // 공지와 예약 접수 여부는 운영실 설정 탭(manageBooth)에서 바꾼다. 예전 화면이 보낸 값만 그대로 반영한다.
