@@ -205,6 +205,13 @@ html.dark-theme .home-shell nav a.active{background:var(--color-primary-soft);co
 .shell .account-table th{background:var(--color-bg);color:var(--color-text-muted)}
 .shell .account-status.active{background:var(--color-primary-soft);color:var(--color-primary-strong)}
 .about-page{min-height:100vh;background:var(--color-bg);color:var(--color-text)}
+.about-page .legal-grid{grid-template-columns:minmax(0,1fr)}
+.about-page :is(.info-card,h3)[id]{scroll-margin-top:96px}
+.about-page .legal-body{overflow-wrap:anywhere;word-break:keep-all}
+.about-page .legal-body :is(ul,ol){padding-inline-start:1.35em}
+.about-page .legal-body li+li{margin-top:.6em}
+.about-page .legal-body a{color:var(--color-primary-strong);text-decoration:underline;text-underline-offset:.2em}
+.about-page .legal-body .legal-notice{padding:1em;background:var(--color-bg);border-left:4px solid var(--color-primary);border-radius:8px}
 .about-page .site-footer{background:#fff;border-color:var(--color-border-soft)}
 .floating-back{background:#fff;color:var(--color-primary-dark);border-color:var(--color-border);box-shadow:0 8px 22px #18284a1f;transition:background .18s ease,color .18s ease,border-color .18s ease}
 .floating-back:hover,.floating-back:focus-visible,.floating-back:active{background:var(--color-primary);color:#fff;border-color:var(--color-primary-deep)}

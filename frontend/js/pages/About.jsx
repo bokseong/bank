@@ -15,18 +15,23 @@ export function About() {
         <section className="about-intro">
           <span>ABOUT THE SERVICE</span>
           <h1>사이트 정보</h1>
-          <p>이 사이트는 복성고에서 자체적으로 제작한 콘텐츠입니다. 버그 또는 오류는 신속히  알려주시면 감사하겠습니다!<br/>해당 페이지에는 이용약관 및 개인정보 수집 항목이 명시되어 있으므로 이용적 최소 한 번 읽어보시는 것을 추천드립니다.</p>
+          <p>복성페이는 순천복성고등학교 축제에서 부스를 찾고, 예약하고, 포인트로 결제하는 서비스입니다. 가입 전에는 개인정보 수집 항목을, 충전 전에는 환불과 잔액 처리 기준을 확인해 주세요.</p>
+          <div className="contact-links" role="navigation" aria-label="안내 바로가기">
+            <a href="#terms">이용약관</a>
+            <a href="#refunds">환불·정산</a>
+            <a href="#privacy">개인정보 수집·이용</a>
+            <a href="#rights">열람·삭제 요청</a>
+          </div>
         </section>
-        <section className="info-card">
+        <section className="info-card" id="contact">
           <h2>운영 및 문의 창구</h2>
-          <p>이 사이트 또는 문제 상황을 대비하기 위한 비상 연락처 목록입니다. 문의 사항은 가급적 기부 부스(운영본부)를 이용해 주시고, 부득이한 경우에만 연락 부탁드립니다.</p>
+          <p>충전·결제 오류와 개인정보 관련 요청은 학생회 기부 부스(운영본부)에서 접수합니다. 방문이 어려우면 아래 연락처로 문의해 주세요. 공개 채팅에는 학번, 계좌번호, 거래 화면을 올리지 마세요. 비밀번호나 인증번호는 운영자에게도 보내지 마세요.</p>
           <div dangerouslySetInnerHTML={{ __html: contacts }} />
         </section>
-        <section className="legal-grid" aria-live="polite">
-          <article className="info-card legal-body" dangerouslySetInnerHTML={{ __html: legal.terms || "<p>이용약관을 불러오는 중입니다…</p>" }} />
-          <article className="info-card legal-body" dangerouslySetInnerHTML={{ __html: legal.privacy || "<p>개인정보 수집 안내를 불러오는 중입니다…</p>" }} />
+        <section className="legal-grid" aria-label="약관과 개인정보 안내">
+          <article className="info-card legal-body" id="terms" dangerouslySetInnerHTML={{ __html: legal.terms || "<p>이용약관을 불러오는 중입니다…</p>" }} />
+          <article className="info-card legal-body" id="privacy" dangerouslySetInnerHTML={{ __html: legal.privacy || "<p>개인정보 수집 안내를 불러오는 중입니다…</p>" }} />
         </section>
-        <p className="sync-note"> </p>
       </div>
       <QuickNav />
     </main>
