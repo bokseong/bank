@@ -8,10 +8,10 @@ export const councilStates = [...classStates, 'called', 'held'];
 function updateTicketItems(current = [], lines = [], direction = 1) {
   if (!lines.length) return {};
   const items = current.map(item => ({...item}));
-  for (const {name,price,quantity} of lines) {
-    const existing = items.find(item => item.name === name && item.price === price);
+  for (const {productId,name,price,quantity} of lines) {
+    const existing = items.find(item => item.productId === productId && item.name === name && item.price === price);
     if (existing) existing.quantity += direction * quantity;
-    else if (direction > 0) items.push({name,price,quantity});
+    else if (direction > 0) items.push({...(productId && {productId}),name,price,quantity});
   }
   const remaining = items.filter(item => item.quantity > 0);
   return {items:remaining, menu:remaining.map(item => item.name+' ×'+item.quantity).join(', ')};

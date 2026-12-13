@@ -331,7 +331,7 @@ function SellTab({ boothId, council, canStock }) {
     setBusy(true); setMessage('');
     try { await work(); } catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
   }
-  const items = (products || []).map((p, index) => ({ index, name: p.name, price: p.price, quantity: counts[index] || 0 }))
+  const items = (products || []).map((p, index) => ({ index, productId: p.productId, name: p.name, price: p.price, quantity: counts[index] || 0 }))
     .filter((line) => line.quantity > 0 && !products[line.index].soldOut && line.price >= 0);
   const total = items.reduce((sum, line) => sum + line.price * line.quantity, 0);
   const count = items.reduce((sum, line) => sum + line.quantity, 0);
@@ -362,10 +362,10 @@ function SellTab({ boothId, council, canStock }) {
           : <ul className="bm-products">
             {products.map((p, index) => (
               <li key={`${index}-${p.name}`} className={p.soldOut ? 'sold' : ''}>
-                <span className="bm-products__name"><b>{p.name}{p.soldOut && <em className="bm-tag">{council ? '판매 중지' : '재료 소진'}</em>}</b><small>{won(p.price)}</small></span>
+                <span className="bm-products__name"><b>{p.name}{products.some((other,i) => i !== index && other.name === p.name) && ` · ${p.description || '메뉴 ' + (index + 1)}`}{p.soldOut && <em className="bm-tag">{council ? '판매 중지' : '재료 소진'}</em>}</b><small>{won(p.price)}</small></span>
                 {canStock && (
                   <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy}
-                    onClick={() => run(async () => { await desk('stock', { boothId, index, name: p.name, soldOut: !p.soldOut }); refresh(); })}>
+                    onClick={() => run(async () => { await desk('stock', { boothId, index, productId: p.productId, name: p.name, soldOut: !p.soldOut }); refresh(); })}>
                     {p.soldOut ? '판매 재개' : '소진'}
                   </button>
                 )}
@@ -612,7 +612,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
   const roomValue = (b) => (b.roomId && b.floor ? `${b.floor}:${b.floor === 5 && b.roomId === 'math2' ? 'math1' : b.roomId}` : '');
   const [form, setForm] = useState(() => ({
     name: booth.name || '', category: booth.category || categories[0] || '기타', description: booth.description || '', shortcutUrl: booth.shortcutUrl || '',
-    products: (booth.products || []).map((p) => ({ name: p.name || '', price: String(p.price ?? ''), description: p.description || '' })),
+    products: (booth.products || []).map((p) => ({ productId: p.productId, name: p.name || '', price: String(p.price ?? ''), description: p.description || '' })),
     batchSize: String(booth.batchSize ?? 1), acceptIssuedQr: booth.acceptIssuedQr !== false, visible: !!booth.visible, room: roomValue(booth),
   }));
   const [busy, setBusy] = useState(false);
@@ -626,7 +626,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
     if (busy) return;
     setBusy(true); setMessage('저장 중이에요…');
     try {
-      const products = form.products.map((p) => ({ name: p.name.trim(), price: Number(p.price), description: p.description.trim() }));
+      const products = form.products.map((p) => ({ productId: p.productId ?? null, name: p.name.trim(), price: Number(p.price), description: p.description.trim() }));
       const settings = {
         ...(creating ? {} : { id: booth.id }), name: form.name.trim(), category: form.category, shortcutUrl: form.shortcutUrl.trim(), description: form.description.trim(),
         products, batchSize: Number(form.batchSize), acceptIssuedQr: form.acceptIssuedQr,
@@ -636,11 +636,15 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
       };
       const result = await call('saveFestivalBooth', settings, { limitedUseAppCheckTokens: true });
       setMessage('저장했어요.');
+      if (result?.productIds) {
+        settings.products = products.map((p,i) => ({ ...p, productId: result.productIds[i] }));
+        set({ products: form.products.map((p,i) => ({ ...p, productId: result.productIds[i] })) });
+      }
       onSaved(creating ? result?.boothId : null, settings);
     } catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
   }
   return (
-    <form className="bm-panel bm-form" onSubmit={save}>
+    <form className="bm-panel bm-form" onSubmit={save} inert={busy}>
       <div className="bm-card">
         <h3>지도에서 이렇게 보여요</h3>
         <div className="bm-preview">

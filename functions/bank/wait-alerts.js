@@ -175,6 +175,29 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
   await sendToDevices(db,ref,devices,job.uid,message,'wait-'+e.params.ticket+'-'+e.params.id);
 });
 
+// The withdrawal transaction writes one notice, without a name or user ID.
+// The inbox key and per-device receipts stay stable across trigger retries.
+export const notifyBoothDeparture=onDocumentCreated({
+  region,retry:true,document:'reservation/_alerts/boothDepartures/{id}'
+},async event=>{
+  const db=getFirestore(), notice=event.data;
+  const booths=notice.get('booths') || [];
+  const body=booths.length
+    ? booths.map(b=>b.name+' · '+(b.remaining ? '남은 대표 '+b.remaining+'명' : '대표 재배정 필요')).join(' / ')
+    : '담당 부스가 없는 부스 대표가 탈퇴했습니다.';
+  const admins=await db.collection('users').where('role','in',['admin1','admin']).get();
+  for (const admin of admins.docs) {
+    if (admin.get('status')!=='active' || admin.get('systemMerchant')) continue;
+    const uid=admin.get('uid') || admin.id;
+    const item=await remember(db,uid,notice.ref.path,'부스 대표 탈퇴',body,'admin.html#booths');
+    if (!item) continue;
+    const settings=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
+    if (!settings.exists || settings.get('enabled')===false) continue;
+    const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
+    if (!devices.empty) await sendToDevices(db,notice.ref,devices,uid,{operations:true,boothDeparture:true},'departure-'+notice.id);
+  }
+});
+
 export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'bank/ledger/cancellationRequests/{id}'},async event=>{
   const request=event.data;
   const boothId=request.get('boothId');
@@ -242,6 +265,12 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
     const claimed = await db.runTransaction(async tx => {
       const [receipt,latest] = await tx.getAll(done,device.ref);
       if (latest.get('uid') !== uid || !latest.updateTime?.isEqual(device.updateTime)) return false;
+      if(message.boothDeparture) {
+        const admin=await readProfile(db,uid,tx);
+        const prefs=await tx.get(db.doc('reservation/_alerts/waitAlertSettings/'+uid));
+        if(admin.get('status')!=='active' || normalizeRole(admin.get('role'))!=='admin1' ||
+           admin.get('withdrawalId') || !prefs.exists || prefs.get('enabled')===false) return false;
+      }
       if(message.topupNotice) {
         const [order,settings]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+uid));
         if(order.get('uid')!==uid || !['waiting','pending'].includes(order.get('status')) ||

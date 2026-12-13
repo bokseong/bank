@@ -199,12 +199,12 @@ function AddBoothRep({ changeRole, onAdded }) {
     <ul className="adm-acc-list">{found.users.map(u => {
       const role = normalizeRole(u.role);
       const ready = role === "booth_rep";
-      const blocked = !["member", "teacher"].includes(displayRole(u)) && !ready;
+      const blocked = displayRole(u) !== "member" && !ready;
       return <li key={u.id}><div className="adm-acc__head">
         <span><b>{u.name || "-"}</b><small>{u.studentId || "학번 없음"} · {roles[displayRole(u)] || u.role}{u.status === "suspended" ? " · 정지" : ""}</small></span>
         {ready ? <span className="account-status active">부스 대표</span>
           : <button type="button" className="adm-promote" disabled={blocked || u.status === "suspended"} onClick={() => promote(u)}>부스 대표로</button>}
-      </div>{blocked && <small className="hint">관리자·정산 계정은 '계정과 등급'에서 바꿔 주세요.</small>}</li>;
+      </div>{blocked && <small className="hint">{displayRole(u) === "teacher" ? "교사는 다른 등급으로 변경할 수 없습니다." : "관리자·정산 계정은 '계정과 등급'에서 바꿔 주세요."}</small>}</li>;
     })}</ul>
   </div>;
 }
@@ -510,7 +510,7 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
             <span className={`account-status ${suspended ? "suspended" : "active"}`}>{suspended ? "정지" : "활성"}</span>
           </div>
           <div className="adm-acc__actions">
-            <select disabled={normalizeRole(u.role) === "shop" || locked} aria-label={`${u.name} 등급`} value={displayRole(u)} onChange={e => changeRole(u, e.target.value)}>
+            <select disabled={normalizeRole(u.role) === "shop" || displayRole(u) === "teacher" || locked} aria-label={`${u.name} 등급`} value={displayRole(u)} onChange={e => changeRole(u, e.target.value)}>
               {roleOptions.map(r => <option key={r} value={r}>{roles[r]}</option>)}
               {normalizeRole(u.role) === "shop" && <option disabled value="shop">정산 연결 대기</option>}
               {u.role === "settlement" && <option disabled value="settlement">부스 정산 계정</option>}
@@ -550,7 +550,8 @@ export function Admin({ config, profile }) {
   }
   async function changeRole(u, role) {
     const current = displayRole(u);
-    if (role === current) return;
+    if (role === current || current === "teacher") return;
+    if (role === "teacher" && !window.confirm("교사로 변경하면 다른 등급으로 다시 변경할 수 없습니다. 계속할까요?")) return;
     // 목록을 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
     const warning = ["admin2", "admin3"].includes(role) ? "\n2·3급 관리자는 일반회원·부스 대표에게 포인트를 충전할 수 있습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
     if (!window.confirm(`${u.name || "이 계정"}의 권한을 ${roles[current] || current}에서 ${roles[role]}(으)로 변경합니까?${warning}`)) return;

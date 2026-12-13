@@ -56,7 +56,7 @@ function renderReservationScreen() {
   const previousSize = selectedItems.size;
   for (const item of orderItems()) {
     const next = menus.find(menu => menu.id === item.id);
-    if (!next || next.paused || next.name !== item.name || next.price !== item.price) selectedItems.delete(item.id);
+    if (!next || next.paused || next.productId !== item.productId || next.name !== item.name || next.price !== item.price) selectedItems.delete(item.id);
   }
   const changed = previousSize !== selectedItems.size;
   if (changed) resetBooking();
@@ -257,7 +257,7 @@ async function submitReservation() {
     if (bankAuth.currentUser?.uid !== member.uid) throw new Error('로그인 계정이 변경되었습니다. 새로고침해 주세요.');
     if (!settings?.acceptingNow) { showToast('현재 새 예약 접수가 중지되었습니다.'); return; }
     if (boothId) {
-      const lines = orderItems().map(item => ({index:Number(item.id),name:item.name,price:item.price,quantity:item.quantity}));
+      const lines = orderItems().map(item => ({index:Number(item.id),productId:item.productId,name:item.name,price:item.price,quantity:item.quantity}));
       const {data} = await desk({action:'reserve',boothId,items:lines,operationId:bookingOperation});
       const target = new URL(data.orderId ? '../payment.html' : '../reservations.html', location.href);
       if (data.orderId) target.search = new URLSearchParams({orderId:data.orderId,shopId:data.shopId});

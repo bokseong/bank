@@ -15,7 +15,9 @@ test('saved booth products supply the catalog and QR order price', async () => {
   await db.doc('info/site').set({systemOpen:true,paymentsEnabled:true,qrExpirySeconds:60});
   await saveFestivalBooth.run({auth,data:{id,name:'카페',products:[product]}});
   const desk = (action,fields={}) => festivalDesk.run({auth,data:{action,boothId:id,...fields}});
-  assert.deepEqual((await desk('products')).products,[{...product,soldOut:false}]);
+  const catalog = (await desk('products')).products;
+  assert.ok(catalog[0].productId);
+  assert.deepEqual(catalog,[{...product,productId:catalog[0].productId,soldOut:false}]);
   const {orderId,expiresAt} = await desk('order',{index:0,name:product.name});
   assert.ok(expiresAt >= Date.now()+58000 && expiresAt <= Date.now()+60000);
   const order = (await db.doc('bank/checkout/orders/'+orderId).get()).data();
