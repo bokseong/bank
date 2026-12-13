@@ -6,6 +6,7 @@ export function About() {
   const legal = {
     terms: document.getElementById("terms-content")?.innerHTML || "",
     privacy: document.getElementById("privacy-content")?.innerHTML || "",
+    laws: document.getElementById("laws-content")?.innerHTML || "",
   };
   const contacts = document.getElementById("site-contact-content")?.innerHTML || "";
   return (
@@ -21,6 +22,7 @@ export function About() {
             <a href="#refunds">환불·정산</a>
             <a href="#privacy">개인정보 수집·이용</a>
             <a href="#rights">열람·삭제 요청</a>
+            <a href="#laws">관련 법령</a>
           </div>
         </section>
         <section className="info-card" id="contact">
@@ -31,6 +33,7 @@ export function About() {
         <section className="legal-grid" aria-label="약관과 개인정보 안내">
           <article className="info-card legal-body" id="terms" dangerouslySetInnerHTML={{ __html: legal.terms || "<p>이용약관을 불러오는 중입니다…</p>" }} />
           <article className="info-card legal-body" id="privacy" dangerouslySetInnerHTML={{ __html: legal.privacy || "<p>개인정보 수집 안내를 불러오는 중입니다…</p>" }} />
+          <article className="info-card legal-body" id="laws" dangerouslySetInnerHTML={{ __html: legal.laws }} />
         </section>
       </div>
       <QuickNav />
