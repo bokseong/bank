@@ -1,6 +1,6 @@
 # 복성페이 · 축제 전 미해결 안건
 
-**2026년 12월 15일 협업 회의** · 검토 기준 [`main` f700a38](https://github.com/bokseong/bank/commit/f700a38039c087b934797242136fe8b2954344f5)
+**2026년 12월 15일** · 검토 기준 [`main` f700a38](https://github.com/bokseong/bank/commit/f700a38039c087b934797242136fe8b2954344f5)
 
 **먼저 결정할 두 가지**
 
