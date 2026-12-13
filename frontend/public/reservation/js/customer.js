@@ -17,7 +17,7 @@ let session = sessions.find((item) => item?.token) || sessions[0] || null;
 let settings = null;
 let recoveredTimer = null;
 let recoveredReservations = [];
-let noShowTimer = null;
+let noShowTimer = null, paymentTimer;
 const refundReservation = httpsCallable(functions, 'requestReservationRefund', { limitedUseAppCheckTokens: true });
 
 function readSessions() {
@@ -138,6 +138,7 @@ const scheduleRefresh = watchReservationHours(() => settings, loadSettings,
   () => settings && !qs('#landing-view').classList.contains('hidden'));
 
 function showLanding(refresh = true) {
+  clearInterval(paymentTimer);
   if (refresh && settings) loadSettings().catch(() => scheduleRefresh());
   show(qs('#landing-view'), true);
   show(qs('#reservation-view'), false);
@@ -188,6 +189,7 @@ async function startRecoveredPolling() {
 }
 
 function renderReservation(reservation, recovered) {
+  clearInterval(paymentTimer);
   clearTimeout(noShowTimer);
   if (['picked_up', 'cancelled'].includes(reservation.currentStatus)) {
     saveSession(null);
@@ -236,6 +238,20 @@ function renderReservation(reservation, recovered) {
   const canCancel = !recovered && ['waiting', 'called', 'held'].includes(status) && Boolean(session?.token);
   const canPay = !recovered && status === 'payment_pending' && Boolean(session?.token);
   show(qs('#pay-button'), canPay);
+  if(status==='payment_pending' && Number.isFinite(reservation.paymentRemainingMs)) {
+    const end=performance.now()+reservation.paymentRemainingMs;
+    const tick=()=>{
+      const left=Math.max(0,Math.ceil((end-performance.now())/1000));
+      value.textContent=left?Math.floor(left/60)+'분 '+String(left%60).padStart(2,'0')+'초 남음':'결제 기한 만료';
+      if(!left) {
+        clearInterval(paymentTimer);
+        show(qs('#pay-button'),false);
+        help.textContent='기한이 지나 예약이 접수되지 않았습니다.';
+      }
+    };
+    paymentTimer=setInterval(tick,500);
+    tick();
+  }
   show(qs('#cancel-button'), canCancel && !reservation.paidWithPoints);
   show(qs('#bank-refund'), !recovered && reservation.paidWithPoints && ['waiting', 'called', 'held'].includes(status) && !reservation.cookingStartedAt);
   const refund = qs('#refund-ticket');

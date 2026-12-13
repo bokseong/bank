@@ -1,3 +1,4 @@
+import {inbox,remember} from './inbox.js';
 import { readProfile, profileRef } from './profile-path.js';
 import { createHash, randomUUID } from 'node:crypto';
 import webpush from 'web-push';
@@ -42,10 +43,13 @@ function checkPersonalMode(user,auth) {
 export const waitAlertSettings = onCall({region,enforceAppCheck:true},async request=>{
   const uid=request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated','로그인하세요.');
+  if(request.data?.action==='clock') return {serverNow:Date.now()};
   const db=getFirestore(), user=(await readProfile(db, uid)).data();
-  checkPersonalMode(user,request.auth);
   if (request.data?.uid !== undefined && request.data.uid !== uid) throw new HttpsError('failed-precondition','로그인 계정이 변경되었습니다.');
   const ref=db.collection('reservation/_alerts/waitAlertSettings').doc(uid), data=request.data || {};
+  if (data.action==='inbox' && user?.status==='active' && !user.withdrawalId && !user.systemMerchant)
+    return inbox(db,uid,data.read);
+  checkPersonalMode(user,request.auth);
   if (data.action==='read') return {settings:{enabled:true,...(await ref.get()).data()}, publicKey:(await keys()).publicKey};
   if (data.action==='connect') {
     if (data.uid !== uid) throw new HttpsError('failed-precondition','로그인 계정이 변경되었습니다.');
@@ -94,15 +98,12 @@ async function evaluate(row, observed) {
   if (!row.uid || row.status === 'held') return;
   const db=getFirestore(), ref=db.collection('reservation/_alerts/waitAlertProgress').doc(digest(JSON.stringify([row.boothId,row.id])));
   await db.runTransaction(async tx=>{
-    const [stateDoc,settingsDoc]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+row.uid));
-    if (!settingsDoc.exists) return;
-    const pref=preference(settingsDoc.data() || {},row.boothId);
+    const stateDoc=await tx.get(ref);
     const state=stateDoc.data() || {};
     if (state.observed > observed) return;
-    if (!pref.enabled && !stateDoc.exists) return;
-    const due=pref.enabled ? dueTimes(row.ahead,state.ahead,state.sent || [],row.batchSize) : [];
-    if (!due.length && state.ahead === (pref.enabled ? row.ahead : null)) return;
-    tx.set(ref,{observed,ahead:pref.enabled ? row.ahead : null,sent:[...(state.sent || []),...due]});
+    const due=dueTimes(row.ahead,state.ahead,state.sent || [],row.batchSize);
+    if (!due.length && state.ahead === row.ahead) return;
+    tx.set(ref,{observed,ahead:row.ahead,sent:[...(state.sent || []),...due]});
     if (due.length) {
       const delivery=ref.collection('waitDeliveries').doc(String(Math.min(...due)));
       tx.create(delivery,{uid:row.uid,boothId:row.boothId,rowId:row.id,ahead:row.ahead,threshold:Math.min(...due)});
@@ -111,14 +112,16 @@ async function evaluate(row, observed) {
 }
 async function queueChanged(event,boothId) {
   const prev=event.data.before.data(),next=event.data.after.data();
+  if(boothId==='council' && next?.customerUid && next.currentStatus==='called' && prev?.currentStatus!=='called')
+    await remember(getFirestore(),next.customerUid,event.data.after.ref.path+'/called',
+      '학생회 부스','부스에서 호출했습니다. 수령하러 와 주세요.','reservations.html');
   if (boothId !== 'council' && next?.uid && next.status !== prev?.status &&
       ['preparing','ready','picked_up'].includes(next.status)) {
     const db = getFirestore();
     const ticket = digest(JSON.stringify([boothId,event.params.id]));
     const delivery = db.doc(`reservation/_alerts/waitAlertProgress/${ticket}/waitDeliveries/status-${next.status}`);
     await db.runTransaction(async tx => {
-      const [settings, existing] = await tx.getAll(db.doc('reservation/_alerts/waitAlertSettings/'+next.uid), delivery);
-      if (settings.exists && !existing.exists && preference(settings.data(),boothId).enabled) {
+      if (!(await tx.get(delivery)).exists) {
         tx.create(delivery,{uid:next.uid,boothId,rowId:event.params.id,status:next.status});
       }
     });
@@ -152,7 +155,7 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
     job.status ? db.doc(`reservation/${job.boothId}/tickets/${job.rowId}`).get() : activeLine(queueDb(job.boothId),job.boothId)
   ]);
   const pref=preference(settings.data() || {},job.boothId);
-  if (!settings.exists || !pref.enabled || user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
+  if (user.get('status')!=='active' || !paymentRoles.includes(normalizeRole(user.get('role')))) return;
   let message;
   if (job.status) {
     const reservation = source.data();
@@ -165,6 +168,10 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
     if (!stillTimely || !alertThresholds(row.batchSize).includes(job.threshold)) return;
     message = {booth:row.booth,ahead:row.ahead,batchReminder};
   }
+  const text=job.status ? {preparing:'예약 준비 중입니다.',ready:'준비가 완료되었습니다. 부스에서 수령해 주세요.',picked_up:'수령이 완료되었습니다.'}[job.status]
+    : message.ahead===0?'내 차례입니다.':'앞에 '+message.ahead+'팀이 남았습니다.';
+  await remember(db,job.uid,ref.path,message.booth || '부스 예약',text,'reservations.html');
+  if (!settings.exists || !pref.enabled || devices.empty) return;
   await sendToDevices(db,ref,devices,job.uid,message,'wait-'+e.params.ticket+'-'+e.params.id);
 });
 
@@ -178,8 +185,9 @@ export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'ba
     const [user,settings,devices]=await Promise.all([readProfile(db,uid),
       db.doc('reservation/_alerts/waitAlertSettings/'+uid).get(),
       db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get()]);
-    if (user.get('status')!=='active' || normalizeRole(user.get('role'))!=='booth_rep' ||
-        !preference(settings.data() || {},boothId).enabled || devices.empty) continue;
+    if (user.get('status')!=='active' || normalizeRole(user.get('role'))!=='booth_rep') continue;
+    await remember(db,uid,request.ref.path,booth.get('name') || '부스 관리','새 환불 요청이 있습니다.','booth-management.html');
+    if (!preference(settings.data() || {},boothId).enabled || devices.empty) continue;
     await sendToDevices(db,request.ref,devices,uid,{booth:booth.get('name'),refund:true},'refund-'+request.id);
   }
 });
@@ -188,6 +196,8 @@ export async function notifyTopupExpiry(db,ref) {
   const order=await ref.get();
   if(order.get('expiryNotice')!=='pending') return;
   const uid=order.get('uid');
+  if(uid && order.get('status')==='expired') await remember(db,uid,ref.path+'/expired',
+    '입금 기한 만료','이전 금액으로 송금하지 마세요. 이미 보냈다면 운영 본부에 문의하세요.','topup.html');
   let outcome='skipped';
   if(uid && order.get('status')==='expired' && Date.now()-order.get('expiresAt').toMillis()<5*60000) {
     const [user,prefs,devices]=await Promise.all([readProfile(db,uid),
@@ -204,14 +214,40 @@ export async function notifyTopupExpiry(db,ref) {
   });
 }
 
+export async function topupNotice(db,ref,kind,until=0) {
+  const snap=await ref.get(),uid=snap.get('uid');
+  const offer=kind==='offer';
+  if(!uid || snap.get('status')!==(offer?'waiting':'pending')) return;
+  if(until && (snap.get('expiresAt')?.toMillis()!==until || until<=Date.now())) return;
+  if(kind==='warning' && snap.get('collectorReviewId')) return;
+  const [title,body]={
+    offer:['충전 차례 안내','충전 화면에서 남은 시간 안에 배정을 확인해 주세요.'],
+    assigned:['입금 금액 배정','충전 화면에서 송금할 금액과 남은 시간을 확인하세요.'],
+    warning:['입금 마감 임박','입금 기한이 30초 이내에 끝납니다. 이미 보냈다면 다시 송금하지 마세요.'],
+    review:['입금 확인 중','운영 본부에서 확인 중입니다. 다시 송금하지 마세요.']
+  }[kind];
+  const item=await remember(db,uid,ref.path+'/'+kind+'/'+until,title,body,'topup.html',until);
+  if(!item || !['offer','warning'].includes(kind)) return;
+  const prefs=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
+  if(!prefs.exists || prefs.get('enabled')===false) return;
+  const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
+  if(!devices.empty) await sendToDevices(db,ref,devices,uid,{topupNotice:true,title,body,deadline:until},'charge-'+item.id.slice(0,24));
+}
+
 async function sendToDevices(db,ref,devices,uid,message,tag) {
   const pair=await keys();
   async function deliver(device) {
-    const done=ref.collection('devices').doc(device.id);
+    const done=ref.collection('devices').doc(message.topupNotice ? tag+'-'+device.id : device.id);
     const owner=randomUUID();
     const claimed = await db.runTransaction(async tx => {
       const [receipt,latest] = await tx.getAll(done,device.ref);
       if (latest.get('uid') !== uid || !latest.updateTime?.isEqual(device.updateTime)) return false;
+      if(message.topupNotice) {
+        const [order,settings]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+uid));
+        if(order.get('uid')!==uid || !['waiting','pending'].includes(order.get('status')) ||
+            order.get('collectorReviewId') || order.get('expiresAt')?.toMillis()!==message.deadline ||
+            Date.now()>=message.deadline || !settings.exists || settings.get('enabled')===false) return false;
+      }
       if(message.topupExpired) {
         const [order,settings]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+uid));
         if(order.get('uid')!==uid || order.get('status')!=='expired' || !settings.exists || settings.get('enabled')===false) return false;

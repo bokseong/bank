@@ -1,0 +1,16 @@
+.shell header .inbox-bell { position:relative; padding:8px; display:grid; place-items:center; }
+.inbox-bell b { position:absolute; top:-4px; right:-5px; font-size:11px; min-width:17px; padding:1px 4px; border-radius:12px; background:var(--color-danger); color:white; }
+.pay-inbox { margin:auto; padding:0; border:none; width:min(92vw,430px); max-height:78dvh; color:inherit; border-radius:18px; overflow:auto; }
+.pay-inbox::backdrop { background:#101c3966; }
+.pay-inbox section { padding:20px; overflow-wrap:anywhere; }
+.pay-inbox section>div { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:12px; }
+.pay-inbox strong { font-size:1.25rem; }
+.pay-inbox article { display:grid; gap:5px; border-top:1px solid var(--color-border-soft); padding:14px 0; }
+.pay-inbox article a { font-weight:700; color:var(--color-primary); }
+.pay-inbox button.secondary { padding:8px; font-size:13px; width:auto; justify-self:end; display:flex; }
+.dark-theme .pay-inbox { background:#202020; }
+.dark-theme .pay-inbox a { color:inherit; }
+@media(max-width:480px) {
+  .shell header:has(.inbox-bell) .header-user { display:none; }
+  .shell header:has(.inbox-bell) .brand { min-width:0; overflow:hidden; white-space:nowrap; }
+}

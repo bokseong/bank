@@ -1,0 +1,43 @@
+import {createHash} from 'node:crypto';
+import {readProfile} from './profile-path.js';
+
+export const inboxRef=(db,uid)=>db.collection('reservation/_alerts/inboxes').doc(uid);
+
+// One bounded, server-only document. Each independent delivery uses the same
+// stable event key on retries. A late acknowledgement cannot read newer items.
+export async function remember(db,uid,key,title,body,page,until=0) {
+  if (!uid) return;
+  const id=createHash('sha256').update(key).digest('hex');
+  return db.runTransaction(async tx=>{
+    const user=await readProfile(db,uid,tx);
+    if(user.get('status')!=='active' || user.get('withdrawalId') || user.get('systemMerchant')) return;
+    const ref=inboxRef(db,uid), snap=await tx.get(ref);
+    const items=snap.get('items') || [];
+    const seen=items.find(n=>n.id===id);
+    if(seen) return seen;
+    const item={id,title:String(title).slice(0,90),body:String(body).slice(0,320),page,until,at:Date.now(),read:false};
+    tx.set(ref,{items:[item,...items.slice(0,39)]});
+    return item;
+  });
+}
+
+export async function inbox(db,uid,ids) {
+  const ref=inboxRef(db,uid);
+  if(!Array.isArray(ids)) return {items:(await ref.get()).get('items') || []};
+  const read=new Set(ids.slice(0,40));
+  return db.runTransaction(async tx=>{
+    const items=(await tx.get(ref)).get('items') || [];
+    const updated=items.map(i=>read.has(i.id)?{...i,read:true}:i);
+    if(updated.some((i,n)=>i.read!==items[n].read)) tx.update(ref,{items:updated});
+    return {items:updated};
+  });
+}
+
+export async function ledgerNotice(db,snap) {
+  const t=snap.data(), title=({payment:'결제 완료',reservation_payment:'예약 결제 완료',refund:'환불 완료',cancellation:'결제 취소 완료',
+    topup:'충전 완료',adjustment:'포인트 조정',topup_correction:'충전 정정'})[t.type];
+  if(!title) return;
+  const amount=t.type==='topup_correction'?-Math.abs(t.amount):t.amount;
+  await remember(db,t.payerUid || t.uid,snap.ref.path,title,
+    [t.boothName,Number(amount).toLocaleString('ko-KR')+'P'].filter(Boolean).join(' · '),'history.html');
+}

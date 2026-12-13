@@ -1,3 +1,4 @@
+import { serverTime, syncClock, useServerTimer } from "../app/serverTime";
 import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { Camera, QrCode } from "lucide-react";
@@ -13,21 +14,15 @@ export function Pay({ profile, config }) {
     [reservationCheckout, setReservationCheckout] = useState(null),
     [scanning, setScanning] = useState(false),
     [busy, setBusy] = useState(false),
-    [msg, setMsg] = useState(""),
-    [now, setNow] = useState(Date.now);
+    [msg, setMsg] = useState("");
   const booking = reservationCheckout || (invoice?.source === "boothReservation" ? invoice : null);
-  const expiresAt = reservationCheckout?.expiresAt ?? (booking ? invoice?.expiresAt?.toMillis() : null);
-  const timedBooking = booking?.status === "pending" && Number.isFinite(expiresAt);
-  const remaining = timedBooking ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null;
-  useEffect(() => {
-    if (!timedBooking) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [timedBooking, expiresAt]);
-
+  const expiresAt = reservationCheckout?.expiresAt ?? invoice?.expiresAt?.toMillis();
+  const timedOrder = (reservationCheckout || invoice)?.status === "pending" && Number.isFinite(expiresAt);
+  const timedBooking = timedOrder && !!booking;
+  const now = useServerTimer(timedOrder);
+  const remaining = timedOrder ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null;
   async function extendPayment() {
-    if (!timedBooking || busy || expiresAt <= Date.now()) return;
+    if (!timedBooking || busy || expiresAt <= serverTime()) return;
     setBusy(true);
     setMsg("");
     try {
@@ -56,7 +51,8 @@ export function Pay({ profile, config }) {
       }
       if (data.shopUid !== q.shopId || data.status !== "pending")
         throw new Error("이미 사용되었거나 사용할 수 없는 주문 QR입니다.");
-      if (data.expiresAt?.toMillis?.() <= Date.now())
+      await syncClock();
+      if (data.expiresAt?.toMillis?.() <= serverTime())
         throw new Error("만료된 주문 QR입니다.");
       const freeBoothOrder = data.festivalBoothId && data.amount === 0;
       if ((!freeBoothOrder && data.amount < config.minPayment) || data.amount > config.maxPayment)
@@ -99,7 +95,7 @@ export function Pay({ profile, config }) {
   async function pay(e) {
     e.preventDefault();
     const payable = reservationCheckout || invoice;
-    if (busy || !payable || !config.paymentsEnabled || (timedBooking && expiresAt <= Date.now())) return;
+    if (busy || !payable || !config.paymentsEnabled || (timedOrder && expiresAt <= serverTime())) return;
     if (payable.amount > profile.balance) return setMsg("잔액이 부족합니다.");
     setBusy(true);
     setMsg("");
@@ -159,8 +155,8 @@ export function Pay({ profile, config }) {
               {invoice?.items && !reservationCheckout
                 ? <ul>{invoice.items.map((item,index)=><li key={index}>{item.name} · {won(item.price)} × {item.quantity}개</li>)}</ul>
                 : <p>{reservationCheckout ? `예약 메뉴: ${reservationCheckout.menuName}` : `상품: ${invoice.productName} ${invoice.quantity}개`}</p>}
-              {timedBooking && <div className="invoice-title">
-                <span>결제 기한</span>
+              {timedOrder && <div className="invoice-title">
+                <span>{booking ? '결제' : 'QR'} 남은 시간</span>
                 <strong>{remaining ? `${Math.floor(remaining / 60)}분 ${String(remaining % 60).padStart(2, "0")}초 남음` : "만료됨"}</strong>
               </div>}
               <button disabled={busy || remaining === 0}>

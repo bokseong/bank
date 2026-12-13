@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '3-58/5 * * * *'
 
 permissions:
   contents: read
@@ -12,10 +14,30 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      dirty: ${{ steps.manifest.outputs.dirty }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - id: manifest
+        run: node scripts/sync-banners.mjs check
+
   build:
+    needs: check
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || needs.check.outputs.dirty == 'true') }}
+    outputs:
+      version: ${{ steps.images.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -27,6 +49,8 @@ jobs:
       - run: npm test
       - run: npm run test:reservation
       - run: npm run build
+      - id: images
+        run: node scripts/sync-banners.mjs build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -38,7 +62,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Confirm published images
+        run: node scripts/sync-banners.mjs publish
+        env:
+          BANNER_VERSION: ${{ needs.build.outputs.version }}

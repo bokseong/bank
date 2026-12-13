@@ -586,7 +586,7 @@ async function customerReservationView(snapshot) {
   if (info && info.status !== 'pending') return view;
   const expiresAt = info?.expiresAt?.toMillis?.() ?? (data.createdAt?.toMillis?.() || 0) + 300000;
   if (expiresAt && expiresAt <= Date.now()) return {...view,currentStatus:'expired'};
-  return view;
+  return {...view,paymentRemainingMs:expiresAt-Date.now()};
 }
 
 export const lookupReservation = checkedCall(async (request) => {

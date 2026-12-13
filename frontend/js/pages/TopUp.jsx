@@ -1,3 +1,4 @@
+import { useServerTimer } from "../app/serverTime";
 import { Timestamp, collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { useEffect, useRef, useState } from "react";
@@ -6,25 +7,16 @@ import { friendlyError, won } from "../domain";
 import { db, functions } from "../firebase";
 
 export function AutoTopUp({ profile, config }) {
-  const [amount, setAmount] = useState(0), [followId, setFollowId] = useState(null), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now());
+  const [amount, setAmount] = useState(0), [followId, setFollowId] = useState(null), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const checking = useRef(false);
+  const [claiming,setClaiming]=useState(false);
   const enabled = config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
   const topupMax = Math.max(0, Math.floor(Math.min(TOPUP_MAX, Number(config.maxTopupAmount) || TOPUP_MAX) / TOPUP_STEP) * TOPUP_STEP);
   const deadline=order?.expiresAt?.toMillis?.();
-  useEffect(() => {
-    if (!deadline || order?.status!=="pending") return;
-    let timer;
-    function tick() {
-      window.clearTimeout(timer);
-      const time=Date.now();
-      setNow(time);
-      if (deadline>time) timer=window.setTimeout(tick,Math.min(1000,deadline-time));
-    }
-    tick();
-    document.addEventListener("visibilitychange",tick);
-    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange",tick); };
-  }, [deadline,order?.status]);
+  const now=useServerTimer(!!queue || order?.status==="pending" || restoring);
+  const autoClaim=useRef(false);
+  const offerSeconds=queue?.offerUntil ? Math.max(0,Math.ceil((queue.offerUntil-now)/1000)) : null;
   useEffect(() => {
     if (!profile?.id) return undefined;
     return onSnapshot(query(collection(db, "bank/topup/topUpOrders"), where("uid", "==", profile.id), orderBy("createdAt", "desc"), limit(1)), (snap) => {
@@ -44,6 +36,7 @@ export function AutoTopUp({ profile, config }) {
       const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
       const result = await call(test ? { test: true } : { packageQuantities: topUpPackages(amount) });
       if (result.data?.queued) {
+        autoClaim.current=!document.hidden;
         setQueue({ id: result.data.queueId, position: result.data.position || 1 });
         setAmount(0);
         return;
@@ -55,7 +48,8 @@ export function AutoTopUp({ profile, config }) {
   }
   function applyClaim(data) {
     if (data.queued) {
-      setQueue({id:data.queueId,position:data.position || 1});
+      setQueue({id:data.queueId,position:data.position || 1,offerUntil:data.offerUntil});
+      if(!data.offerUntil && !document.hidden) autoClaim.current=true;
       return;
     }
     setQueue(null);
@@ -70,31 +64,35 @@ export function AutoTopUp({ profile, config }) {
     setQueue(null);
     setRestoring(true);
     const resume = httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true });
-    resume({resume:true}).then(({data}) => { if (active) applyClaim(data); })
+    resume({resume:true,accept:false}).then(({data}) => { if (active) applyClaim(data); })
       .catch(error => { if (active) setMsg(friendlyError(error)); })
       .finally(() => { if (active) setRestoring(false); });
     return () => { active = false; };
   }, [profile.id]);
-  async function claimQueue() {
+  async function claimQueue(confirm=false) {
+    if (document.hidden) { autoClaim.current=false; return; }
     if (!queue?.id || busy || checking.current) return;
     checking.current = true;
+    setClaiming(true);
     try {
-      const {data} = await httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true })({queueId:queue.id});
+      const {data} = await httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true })({queueId:queue.id,accept:confirm===true || autoClaim.current});
       applyClaim(data);
     } catch (error) { setMsg(friendlyError(error)); }
-    finally { checking.current = false; }
+    finally { checking.current = false; setClaiming(false); }
   }
   useEffect(() => {
     if (!queue?.id || busy) return;
-    const timer = window.setInterval(claimQueue, 15000);
+    const timer = window.setInterval(claimQueue, queue.offerUntil ? 2000 : 8000);
+    document.addEventListener("visibilitychange",claimQueue);
     window.addEventListener("online",claimQueue);
     window.addEventListener("focus",claimQueue);
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange",claimQueue);
       window.removeEventListener("online",claimQueue);
       window.removeEventListener("focus",claimQueue);
     };
-  }, [queue?.id,busy]);
+  }, [queue?.id,queue?.offerUntil,busy]);
   const requestedPoints = Number(order?.requestedPoints || 0);
   const transferAmount = Number(order?.transferAmount || 0);
   async function extendOrder() {
@@ -168,8 +166,10 @@ export function AutoTopUp({ profile, config }) {
         <h2>입금 금액을 준비하고 있어요</h2>
         <p>지금 충전하는 사람이 많아요. 순서가 되면 이 화면이 송금 안내로 바뀌어요.</p>
         <p><b>대기 순번 {queue.position || 1}번</b></p>
-        <button type="button" className="secondary" onClick={claimQueue}>지금 다시 확인</button>
-        <button type="button" className="plain topup-cancel" disabled={busy} onClick={cancelRequest}>신청 취소</button>
+        {offerSeconds != null ? <p role="timer">확인까지 {offerSeconds}초 남았어요. 시간이 지나면 다음 사람에게 차례가 넘어갑니다.</p> :
+          <p className="hint">화면을 떠나면 차례가 왔을 때 30초 안에 확인해 주세요.</p>}
+        <button type="button" className="secondary" disabled={busy || claiming || offerSeconds===0} onClick={()=>claimQueue(true)}>{offerSeconds != null ? "입금 금액 받기" : "지금 다시 확인"}</button>
+        <button type="button" className="plain topup-cancel" disabled={busy || claiming} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "transfer" && <div className="topup-order">
         <h2>이 금액을 보내 주세요</h2>
@@ -178,12 +178,11 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>받는 계좌</dt><dd>{order.bankAccountLabel || config.bankAccountLabel}</dd></div>
           <div><dt>계좌번호</dt><dd>{order.bankAccountNumber || config.bankAccountNumber || "관리자 설정 필요"}</dd></div>
           <div><dt>남은 시간</dt><dd role="timer">{Math.floor(left/60)}분 {String(left%60).padStart(2,"0")}초</dd></div>
-          <div><dt>입금 기한</dt><dd>{order.expiresAt?.toDate?.().toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit" }) || "설정 확인 중"}까지</dd></div>
         </dl>
         <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>2분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">{order.test ? "테스트 충전이에요. 이 금액을 보내면 보낸 만큼 포인트로 충전돼요." : "누가 보냈는지 확인하려고 충전 금액보다 몇 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 입금자명을 가입한 이름과 같게 해 주세요. 확인이 어려운 입금은 담당자가 대조해요."}</p>
-        <p className="hint">이 기기에서 차례 알림을 켜 두면 입금 기한이 끝날 때도 알림을 받아요.</p>
-        <button type="button" className="plain topup-cancel" disabled={busy} onClick={cancelRequest}>신청 취소</button>
+        <p className="hint">{order.test ? "테스트 충전이에요. 이 금액을 보내면 보낸 만큼 포인트로 충전돼요." : "누가 보냈는지 확인하려고 충전 금액보다 몇 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 다시 배정된 금액 등 확인이 어려운 입금은 담당자가 대조해요."}</p>
+        <p className="hint">기기 알림을 켜면 입금 마감 30초 전과 만료 시점에 알려 드려요. 알림이 늦어질 수 있으니 남은 시간을 확인하세요.</p>
+        <button type="button" className="plain topup-cancel" disabled={busy || claiming} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "done" && <div className="topup-order">
         <h2>{order.status === "paid" ? "충전 완료" : "입금 기한이 지났어요"}</h2>

@@ -63,6 +63,7 @@ export function activityRecord(event,database) {
   if (physical.length === 2 && physical[0] === 'info' && physical[1] === 'internal') return null;
   let logical = physical;
   const [area, group, bucket, ...rest] = physical;
+  if ((group==='_alerts' && bucket==='inboxes') || (group==='banners' && bucket==='uploads')) return null;
   if (area === 'reservation' && group === 'council') {
     database = 'reservation';
     logical = [bucket === 'tickets' ? 'reservations' : bucket, ...rest];
