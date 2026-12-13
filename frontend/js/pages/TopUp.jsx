@@ -16,7 +16,7 @@ export function AutoTopUp({ profile, config }) {
   const deadline=order?.expiresAt?.toMillis?.();
   const now=useServerTimer(!!queue || order?.status==="pending" || restoring);
   const autoClaim=useRef(false);
-  const offerSeconds=queue?.offerUntil ? Math.max(0,Math.ceil((queue.offerUntil-now)/1000)) : null;
+  const offerSeconds=queue?.offerUntil ? Math.max(0,Math.min(30,Math.ceil((queue.offerUntil-now)/1000))) : null;
   useEffect(() => {
     if (!profile?.id) return undefined;
     return onSnapshot(query(collection(db, "bank/topup/topUpOrders"), where("uid", "==", profile.id), orderBy("createdAt", "desc"), limit(1)), (snap) => {
@@ -121,7 +121,7 @@ export function AutoTopUp({ profile, config }) {
     finally { setBusy(false); }
   }
   const expired = order?.status === "expired" || (deadline && deadline <= now);
-  const left = Math.max(0, Math.ceil((deadline-now)/1000));
+  const left = Math.max(0, Math.min(order?.extensionCount ? 300 : 180, Math.ceil((deadline-now)/1000)));
   const changeAmount = (next) => setAmount(Math.max(0, Math.min(topupMax, next)));
   const pendingOrder = Boolean(order && order.status === "pending" && !expired);
   // 입금 금액을 받으면 금액 고르기 대신 송금 안내 화면으로 넘어간다. 송금이 끝나거나 기한이 지나면

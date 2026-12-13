@@ -18,7 +18,7 @@ export function syncClock() {
 // The deadline always comes from the server. Re-sample after a sleeping tab
 // returns, since performance.now() can pause while a phone is asleep.
 export function useServerTimer(active=true) {
-  const [now,setNow]=useState(serverTime);
+  const [,setNow]=useState(serverTime);
   useEffect(()=>{
     if(!active) return;
     let live=true;
@@ -34,5 +34,7 @@ export function useServerTimer(active=true) {
       document.removeEventListener("visibilitychange",refresh);
       window.removeEventListener("online",refresh);};
   },[active]);
-  return now;
+  // A newly issued order can arrive between ticks. Read the clock on this
+  // render too, otherwise the first frame can show an extra second.
+  return serverTime();
 }
