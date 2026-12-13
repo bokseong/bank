@@ -15,10 +15,11 @@ export function About() {
         <section className="about-intro">
           <span>ABOUT THE SERVICE</span>
           <h1>사이트 정보</h1>
-          <p>복성페이에서 포인트를 충전하고 결제할 수 있습니다. 부스 지도에서 체험할 곳을 찾고, 내 대기 현황에서 예약 순서를 확인하세요.</p>
+          <p>이 사이트는 복성고에서 자체적으로 제작한 콘텐츠입니다. 버그 또는 오류는 신속히  알려주시면 감사하겠습니다!<br/>해당 페이지에는 이용약관 및 개인정보 수집 항목이 명시되어 있으므로 이용적 최소 한 번 읽어보시는 것을 추천드립니다.</p>
         </section>
         <section className="info-card">
           <h2>운영 및 문의 창구</h2>
+          <p>이 사이트 또는 문제 상황을 대비하기 위한 비상 연락처 목록입니다. 문의 사항은 가급적 기부 부스(운영본부)를 이용해 주시고, 부득이한 경우에만 연락 부탁드립니다.</p>
           <div dangerouslySetInnerHTML={{ __html: contacts }} />
         </section>
         <section className="legal-grid" aria-live="polite">
