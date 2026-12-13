@@ -1,7 +1,9 @@
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
-import { functions } from './firebase.js?v=20261117-1';
-import { auth } from './firebase-staff.js?v=20261117-1';
+import { functions } from './firebase.js?v=20261213-session';
+import { auth, db } from './firebase-staff.js?v=20261213-session';
+import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
+import { profileAccess, canOpenCouncil } from '../../profile-access.js?v=20261213-session';
 import { qs, show, friendlyError } from './shared.js';
 
 const getStaffSession = httpsCallable(functions, 'getStaffSession');
@@ -19,13 +21,13 @@ export function watchStaffAccess(page, openPage, clearPage) {
   }
 
   let generation = 0;
-  let opened = false;
-  onAuthStateChanged(auth, async (user) => {
+  let opened = false, stopProfile;
+  onAuthStateChanged(auth, user => {
     const request = ++generation;
+    stopProfile?.();
     display(pending);
     clearPage();
     if (opened) {
-      // 이전 계정으로 그려 둔 예약 내역과 입력값을 함께 폐기한다.
       location.reload();
       return;
     }
@@ -34,25 +36,40 @@ export function watchStaffAccess(page, openPage, clearPage) {
       display(login);
       return;
     }
-    try {
-      const { data } = await getStaffSession();
-      if (request !== generation || auth.currentUser?.uid !== user.uid) return;
-      const profile = data?.profile;
-      if (!profile?.active || !['admin', 'staff'].includes(profile.role)) {
-        throw new Error('예약 운영 권한이 없습니다.');
-      }
-      if (page === 'settings' && profile.role !== 'admin') {
-        throw new Error('1급 관리자만 설정 페이지에 접근할 수 있습니다.');
-      }
-      openPage(profile);
-      opened = true;
-      display(view);
-    } catch (error) {
-      if (request !== generation || auth.currentUser?.uid !== user.uid) return;
+    const current = () => generation === request && auth.currentUser?.uid === user.uid;
+    let checking = false, attempt = 0;
+    function deny(error) {
+      if (!current()) return;
+      attempt++;
+      checking = false;
+      display(login);
       clearPage();
       errorBox.textContent = friendlyError(error);
-      show(errorBox, true);
-      display(login);
+      show(errorBox,true);
+      if (opened) {
+        stopProfile?.();
+        location.replace('./index.html');
+      }
     }
+    stopProfile = profileAccess(db,user.uid,{doc,onSnapshot}).watch(async snapshot => {
+      if (!current() || snapshot.metadata?.fromCache) return;
+      if (!canOpenCouncil(snapshot.data())) return deny(new Error('예약 운영실은 활성 1급 관리자만 사용할 수 있습니다.'));
+      if (opened || checking) return;
+      const active = ++attempt;
+      checking = true;
+      display(pending);
+      try {
+        const {data} = await getStaffSession();
+        if (!current() || active !== attempt) return;
+        if (!data?.profile?.active || data.profile.role !== 'admin' || data.profile.uid !== user.uid) {
+          throw new Error('예약 운영 권한이 없습니다.');
+        }
+        openPage(data.profile);
+        opened = true;
+        display(view);
+      } catch (error) {
+        if (active === attempt) deny(error);
+      }
+    },deny);
   });
 }

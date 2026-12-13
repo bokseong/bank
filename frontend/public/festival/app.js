@@ -1,7 +1,7 @@
 import { accountLinks } from '../account-shortcuts.js';
-import { profileAccess } from '../profile-access.js';
-import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261117-1';
-import { auth } from '../reservation/js/firebase-staff.js?v=20261117-1';
+import { profileAccess } from '../profile-access.js?v=20261213-session';
+import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261213-session';
+import { auth } from '../reservation/js/firebase-staff.js?v=20261213-session';
 import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
@@ -61,7 +61,7 @@ function addBoothBadge(node, number) {
 const canonicalRoom = (id, level) => level === 5 && id === 'math2' ? 'math1' : id;
 const roomName = booth => rooms.find(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor)?.name || booth.roomId;
 function detail(b) {
-  $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.floor)}층 · ${esc(roomName(b))}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)}${p.soldOut ? " (재료 소진)" : ""} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<p>${b.breakActive ? '휴식 중' : '운영 정보 확인'}</p><button id="class-reserve" ${canReserve ? "" : "hidden"} ${b.breakActive ? "disabled" : ""}>이 부스 예약하기</button><p id="class-result" role="status"></p>${mode === 'map' ? '' : '<button type="button" id="detail-map">지도에서 위치 보기</button>'}`;
+  $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.floor)}층 · ${esc(roomName(b))}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)}${p.soldOut ? " (재료 소진)" : ""} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<button id="class-reserve" ${canReserve ? "" : "hidden"} ${b.breakActive ? "disabled" : ""}>이 부스 예약하기</button><p id="class-result" role="status"></p>${mode === 'map' ? '' : '<button type="button" id="detail-map">지도에서 위치 보기</button>'}`;
   $('#detail-map')?.addEventListener('click', () => { $('#detail').close(); showOnMap({ type: 'booth', booth: b, floor: b.floor, label: b.name }).catch(showError); });
   if (b.shortcutUrl) {
     const url = URL.canParse(b.shortcutUrl) ? new URL(b.shortcutUrl) : null;
@@ -76,22 +76,24 @@ function detail(b) {
       $('#detail-body').append(paragraph);
     }
   }
-  if (canManageBooth(b.id)) {
-    const link = document.createElement('a');
-    link.className = 'detail-manage';
-    link.href = new URL(`../booth-management.html?booth=${encodeURIComponent(b.id)}`, location.href).href;
-    link.textContent = '이 부스 관리하기 ›';
-    $('#detail-body').append(link);
-  }
-  $('#class-reserve').onclick = () => {
+  const booking = $('#class-reserve');
+  booking.dataset.booth = b.id;
+  booking.dataset.summary = b.breakActive ? '휴식 중' : '';
+  booking.dataset.pause = '예약 가능 여부를 확인하고 있습니다.';
+  syncDetailActions();
+  booking.onclick = () => {
+    if (booking.disabled || !canReserve) return;
     const target = new URL('../reservation/reserve.html', location.href);
     if (b.id !== 'council') target.searchParams.set('booth', b.id);
     location.assign(target);
   };
   $('#detail').showModal();
+  void refreshAvailability();
 }
 const detailDialog = $('#detail');
 $('#close').onclick = () => detailDialog.close();
+detailDialog.addEventListener('close', () => { availabilityRevision++; clearTimeout(detailTimer); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshAvailability(); });
 
 // 배경과 팝업 안쪽 여백 모두 dialog가 클릭 대상으로 잡히므로 좌표로 구분한다.
 function onDetailBackdrop(event) {
@@ -543,7 +545,7 @@ function focusBoothFromUrl() {
   const booth = id && booths.find(b => b.id === id);
   if (booth) showOnMap({ type: 'booth', booth, floor: booth.floor, label: booth.name }).catch(showError);
 }
-let authRevision = 0;
+let authRevision = 0, manageRevision = 0, availabilityRevision = 0, sitePause = '';
 let stopBankProfile, stopSite;
 let canReserve = false;
 const shortcutIcons = $('#shortcut-icons').content;
@@ -560,16 +562,63 @@ function updateBankShortcuts(profile, config) {
   // 상세 팝업의 예약 가능 여부는 QR 결제 바로가기의 표시 여부와 독립적이다.
   canReserve = profile?.status === 'active' && !profile.systemMerchant && !profile.boothSession &&
     ['member', 'teacher', 'booth_rep', 'admin1', 'admin2', 'admin3'].includes(profile.role);
+  sitePause = config?.systemOpen === false ? '사이트 운영이 중지됐습니다.'
+    : config?.reservationsEnabled === false || config?.paymentsEnabled === false ? '온라인 예약이 중지됐습니다.' : '';
+  availabilityRevision++;
+  const button = $('#class-reserve');
+  if (button && (!canReserve || sitePause)) button.dataset.pause = '예약 가능 여부를 확인하고 있습니다.';
+  syncDetailActions();
+  void refreshAvailability();
+}
+
+// The same dialog is reused for room choices and event details.
+function syncDetailActions() {
   const booking = $('#class-reserve');
-  if (booking) booking.hidden = !canReserve;
+  if (!booking) return;
+  const id = booking.dataset.booth;
+  booking.hidden = !canReserve;
+  const reason = sitePause || booking.dataset.pause;
+  booking.disabled = !canReserve || Boolean(reason);
+  $('#class-result').textContent = canReserve ? reason || '' : booking.dataset.summary;
+  const existing = $('#detail-body .detail-manage');
+  if (!canManageBooth(id)) existing?.remove();
+  else if (!existing) {
+    const link = document.createElement('a');
+    link.className = 'detail-manage';
+    link.href = new URL(`../booth-management.html?booth=${encodeURIComponent(id)}`, location.href).href;
+    link.textContent = '이 부스 관리하기 ›';
+    $('#detail-body').append(link);
+  }
+}
+
+let detailTimer;
+async function refreshAvailability() {
+  clearTimeout(detailTimer);
+  const button = $('#class-reserve');
+  if (!button || !$('#detail').open || !canReserve || sitePause || document.hidden) return;
+  const revision = ++availabilityRevision;
+  try {
+    const boothId = button.dataset.booth;
+    const {data} = boothId === 'council' ? await getCouncilSettings()
+      : await httpsCallable(functions,'festivalDesk')({action:'catalog',boothId});
+    if (revision !== availabilityRevision || !button.isConnected) return;
+    button.dataset.pause = !data.acceptingNow ? '현재 예약 접수 시간이 아니거나 운영이 중지됐습니다.'
+      : !data.menus?.some(menu=>!menu.paused) ? '지금 예약할 수 있는 상품이 없습니다.' : '';
+  } catch {
+    if (revision !== availabilityRevision || !button.isConnected) return;
+    button.dataset.pause = '예약 상태를 확인하지 못했습니다. 잠시 후 다시 확인합니다.';
+  }
+  syncDetailActions();
+  detailTimer = setTimeout(refreshAvailability,30000);
 }
 
 onAuthStateChanged(auth, async user => {
   const revision = ++authRevision;
   stopBankProfile?.();
   stopSite?.();
-  updateBankShortcuts(null);
   manageable = new Set();
+  manageRevision++;
+  updateBankShortcuts(null);
   if (!user) return;
   const token = await user.getIdTokenResult().catch(() => null);
   if (!token || revision !== authRevision) return;
@@ -592,11 +641,14 @@ onAuthStateChanged(auth, async user => {
       ...data, role: legacyRoles.get(data.role) ?? data.role,
       boothSession: data.boothSession?.authTime === token.claims.auth_time ? data.boothSession : null,
     };
+    manageable = new Set();
+    const current = ++manageRevision;
     render();
-    updateManageable(profile, revision).catch(() => {});
+    updateManageable(profile, current).then(syncDetailActions).catch(syncDetailActions);
   }, () => {
     if (revision !== authRevision) return;
     profile = null;
+    manageRevision++;
     manageable = new Set();
     render();
   });
@@ -610,7 +662,7 @@ async function updateManageable(profile, revision) {
   if (role !== 'booth_rep') { manageable = new Set(); return; }
   await ensureAppCheck();
   const { data } = await listDeskChoices();
-  if (revision === authRevision) manageable = new Set((data.booths || []).map(b => b.id));
+  if (revision === manageRevision) manageable = new Set((data.booths || []).map(b => b.id));
 }
 if (history.state?.festivalMode === 'list' || new URLSearchParams(location.search).get('view') === 'list') setMode('list'); else if (history.state?.festivalMode) history.replaceState(null, '');
 try { rooms = await (await fetch('./maps/rooms.json')).json(); await reload(); focusBoothFromUrl(); } catch(error) { showError(error); }

@@ -1,7 +1,7 @@
-import { watchStaffAccess } from './staff-access.js';
-import { functions } from './firebase.js?v=20261117-1';
-import { auth, db } from './firebase-staff.js?v=20261117-1';
-import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
+import { watchStaffAccess } from './staff-access.js?v=20261213-session';
+import { functions } from './firebase.js?v=20261213-session';
+import { auth, db, signOutReservation } from './firebase-staff.js?v=20261213-session';
+import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { reservationHours, qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, setBusy } from './shared.js?v=20261211-window';
@@ -365,7 +365,7 @@ qs('#admin-google-login').addEventListener('click', async () => {
   catch (error) { qs('#admin-login-error').textContent = friendlyError(error); show(qs('#admin-login-error'), true); }
   finally { setBusy(qs('#admin-google-login'), false); }
 });
-qs('#admin-logout').addEventListener('click', () => signOut(auth));
+qs('#admin-logout').addEventListener('click', signOutReservation);
 watchStaffAccess('admin', loadAdmin, () => {
   unsubscribers.forEach((unsubscribe) => unsubscribe());
   unsubscribers = [];

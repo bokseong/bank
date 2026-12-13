@@ -1,7 +1,7 @@
-import { watchStaffAccess } from './staff-access.js';
-import { functions } from './firebase.js?v=20261117-1';
-import { auth, db } from './firebase-staff.js?v=20261117-1';
-import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
+import { watchStaffAccess } from './staff-access.js?v=20261213-session';
+import { functions } from './firebase.js?v=20261213-session';
+import { auth, db, signOutReservation } from './firebase-staff.js?v=20261213-session';
+import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { qs, qsa, show, friendlyError, showToast, operationId, toDateTimeLocal, seoulDateTimeToIso, setBusy } from './shared.js';
@@ -52,7 +52,7 @@ qsa('[data-settings-export]').forEach((button) => button.addEventListener('click
 
 qs('#settings-login-form').addEventListener('submit', async (event) => { event.preventDefault(); show(qs('#settings-login-error'), false); try { await signInWithEmailAndPassword(auth, qs('#settings-email').value.trim(), qs('#settings-password').value); } catch (error) { qs('#settings-login-error').textContent = friendlyError(error); show(qs('#settings-login-error'), true); } });
 qs('#settings-google-login').addEventListener('click', async () => { show(qs('#settings-login-error'), false); setBusy(qs('#settings-google-login'), true, 'Google 로그인 중…'); try { await signInWithPopup(auth, googleProvider); } catch (error) { qs('#settings-login-error').textContent = friendlyError(error); show(qs('#settings-login-error'), true); } finally { setBusy(qs('#settings-google-login'), false); } });
-qs('#settings-logout').addEventListener('click', () => signOut(auth));
+qs('#settings-logout').addEventListener('click', signOutReservation);
 watchStaffAccess('settings', loadSettingsPage, () => {
   unsubscribers.forEach((unsubscribe) => unsubscribe());
   unsubscribers = [];

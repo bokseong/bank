@@ -5,6 +5,20 @@ import {getDatabase} from 'firebase-admin/database';
 import {createPaymentReversalRequest, festivalDesk, listVisibleMembers, setFestivalBoothManager, deleteOwnProfile} from '../bank/index.js';
 import {archiveTicket} from '../bank/ticket-archive.js';
 
+test('담당 해제 시 해당 부스의 재인증 요청만 폐기한다', async()=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), uid='challenge-rep', boothId='challenge-booth';
+  await db.doc('users/challenge-admin').set({role:'admin1',status:'active'});
+  const rep=db.doc('users/'+uid);
+  await rep.set({uid,role:'booth_rep',status:'active',boothChallenge:{boothId},boothSession:{boothId:'other'}});
+  await db.doc('info/booths/items/'+boothId).set({managerUids:[uid]});
+  await call(setFestivalBoothManager,'challenge-admin',{boothId,uid,assigned:false});
+  const after=await rep.get();
+  assert.equal(after.get('boothChallenge'),undefined);
+  assert.equal(after.get('boothSession.boothId'),'other');
+});
+
 const call=(fn,uid,data={})=>fn.run({auth:{uid,token:{auth_time:Math.floor(Date.now()/1000)}},data});
 test('refund inbox, 15-sale pages, manager visibility and terminal archive',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');

@@ -34,13 +34,17 @@ function subscriptionData(value) {
   }
   return {endpoint:url.href, keys:{p256dh:value.keys.p256dh,auth:value.keys.auth}};
 }
+function checkPersonalMode(user,auth) {
+  if (user?.status !== 'active' || user.withdrawalId || !paymentRoles.includes(normalizeRole(user.role)) || hasBoothSession(user,auth)) {
+    throw new HttpsError('permission-denied','개인 모드에서만 알림을 설정할 수 있습니다.');
+  }
+}
 export const waitAlertSettings = onCall({region,enforceAppCheck:true},async request=>{
   const uid=request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated','로그인하세요.');
   const db=getFirestore(), user=(await readProfile(db, uid)).data();
-  if (user?.status !== 'active' || !paymentRoles.includes(normalizeRole(user.role)) || hasBoothSession(user,request.auth)) {
-    throw new HttpsError('permission-denied','개인 모드에서만 알림을 설정할 수 있습니다.');
-  }
+  checkPersonalMode(user,request.auth);
+  if (request.data?.uid !== undefined && request.data.uid !== uid) throw new HttpsError('failed-precondition','로그인 계정이 변경되었습니다.');
   const ref=db.collection('reservation/_alerts/waitAlertSettings').doc(uid), data=request.data || {};
   if (data.action==='read') return {settings:{enabled:true,...(await ref.get()).data()}, publicKey:(await keys()).publicKey};
   if (data.action==='connect') {
@@ -49,7 +53,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
     const device=db.collection('reservation/_alerts/waitPushDevices').doc(digest(sub.endpoint));
     return db.runTransaction(async tx=>{
       const [settings,registered,profile]=await tx.getAll(ref,device,await profileRef(db,uid,tx));
-      if (profile.get('status')!=='active' || profile.get('withdrawalId')) throw new HttpsError('failed-precondition','계정 상태를 확인하세요.');
+      checkPersonalMode(profile.data(),request.auth);
       if (settings.get('enabled')===false) return {connected:false};
       if (!settings.exists) tx.create(ref,{enabled:true,extra:[],booths:{}});
       if (registered.get('uid')!==uid || registered.get('subscription.keys.auth')!==sub.keys.auth ||
@@ -68,7 +72,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   if (boothId && data.enabled && !sub && !data.inherit) throw new HttpsError('failed-precondition','이 기기의 알림을 먼저 허용하세요.');
   return db.runTransaction(async tx=>{
     const [profile,existing] = await tx.getAll(await profileRef(db, uid, tx),ref);
-    if (profile.get('status') !== 'active' || profile.get('withdrawalId')) throw new HttpsError('failed-precondition','계정 상태를 확인하세요.');
+    checkPersonalMode(profile.data(),request.auth);
     const current=existing.data() || {};
     const settings={enabled:current.enabled ?? true,extra:current.extra || [],booths:{...current.booths}};
     if (boothId) {
@@ -87,7 +91,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
 });
 
 async function evaluate(row, observed) {
-  if (!row.uid) return;
+  if (!row.uid || row.status === 'held') return;
   const db=getFirestore(), ref=db.collection('reservation/_alerts/waitAlertProgress').doc(digest(JSON.stringify([row.boothId,row.id])));
   await db.runTransaction(async tx=>{
     const [stateDoc,settingsDoc]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+row.uid));
@@ -186,7 +190,9 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
     const done=ref.collection('devices').doc(device.id);
     const owner=randomUUID();
     const claimed = await db.runTransaction(async tx => {
-      const previous = (await tx.get(done)).data();
+      const [receipt,latest] = await tx.getAll(done,device.ref);
+      if (latest.get('uid') !== uid || !latest.updateTime?.isEqual(device.updateTime)) return false;
+      const previous = receipt.data();
       if (previous?.state === 'processed') return false;
       if (previous?.state === 'sending' && previous.at?.toMillis() + 30000 > Date.now()) {
         throw new Error('Push delivery is still leased');
@@ -209,7 +215,7 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
       }
       await db.runTransaction(async tx=>{
         const latest=await tx.get(device.ref);
-        if(latest.get('uid')===uid) tx.delete(device.ref);
+        if(latest.get('uid')===uid && latest.updateTime?.isEqual(device.updateTime)) tx.delete(device.ref);
       });
     }
     await db.runTransaction(async tx=>{
