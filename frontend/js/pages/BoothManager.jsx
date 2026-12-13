@@ -1,3 +1,4 @@
+import {serverTime,useServerTimer} from "../app/serverTime";
 // 부스 관리: 부스 선택 → 부스 카드(상태·휴식) → 탭(판매·예약·부스 정보·매출).
 // 누가 무엇을 하는지:
 // - 1관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
@@ -339,7 +340,7 @@ function SellTab({ boothId, council, canStock }) {
     const order = council
       ? await call('issueCouncilOnsiteOrder', { items: items.map((line) => ({ menuId: products[line.index].id, quantity: line.quantity })) }, { limitedUseAppCheckTokens: true })
       : await desk('order', { boothId, items });
-    setQr({ value: order.paymentUrl || makePaymentUrl(order), total, items, issuedAt: Date.now(), expiresAt: order.expiresAt });
+    setQr({ value: order.paymentUrl || makePaymentUrl(order), total, items, issuedAt: serverTime(), expiresAt: order.expiresAt });
     setCounts({});
   }
   return (
@@ -391,8 +392,7 @@ function SellTab({ boothId, council, canStock }) {
 
 // 구매자가 휴대폰으로 찍기 쉽게 QR을 화면 가득 크게 띄운다. 발급 후 3분 동안 유효하다.
 function PaymentQrSheet({ qr, onClose }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  const now=useServerTimer();
   useEffect(() => {
     let lock;
     navigator.wakeLock?.request('screen').then((l) => { lock = l; }).catch(() => {});

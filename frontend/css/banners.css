@@ -1,0 +1,11 @@
+.banner-manager fieldset { border:none; margin:0; padding:12px 0; min-width:0; }
+.banner-manager legend { font-weight:800; }
+.banner-manager label { display:block; margin:12px 0; }
+.banner-manager label input[type=checkbox] { width:auto; margin:0 6px 0 0; vertical-align:middle; }
+.banner-manager input,.banner-manager select { min-width:0; max-width:100%; }
+.banner-manager img { width:min(100%,200px); max-height:200px; object-fit:contain; }
+.banner-manager article { display:grid; gap:8px; padding:16px 0; border-top:1px solid var(--color-border-soft); overflow-wrap:anywhere; }
+.banner-manager article img { width:88px; max-height:88px; }
+.banner-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; justify-content:space-between; }
+.banner-actions button { flex:1; padding:10px; font-size:14px; white-space:nowrap; }
+.banner-actions h3 { flex:2; }

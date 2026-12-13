@@ -7,10 +7,15 @@ import { isBingoToken } from "../app/bingo";
 import { BingoCard } from "./Bingo";
 import { parseOrderQr } from "../qr";
 import { detectInstallEnvironment } from "../install";
-import { posters } from "../app/posters";
+import { usePosters } from "../app/posters";
 import { PosterCarousel } from "../components/PosterCarousel";
 import { Scanner } from "../components/Scanner";
 import { won } from "../domain";
+
+function HomePosters() {
+  const posters=usePosters();
+  return posters.length ? <PosterCarousel key={posters.map(p=>p.id || p.image).join(",")} posters={posters}/> : null;
+}
 
 // 메뉴 타일 색: 진한 배경(흰 아이콘) 또는 연한 배경(soft-*, 색 아이콘)
 const tileColors = {
@@ -100,7 +105,7 @@ export function HomeDashboard({ profile, config = {} }) {
         </section>
       )}
       <section className="home-links" aria-label="주요 메뉴">{memberTiles.map(renderTile)}</section>
-      <PosterCarousel posters={posters} />
+      <HomePosters />
       {canPay && !scanning && (
         <a
           className="qr-shortcut"

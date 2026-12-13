@@ -1,3 +1,4 @@
+import { BannerManager } from "../components/BannerManager";
 import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
@@ -324,7 +325,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
 // 관리 첫 화면(시안 B '할 일 먼저'). 메뉴를 누르면 주소 끝(#settings 등)이 바뀌어
 // 휴대폰의 뒤로 가기로 첫 화면에 돌아올 수 있다.
 const adminViews = {
-  collector: "입금 수집기 등록", settings: "운영 설정", council: "학생회 예약 정산", recovery: "결제 처리 확인",
+  banners: "홈 배너 관리", collector: "입금 수집기 등록", settings: "운영 설정", council: "학생회 예약 정산", recovery: "결제 처리 확인",
   accounts: "계정과 등급", booths: "부스 담당자 지정", history: "전체 결제 내역", audit: "감사 로그",
 };
 const operationSwitches = [
@@ -433,6 +434,7 @@ function AdminHome({ config, onOpen }) {
     </section>
     <h2 className="adm-group">운영</h2>
     <div className="adm-list" role="group" aria-label="운영 메뉴">
+      <MenuLink to="banners" title={adminViews.banners} note="이미지 등록·순서·노출 시간·부스 연결" onOpen={onOpen} />
       <MenuLink to="settings" title="운영 설정" note={operationSummary(config)} onOpen={onOpen} />
       <MenuLink to="council" title="학생회 예약 정산" note={council ? `보유 ${won(council.studentCouncilBalance)} · ${council.reservationPaymentCount}건` : "누적 결제와 보유 포인트"} onOpen={onOpen} />
       <MenuLink to="collector" title={adminViews.collector} note="자동 입금에 사용할 기기와 담당 계정 연결" onOpen={onOpen} />
@@ -606,6 +608,7 @@ export function Admin({ config, profile }) {
       {view === "history" && <HistoryList admin />}
       {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} />}
       {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
+      {view === "banners" && <BannerManager />}
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
         <div className="toggle-grid">
           {operationSwitches.map(([k, label]) => (

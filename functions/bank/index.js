@@ -1,5 +1,6 @@
 import './runtime.js';
-import {notifyTopupExpiry} from './wait-alerts.js';
+import {inboxRef,ledgerNotice} from './inbox.js';
+import {notifyTopupExpiry,topupNotice} from './wait-alerts.js';
 import {inOrder} from './admission.js';
 import { collectorAccounts, registerDevice } from "./collector-registration.js";
 import net from "node:net";
@@ -44,7 +45,10 @@ const rtdb = getDatabase();
 const REGION = "asia-northeast3";
 export const logPaymentTransaction = onDocumentCreated({
   region: REGION, document: "bank/ledger/transactions/{transactionId}", retry: true,
-}, (event) => recordPaymentAudit(event.data, db, rtdb));
+}, async event => {
+  await recordPaymentAudit(event.data, db, rtdb);
+  await ledgerNotice(db,event.data);
+});
 const ORDER_TTL_MS = 3 * 60 * 1000;
 const TOPUP_EXTENSION_MS = 2 * 60 * 1000;
 const TOPUP_QUEUE_TTL_MS = 10 * 60 * 1000;
@@ -355,6 +359,7 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
       }
       if (registry?.get('uid') === uid) tx.delete(registry.ref);
       for (const device of devices.docs) tx.delete(device.ref);
+      tx.delete(inboxRef(db,uid));
       tx.delete(db.doc('reservation/_alerts/waitAlertSettings/'+uid));
       tx.delete(routeRef(db, uid));
       tx.delete(userRef);
@@ -1060,6 +1065,57 @@ function issueTopup(tx,uid,cart,slot,config,queueRef) {
   return topUpResponse(orderRef.id,order);
 }
 
+// Offers reserve queue positions, never amounts. A tab must be visible to
+// claim an amount. The shortened expiry is also enforced by outstanding().
+async function queueFor(tx,total,now) {
+  const rows=await tx.get(topupQueues.where('requestedPoints','==',total)
+    .where('status','==','waiting').orderBy('sequence'));
+  return rows.docs.filter(d=>d.get('expiresAt').toMillis()>now);
+}
+function offerPlaces(tx,waiting,count,now) {
+  for(const row of waiting.slice(0,count)) {
+    if(row.get('offeredAt')) continue;
+    tx.update(row.ref,{offeredAt:FieldValue.serverTimestamp(),
+      expiresAt:Timestamp.fromMillis(Math.min(row.get('expiresAt').toMillis(),now+30000))});
+  }
+}
+async function offerAvailable(total) {
+  if(!total) return;
+  await db.runTransaction(async tx=>{
+    const now=Date.now(), waiting=await queueFor(tx,total,now);
+    if(!waiting.length) return;
+    const config=(await tx.get(db.doc('info/site'))).data();
+    if(!config?.autoTopupEnabled || config.systemOpen===false || config.topupEnabled===false ||
+        total>Number(config.maxTopupAmount || MAX_TOPUP_CART_TOTAL)) return;
+    const slots=await availableAmounts(tx,{total},now);
+    offerPlaces(tx,waiting,slots.length,now);
+  });
+}
+
+export const topupQueueChanged=onDocumentWritten({
+  region:REGION,retry:true,timeoutSeconds:90,document:'bank/topup/{kind}/{id}'
+},async e=>{
+  const {before,after}=e.data, row=after.data();
+  if(!row || row.test || !row.requestedPoints) return;
+  if(e.params.kind==='topUpOrders') {
+    if(row.status!==before.get('status') && ['paid','expired'].includes(row.status))
+      await offerAvailable(row.requestedPoints);
+    if(!before.exists && row.status==='pending')
+      await topupNotice(db,after.ref,'assigned',row.expiresAt.toMillis());
+    if(row.collectorReviewId && !before.get('collectorReviewId'))
+      await topupNotice(db,after.ref,'review');
+  }
+  if(e.params.kind!=='topUpOrderQueues') return;
+  if(before.get('status')==='waiting' && ['cancelled','expired'].includes(row.status))
+    return offerAvailable(row.requestedPoints);
+  if(row.status!=='waiting' || !row.offeredAt || before.get('offeredAt')) return;
+  const until=row.expiresAt.toMillis();
+  await topupNotice(db,after.ref,'offer',until);
+  const delay=until-Date.now();
+  if(delay>0 && delay<=30000) await new Promise(resolve=>setTimeout(resolve,delay));
+  await expireDue(after.ref,'waiting');
+});
+
 async function allocateGroup(jobs) {
   const results=await db.runTransaction(async tx=>{
     const {cart:basket}=jobs[0];
@@ -1076,13 +1132,12 @@ async function allocateGroup(jobs) {
     if(basket.test && config.topupTestEnabled!==true) throw new HttpsError('failed-precondition','테스트 충전이 꺼져 있습니다.');
     const now=Date.now();
     const prior=await outstanding(tx,ids,now);
-    const waiting=basket.test?[]:(await tx.get(topupQueues.where('requestedPoints','==',basket.total)
-      .where('status','==','waiting').orderBy('sequence'))).docs.filter(d=>d.get('expiresAt').toMillis()>now);
+    const waiting=basket.test?[]:await queueFor(tx,basket.total,now);
     const assigned=jobs.map(job=>job.queueId && lookup(topupQueues.doc(job.queueId)).get('orderId')).filter(Boolean);
     const replay=await snapshots(tx,assigned.map(id=>topupOrders.doc(id)));
-    const slots=(!waiting.length || jobs.some(job=>job.queueId===waiting[0].id)) ? await availableAmounts(tx,basket,now) : [];
+    const slots=await availableAmounts(tx,basket,now);
     let sequence=Number(lookup(counter).get('nextSequence')||0),added=0;
-    const responses=jobs.map(({uid,cart,queueId})=>{
+    const responses=jobs.map(({uid,cart,queueId,accept})=>{
       const q=queueId && lookup(topupQueues.doc(queueId));
       if(q) {
         if(q.get('uid')!==uid) throw new HttpsError('permission-denied','대기 요청을 확인하세요.');
@@ -1102,11 +1157,12 @@ async function allocateGroup(jobs) {
         throw new HttpsError('failed-precondition','이미 처리 대기 중인 자동 충전 요청이 있습니다.');
       const position=q?waiting.findIndex(d=>d.id===q.id)+1:waiting.length+added+1;
       if(!position) throw new HttpsError('failed-precondition','대기 요청을 확인하세요.');
-      if(position===1 && slots.length) {
-        if(q) waiting.shift();
+      if(position<=slots.length && (!q || accept)) {
+        if(q) waiting.splice(position-1,1);
         return issueTopup(tx,uid,cart,slots.shift(),config,q?.ref);
       }
-      if(q) return {queued:true,queueId,position};
+      if(q) return {queued:true,queueId,position,offerUntil:q.get('offeredAt')?q.get('expiresAt').toMillis():
+        position<=slots.length?Math.min(q.get('expiresAt').toMillis(),now+30000):null};
       if(cart.test) throw new HttpsError('resource-exhausted','테스트 금액이 모두 사용 중입니다. 잠시 뒤 다시 시도해 주세요.');
       const entry=topupQueues.doc(),expiresAt=Timestamp.fromMillis(Date.now()+TOPUP_QUEUE_TTL_MS);
       sequence++;added++;
@@ -1114,6 +1170,7 @@ async function allocateGroup(jobs) {
       tx.set(topupLocks.doc(uid),{state:'queued',itemId:entry.id,reuseAfter:expiresAt,updatedAt:FieldValue.serverTimestamp()});
       return {queued:true,queueId:entry.id,requestedPoints:cart.total,position,sequence};
     });
+    offerPlaces(tx,waiting,slots.length,now);
     if(added) tx.set(counter,{nextSequence:sequence,updatedAt:FieldValue.serverTimestamp()},{merge:true});
     return responses;
   },{maxAttempts:9});
@@ -1150,7 +1207,7 @@ async function allocateTopUpOrderV2(request,cart,queueId) {
     cart=result.cart;
     queueId=result.id;
   }
-  return inOrder(db,'topup:'+(cart.test?'test':cart.total),allocateGroup,{uid,auth,cart,queueId});
+  return inOrder(db,'topup:'+(cart.test?'test':cart.total),allocateGroup,{uid,auth,cart,queueId,accept:request.data?.accept!==false});
 }
 
 export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
@@ -1575,19 +1632,30 @@ export const expireStaleTopUpRequests = onSchedule({
   region:REGION,schedule:'every 1 minutes',timeZone:'Asia/Seoul',timeoutSeconds:150
 },async event=>{
   const now=Timestamp.now();
-  const horizon=Timestamp.fromMillis(now.toMillis()+(event?.scheduleTime ? 65000 : 0));
-  const [orders,queues,unsent]=await Promise.all([
+  const horizon=Timestamp.fromMillis(now.toMillis()+(event?.scheduleTime ? 95000 : 0));
+  const [orders,queues,unsent,waiting]=await Promise.all([
     topupOrders.where('status','==','pending').where('expiresAt','<=',horizon).limit(1000).get(),
     topupQueues.where('status','==','waiting').where('expiresAt','<=',now).limit(500).get(),
-    topupOrders.where('expiryNotice','==','pending').limit(500).get()
+    topupOrders.where('expiryNotice','==','pending').limit(500).get(),
+    topupQueues.where('status','==','waiting').select('requestedPoints').get()
   ]);
   const operations=[
     ...unsent.docs.map(d=>()=>notifyTopupExpiry(db,d.ref)),
+    ...[...new Set(waiting.docs.map(d=>d.get('requestedPoints')))].map(total=>()=>offerAvailable(total)),
     ...queues.docs.map(d=>()=>expireDue(d.ref,'waiting')),
-    ...orders.docs.map(d=>async()=>{
-      const delay=d.get('expiresAt').toMillis()-Date.now();
+    ...orders.docs.flatMap(d=>{
+      const until=d.get('expiresAt').toMillis();
+      const jobs=[];
+      if(event?.scheduleTime && until>now.toMillis() && !d.get('test'))
+        jobs.push({at:until-30000,run:()=>topupNotice(db,d.ref,'warning',until)});
+      if(until<=now.toMillis()+65000) jobs.push({at:until,run:async()=>{
+        if(await expireDue(d.ref,'pending')) await notifyTopupExpiry(db,d.ref);
+      }});
+      return jobs;
+    }).sort((a,b)=>a.at-b.at).map(job=>async()=>{
+      const delay=job.at-Date.now();
       if(delay>0) await new Promise(resolve=>setTimeout(resolve,delay));
-      if(await expireDue(d.ref,'pending')) await notifyTopupExpiry(db,d.ref);
+      await job.run();
     })
   ];
   let failed=0;
@@ -2024,6 +2092,7 @@ export { festivalDesk } from './festival-desk.js';
 
 export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyBoothRefund } from './wait-alerts.js';
 
+export {festivalBanners,bannerPublication} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';
 
 export const listActivityLogs = onCall({region:REGION,enforceAppCheck:true},async request=>{

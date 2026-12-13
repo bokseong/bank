@@ -4,6 +4,7 @@ import { signOut } from "firebase/auth";
 import { LogOut, ShieldCheck } from "lucide-react";
 import React, { useEffect } from "react";
 import { AccessDenied } from "../components/AccessDenied";
+import { Inbox } from "../components/Inbox";
 import { TopBar } from "../components/TopBar";
 import { Bingo } from "../pages/Bingo";
 import { BingoOfficer } from "../pages/BingoOfficer";
@@ -151,6 +152,7 @@ export function AuthenticatedApp() {
           </a>
           <div>
             <span className="header-user">{profile.name || "사용자"}님{displayRole(profile) === "teacher" && " · 교사"}</span>
+            <Inbox key={user.uid} uid={user.uid} announcement={config.announcement} />
             <button className="logout" onClick={() => signOut(auth)}>
               <LogOut />
               로그아웃
@@ -158,6 +160,7 @@ export function AuthenticatedApp() {
           </div>
         </header>
       ) : <TopBar
+        side={<Inbox key={user.uid} uid={user.uid} announcement={config.announcement} />}
         title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
         onBack={page === "admin.html" && isAdmin1(profile) ? navigateBackFromAdmin : undefined}
       />}

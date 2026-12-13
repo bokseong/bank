@@ -132,7 +132,7 @@ export function PosterCarousel({ posters }) {
           const i = loop ? (slot - 1 + count) % count : slot;
           const img = <img src={`${base}${poster.image}`} alt={poster.alt} loading={i === 0 ? "eager" : "lazy"} draggable="false" />;
           return (
-            <div className="poster-slide" key={copy ? `copy-${slot}` : poster.image} aria-hidden={copy || undefined} aria-roledescription="slide" aria-label={`${i + 1} / ${count}`}>
+            <div className="poster-slide" key={copy ? `copy-${slot}` : (poster.id || poster.image)} aria-hidden={copy || undefined} aria-roledescription="slide" aria-label={`${i + 1} / ${count}`}>
               {poster.href ? <a href={`${base}${poster.href}`} draggable="false" tabIndex={copy ? -1 : undefined}>{img}</a> : img}
             </div>
           );
@@ -145,7 +145,7 @@ export function PosterCarousel({ posters }) {
             {posters.map((poster, i) => (
               <button
                 type="button"
-                key={poster.image}
+                key={poster.id || poster.image}
                 className={i === index ? "active" : ""}
                 aria-label={`${i + 1}번째 포스터 보기`}
                 aria-current={i === index}
