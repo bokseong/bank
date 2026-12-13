@@ -190,7 +190,7 @@ export function AutoTopUp({ profile, config }) {
       <h2 id="topup-policy-title">환불·정산 안내</h2>
       <p>충전한 포인트는 <strong>현금으로 환불되지 않습니다.</strong></p>
       <p>축제가 끝나면 <strong>남은 포인트는 기부됩니다.</strong></p>
-      <p>결제 취소와 환불은 <b>거래 내역</b>에서 요청해 주세요.</p>
+      <p>포인트 결제 취소와 환불은 <b>거래 내역</b>에서 요청해 주세요.(단, 이용약관에 의거하여 포인트를 현금으로 전환하는 것은 불가합니다.)</p>
     </section>
   </>;
 }
