@@ -177,7 +177,7 @@ export function WaitAlertPanel({uid, config, onSave, booths = null}) {
     </div>
     {needsHomeScreen
       ? <p className="wa-note"><strong>아이폰·아이패드 알림 안내</strong> · 홈 화면에 추가한 아이콘으로 열어야 알림이 와요. <a href={base + 'download.html'}>홈 화면에 추가하는 방법</a></p>
-      : <p className="wa-note">켜면 이 휴대폰에서 알림 허용을 물어봐요. 알림은 부스가 정한 때와 내 차례에 와요.</p>}
+      : <p className="wa-note">켜면 이 휴대폰에서 알림 허용을 물어봐요. 부스가 정한 때와 내 차례, 자동 충전 입금 기한이 끝날 때 알려 드려요.</p>}
 
     {enabled && !on && !checking && <button type="button" className="plain wa-help" disabled={busy} onClick={disableAll}>모든 기기에서 차례 알림 끄기</button>}
 
@@ -256,7 +256,7 @@ export function AccountWaitNotifications({uid, settingsPage}) {
     <h2>차례 알림</h2>
     {config && (ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
       : !supported ? <p>이 브라우저에서는 푸시 알림을 지원하지 않습니다.</p>
-      : <p>이 휴대폰에서 알림을 켜면 사이트를 닫아도 내 차례가 다가올 때 알려 드려요.</p>)}
+      : <p>이 휴대폰에서 알림을 켜면 사이트를 닫아도 내 차례와 자동 충전 입금 기한 만료를 알려 드려요.</p>)}
     <div className="wait-alert-actions">
       {canConnect && <button type="button" disabled={busy} onClick={allow}>이 휴대폰에서 알림 받기</button>}
       <a className="secondary" href={base+'settings.html'}><Settings size={18} aria-hidden="true"/>알림 설정</a>

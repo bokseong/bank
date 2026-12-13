@@ -184,6 +184,26 @@ export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'ba
   }
 });
 
+export async function notifyTopupExpiry(db,ref) {
+  const order=await ref.get();
+  if(order.get('expiryNotice')!=='pending') return;
+  const uid=order.get('uid');
+  let outcome='skipped';
+  if(uid && order.get('status')==='expired' && Date.now()-order.get('expiresAt').toMillis()<5*60000) {
+    const [user,prefs,devices]=await Promise.all([readProfile(db,uid),
+      db.doc('reservation/_alerts/waitAlertSettings/'+uid).get(),
+      db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get()]);
+    if(user.get('status')==='active' && !user.get('withdrawalId') && prefs.exists && prefs.get('enabled')!==false && !devices.empty) {
+      await sendToDevices(db,ref,devices,uid,{topupExpired:true,deadline:order.get('expiresAt').toMillis()},'topup-'+digest(ref.id).slice(0,24));
+      outcome='processed';
+    }
+  }
+  await db.runTransaction(async tx=>{
+    const latest=await tx.get(ref);
+    if(latest.get('expiryNotice')==='pending') tx.update(ref,{expiryNotice:outcome});
+  });
+}
+
 async function sendToDevices(db,ref,devices,uid,message,tag) {
   const pair=await keys();
   async function deliver(device) {
@@ -192,6 +212,10 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
     const claimed = await db.runTransaction(async tx => {
       const [receipt,latest] = await tx.getAll(done,device.ref);
       if (latest.get('uid') !== uid || !latest.updateTime?.isEqual(device.updateTime)) return false;
+      if(message.topupExpired) {
+        const [order,settings]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+uid));
+        if(order.get('uid')!==uid || order.get('status')!=='expired' || !settings.exists || settings.get('enabled')===false) return false;
+      }
       const previous = receipt.data();
       if (previous?.state === 'processed') return false;
       if (previous?.state === 'sending' && previous.at?.toMillis() + 30000 > Date.now()) {
