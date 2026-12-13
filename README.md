@@ -44,7 +44,8 @@
 
 - [ ] 개인정보 처리 목적과 방법을 결정하는 주체가 누구인지 학교가 확인한다. 학교 공식 명칭, 운영 주체, 개인정보 보호책임자 또는 담당 부서, 공식 전화·이메일, 운영 시간과 행사 종료 후 접수 창구를 확정한다. 개발자 연락처 공개 동의도 확인한다.
 - [ ] 충전금 수납 주체, 계좌 관리 책임자, 상품·체험 제공 주체, 환불 승인·집행 담당자, 최종 분쟁 처리자를 구분한다. 학교 회계·기부금 절차와 포인트 운영에 적용되는 법령은 학교 행정실과 법률 담당자가 확인한다.
-- [ ] 이용 대상과 외부 방문객의 이용 범위, 학생·교사 확인, 미성년자의 결제 및 취소 절차를 정한다. 만 14세 미만의 이용을 허용할지 결정하고 동의가 필요할 때 법정대리인 동의를 확인할 방법 또는 가입 제한 절차를 마련한다.
+- [x] 이번 축제의 회원 서비스 이용자는 모두 만 15세 이상이다. 가입 시 생년월일은 별도로 수집하지 않는다.
+- [ ] 외부 방문객의 이용 범위, 학생·교사 확인 방법과 미성년자의 결제 및 취소 절차를 정한다.
 
 ### 결제·환불·기부
 
@@ -71,7 +72,7 @@
 
 ### 검토 근거
 
-- 개인정보 수집·동의·아동 보호는 [개인정보 보호법 제15조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029334879), [제22조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1033215015), [제22조의2](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1020398521)를 확인한다.
+- 개인정보 수집과 동의는 [개인정보 보호법 제15조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029334879)와 [제22조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1033215015)를 확인한다.
 - 파기·국외 이전·처리방침은 [제21조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029334901), [제28조의8](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1029334743), [제30조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1006185717)를 확인한다.
 - 미성년자의 거래와 중요 조건 설명은 [민법 제5조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031397911), [약관법 제3조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029708921)를 참고해 실제 운영에 적용되는 범위를 검토한다.
 - 외부 서비스별 처리 범위는 [Firebase 개인정보 안내](https://firebase.google.com/support/privacy), [GitHub Pages 접속 기록](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), [Google Analytics 쿠키 안내](https://support.google.com/analytics/answer/11397207?hl=ko)를 실제 프로젝트 설정과 대조한다.
