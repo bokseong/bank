@@ -1,3 +1,4 @@
+import {catalogProducts,legacyMatch} from './booth-products.js';
 import {pickupPolicy} from './pickup-policy.js';
 import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
@@ -174,7 +175,7 @@ export const festivalDesk = onCall(options, async request => {
       const site = action === 'catalog' ? await tx.get(db.doc('info/site')) : null;
       if (action === 'catalog') return {
         boothName:booth.name, acceptingNow:!paused && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
-        menus:(booth.products || []).map((p,index)=>({id:String(index), name:p.name, price:p.price,
+        menus:catalogProducts(booth.products).map((p,index)=>({id:String(index), productId:p.productId, name:p.name, price:p.price,
           description:p.description || '', paused:p.soldOut ? {label:'품절'} : null}))
       };
       if (paused) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
@@ -246,11 +247,13 @@ export const festivalDesk = onCall(options, async request => {
       return {};
     }
     if (!booking && scope === 'worker' && !['products','order'].includes(action)) deny();
-    if (action === 'products') return { products:booth.products || [] };
+    if (action === 'products') return { products:catalogProducts(booth.products) };
     if (action === 'stock') {
       const index = input.index;
-      if (!Number.isInteger(index) || !booth.products?.[index] || booth.products[index].name !== input.name) throw new HttpsError('failed-precondition','상품을 다시 선택하세요.');
-      const products = booth.products.map((p,i)=>i===index ? {...p,soldOut:input.soldOut===true}:p);
+      const catalog = catalogProducts(booth.products);
+      if (!Number.isInteger(index) || !catalog[index] || catalog[index].name !== input.name ||
+          (input.productId != null ? catalog[index].productId !== input.productId : legacyMatch(catalog,input) !== catalog[index])) throw new HttpsError('failed-precondition','상품을 다시 선택하세요.');
+      const products = catalog.map((p,i)=>i===index ? {...p,soldOut:input.soldOut===true}:p);
       tx.update(ref,{products,updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()});return {};
     }
     if (action === 'rest') {
@@ -273,7 +276,8 @@ export const festivalDesk = onCall(options, async request => {
       const pending = (recent?.pending || []).filter(entry => entry.until > now);
       if (booking && now - (recent?.lastAt || 0) < 15000) throw new HttpsError('resource-exhausted','15초 뒤 다시 예약하세요.');
 
-      const requested = input.items === undefined ? [{index:input.index,name:input.name,quantity:1}] : input.items;
+      const catalog = catalogProducts(booth.products);
+      const requested = input.items === undefined ? [{index:input.index,productId:input.productId,name:input.name,quantity:1}] : input.items;
       if (!Array.isArray(requested) || !requested.length || requested.length > (booking ? 10 : 30)) throw new HttpsError('invalid-argument','결제할 상품을 선택하세요.');
       if (booth.breakActive || booth.breakUntil > Date.now()) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
       const indices = new Set();
@@ -283,14 +287,15 @@ export const festivalDesk = onCall(options, async request => {
           throw new HttpsError('invalid-argument','상품과 수량을 확인하세요.');
         }
         indices.add(line.index);
-        const product = booth.products?.[line.index];
-        if (!product || product.name !== line.name || product.soldOut || !Number.isSafeInteger(product.price) || product.price < 0 ||
+        const product = catalog[line.index];
+        if (!product || (line.productId != null ? product.productId !== line.productId : legacyMatch(catalog,line) !== product) ||
+            product.name !== line.name || product.soldOut || !Number.isSafeInteger(product.price) || product.price < 0 ||
             ((booking || line.price !== undefined) && line.price !== product.price)) {
           throw new HttpsError('failed-precondition','상품 정보를 새로고침하고 다시 선택하세요.');
         }
         amount += product.price * line.quantity;
         quantity += line.quantity;
-        return {name:product.name,price:product.price,quantity:line.quantity};
+        return {productId:product.productId,name:product.name,price:product.price,quantity:line.quantity};
       });
       if (booking && (quantity > 30 || amount > 500000)) throw new HttpsError('invalid-argument','한 예약의 수량 또는 금액 한도를 넘었습니다.');
       if (booking && pending.length >= 3) throw new HttpsError('resource-exhausted','미결제 예약은 최대 3건입니다.');
@@ -302,6 +307,7 @@ export const festivalDesk = onCall(options, async request => {
       const qrSeconds = Number(config.qrExpirySeconds);
       const until = now + (booking ? 300000 : (Number.isInteger(qrSeconds) && qrSeconds >= 60 && qrSeconds <= 300 ? qrSeconds : 180) * 1000);
       const result = {orderId:order.id,shopId:merchantUid,expiresAt:until};
+      if (booth.products.some(p=>!p.productId)) tx.update(ref,{products:catalog});
       if (booking) tx.set(guard,{lastAt:now,pending:[...pending,{id:order.id,until}]});
       tx.create(order,{...(booking ? {source:'boothReservation',bookingUid:auth.uid,bookingResult:result} : {}),shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(until)});
       return result;

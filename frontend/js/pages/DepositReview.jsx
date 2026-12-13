@@ -10,6 +10,7 @@ const reasons = {
   unregistered_source: "등록되지 않은 앱", system_closed: "운영 중지 중 접수된 입금",
   order_expired: "알림 처리 시점에 주문이 만료됨", topup_paused: "충전 중지 중 접수된 입금",
   received_before_order: "주문 생성 전 알림", received_after_deadline: "기한 후 알림",
+  account_suspended: "입금 확인 시 계정 정지 · 지급 보류", role_changed: "충전 신청 후 등급 변경 · 지급 보류",
   invalid_order: "주문 금액 확인 필요", withdrawal_pending: "탈퇴 중이거나 계정 확인 필요"
 };
 const firstPage = {orders:[],reviews:[]};
@@ -92,7 +93,7 @@ export function DepositReview({fullAccess=false}) {
   }
   return <section className="panel deposit-review">
     <div className="deposit-review-heading"><div><h2>입금 확인 · {info.orderCount ?? orders.length}건</h2><p>은행 거래내역의 입금 금액과 아래 고유 금액이 정확히 일치할 때만 확정하세요. 확정 처리는 감사 로그에 남습니다.</p></div><button className="secondary" disabled={busy} onClick={()=>load()}><RefreshCw /> 새로고침</button></div>
-    {orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 차감 {won(Number(order.subsidyAmount || 0))}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small><small>기한 {order.expiresAt ? new Date(order.expiresAt).toLocaleTimeString("ko-KR") : "확인 중"}{order.extensionCount ? " · 연장됨" : ""}</small></div><div className="deposit-order-actions"><button disabled={busy || order.needsReview || order.collectorOnly} onClick={() => confirmOrder(order)}>{order.collectorOnly ? "입금 확인기 전용" : order.needsReview ? "아래 알림 검토 필요" : "입금 확인·지급"}</button><button className="secondary" disabled={busy || order.collectorOnly || order.extensionCount === 1} onClick={() => extendOrder(order)}>2분 연장</button></div></article>)}</div>}
+    {orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 차감 {won(Number(order.subsidyAmount || 0))}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small><small>기한 {order.expiresAt ? new Date(order.expiresAt).toLocaleTimeString("ko-KR") : "확인 중"}{order.extensionCount ? " · 연장됨" : ""}</small></div><div className="deposit-order-actions"><button disabled={busy || order.accountBlocked || order.needsReview || order.collectorOnly} onClick={() => confirmOrder(order)}>{order.collectorOnly ? "입금 확인기 전용" : order.needsReview ? "아래 알림 검토 필요" : "입금 확인·지급"}</button><button className="secondary" disabled={busy || order.collectorOnly || order.extensionCount === 1} onClick={() => extendOrder(order)}>2분 연장</button></div></article>)}</div>}
     {pages("orders")}
     <div className="deposit-review-heading late-review-heading">
       <div><h3>입금 알림 검토 · {info.reviewCount ?? reviews.length}건</h3>
@@ -100,7 +101,7 @@ export function DepositReview({fullAccess=false}) {
     </div>
     {reviews.length === 0 && !busy ? <p className="empty">검토할 입금 알림이 없습니다.</p> : <div className="deposit-order-list">{reviews.map(review=>{
       const order=review.order, paid=order?.status==="paid";
-      const canPay=order && !paid && (!order.collectorOnly || review.verifiedCollector);
+      const canPay=order && !order.accountBlocked && !paid && (!order.collectorOnly || review.verifiedCollector);
       return <article className="deposit-order" key={review.id}>
         <div>
           <strong>{review.held && "보류 · "}{order?.name || "연결되지 않은 입금 알림"}</strong>
@@ -111,6 +112,7 @@ export function DepositReview({fullAccess=false}) {
           <small>출처 앱 · {review.sourcePackage || "확인 불가"}</small>
           <small>{reasons[review.reason] || "대기 주문을 찾지 못함"}</small>
           {review.note && <small style={{overflowWrap:"anywhere"}}>보류 사유 · {review.note}</small>}
+          {order?.accountBlocked && !paid && <small>현재 계정 상태 또는 등급으로는 지급할 수 없습니다. 계정 확인 후 새로고침하세요.</small>}
           {order?.collectorOnly && !review.verifiedCollector && !paid && <small>등록된 입금 확인기의 확인이 필요합니다.</small>}
         </div>
         <div className="deposit-order-actions">

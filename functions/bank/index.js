@@ -1,4 +1,5 @@
 import './runtime.js';
+import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
 import {notifyTopupExpiry,topupNotice} from './wait-alerts.js';
 import {inOrder} from './admission.js';
@@ -334,6 +335,11 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
       if (!profile.exists) return {state:'already_deleted'};
       await requireSettledDeposits(tx, uid);
       const missed = await planMissedRefunds(tx, db, uid);
+      const [waiting,lock,managed] = await Promise.all([
+        tx.get(topupQueues.where('uid','==',uid).where('status','==','waiting')),
+        tx.get(topupLocks.doc(uid)),
+        tx.get(db.collection('info/booths/items').where('managerUids','array-contains',uid))
+      ]);
       if (profile.get('withdrawalId') !== attempt.id || profile.get('status') !== 'active' ||
           reversals.docs.some(job=>!missed.jobs.has(job.id))) throw new HttpsError('failed-precondition','잔액과 처리 중인 거래·충전 요청을 확인해 주세요.');
       if (bookings.docs.some(d=>[...classStates,'held'].includes(d.get('status')))) throw new HttpsError('failed-precondition','부스 대기표를 먼저 완료하거나 취소해 주세요.');
@@ -348,6 +354,20 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
         }
         tx.create(db.collection('bank/ledger/transactions').doc(),{type:'balance_forfeiture',uid,amount:-balance,
           participantUids:[uid],processedBy:uid,memo:'회원 탈퇴 시 잔액 포기 동의',createdAt:FieldValue.serverTimestamp()});
+      }
+      // Commit cleanup only after all withdrawal checks, including balance consent.
+      for (const row of waiting.docs) {
+        tx.update(row.ref,{status:'cancelled',cancelledAt:FieldValue.serverTimestamp(),reason:'withdrawal'});
+      }
+      if (lock.exists) tx.delete(lock.ref);
+      for (const booth of managed.docs) {
+        tx.update(booth.ref,{managerUids:FieldValue.arrayRemove(uid),updatedAt:FieldValue.serverTimestamp()});
+      }
+      if (normalizeRole(profile.get('role'))==='booth_rep') {
+        tx.create(db.collection('reservation/_alerts/boothDepartures').doc(attempt.id),{
+          booths:managed.docs.map(b=>({name:b.get('name') || b.id,remaining:b.get('managerUids').filter(id=>id!==uid).length})),
+          createdAt:FieldValue.serverTimestamp()
+        });
       }
       missed.apply(studentId);
       for (const row of [...bookings.docs, ...councilTickets.docs]) {
@@ -522,6 +542,9 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
       throw new HttpsError("permission-denied", "이 계정의 권한은 변경할 수 없습니다.");
     }
     const before = { role: normalizeRole(target.data().role || "member"), status: String(target.data().status || "active") };
+    if ((before.role === "teacher" || (before.role === "member" && target.get("isTeacher") === true)) && role !== "teacher") {
+      throw new HttpsError("failed-precondition", "교사 계정은 다른 등급으로 변경할 수 없습니다.");
+    }
     if (before.role === "shop") {
       throw new HttpsError("invalid-argument", "기존 상점은 먼저 원래 부스의 정산 계정으로 연결하세요.");
     }
@@ -531,7 +554,6 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
         tx.update(booth.ref, { managerUids: FieldValue.arrayRemove(uid), updatedAt: FieldValue.serverTimestamp() });
       }
     }
-    // 교사로 가입한 계정도 일반회원으로 바꿀 수 있게, 등급에 맞춰 교사 표시를 함께 고친다.
     relocateProfile(tx, db, uid, target, { role, status, ...(role === "member" ? { isTeacher: false } : role === "teacher" ? { isTeacher: true } : {}), adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, ...(before.role !== role || status !== "active" ? { workBooth: FieldValue.delete(), boothSession: FieldValue.delete(), boothChallenge: FieldValue.delete() } : {}), updatedAt: FieldValue.serverTimestamp() });
   });
   await syncReservationAccess(uid);
@@ -1079,6 +1101,25 @@ async function queueFor(tx,total,now) {
     .where('status','==','waiting').orderBy('sequence'));
   return rows.docs.filter(d=>d.get('expiresAt').toMillis()>now);
 }
+// Check only the head that can receive an offer. A departed user's cancellation
+// triggers the same handoff as an ordinary cancellation.
+async function eligibleQueue(tx,waiting,count) {
+  if (!count || !waiting.length) return waiting;
+  const valid=[], invalid=[];
+  let offset=0;
+  while (valid.length<count && offset<waiting.length) {
+    const candidates=waiting.slice(offset,offset+count-valid.length);
+    offset+=candidates.length;
+    const {user}=await readGroupProfiles(tx,candidates.map(row=>row.get('uid')),[]);
+    for (const row of candidates) {
+      const account=user(row.get('uid'));
+      if (account.get('status')!=='active' || !autoTopupRoles.includes(normalizeRole(account.get('role')))) invalid.push(row);
+      else if (!account.get('withdrawalId')) valid.push(row);
+    }
+  }
+  for (const row of invalid) tx.update(row.ref,{status:'cancelled',cancelledAt:FieldValue.serverTimestamp(),reason:'account_ineligible'});
+  return valid.concat(waiting.slice(offset));
+}
 function offerPlaces(tx,waiting,count,now) {
   for(const row of waiting.slice(0,count)) {
     if(row.get('offeredAt')) continue;
@@ -1095,7 +1136,7 @@ async function offerAvailable(total) {
     if(!config?.autoTopupEnabled || config.systemOpen===false || config.topupEnabled===false ||
         total>Number(config.maxTopupAmount || MAX_TOPUP_CART_TOTAL)) return;
     const slots=await availableAmounts(tx,{total},now);
-    offerPlaces(tx,waiting,slots.length,now);
+    offerPlaces(tx,await eligibleQueue(tx,waiting,slots.length),slots.length,now);
   });
 }
 
@@ -1139,10 +1180,11 @@ async function allocateGroup(jobs) {
     if(basket.test && config.topupTestEnabled!==true) throw new HttpsError('failed-precondition','테스트 충전이 꺼져 있습니다.');
     const now=Date.now();
     const prior=await outstanding(tx,ids,now);
-    const waiting=basket.test?[]:await queueFor(tx,basket.total,now);
+    const queued=basket.test?[]:await queueFor(tx,basket.total,now);
     const assigned=jobs.map(job=>job.queueId && lookup(topupQueues.doc(job.queueId)).get('orderId')).filter(Boolean);
     const replay=await snapshots(tx,assigned.map(id=>topupOrders.doc(id)));
     const slots=await availableAmounts(tx,basket,now);
+    const waiting=await eligibleQueue(tx,queued,slots.length);
     let sequence=Number(lookup(counter).get('nextSequence')||0),added=0;
     const responses=jobs.map(({uid,cart,queueId,accept})=>{
       const q=queueId && lookup(topupQueues.doc(queueId));
@@ -1365,7 +1407,8 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     const userRef = await profileRef(db, order.uid, tx);
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists || userSnap.get("withdrawalId")) return review("withdrawal_pending");
-    if (userSnap.data().status !== "active" || !autoTopupRoles.includes(normalizeRole(userSnap.data().role))) throw new HttpsError("failed-precondition", "충전 대상 계정을 사용할 수 없습니다.");
+    if (userSnap.get("status") !== "active") return review("account_suspended");
+    if (!autoTopupRoles.includes(normalizeRole(userSnap.get("role")))) return review("role_changed");
     if (order.reusedUnpaid) {
       const normalize=name=>String(name || '').normalize('NFC').trim().replace(/\s+/g,'');
       const sender=normalize(event.senderName);
@@ -1422,7 +1465,8 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
   const userById = new Map(users.filter((item) => item.exists).map((item) => [item.get("uid") || item.id, item.data()]));
   const orderView = (item) => {
     const order = item.data(), user = userById.get(order.uid) || {};
-    return { id: item.id, test:!!order.test, collectorOnly:!!order.test && site.get("topupTestEnabled")!==true, needsReview: Boolean(order.collectorReviewId), uid: order.uid, name: String(user.name || "이름 미등록"), studentId: String(user.studentId || ""), requestedPoints: Number(order.requestedPoints || 0), transferAmount: Number(order.transferAmount || 0), subsidyAmount: Number(order.subsidyAmount || 0), status: order.status, extensionCount: Number(order.extensionCount || 0), createdAt: order.createdAt?.toMillis?.() || null, expiresAt: order.expiresAt?.toMillis?.() || null };
+    const accountBlocked = user.status !== "active" || !!user.withdrawalId || !autoTopupRoles.includes(normalizeRole(user.role));
+    return { id: item.id, accountBlocked, test:!!order.test, collectorOnly:!!order.test && site.get("topupTestEnabled")!==true, needsReview: Boolean(order.collectorReviewId), uid: order.uid, name: String(user.name || "이름 미등록"), studentId: String(user.studentId || ""), requestedPoints: Number(order.requestedPoints || 0), transferAmount: Number(order.transferAmount || 0), subsidyAmount: Number(order.subsidyAmount || 0), status: order.status, extensionCount: Number(order.extensionCount || 0), createdAt: order.createdAt?.toMillis?.() || null, expiresAt: order.expiresAt?.toMillis?.() || null };
   };
   const orders = pendingPage.map(orderView);
   const reviews = reviewEvents.map((item) => {
@@ -1800,15 +1844,18 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
       const {boothRef,booth}=ctx;
       if (!booth || booth.merchantUid !== order.shopUid) throw new HttpsError('failed-precondition', '부스 결제 정보를 확인하세요.');
       const lines = order.items ?? [{name:order.productName,price:order.amount}];
-      const blocked = lines.some(line => {
+      const products = catalogProducts(booth.products);
+      const matched = lines.map(line=>line.productId
+        ? products.find(item=>item.productId===line.productId)
+        : legacyMatch(products,line));
+      const blocked = lines.some((line,i) => {
+        if (line.productId) return !matched[i] || matched[i].soldOut;
         if (!line.name && !order.items) return booth.products?.some(item=>item.soldOut);
-        const matches = booth.products?.filter(item => item.name === line.name) || [];
-        if (!order.items?.length && !booth.products?.length) return false;
-        const priced = matches.filter(item=>item.price===line.price);
-        return !(priced.length ? priced : matches).some(item=>!item.soldOut);
+        if (!order.items?.length && !products.length) return false;
+        return !matched[i] || matched[i].soldOut;
       });
       if (blocked) throw new HttpsError('failed-precondition','품절되거나 판매가 종료된 상품은 결제할 수 없습니다.');
-      const available = lines.every(line => booth.products?.some(item => item.name === line.name && item.price === line.price && !item.soldOut));
+      const available = lines.every((line,i) => matched[i]?.name === line.name && matched[i]?.price === line.price && !matched[i]?.soldOut);
       if (order.source === 'boothReservation') {
         if (!booth.visible || booth.breakActive || booth.breakUntil > Date.now() || payerSnap.get('withdrawalId')) throw new HttpsError('failed-precondition','지금은 예약을 확정할 수 없습니다.');
         const guard = db.doc('reservation/'+boothRef.id).collection('bookingLimits').doc(request.auth.uid);
@@ -1949,7 +1996,7 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
   const snapshot = await query.limit(300).get();
   if (!admin && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
   if (!admin && snapshot.empty) throw new HttpsError('permission-denied', '배정된 부스가 없습니다.');
-  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
+  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
@@ -1998,7 +2045,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
       if (user.get('boothSession.boothId') === boothId) clear.boothSession=FieldValue.delete();
       if (user.get('boothChallenge.boothId') === boothId) clear.boothChallenge=FieldValue.delete();
     }
-    if (assigned && (!user.exists || user.data().status !== 'active' || normalizeRole(user.data().role) !== 'booth_rep')) {
+    if (assigned && (!user.exists || user.get('withdrawalId') || user.data().status !== 'active' || normalizeRole(user.data().role) !== 'booth_rep')) {
       throw new HttpsError('failed-precondition', '활성 상태의 부스 대표 계정만 부스 담당자로 지정할 수 있습니다.');
     }
     const before = Array.isArray(booth.data()?.managerUids) ? booth.data().managerUids : [];
@@ -2045,14 +2092,14 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const products = input.products.map(item => {
     const productName = String(item?.name || '').trim(), price = Number(item?.price), productDescription = String(item?.description || '').trim();
     if (!productName || productName.length > 60 || !Number.isSafeInteger(price) || price < 0 || price > 1000000 || productDescription.length > 200) throw new HttpsError('invalid-argument', '상품 이름과 가격을 확인하세요.');
-    return { name: productName, price, description: productDescription };
+    return { productId:item.productId, name: productName, price, description: productDescription };
   });
   const booths = db.collection('info/booths/items');
   const roomId = String(input.roomId || '').trim(), floor = Number(input.floor);
   const location = {roomId,floor};
   const id = requestedId || boothProfileId(location);
   const ref = booths.doc(id);
-  await db.runTransaction(async tx => {
+  const productIds = await db.runTransaction(async tx => {
     const current = await tx.get(ref), old = current.data();
     if (admin) await requireActiveRole(request, ['admin1'], tx);
     else {
@@ -2089,15 +2136,16 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       // Keep historical categories for existing bingo cards until the booth changes category.
       settings.category = old?.category && publicBoothCategory(old.category) === selected ? old.category : selected;
     }
-    const storedProducts = products.map(p => ({ ...p, soldOut: old?.products?.find(item => item.name === p.name)?.soldOut === true }));
+    const storedProducts = saveProducts(old?.products,products);
     tx.set(ref, { ...settings, updatedBy:request.auth.uid, operatorChangedAt:FieldValue.serverTimestamp(), name, description, products: storedProducts, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return storedProducts.map(item=>item.productId);
   });
-  return { ok: true, boothId:id };
+  return { ok: true, boothId:id, productIds };
 });
 export { archiveFinishedTickets } from './ticket-archive.js';
 export { festivalDesk } from './festival-desk.js';
 
-export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyBoothRefund } from './wait-alerts.js';
+export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyBoothRefund, notifyBoothDeparture } from './wait-alerts.js';
 
 export {festivalBanners,bannerPublication} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';

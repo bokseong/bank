@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {getFirestore} from 'firebase-admin/firestore';
+import webpush from 'web-push';
+import * as bank from '../bank/index.js';
+
+assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+for (const key of ['FIRESTORE_EMULATOR_HOST','FIREBASE_DATABASE_EMULATOR_HOST'])
+  assert.match(process.env[key] || '',/^(localhost|127\.0\.0\.1):/);
+const db=getFirestore(), doc=path=>db.doc(path), user=uid=>doc('users/'+uid);
+const call=(fn,uid,data={})=>fn.run({auth:{uid,token:{auth_time:Math.floor(Date.now()/1000),collector:uid==='fix-checker'}},data});
+const seed=(uid,role='member',balance=0)=>user(uid).set({uid,role,balance,name:'Demo',status:'active'});
+const site=()=>doc('info/site').set({autoTopupEnabled:true,systemOpen:true,paymentsEnabled:true,reservationsEnabled:true});
+
+test('same-name products keep distinct stock through edits, checkout, merged tickets and refunds',async()=>{
+  const boothId='fix-catalog', buyer='fix-buyer', admin='fix-seller';
+  const booth=doc('info/booths/items/'+boothId);
+  await Promise.all([site(),seed(buyer,'member',1000),seed(admin,'admin1')]);
+  const info={id:boothId,name:'Test',roomId:'c2-7',floor:3,visible:true};
+  const items=['apple','orange'].map(description=>({name:'juice',price:100,description}));
+  await booth.set({...info,products:items});
+  const desk=(action,fields={})=>call(bank.festivalDesk,admin,{action,boothId,...fields});
+  const catalog=async()=> (await desk('products')).products;
+  const [a,b]=await catalog();
+  assert.ok(a.productId && b.productId && a.productId!==b.productId);
+  const line=(product,index)=>({...product,index,quantity:1});
+  const make=async product=>(await desk('order',{items:[line(product,product===a?0:1)]})).orderId;
+  const pay=orderId=>call(bank.processOrderPayment,buyer,{orderId});
+  const first=await make(a), second=await make(b);
+  const reservation=await call(bank.festivalDesk,buyer,{action:'reserve',boothId,operationId:'fix-book',items:[line(b,1)]});
+  await desk('stock',{...line(b,1),soldOut:true});
+  await call(bank.saveFestivalBooth,admin,{...info,description:'edit',products:[b,a]});
+  assert.deepEqual((await catalog()).map(p=>p.soldOut),[true,false]);
+  await assert.rejects(desk('stock',{...line(b,1),soldOut:false}),{code:'failed-precondition'});
+  for (const order of [second,reservation.orderId]) await assert.rejects(pay(order),{code:'failed-precondition'});
+  assert.equal((await user(buyer).get()).get('balance'),1000);
+  const sale=await pay(first);
+  await desk('stock',{...line(b,0),soldOut:false});
+  await pay(second);
+  const ticket=doc('reservation/'+boothId+'/tickets/payment-'+first);
+  assert.deepEqual((await ticket.get()).get('items').map(p=>p.productId),[a.productId,b.productId]);
+  await desk('refund',{saleId:sale.transactionId});
+  assert.deepEqual((await ticket.get()).get('items').map(p=>p.productId),[b.productId]);
+  assert.equal((await user(buyer).get()).get('balance'),900);
+});
+
+test('signed deposits after suspension or a role change are retained for review without credit',async()=>{
+  const checker='fix-checker';
+  await Promise.all([site(),seed(checker,'deposit_checker')]);
+  const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+  await doc('bank/topup/collectorDevices/fix-device').set({uid:checker,status:'active',allowedPackages:['bank.test'],
+    publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
+  for (const [reason,change,total] of [['account_suspended',{status:'suspended'},20000],['role_changed',{role:'admin2'},19000]]) {
+    const uid='fix-'+reason;
+    await seed(uid);
+    const order=await call(bank.createTopUpOrderV2,uid,{packageQuantities:{1000:total/1000}});
+    await user(uid).update(change);
+    const event={deviceId:'fix-device',notificationKey:reason,sourcePackage:'bank.test',receivedAt:Date.now(),
+      amount:order.transferAmount,senderName:'',nonce:'fix-'+reason};
+    event.signature=sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
+    const send=()=>call(bank.ingestDepositNotificationV2,checker,{event});
+    const result=await send();
+    assert.equal(result.state,'review_required');
+    assert.equal(result.reason,reason);
+    assert.equal((await send()).state,'duplicate');
+    const eventId=(await doc('bank/topup/topUpOrders/'+order.orderId).get()).get('collectorReviewId');
+    assert.equal(eventId,result.eventId);
+    assert.equal((await doc('bank/topup/depositEvents/'+eventId).get()).get('reason'),reason);
+    const blocked=async()=> (await call(bank.listPendingTopUpOrdersV2,checker)).reviews.find(r=>r.id===eventId).order.accountBlocked;
+    assert.equal(await blocked(),true);
+    const confirm=()=>call(bank.resolveTopUpReviewV2,checker,{eventId,decision:'confirm'});
+    await assert.rejects(confirm(),{code:'failed-precondition'});
+    assert.equal((await user(uid).get()).get('balance'),0);
+    await user(uid).update({status:'active',role:'member'});
+    assert.equal(await blocked(),false);
+    await confirm(); await confirm();
+    assert.equal((await user(uid).get()).get('balance'),total);
+  }
+});
+
+test('withdrawal removes only the departing representative, hands off the queue and alerts admins once',async t=>{
+  const rep='fix-rep',other='fix-other',admin='fix-admin',second='fix-admin2', muted='fix-muted';
+  await Promise.all([site(),seed(rep,'booth_rep',10),seed(other,'booth_rep'),seed(admin,'admin1'),seed(second,'admin2'),seed(muted,'admin1')]);
+  const booth=doc('info/booths/items/fix-managed');
+  await booth.set({name:'Test booth',managerUids:[rep,other],merchantUid:'unchanged'});
+  const queue=uid=>doc('bank/topup/topUpOrderQueues/'+uid);
+  for (const [i,uid] of [rep,other].entries()) {
+    await queue(uid).set({uid,status:'waiting',sequence:i+1,expiresAt:new Date(Date.now()+600000),requestedPoints:18000});
+  }
+  const before=await queue(rep).get();
+  const notices=db.collection('reservation/_alerts/boothDepartures');
+  await assert.rejects(call(bank.deleteOwnProfile,rep),{code:'failed-precondition'});
+  assert.deepEqual((await booth.get()).get('managerUids'),[rep,other]);
+  assert.equal((await queue(rep).get()).get('status'),'waiting');
+  const r=await call(bank.deleteOwnProfile,rep,{confirmedBalance:10,forfeitBalance:true});
+  assert.equal(r.state,'deleted');
+  assert.deepEqual((await booth.get()).get('managerUids'),[other]);
+  assert.equal((await booth.get()).get('merchantUid'),'unchanged');
+  const after=await queue(rep).get();
+  assert.equal(after.get('status'),'cancelled');
+  await bank.topupQueueChanged.run({params:{kind:'topUpOrderQueues'},data:{before,after}});
+  assert.ok((await queue(other).get()).get('offeredAt'));
+  const notice=(await notices.get()).docs.find(n=>n.get('booths')[0]?.name==='Test booth');
+  assert.equal(notice.get('booths')[0].remaining,1);
+  const sent=[], original=webpush.sendNotification;
+  webpush.sendNotification=async (_,payload)=>sent.push(JSON.parse(payload));
+  t.after(()=>{webpush.sendNotification=original});
+  for (const uid of [admin,second,muted]) {
+    await doc('reservation/_alerts/waitAlertSettings/'+uid).set({enabled:uid!==muted});
+    await doc('reservation/_alerts/waitPushDevices/'+uid).set({uid,subscription:{}});
+  }
+  for(let i=0;i<2;i++) await bank.notifyBoothDeparture.run({data:notice});
+  const messages=async uid=>(await doc('reservation/_alerts/inboxes/'+uid).get()).get('items') || [];
+  assert.equal((await messages(admin)).length,1);
+  assert.equal((await messages(muted)).length,1);
+  assert.equal((await messages(second)).length,0);
+  assert.deepEqual(sent.filter(s=>[admin,second,muted].includes(s.uid)).map(s=>s.uid),[admin]);
+  assert.equal(sent.find(s=>s.uid===admin).boothDeparture,true);
+});
+
+test('teacher is a one-way role and suspension is still available',async()=>{
+  const uid='fix-teacher',editor='fix-editor';
+  await seed(uid); await seed(editor,'admin1');
+  const edit=(role,status='active')=>call(bank.updateUserAccess,editor,{uid,role,status});
+  await edit('teacher');
+  for(const role of ['admin1','admin2','admin3','member','booth_rep','deposit_checker']) {
+    await assert.rejects(edit(role),{code:'failed-precondition'});
+  }
+  await edit('teacher','suspended');
+  assert.equal((await user('t-'+uid).get()).get('status'),'suspended');
+  await edit('teacher');
+  assert.equal((await user('t-'+uid).get()).get('status'),'active');
+});
