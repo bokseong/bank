@@ -97,11 +97,12 @@ async function ensureSettings() {
   return (await SETTINGS_REF.get()).data();
 }
 
-async function bankIdentity(request) {
+async function bankIdentity(request, tx) {
   const user = requireAuth(request);
   const db = getFirestore();
-  const route = await db.collection('users/_directory/profileIds').doc(user.uid).get();
-  const snap = await db.collection('users').doc(route.get('profileId') || user.uid).get();
+  const read = ref => tx ? tx.get(ref) : ref.get();
+  const route = await read(db.collection('users/_directory/profileIds').doc(user.uid));
+  const snap = await read(db.collection('users').doc(route.get('profileId') || user.uid));
   const data = (snap.get('uid') || snap.id) === user.uid ? snap.data() : null;
   if (data?.status !== 'active') throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
   return { ...data, role: data.role === 'class_rep' ? 'booth_rep' : data.role, uid: user.uid };
@@ -127,7 +128,7 @@ async function getProfile(request, role = 'admin', openSession = false) {
     await db.runTransaction(async tx => {
       const ref = db.doc('reservation/council/bankAccess/' + bank.uid);
       await tx.get(ref);
-      const latest = await bankIdentity(request);
+      const latest = await bankIdentity(request, tx);
       if (!['admin1','admin'].includes(latest.role)) throw new HttpsError('permission-denied','1급 권한이 필요합니다.');
       tx.set(ref,{unifiedAdmin:true},{merge:true});
     });

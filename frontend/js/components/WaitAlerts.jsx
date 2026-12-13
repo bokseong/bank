@@ -87,6 +87,7 @@ function Switch({on, label, disabled, onChange}) {
 }
 
 function boothNote(booth) {
+  if (booth.status === 'held') return '보류 중';
   const now = booth.status === 'ready' ? '준비 완료' : booth.ahead === 0 ? '곧 차례' : Number.isInteger(booth.ahead) ? `앞에 ${booth.ahead}팀` : '';
   const when = booth.batchSize > 1 ? `${booth.batchSize}팀·1팀 남으면 알림` : '1팀 남으면 알림';
   return [now, when].filter(Boolean).join(' · ');
@@ -105,48 +106,80 @@ export function WaitAlertPanel({uid, config, onSave, booths = null}) {
   const {ios, standalone} = typeof window === 'undefined' ? {} : detectInstallEnvironment();
   const supported = typeof window !== 'undefined' && 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
   const needsHomeScreen = ios && !standalone;
-  const on = enabled && supported && !needsHomeScreen && permission === 'granted';
+  const [connected, setConnected] = useState(null);
+  const permitted = enabled && supported && !needsHomeScreen && permission === 'granted';
+  const checking = Boolean(permitted && uid && publicKey && connected === null);
+  const on = permitted && connected === true;
 
-  // 이미 허용한 기기는 열 때마다 조용히 다시 연결해 둔다(구독이 바뀌었을 수 있다).
   useEffect(() => {
-    if (!on || !uid || !publicKey) return;
-    connectDevice(uid, publicKey, false).catch(() => {});
-  }, [on, uid, publicKey]);
+    const resume = () => {
+      if (document.hidden || busy) return;
+      setPermission(window.Notification?.permission || 'default');
+      setConnected(null);
+      setMessage('');
+    };
+    document.addEventListener('visibilitychange',resume);
+    return () => document.removeEventListener('visibilitychange',resume);
+  }, [busy]);
+
+  useEffect(() => {
+    if (!checking || busy) return;
+    let current = true;
+    connectDevice(uid, publicKey, false).then(result => {
+      if (current) setConnected(result.connected === true);
+    }).catch(() => { if (current) setConnected(false); });
+    return () => { current = false; };
+  }, [checking, uid, publicKey, busy]);
 
   async function run(work) {
     if (busy) return;
     setBusy(true); setMessage('');
-    try { onSave((await work()).settings); }
+    try {
+      if (auth.currentUser?.uid !== uid) throw new Error('로그인 계정이 변경되었습니다.');
+      const result = await work();
+      if (auth.currentUser?.uid === uid) onSave(result.settings);
+    }
     catch (error) { showPermissionError(error, permissionHelp, setMessage); }
     finally {
       setBusy(false);
       if (typeof Notification !== 'undefined') setPermission(Notification.permission);
     }
   }
-  const toggleAll = () => run(async () => {
-    if (on) return alertSettings({action:'save', enabled:false, extra:[]});
+  const disableAll = () => run(async () => {
+    const result = await alertSettings({action:'save', uid, enabled:false, extra:[]});
+    setConnected(false);
+    return result;
+  });
+  const toggleAll = () => on ? disableAll() : run(async () => {
     const subscription = await subscribe(publicKey, true);
-    return alertSettings({action:'save', enabled:true, extra:[], subscription});
+    if (auth.currentUser?.uid !== uid) throw new Error('로그인 계정이 변경되었습니다.');
+    const result = await alertSettings({action:'save', uid, enabled:true, extra:[], subscription});
+    setConnected(true);
+    return result;
   });
   const toggleBooth = (boothId, boothOn) => run(() => alertSettings(boothOn
-    ? {action:'save', boothId, enabled:false, extra:[]}
-    : {action:'save', boothId, enabled:true, extra:[], inherit:true}));
+    ? {action:'save', uid, boothId, enabled:false, extra:[]}
+    : {action:'save', uid, boothId, enabled:true, extra:[], inherit:true}));
 
   const status = needsHomeScreen ? '홈 화면에 추가한 앱에서 켤 수 있어요'
     : !supported ? '이 브라우저는 알림을 지원하지 않아요'
+    : checking ? '이 기기의 알림 연결을 확인하고 있어요'
     : on ? '이 휴대폰 · 켜짐'
+    : permitted ? '연결을 확인하지 못했어요. 다시 켜 주세요.'
     : permission === 'denied' ? '이 휴대폰에서 알림이 차단돼 있어요'
     : enabled && permission !== 'granted' ? '이 휴대폰에서 아직 허용하지 않았어요' : '꺼짐';
   return <div className="wa">
     <div className="wa-group">
       <div className="wa-row">
         <span><b>차례 알림 받기</b><small>{status}</small></span>
-        <Switch on={on} label="차례 알림 받기" disabled={busy || needsHomeScreen || !supported} onChange={toggleAll}/>
+        <Switch on={on} label="차례 알림 받기" disabled={busy || checking || needsHomeScreen || !supported} onChange={toggleAll}/>
       </div>
     </div>
     {needsHomeScreen
       ? <p className="wa-note"><strong>아이폰·아이패드 알림 안내</strong> · 홈 화면에 추가한 아이콘으로 열어야 알림이 와요. <a href={base + 'download.html'}>홈 화면에 추가하는 방법</a></p>
       : <p className="wa-note">켜면 이 휴대폰에서 알림 허용을 물어봐요. 알림은 부스가 정한 때와 내 차례에 와요.</p>}
+
+    {enabled && !on && !checking && <button type="button" className="plain wa-help" disabled={busy} onClick={disableAll}>모든 기기에서 차례 알림 끄기</button>}
 
     {on && booths && booths.length > 0 && <>
       <h3 className="wa-label">기다리는 부스</h3>

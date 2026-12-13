@@ -508,6 +508,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
   }
 
   await db.runTransaction(async (tx) => {
+    await requireActiveRole(request, ["admin1"], tx);
     const userRef = await profileRef(db, uid, tx);
     const target = await tx.get(userRef);
     if (!target.exists || isProtectedAccount(request.auth.uid, uid, target.data())) {
@@ -524,7 +525,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
       }
     }
     // 교사로 가입한 계정도 일반회원으로 바꿀 수 있게, 등급에 맞춰 교사 표시를 함께 고친다.
-    relocateProfile(tx, db, uid, target, { role, status, ...(role === "member" ? { isTeacher: false } : role === "teacher" ? { isTeacher: true } : {}), adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, ...(before.role !== role || status !== "active" ? { workBooth: FieldValue.delete(), boothSession: FieldValue.delete() } : {}), updatedAt: FieldValue.serverTimestamp() });
+    relocateProfile(tx, db, uid, target, { role, status, ...(role === "member" ? { isTeacher: false } : role === "teacher" ? { isTeacher: true } : {}), adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, ...(before.role !== role || status !== "active" ? { workBooth: FieldValue.delete(), boothSession: FieldValue.delete(), boothChallenge: FieldValue.delete() } : {}), updatedAt: FieldValue.serverTimestamp() });
   });
   await syncReservationAccess(uid);
   return { ok: true, uid, role, status };
@@ -1763,6 +1764,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
   }
   const booths = db.collection('info/booths/items');
   return db.runTransaction(async tx => {
+    await requireActiveRole(request, ['admin1'], tx);
     const userRef = await profileRef(db, uid, tx);
     let boothRef;
     if (newRoom) {
@@ -1779,8 +1781,10 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     const boothId = boothRef.id;
     const [booth, user] = await tx.getAll(boothRef,userRef);
     if (!booth.exists && !newRoom) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
-    if (!assigned && user.data()?.boothSession?.boothId === boothId) {
-      tx.update(userRef, {boothSession:FieldValue.delete(),boothChallenge:FieldValue.delete()});
+    const clear = {};
+    if (!assigned && user.exists) {
+      if (user.get('boothSession.boothId') === boothId) clear.boothSession=FieldValue.delete();
+      if (user.get('boothChallenge.boothId') === boothId) clear.boothChallenge=FieldValue.delete();
     }
     if (assigned && (!user.exists || user.data().status !== 'active' || normalizeRole(user.data().role) !== 'booth_rep')) {
       throw new HttpsError('failed-precondition', '활성 상태의 부스 대표 계정만 부스 담당자로 지정할 수 있습니다.');
@@ -1788,6 +1792,10 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     const before = Array.isArray(booth.data()?.managerUids) ? booth.data().managerUids : [];
     const after = assigned ? [...new Set([...before, uid])] : before.filter(id => id !== uid);
     if (after.length > 20) throw new HttpsError('failed-precondition', '부스 담당자는 최대 20명입니다.');
+    // Refresh the representative's live profile when booth access changes.
+    if (user.exists && (before.length !== after.length || Object.keys(clear).length)) {
+      tx.update(userRef,{...clear,updatedAt:FieldValue.serverTimestamp()});
+    }
     const assignment = { managerUids: after, adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, updatedAt: FieldValue.serverTimestamp() };
     if (booth.exists) {
       if (newRoom && (booth.data().roomId !== newRoom.roomId || booth.data().floor !== newRoom.floor)) throw new HttpsError('already-exists', '이 ID는 다른 위치의 부스에서 사용 중입니다.');
@@ -1834,7 +1842,8 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const ref = booths.doc(id);
   await db.runTransaction(async tx => {
     const current = await tx.get(ref), old = current.data();
-    if (!admin) {
+    if (admin) await requireActiveRole(request, ['admin1'], tx);
+    else {
       const actor = (await readProfile(db, request.auth.uid, tx)).data();
       if (actor?.status !== 'active' || normalizeRole(actor.role) !== 'booth_rep' || actor.boothSession?.boothId !== id || actor.boothSession.authTime !== request.auth.token.auth_time) throw new HttpsError('permission-denied', '담당 부스 모드가 필요합니다.');
     }

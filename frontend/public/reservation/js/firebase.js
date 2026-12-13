@@ -24,9 +24,15 @@ export const appCheck = initializeAppCheck(app, {
   provider: new ReCaptchaEnterpriseProvider(recaptchaEnterpriseSiteKey),
   isTokenAutoRefreshEnabled: true
 });
-const initialAppCheckToken = getToken(appCheck, false);
-
+// Share concurrent reads only. Firebase manages token expiry and retry throttling.
+let inFlight;
 export function ensureAppCheck(forceRefresh = false) {
-  return forceRefresh ? getToken(appCheck, true) : initialAppCheckToken;
+  if (!inFlight || forceRefresh) {
+    const request = getToken(appCheck, forceRefresh).finally(() => {
+      if (inFlight === request) inFlight = undefined;
+    });
+    inFlight = request;
+  }
+  return inFlight;
 }
 export const functions = getFunctions(app, 'asia-northeast3');

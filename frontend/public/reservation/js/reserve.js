@@ -1,6 +1,6 @@
-import { auth as bankAuth } from './firebase-staff.js?v=20261117-1';
+import { auth as bankAuth } from './firebase-staff.js?v=20261213-session';
 await bankAuth.authStateReady();
-import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
+import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { reservationHours, watchReservationHours, qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast } from './shared.js?v=20261211-window';
 import { availableMenuItems, findMenu, formatPrice } from './menu.js';
@@ -11,6 +11,11 @@ const boothId = new URLSearchParams(location.search).get('booth');
 const desk = httpsCallable(functions,'festivalDesk');
 const getPublicSettings = boothId ? () => desk({action:'catalog',boothId}) : httpsCallable(functions,'getPublicSettings');
 let bookingOperation = operationId();
+let bookingToken = customerToken();
+function resetBooking() {
+  bookingOperation = operationId();
+  bookingToken = customerToken();
+}
 const createReservation = httpsCallable(functions, 'createReservation');
 const startReservationPayment = httpsCallable(functions, 'startReservationPayment');
 let settings = null;
@@ -28,31 +33,46 @@ function isConnectionError(error) {
     || /network|fetch|internet|connection/i.test(String(error?.message || ''));
 }
 
-const scheduleRefresh = boothId ? () => {} : watchReservationHours(() => settings, async () => {
-  const response = await getPublicSettings();
-  if (paymentInProgress) return;
-  const previousItems = JSON.stringify(orderItems());
+let refreshVersion = 0;
+const scheduleRefresh = watchReservationHours(() => settings, async () => {
+  const version = ++refreshVersion;
+  let response;
+  try {
+    response = await getPublicSettings();
+  } catch {
+    if (paymentInProgress || version !== refreshVersion) return;
+    settings = {...settings, backendUnavailable:true};
+    renderReservationScreen();
+    return;
+  }
+  if (paymentInProgress || version !== refreshVersion) return;
   settings = response.data;
   renderReservationScreen();
-  if (currentStep > 1 && previousItems !== JSON.stringify(orderItems())) {
-    if (qs('#order-dialog').open) qs('#order-dialog').close('cancel');
-    showStep(1);
-    showToast('메뉴가 변경됐습니다. 주문 내용을 다시 확인해 주세요.');
-  }
 }, () => member && !paymentInProgress);
 
 function renderReservationScreen() {
   scheduleRefresh();
-  const menus = Array.isArray(settings?.menus) && settings.menus.length ? settings.menus : boothId ? [] : availableMenuItems();
+  const menus = Array.isArray(settings?.menus) ? settings.menus : [];
+  const previousSize = selectedItems.size;
+  for (const item of orderItems()) {
+    const next = menus.find(menu => menu.id === item.id);
+    if (!next || next.paused || next.name !== item.name || next.price !== item.price) selectedItems.delete(item.id);
+  }
+  const changed = previousSize !== selectedItems.size;
+  if (changed) resetBooking();
+  const redraw = changed || !availableMenus.length || JSON.stringify(availableMenus) !== JSON.stringify(menus);
   availableMenus = menus;
   if (boothId && settings?.boothName) {
     qs('.top-bar-title').textContent = settings.boothName + ' 예약';
     document.title = qs('.top-bar-title').textContent;
     qs('.top-bar-back').href = '../festival/';
   }
-  // 직원이 멈춘 메뉴는 담은 것에서도 뺀다.
-  menus.filter((menu) => menu.paused).forEach((menu) => selectedItems.delete(menu.id));
-  renderMenus();
+  if (redraw) renderMenus();
+  if (currentStep > 1 && (changed || !settings.acceptingNow)) {
+    if (qs('#order-dialog').open) qs('#order-dialog').close('cancel');
+    showStep(1);
+  }
+  if (changed) showToast('변경된 상품을 장바구니에서 뺐어요. 메뉴와 금액을 다시 확인해 주세요.');
   const notice = qs('#reserve-notice');
   notice.textContent = settings?.notice || '';
   show(notice, currentStep === 1 && Boolean(settings?.notice));
@@ -60,14 +80,14 @@ function renderReservationScreen() {
     ? '메뉴를 미리 선택할 수 있습니다. 예약을 완료하려면 인터넷 연결이 필요합니다.'
     : settings?.acceptingNow ? '' : settings?.pause ? `지금은 예약을 잠시 받지 않아요 · ${settings.pause.label} · ${pauseUntilText(settings.pause.until)}` : '현재 새 예약 접수가 중지되었습니다. 기존 예약은 조회할 수 있습니다.';
   if (!boothId && !settings?.backendUnavailable && !settings?.pause) qs('#reserve-state').textContent = reservationHours(settings);
-  show(qs('#reserve-state'), !boothId || !settings?.acceptingNow);
+  show(qs('#reserve-state'), !boothId || !settings?.acceptingNow || settings?.backendUnavailable);
   show(qs('#reserve-card'), true);
   updateSummary();
 }
 
 async function reconnectBackend() {
   try {
-    await ensureAppCheck(true);
+    await ensureAppCheck();
     const response = await getPublicSettings();
     settings = { ...response.data, backendUnavailable: false };
     renderReservationScreen();
@@ -88,8 +108,10 @@ function rememberReservation(value) {
   try { sessions = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch { sessions = []; }
   if (!Array.isArray(sessions)) sessions = [];
   sessions = [value, ...sessions.filter((item) => item?.reservationId !== value.reservationId)].slice(0, 10);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
-  localStorage.removeItem(LEGACY_STORAGE_KEY);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch { showToast('이 기기에 예약을 저장하지 못했어요. 내 대기 현황에서 확인해 주세요.'); }
 }
 
 function showStep(step) {
@@ -108,6 +130,7 @@ function showStep(step) {
 
 // 화면 아래 고정 주문 버튼(배달 앱처럼): 담은 개수 배지와 '합계 + 다음 할 일'을 한 버튼에 보여 준다.
 function updateSummary() {
+  if (paymentInProgress) return;
   const items = orderItems();
   const count = items.reduce((total, item) => total + item.quantity, 0);
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -147,13 +170,14 @@ function renderMenus() {
 
 function changeQuantity(menuId, delta) {
   if (availableMenus.find((menu) => menu.id === menuId)?.paused) return;
-  bookingOperation = operationId();
   const current = selectedItems.get(menuId) || 0;
   const next = Math.max(0, Math.min(10, current + delta));
   if (delta > 0 && ((!current && selectedItems.size >= 10) || [...selectedItems.values()].reduce((sum,n)=>sum+n,0) >= 30)) {
     showToast('한 예약에는 최대 10종류, 총 30개까지 담을 수 있어요.');
     return;
   }
+  if (next === current) return;
+  resetBooking();
   if (next === 0) selectedItems.delete(menuId);
   else selectedItems.set(menuId, next);
   renderMenus();
@@ -165,7 +189,7 @@ async function initialize() {
     const { data } = await httpsCallable(functions,'getMemberSession')();
     if (!data.profile.canReserve) throw new Error('현재 계정 또는 모드에서는 예약할 수 없습니다.');
     // 주문자는 로그인한 은행 계정으로 정해진다(서버도 계정의 학번·이름을 쓴다).
-    member = { studentId: String(data.profile.studentId || ''), name: String(data.profile.name || '') };
+    member = { uid: data.profile.uid, studentId: String(data.profile.studentId || ''), name: String(data.profile.name || '') };
   } catch(error) {
     qs('#reserve-loading').textContent = bankAuth.currentUser ? friendlyError(error) : '복성페이에 로그인한 뒤 예약하세요.';
     return;
@@ -219,7 +243,8 @@ async function submitReservation() {
   if (paymentInProgress) return;
   const items = orderItems().map((item) => ({ menuId: item.id, quantity: item.quantity }));
   if (!items.length) { showToast('메뉴를 먼저 선택해 주세요.'); showStep(1); return; }
-  const token = customerToken();
+  const token = bookingToken;
+  refreshVersion++;
   const button = qs('#step-next');
   paymentInProgress = true;
   qs('#step-back').disabled = true;
@@ -228,6 +253,8 @@ async function submitReservation() {
   qs('#step-next-label').textContent = '결제 준비 중…';
   try {
     if (settings?.backendUnavailable && !(await reconnectBackend())) return;
+    if (token !== bookingToken || currentStep !== 2) return;
+    if (bankAuth.currentUser?.uid !== member.uid) throw new Error('로그인 계정이 변경되었습니다. 새로고침해 주세요.');
     if (!settings?.acceptingNow) { showToast('현재 새 예약 접수가 중지되었습니다.'); return; }
     if (boothId) {
       const lines = orderItems().map(item => ({index:Number(item.id),name:item.name,price:item.price,quantity:item.quantity}));
@@ -237,7 +264,7 @@ async function submitReservation() {
       location.assign(target);
       return;
     }
-    const response = await createReservation({ items, customerToken: token, paymentMethod: 'points', operationId: operationId() });
+    const response = await createReservation({ items, customerToken: token, paymentMethod: 'points', operationId: bookingOperation });
     rememberReservation({ reservationId: response.data.reservation.id, token, reservationNo: response.data.reservation.reservationNo, menuName: response.data.reservation.menuName });
     const payment = await startReservationPayment({ reservationId: response.data.reservation.id, customerToken: token });
     location.assign(payment.data.paymentUrl);

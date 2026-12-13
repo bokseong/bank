@@ -1,12 +1,16 @@
+export function canOpenCouncil(profile) {
+  return profile?.status === 'active' && !profile.systemMerchant && ['admin','admin1'].includes(profile.role);
+}
+
 export function profileAccess(db, uid, {doc, onSnapshot}) {
   const route = doc(db, 'users', '_directory', 'profileIds', uid);
   const profile = snapshot => doc(db, 'users', snapshot.data()?.profileId || uid);
   return {
     async get(read) { return read(profile(await read(route))); },
     watch(onProfile, onError) {
-      let stopProfile, currentId, generation = 0;
+      let stopProfile, currentId, generation = 0, stopped = false;
       const stopRoute = onSnapshot(route, {includeMetadataChanges:true}, snapshot => {
-        if (snapshot.metadata?.fromCache) return;
+        if (stopped || snapshot.metadata?.fromCache) return;
         const ref = profile(snapshot);
         const id = snapshot.data()?.profileId || uid;
         if (currentId === id) return;
@@ -16,8 +20,14 @@ export function profileAccess(db, uid, {doc, onSnapshot}) {
         stopProfile = onSnapshot(ref, {includeMetadataChanges:true}, value => {
           if (active === generation) onProfile(value);
         }, error => { if (active === generation) onError(error); });
-      }, onError);
-      return () => { generation++; stopRoute(); stopProfile?.(); };
+      }, error => {
+        if (stopped) return;
+        stopped = true;
+        generation++;
+        stopProfile?.();
+        onError(error);
+      });
+      return () => { stopped = true; generation++; stopRoute(); stopProfile?.(); };
     }
   };
 }

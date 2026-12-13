@@ -107,8 +107,10 @@ export function ReservationLookup({ profile }) {
       }).finally(()=>{inFlight=false;});
     }
     refresh();
-    const timer=setInterval(()=>{if (!document.hidden) refresh();},30000);
-    return () => { current = false; clearInterval(timer); };
+    const resume=()=>{if (!document.hidden) refresh();};
+    const timer=setInterval(resume,30000);
+    document.addEventListener('visibilitychange',resume);
+    return () => { current = false; clearInterval(timer); document.removeEventListener('visibilitychange',resume); };
   }, [scope, revision]);
 
   const current = result?.scope === scope && result.revision === revision ? result : null;
@@ -134,7 +136,11 @@ export function ReservationLookup({ profile }) {
     const hero = queue.find(urgent);
     const rest = queue.filter(row => row !== hero);
     // 알림 설정에는 기다리는 부스를 한 번씩만 보여 준다(같은 부스 예약이 여러 개여도 설정은 부스 단위).
-    const alertBooths = [...new Map(queue.map(row => [row.boothId, { boothId: row.boothId, name: boothName(row), ahead: row.ahead, status: row.status, batchSize: row.batchSize }])).values()];
+    const byBooth = new Map();
+    for (const row of queue) {
+      if (!byBooth.has(row.boothId)) byBooth.set(row.boothId, {...row, name:boothName(row)});
+    }
+    const alertBooths = [...byBooth.values()];
     const extras = (row) => <>
       {row.batchSize > 1 && <p>한 번에 {row.batchSize}팀씩 입장해요. 앞에 {row.batchSize}팀 남았을 때 알려 드려요.</p>}
       {row.free && <button type="button" className="plain wt-btn wt-btn--ghost" disabled={updating} onClick={()=>advance(row,null,'cancelFree')}>무료 예약 취소</button>}
@@ -143,7 +149,7 @@ export function ReservationLookup({ profile }) {
       <h1 className="wt-title">내 대기 현황</h1>
       {scopePicker}
       <div className="wt-bar">
-        <p role="status">{!current ? '예약을 불러오는 중입니다.' : current.error ? '조회하지 못했어요' : <>지금 기다리는 곳 <b>{queue.length}곳</b> · 30초마다 갱신</>}</p>
+        <p role="status">{!current ? '예약을 불러오는 중입니다.' : current.error ? '조회하지 못했어요' : <>지금 기다리는 곳 <b>{alertBooths.length}곳</b> · 30초마다 갱신</>}</p>
         <button type="button" className="plain wt-refresh" onClick={() => setRevision(value => value + 1)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>새로고침
         </button>

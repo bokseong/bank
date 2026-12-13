@@ -42,6 +42,7 @@ export function useSession({ publicPage = false } = {}) {
           if (!publicPage && !p.exists() && isRootAdmin(user)) {
             await httpsCallable(functions, 'provisionUserProfile')({bootstrapRoot:true});
             p = await access.get(getDocFromServer);
+            if (auth.currentUser?.uid !== user.uid) return;
           }
           if (!publicPage && !p.exists() && !signupPage) {
             window.location.replace(`${base}signup.html`);
@@ -106,9 +107,9 @@ export function useSession({ publicPage = false } = {}) {
         if (auth.currentUser?.uid === s.user.uid) setS(x => ({ ...x, profile: null, error: "계정 권한을 확인할 수 없습니다." }));
       },
     );
-    const b = onSnapshot(doc(db, "info", "site"), (c) => {
+    const b = onSnapshot(doc(db, "info", "site"), {includeMetadataChanges:true}, (c) => {
       // 초기 캐시 스냅샷이 서버에서 읽은 설정을 이전 값으로 덮어쓰지 않게 한다.
-      if (c.metadata.fromCache) return;
+      if (c.metadata.fromCache || auth.currentUser?.uid !== s.user.uid) return;
       setS((x) => ({
         ...x,
         config: c.exists() ? { ...defaultConfig, ...c.data() } : defaultConfig,
