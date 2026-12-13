@@ -156,11 +156,6 @@ export function AutoTopUp({ profile, config }) {
         </form>
         {config.topupTestEnabled === true && <button type="button" className="plain topup-test" disabled={!enabled || busy} onClick={(e) => createOrder(e, true)}>1원 테스트 충전</button>}
         <p className="hint">입금 기한은 3분이고, 만료 전에 한 번만 2분 연장할 수 있어요. 기한이 지나면 안내 금액이 다른 사람에게 배정될 수 있어요.</p>
-        <details className="topup-more">
-          <summary>환불·정산 안내</summary>
-          <p>충전한 포인트는 현금으로 돌려드리지 않아요. 남은 금액은 축제 후 기부돼요.</p>
-          <p>결제 취소·환불은 거래 내역에서 요청해 주세요.</p>
-        </details>
       </>}
       {view === "queue" && <div className="topup-order">
         <h2>입금 금액을 준비하고 있어요</h2>
@@ -191,5 +186,11 @@ export function AutoTopUp({ profile, config }) {
       </div>}
     </section>
     {msg && view !== "done" && <p className="notice">{msg}</p>}
+    <section className="panel topup-policy" aria-labelledby="topup-policy-title">
+      <h2 id="topup-policy-title">환불·정산 안내</h2>
+      <p>충전한 포인트는 <strong>현금으로 환불되지 않습니다.</strong></p>
+      <p>축제가 끝나면 <strong>남은 포인트는 기부됩니다.</strong></p>
+      <p>결제 취소와 환불은 <b>거래 내역</b>에서 요청해 주세요.</p>
+    </section>
   </>;
 }
