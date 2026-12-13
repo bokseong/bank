@@ -740,9 +740,9 @@ function SalesTab({ boothId, requests, revision }) {
           : <ul className="bm-sales">
             {sales.rows.map((r) => (
               <li key={r.id}>
-                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type}</small></span>
+                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {r.pickupDeclined ? '수령 완료 · 환불 불가' : r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type}</small></span>
                 <strong className={reversed(r.type) ? 'minus' : ''}>{reversed(r.type) ? '−' : ''}{won(r.amount)}</strong>
-                {r.type === 'payment' && r.refundStatus !== 'approved' && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
+                {r.type === 'payment' && !r.pickupDeclined && r.refundStatus !== 'approved' && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
               </li>
             ))}
           </ul>}

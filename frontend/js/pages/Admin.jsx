@@ -74,7 +74,7 @@ export function StudentCouncilSummary() {
 const issueLabels = {
   balance:"사용자 잔액 불일치", merchant:"부스 매출·정산 잔액 불일치", missing:"계정 없는 잔액",
   invalid:"원장 형식 오류", payment:"주문·결제 불일치", refund:"환불·취소 불일치",
-  topup:"충전·입금 불일치", review:"입금 검토 필요", delayedRefund:"환불 지연",
+  topup:"충전·입금 불일치", correction:"충전 정정 불일치", review:"입금 검토 필요", delayedRefund:"환불 지연",
   callback:"예약 결제 반영 지연", scan:"점검 실행 실패"
 };
 export function PaymentRecoveryAdmin() {

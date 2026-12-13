@@ -100,8 +100,8 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
           const label = reversal?.kind === "refund" ? "환불" : "결제 취소";
           const isRequester = reversal?.requesterUid === uid;
           const returning = ["cancellation", "refund"].includes(x.type);
-          const outgoing = returning ? x.boothUid === uid : x.payerUid === uid;
-          const detail = x.type === "adjustment" ? x.memo?.trim()
+          const outgoing = returning ? x.boothUid === uid : x.type === "topup_correction" || x.payerUid === uid;
+          const detail = x.type === "topup_correction" ? x.memo : x.type === "adjustment" ? x.memo?.trim()
             : x.type === "reservation_payment" ? x.memo?.trim() || types[x.type] : types[x.type];
           return (
           <div className="row" key={x.id}>
@@ -130,7 +130,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
             {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && isRequester && <small className="consent-state">{label} · 상대방 동의 대기</small>}
             {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && !isRequester && <span className="transaction-actions"><button onClick={() => respondToCancellation(reversal, true)}>동의</button><button className="danger" onClick={() => respondToCancellation(reversal, false)}>거절</button></span>}
             {canCancel && x.type === "payment" && reversal?.status === "approved" && <small className="consent-state">{label} · 처리 완료</small>}
-            {canCancel && x.type === "payment" && reversal?.status === "declined" && <small className="consent-state">{label} · 상대방이 거절함</small>}
+            {canCancel && x.type === "payment" && reversal?.status === "declined" && <small className="consent-state">{label} · {reversal.declineReason === "picked_up" ? "수령 완료로 환불 불가" : "상대방이 거절함"}</small>}
           </div>
         );
         })}

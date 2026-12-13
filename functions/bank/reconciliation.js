@@ -11,7 +11,7 @@ const day=86400_000;
 // One snapshot includes both sides of a payment and in-flight council refund holds.
 // Never change balances from a discrepancy report.
 export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds},now) {
-  const accounts=new Map(), expected=new Map(), reversed=new Set();
+  const accounts=new Map(), expected=new Map(), reversed=new Set(), corrected=new Set();
   const counts={}, examples=[];
   const issue=(kind,id)=>{
     counts[kind]=(counts[kind] || 0)+1;
@@ -45,6 +45,12 @@ export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds
           sale.amount!==amount || reversed.has(original) || request?.status!=='approved' || request.reversalTransactionId!==id) issue('refund',id);
       reversed.add(original);
       add(payerUid,amount);add(boothUid,-amount);
+    } else if (type==='topup_correction') {
+      const original=ledger.get(row.originalTransactionId);
+      if (!['topup','adjustment'].includes(original?.type) || original.uid!==row.uid ||
+          original.amount<amount || corrected.has(row.originalTransactionId)) issue('correction',id);
+      corrected.add(row.originalTransactionId);
+      add(row.uid,-amount);
     } else if (['adjustment','balance_forfeiture','topup'].includes(type)) {
       add(row.uid,amount);
       if (type!=='topup') continue;

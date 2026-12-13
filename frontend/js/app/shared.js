@@ -12,7 +12,7 @@ export const roles = {
     admin3: "3급 관리자",
     deposit_checker: "입금 확인 담당자",
   },
-  types = { payment: "결제", reservation_payment: "예약 결제", external_payment: "외부 사이트 결제", topup: "충전", refund: "환불", cancellation: "결제 취소", adjustment: "포인트 조절" };
+  types = { payment: "결제", reservation_payment: "예약 결제", external_payment: "외부 사이트 결제", topup: "충전", topup_correction: "충전 정정", refund: "환불", cancellation: "결제 취소", adjustment: "포인트 조절" };
 
 export const base = import.meta.env.BASE_URL;
 
