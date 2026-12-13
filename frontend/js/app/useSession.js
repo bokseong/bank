@@ -37,7 +37,8 @@ export function useSession({ publicPage = false } = {}) {
           const configRef = doc(db, "info", "site");
           // 로그인 직후 로컬 Firestore 캐시가 이전 이름·운영 설정을 먼저 돌려주는
           // 경우가 있다. 첫 화면은 서버에서 확인된 값으로만 구성해 표시 깜빡임을 막는다.
-          let [p, configSnapshot, token] = await Promise.all([access.get(getDocFromServer), getDocFromServer(configRef), user.getIdTokenResult()]);
+          // The site document is member-only. Resolve enrollment before reading it.
+          let [p, token] = await Promise.all([access.get(getDocFromServer), user.getIdTokenResult()]);
           if (auth.currentUser?.uid !== user.uid) return;
           if (!publicPage && !p.exists() && isRootAdmin(user)) {
             await httpsCallable(functions, 'provisionUserProfile')({bootstrapRoot:true});
@@ -52,6 +53,9 @@ export function useSession({ publicPage = false } = {}) {
             window.location.replace(`${base}index.html`);
             return;
           }
+          const account=p.data();
+          const configSnapshot=account?.status==="active" && !account.systemMerchant && !account.withdrawalId
+            ? await getDocFromServer(configRef) : null;
           if (auth.currentUser?.uid !== user.uid) return;
           setS((x) => ({
             ...x,
@@ -59,7 +63,7 @@ export function useSession({ publicPage = false } = {}) {
             user,
             error: "",
             authTime: token.claims.auth_time,
-            config: configSnapshot.exists()
+            config: configSnapshot?.exists()
               ? { ...defaultConfig, ...configSnapshot.data() }
               : defaultConfig,
             profile: p.exists()
@@ -107,19 +111,22 @@ export function useSession({ publicPage = false } = {}) {
         if (auth.currentUser?.uid === s.user.uid) setS(x => ({ ...x, profile: null, error: "계정 권한을 확인할 수 없습니다." }));
       },
     );
-    const b = onSnapshot(doc(db, "info", "site"), {includeMetadataChanges:true}, (c) => {
+    return a;
+  }, [s.user, signupPage]);
+  const canReadSite=s.profile?.status==="active" && !s.profile.systemMerchant && !s.profile.withdrawalId;
+  useEffect(() => {
+    if(!canReadSite || !s.user || signupPage) return;
+    return onSnapshot(doc(db, "info", "site"), {includeMetadataChanges:true}, (c) => {
       // 초기 캐시 스냅샷이 서버에서 읽은 설정을 이전 값으로 덮어쓰지 않게 한다.
       if (c.metadata.fromCache || auth.currentUser?.uid !== s.user.uid) return;
       setS((x) => ({
         ...x,
         config: c.exists() ? { ...defaultConfig, ...c.data() } : defaultConfig,
       }));
+    }, () => {
+      if(auth.currentUser?.uid===s.user.uid) setS(x=>({...x,config:{...defaultConfig,systemOpen:false}}));
     });
-    return () => {
-      a();
-      b();
-    };
-  }, [s.user, signupPage]);
+  }, [s.user, signupPage,canReadSite]);
   if (s.profile?.boothSession && s.profile.boothSession.authTime !== s.authTime) {
     return { ...s, profile: { ...s.profile, boothSession: null } };
   }

@@ -2,7 +2,7 @@ import { serverTime, syncClock, useServerTimer } from "../app/serverTime";
 import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { Camera, QrCode } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { base } from "../app/shared";
 import { settleQrOrder } from "../qr";
 import { Scanner } from "../components/Scanner";
@@ -15,6 +15,37 @@ export function Pay({ profile, config }) {
     [scanning, setScanning] = useState(false),
     [busy, setBusy] = useState(false),
     [msg, setMsg] = useState("");
+  const candidate = new URLSearchParams(location.search);
+  const councilId = !["externalCheckout","orderId","shopId"].some(key=>candidate.has(key)) && candidate.get("checkout");
+  const [checking,setChecking] = useState(Boolean(councilId));
+  const [uncertain,setUncertain] = useState(false);
+  const pending = useRef(false);
+
+  async function checkCheckout(afterPayment=false) {
+    if (!councilId || pending.current) return;
+    pending.current=true;
+    setChecking(true);
+    setMsg("");
+    try {
+      const {data} = await httpsCallable(functions,"getReservationCheckout")({checkoutId:councilId});
+      setReservationCheckout(data.checkout);
+      setUncertain(false);
+      if(afterPayment && data.checkout.status==="pending")
+        setMsg("서버에서 아직 결제가 확인되지 않았습니다. 결제 내역을 먼저 확인해 주세요.");
+    } catch (error) {
+      if(error.details?.reason==="expired") {
+        setReservationCheckout({id:councilId,status:"expired"});
+        setUncertain(false);
+      } else {
+        setUncertain(true);
+        setMsg(friendlyError(error));
+      }
+    } finally {
+      pending.current=false;
+      setChecking(false);
+    }
+  }
+
   const booking = reservationCheckout || (invoice?.source === "boothReservation" ? invoice : null);
   const expiresAt = reservationCheckout?.expiresAt ?? invoice?.expiresAt?.toMillis();
   const timedOrder = (reservationCheckout || invoice)?.status === "pending" && Number.isFinite(expiresAt);
@@ -83,26 +114,44 @@ export function Pay({ profile, config }) {
       void read({ orderId, shopId });
       return;
     }
-    if (checkoutId) {
-      setBusy(true);
-      httpsCallable(functions, "getReservationCheckout")({ checkoutId })
-        .then((result) => { setReservationCheckout(result.data.checkout); setMsg(""); })
-        .catch((error) => setMsg(friendlyError(error)))
-        .finally(() => setBusy(false));
-      return;
-    }
+    if (checkoutId) void checkCheckout();
   }, []);
+  useEffect(()=>{
+    if (!councilId) return;
+    function resume() {
+      if (!document.hidden && !busy) void checkCheckout();
+    }
+    function restored(event) { if (event.persisted) resume(); }
+    window.addEventListener("online",resume);
+    window.addEventListener("pageshow",restored);
+    document.addEventListener("visibilitychange",resume);
+    return ()=>{
+      window.removeEventListener("online",resume);
+      window.removeEventListener("pageshow",restored);
+      document.removeEventListener("visibilitychange",resume);
+    };
+  },[councilId,busy]);
   async function pay(e) {
     e.preventDefault();
     const payable = reservationCheckout || invoice;
+    if (pending.current || checking || uncertain || payable?.status!=="pending") return;
     if (busy || !payable || !config.paymentsEnabled || (timedOrder && expiresAt <= serverTime())) return;
-    if (payable.amount > profile.balance) return setMsg("잔액이 부족합니다.");
+    // The council endpoint checks a committed payment before checking the current balance.
+    if (!reservationCheckout && payable.amount > profile.balance) return setMsg("잔액이 부족합니다.");
     setBusy(true);
     setMsg("");
     try {
       if (reservationCheckout) {
-        const result = await httpsCallable(functions, "payReservationCheckout", { limitedUseAppCheckTokens: true })({ checkoutId: reservationCheckout.id });
-        location.assign(result.data.returnUrl);
+        try {
+          const result = await httpsCallable(functions, "payReservationCheckout", { limitedUseAppCheckTokens: true })({ checkoutId: reservationCheckout.id });
+          setReservationCheckout(current=>({...current,status:"paid"}));
+          location.assign(result.data.returnUrl);
+        } catch (error) {
+          // Re-read only. A lost response must never start another charge.
+          await checkCheckout(true);
+          if (!["functions/unavailable","functions/deadline-exceeded","functions/internal","functions/aborted"].includes(error.code))
+            setMsg(friendlyError(error));
+        }
         return;
       }
       const charge = httpsCallable(functions, "processOrderPayment", {limitedUseAppCheckTokens:true, timeout:125000});
@@ -123,6 +172,28 @@ export function Pay({ profile, config }) {
     } finally {
       setBusy(false);
     }
+  }
+  if (councilId && (checking || uncertain || reservationCheckout?.status!=="pending" || remaining===0)) {
+    const paid=reservationCheckout?.status==="paid";
+    const refund=reservationCheckout?.refundStatus;
+    const title=checking?"결제 결과를 확인하고 있습니다." : uncertain?"결제 결과 확인 필요" :
+      refund==="approved"?"환불이 완료되었습니다." : refund==="processing"?"환불 처리 중입니다." :
+      paid?"이미 결제가 완료된 주문입니다." : "결제 기한이 지났습니다.";
+    return <section className="panel pay">
+      <h2>학생회 부스 결제</h2>
+      <div className="invoice">
+        <strong role="status">{title}</strong>
+        {uncertain && <p>연결이 복구되면 결제 결과를 다시 확인하세요. 새 주문을 만들지 마세요.</p>}
+        {!checking && !uncertain && paid && <p>{reservationCheckout.menuName} · {won(reservationCheckout.amount)}</p>}
+        {!checking && (uncertain || !paid || refund==="processing") &&
+          <button type="button" onClick={()=>checkCheckout()}>결제 결과 다시 확인</button>}
+        {!checking && !uncertain && !paid &&
+          <button type="button" onClick={()=>location.assign(base+"reservation/")}>예약 화면으로</button>}
+        <button type="button" className="secondary" onClick={()=>location.assign(base+"reservations.html")}>내 대기 현황</button>
+        <button type="button" className="secondary" onClick={()=>location.assign(base+"history.html")}>거래 내역</button>
+      </div>
+      {uncertain && msg && <p className="notice">{msg}</p>}
+    </section>;
   }
   return (
     <section className="panel pay">

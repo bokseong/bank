@@ -660,11 +660,18 @@ export const getReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
   const owner = item.bookingUid || item.payerUid ||
     (await db.doc(`reservation/council/tickets/${checkoutId}`).get()).get('customerUid');
   if (owner !== request.auth.uid) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
+  let refundStatus = null;
+  if (item.status === "paid" && item.transactionId) {
+    const job = await db.collection("bank/ledger/cancellationRequests").doc(item.transactionId).get();
+    if (job.get("payerUid") === request.auth.uid && ["processing","approved"].includes(job.get("status"))) {
+      refundStatus = job.get("status");
+    }
+  }
   const expiresAt = item.status === "pending"
     ? Math.min(item.expiresAt?.toMillis?.() || 0, councilBookingDeadline((await db.doc("reservation/council/settings/event").get()).data()))
     : item.expiresAt?.toMillis?.();
-  if (item.status === "pending" && expiresAt <= Date.now()) throw new HttpsError("failed-precondition", "결제 시간이 만료되었습니다. 예약 페이지에서 다시 시도해 주세요.");
-  return { checkout: { id: snapshot.id, reservationNo: item.reservationNo, menuName: item.menuName, amount: item.amount, status: item.status, expiresAt: expiresAt || null } };
+  if (item.status === "pending" && expiresAt <= Date.now()) throw new HttpsError("failed-precondition", "결제 시간이 만료되었습니다. 예약 페이지에서 다시 시도해 주세요.", {reason:"expired"});
+  return { checkout: { id: snapshot.id, refundStatus, reservationNo: item.reservationNo, menuName: item.menuName, amount: item.amount, status: item.status, expiresAt: expiresAt || null } };
 });
 
 export const extendReservationPayment = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {

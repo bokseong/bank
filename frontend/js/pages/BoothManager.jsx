@@ -418,7 +418,6 @@ function PaymentQrSheet({ qr, onClose }) {
 // 앞 10팀은 순서 없이 처리하고, 누른 처리는 바로 서버로 보낸다.
 // 되돌리기 어려운 처리(미수령, 학생회 수령)는 먼저 확인 창을 띄우고, 잘못 누른 처리는 '기록'에서 되돌린다.
 const PROCESS_WINDOW = 10;
-const GRACE_MS = 60000;
 const IN_LINE = ['waiting', 'called', 'preparing', 'ready'];
 const SHORT_LABELS = { picked_up: '수령', ready: '준비 완료', held: '보류', no_show: '미수령' };
 const DONE_LABELS = { picked_up: '수령 완료', ready: '준비 완료', held: '보류', no_show: '미수령' };
@@ -427,7 +426,7 @@ const HISTORY_TYPES = { pickup: '수령 완료', hold: '보류', no_show: '미�
 const BOARD_HELP = {
   queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리 · 잘못 누르면 기록에서 되돌려요`,
   held: '보류한 팀은 줄에서 빠져 여기 모여요',
-  no_show: '1분 안에 오면 수령으로 바꿀 수 있어요',
+  no_show: '표시된 시간 안에 오면 수령으로 바꿀 수 있어요',
   history: '최근 10분 처리 · 팀마다 가장 최근 처리만 되돌려요',
   councilHistory: '최근 처리 기록 · 수령은 되돌릴 수 없어요',
 };
@@ -439,12 +438,15 @@ function QueueTab({ boothId, council, scope }) {
   const [busy, setBusy] = useState({});
   const [message, setMessage] = useState('');
   const [history, setHistory] = useState(null);
+  const [timing,setTiming]=useState(null);
   const [, tick] = useState(0);
   const canDecide = scope !== 'worker';
   // 학생회 기록은 학생회 예약 서버의 운영 기록을 쓰고, 1관리자만 볼 수 있다.
   const showHistory = !council || scope === 'admin';
   async function load() {
     const result = await desk('queue', { boothId });
+    setTiming({anchor:(result.serverNow ?? serverTime())-performance.now(),
+      grace:result.noShowGraceSeconds ?? 60,list:result.noShowListSeconds ?? 180});
     setRows(result.rows || []);
   }
   async function loadHistory() {
@@ -456,7 +458,9 @@ function QueueTab({ boothId, council, scope }) {
     // 다른 직원이 처리한 내용도 보이게 15초마다 새로 읽는다.
     const poll = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000);
     const timer = setInterval(() => tick((n) => n + 1), 1000);
-    return () => { clearInterval(poll); clearInterval(timer); };
+    const resume=()=>{if(!document.hidden) load().catch(error=>setMessage(friendlyError(error)));};
+    document.addEventListener("visibilitychange",resume);
+    return () => { clearInterval(poll); clearInterval(timer); document.removeEventListener("visibilitychange",resume); };
   }, [boothId]);
   useEffect(() => {
     if (view === 'history') loadHistory().catch((error) => setMessage(friendlyError(error)));
@@ -465,9 +469,11 @@ function QueueTab({ boothId, council, scope }) {
   const all = rows || [];
   const line = all.filter((r) => IN_LINE.includes(r.status));
   const held = all.filter((r) => r.status === 'held');
-  const missed = all.filter((r) => r.status === 'no_show' && r.missedAt).sort((a, b) => b.missedAt - a.missedAt).slice(0, 20);
+  const now = timing ? timing.anchor+performance.now() : serverTime();
+  const missed = all.filter((r) => r.status === 'no_show' && r.missedAt && timing && now<r.missedAt+timing.list*1000)
+    .sort((a, b) => b.missedAt - a.missedAt);
   const handled = all.filter((r) => r.handledAt).sort((a, b) => b.handledAt - a.handledAt);
-  const graceLeft = (r) => Math.ceil((GRACE_MS - (Date.now() - r.missedAt)) / 1000);
+  const graceLeft = (r) => timing ? Math.max(0,Math.ceil((r.missedAt+timing.grace*1000-now)/1000)) : 0;
   const label = (r) => (council && r.reservationNo ? r.reservationNo : `${r.number}번`);
   const who = (r) => `${label(r)} ${r.name || ''}`.trim();
 
@@ -484,7 +490,7 @@ function QueueTab({ boothId, council, scope }) {
   }
   // 되돌리기 어려운 처리만 한 번 더 묻는다.
   function confirmText(r, next) {
-    if (next === 'no_show') return `${who(r)}을(를) 미수령 처리할까요?\n1분 안에 오면 미수령 탭에서 수령으로 바꿀 수 있어요.`;
+    if (next === 'no_show') return `${who(r)}을(를) 미수령 처리할까요?\n${timing.grace}초 안에 오면 미수령 탭에서 수령으로 바꿀 수 있어요.`;
     if (council && next === 'picked_up') return `${who(r)}을(를) 수령 완료로 처리할까요?\n학생회 예약은 수령 처리를 되돌릴 수 없어요.`;
     return '';
   }
@@ -581,7 +587,7 @@ function QueueTab({ boothId, council, scope }) {
     ) : <p className="bm-empty">지금 기다리는 팀이 없어요.</p>;
   }
 
-  const counts = { queue: line.length, held: held.length, no_show: missed.filter((r) => graceLeft(r) > 0).length, history: council ? null : handled.length };
+  const counts = { queue: line.length, held: held.length, no_show: missed.length, history: council ? null : handled.length };
   const views = [['queue', '대기열'], ['held', '보류'], ['no_show', '미수령'], ...(showHistory ? [['history', '기록']] : [])];
   return (
     <div className="bm-panel">

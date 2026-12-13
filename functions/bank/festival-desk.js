@@ -1,3 +1,4 @@
+import {pickupPolicy} from './pickup-policy.js';
 import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
 import { profileRef, readProfile } from './profile-path.js';
@@ -9,13 +10,13 @@ import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBo
 const options = { region: 'asia-northeast3', enforceAppCheck: true };
 const processingWindow = 10;
 const nextStatus = {waiting:'picked_up', preparing:'ready', ready:'picked_up'};
-function queueActions(row, scope) {
+function queueActions(row, scope, policy) {
   const {source, status} = row;
   const onsite = source === 'onsite';
   const booking = source === 'boothReservation';
   if (onsite || booking) {
     if (status === 'held') return {next:'picked_up', alternatives:scope === 'worker' ? [] : ['no_show']};
-    if (status === 'no_show' && Date.now() - row.missedAt?.toMillis() <= 60000) {
+    if (status === 'no_show' && row.missedAt?.toMillis?.() <= Date.now() && Date.now() - row.missedAt.toMillis() < policy.noShowGraceSeconds*1000) {
       return {next:'picked_up', alternatives:[]};
     }
   }
@@ -121,16 +122,18 @@ export const festivalDesk = onCall(options, async request => {
         ...(boothId !== 'council' && {updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()})},{merge:true});
       return {enabled:input.enabled};
     }
+    const policyRef=db.doc('reservation/council/settings/event');
     if (boothId === 'council') {
       if (action !== 'queue' || !boothStaffScope(user, auth, null, boothId)) deny();
       const tickets = getFirestore().collection('reservation/council/tickets');
       // 미수령 팀은 늦게 와도 수령할 수 있게 최근 것만 함께 돌려준다.
+      const policy=pickupPolicy((await tx.get(policyRef)).data());
       const [rows, missed] = await Promise.all([
         tickets.where('currentStatus','in',['waiting','called','held','preparing','ready']).get(),
         tickets.where('currentStatus','==','no_show').get(),
       ]);
-      const recent = missed.docs.filter(d => Date.now() - (d.data().missedAt?.toMillis?.() || 0) <= 10 * 60000);
-      return { rows: [...rows.docs, ...recent].map(d => { const t = d.data(); return {id:d.id, number:t.queueOrder, reservationNo:t.reservationNo || '', name:t.studentName, status:t.currentStatus, menu:t.menuName, missedAt:t.missedAt?.toMillis?.() || null}; }).sort((a,b)=>a.number-b.number) };
+      const recent = missed.docs.filter(d => Date.now() - (d.data().missedAt?.toMillis?.() || 0) < policy.noShowListSeconds*1000);
+      return { ...policy,serverNow:Date.now(),rows: [...rows.docs, ...recent].map(d => { const t = d.data(); return {id:d.id, number:t.queueOrder, reservationNo:t.reservationNo || '', name:t.studentName, status:t.currentStatus, menu:t.menuName, missedAt:t.missedAt?.toMillis?.() || null}; }).sort((a,b)=>a.number-b.number) };
     }
     const ref = db.collection('info/booths/items').doc(boothId), booth = (await tx.get(ref)).data();
     if (!booth) throw new HttpsError('not-found','부스가 없습니다.');
@@ -202,15 +205,16 @@ export const festivalDesk = onCall(options, async request => {
     if (!booking && !scope) deny();
     if (action === 'queue') {
       const live = await tx.get(reservations.where('status','in',[...classStates,'held']).orderBy('number'));
-      const recent = await tx.get(reservations.where('handledAt','>=',Timestamp.fromMillis(Date.now()-undoWindow)));
+      const policy=pickupPolicy((await tx.get(policyRef)).data());
+      const recent = await tx.get(reservations.where('handledAt','>=',Timestamp.fromMillis(Date.now()-Math.max(undoWindow,policy.noShowListSeconds*1000))));
       const rows = {docs:[...new Map([...live.docs,...recent.docs].map(snap=>[snap.id,snap])).values()]
         .sort((a,b)=>a.get('number')-b.get('number'))};
       let activeCount = 0;
-      return {rows: rows.docs.map(doc => {
+      return {...policy,serverNow:Date.now(),rows: rows.docs.map(doc => {
         const row = doc.data();
         const {name, number, status, menu, missedAt} = row;
         const outsideWindow = classStates.includes(status) && ++activeCount > processingWindow;
-        const actions = outsideWindow ? {next:null, alternatives:[]} : queueActions(row, scope);
+        const actions = outsideWindow ? {next:null, alternatives:[]} : queueActions(row, scope, policy);
         const undo = undoable(row, auth.uid, scope) ? {handledAt:row.handledAt.toMillis(), previous:row.undo.status} : {};
         return {id:doc.id, name, number, ...actions, ...undo, menu:menu || '', onsite:row.source === 'onsite', status, missedAt:missedAt?.toMillis?.() || null};
       })};
@@ -219,7 +223,8 @@ export const festivalDesk = onCall(options, async request => {
       const row = reservations.doc(id(input.rowId));
       const old = (await tx.get(row)).data();
       const requested = input.next;
-      const {next, alternatives} = queueActions(old || {}, scope);
+      const policy=old?.status==='no_show' ? pickupPolicy((await tx.get(policyRef)).data()) : null;
+      const {next, alternatives} = queueActions(old || {}, scope, policy);
       if (!requested || (requested !== next && !alternatives.includes(requested))) throw new HttpsError('failed-precondition','예약 상태를 새로고침하세요.');
       if (classStates.includes(old.status)) {
         const front = await tx.get(reservations.where('status','in',classStates).orderBy('number').limit(processingWindow));

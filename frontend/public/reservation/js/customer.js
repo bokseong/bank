@@ -51,8 +51,8 @@ function selectSession(reservationId) {
     || recoveredReservations.find((item) => item.id === reservationId);
   if (!next) return;
   session = next.token ? next : { reservationId: next.id, studentId: next.studentId, studentName: next.studentName, recovered: true };
-  if (session.token) startTokenPolling();
-  else startRecoveredPolling();
+  if (session.token) startPolling();
+  else startPolling(true);
 }
 
 function renderSavedReservations() {
@@ -79,8 +79,8 @@ async function initialize() {
       return;
     }
     await loadSettings();
-    if (session?.reservationId && session?.token) startTokenPolling();
-    else if (session?.studentName && session?.recoveryCode) startRecoveredPolling();
+    if (session?.reservationId && session?.token) startPolling();
+    else if (session?.studentName && session?.recoveryCode) startPolling(true);
     else showLanding(false);
   } catch (error) {
     showLanding();
@@ -144,57 +144,88 @@ function showLanding(refresh = true) {
   show(qs('#reservation-view'), false);
 }
 
-function startTokenPolling() {
-  clearInterval(recoveredTimer);
-  const reservationId = session?.reservationId;
-  const refresh = async () => {
+// One request in flight per visible ticket. A previous ticket's response must
+// never repaint the new selection or restart its timer.
+let watchVersion=0;
+let refreshTicket=null;
+function stopPolling() {
+  watchVersion++;
+  clearTimeout(recoveredTimer);
+  clearInterval(paymentTimer);
+  clearTimeout(noShowTimer);
+  refreshTicket=null;
+}
+function nextDelay(row) {
+  if (row.currentStatus==='payment_pending') return Math.min(15000, Math.max(250, row.paymentRemainingMs ?? 3000));
+  if (row.currentStatus==='held' || row.currentStatus==='no_show') return 15000;
+  if (row.currentStatus==='called' || row.currentStatus==='ready') return 3000;
+  const ahead=Number(row.teamsAhead);
+  return ahead>=10 ? 30000 : ahead>=3 ? 15000 : ahead>=1 ? 5000 : 3000;
+}
+function startPolling(recovered=false) {
+  stopPolling();
+  const target=session, version=watchVersion;
+  const current=()=>version===watchVersion && session?.reservationId===target.reservationId;
+  let pending=false, failures=0;
+  const refresh=async()=>{
+    if(!current() || pending || document.hidden || navigator.onLine===false) return;
+    clearTimeout(recoveredTimer);
+    pending=true;
+    let delay=15000;
     try {
-      const response = await getCustomerReservation({ reservationId: session.reservationId, customerToken: session.token });
-      if (session?.reservationId === reservationId) renderReservation(response.data.reservation, false);
-    } catch (error) {
-      if (error?.code?.includes('not-found') || error?.code?.includes('permission-denied')) {
-        if (session?.reservationId !== reservationId) return;
-        clearInterval(recoveredTimer);
-        saveSession(null);
-        if (session?.token) startTokenPolling(); else showLanding();
+      const response=recovered
+        ? await lookupReservation({studentId:target.studentId,studentName:target.studentName,recoveryCode:target.recoveryCode,operationId:operationId(),recordLookup:false})
+        : await getCustomerReservation({reservationId:target.reservationId,customerToken:target.token});
+      if(!current() || document.hidden) return;
+      let row=response.data.reservation;
+      if(recovered) {
+        recoveredReservations=(response.data.reservations || [row]).map(item=>({...item,studentId:target.studentId,studentName:target.studentName}));
+        row=recoveredReservations.find(item=>item.id===target.reservationId) || row;
       }
-      else showToast(friendlyError(error));
-    }
-  };
-  refresh();
-  recoveredTimer = setInterval(refresh, 3000);
-}
-
-async function startRecoveredPolling() {
-  clearInterval(recoveredTimer);
-  const reservationId = session?.reservationId;
-  const refresh = async () => {
-    try {
-      const response = await lookupReservation({ studentId: session.studentId, studentName: session.studentName, recoveryCode: session.recoveryCode, operationId: operationId(), recordLookup: false });
-      recoveredReservations = (response.data.reservations || [response.data.reservation]).map((item) => ({ ...item, studentId: session.studentId, studentName: session.studentName }));
-      const reservation = recoveredReservations.find((item) => item.id === session.reservationId) || response.data.reservation;
-      if (session?.reservationId === reservationId) renderReservation(reservation, true);
-    } catch (error) {
-      if (session?.reservationId !== reservationId) return;
-      if (error?.code === 'functions/not-found') {
-        recoveredReservations = [];
-        clearInterval(recoveredTimer);
+      failures=0;
+      delay=nextDelay(row);
+      renderReservation(row,recovered);
+    } catch(error) {
+      if(!current()) return;
+      if(['functions/not-found','functions/permission-denied'].includes(error?.code)) {
+        stopPolling();
+        if(recovered) recoveredReservations=[];
         saveSession(null);
-        if (session?.token) startTokenPolling(); else showLanding();
-      } else showToast(friendlyError(error));
+        if(session?.token) startPolling(); else showLanding();
+        return;
+      }
+      if(!failures) showToast(friendlyError(error));
+      delay=Math.min(30000,3000*2**Math.min(failures++,4));
+    } finally {
+      pending=false;
+      if(current() && !document.hidden && navigator.onLine!==false) recoveredTimer=setTimeout(refresh,delay);
     }
   };
-  await refresh();
-  if (session?.reservationId === reservationId) recoveredTimer = setInterval(refresh, 15000);
+  refreshTicket=refresh;
+  void refresh();
 }
+function resumeTicket() {
+  clearTimeout(recoveredTimer);
+  if(!document.hidden) void refreshTicket?.();
+}
+document.addEventListener('visibilitychange',resumeTicket);
+window.addEventListener('online',resumeTicket);
+window.addEventListener('pageshow',event=>{if(event.persisted) resumeTicket();});
 
 function renderReservation(reservation, recovered) {
   clearInterval(paymentTimer);
   clearTimeout(noShowTimer);
-  if (['picked_up', 'cancelled'].includes(reservation.currentStatus)) {
+  if (['picked_up', 'cancelled', 'expired'].includes(reservation.currentStatus)) {
+    stopPolling();
     saveSession(null);
-    clearInterval(recoveredTimer);
-    if (session?.token) startTokenPolling(); else showLanding();
+    if(reservation.currentStatus==='expired') {
+      recoveredReservations=recoveredReservations.filter(item=>item.id!==reservation.id);
+      showLanding();
+      show(qs('#expired-checkout'),true);
+      qs('#new-reservation').textContent='다시 예약하기';
+      return;
+    }
+    if (session?.token) startPolling(); else showLanding();
     showToast(reservation.currentStatus === 'picked_up' ? '수령 처리가 완료되어 이 기기의 예약 표시를 정리했습니다.' : '처리된 예약이라 화면에서 정리했습니다.');
     return;
   }
@@ -212,9 +243,7 @@ function renderReservation(reservation, recovered) {
   help.textContent = '';
 
   if (status === 'payment_pending') {
-    label.textContent = '결제 확인 중'; value.textContent = '대기열 등록 전'; help.textContent = '복성페이 결제 확인 후 자동으로 예약 대기열에 등록됩니다.';
-  } else if (status === 'expired') {
-    label.textContent = '결제 기한 만료'; value.textContent = '예약 미접수'; help.textContent = '결제 기한이 지나 예약이 접수되지 않았습니다. 다시 신청해 주세요.'; panel.dataset.tone = 'danger';
+    label.textContent = reservation.confirmingPayment ? '결제 완료' : '결제 확인 중'; value.textContent = reservation.confirmingPayment ? '대기열 등록 중' : '대기열 등록 전'; help.textContent = '복성페이 결제 확인 후 자동으로 예약 대기열에 등록됩니다.';
   } else if (status === 'held') {
     // 직원이 보류한 예약: 줄에서 빠져 따로 기다린다. 부스에 오면 바로 받을 수 있다.
     label.textContent = '보류 중'; value.textContent = '부스로 와 주세요'; help.textContent = '직원에게 예약번호를 말하면 바로 받을 수 있어요.';
@@ -224,11 +253,16 @@ function renderReservation(reservation, recovered) {
     value.textContent = ahead ? `앞에 ${ahead}팀` : '내 차례';
     help.textContent = ahead ? '차례가 되면 부스로 와 주세요.' : '지금 부스로 와 주세요.';
   } else if (status === 'no_show') {
-    const missedAt = new Date(reservation.missedAt);
-    const grace = Number(settings?.noShowGraceSeconds || 60);
-    const elapsed = Math.floor((Date.now() - missedAt.getTime()) / 1000);
-    if (elapsed <= grace) { label.textContent = '차례를 놓쳤어요'; value.textContent = `${Math.max(0, grace - elapsed)}초 남음`; help.textContent = '지금 바로 부스 직원에게 말해 주세요.'; }
-    else { label.textContent = '미수령'; value.textContent = '만료됨'; help.textContent = '수령 가능 시간이 지났습니다.'; panel.dataset.tone = 'danger'; }
+    const until=performance.now()+Math.max(0,reservation.noShowRemainingMs || 0);
+    const tick=()=>{
+      const left=Math.max(0,Math.ceil((until-performance.now())/1000));
+      label.textContent=left?'차례를 놓쳤어요':'미수령';
+      value.textContent=left?left+'초 남음':'만료됨';
+      help.textContent=left?'지금 바로 부스 직원에게 말해 주세요.':'수령 가능 시간이 지났습니다.';
+      if(left) noShowTimer=setTimeout(tick,Math.min(1000,until-performance.now()));
+      else panel.dataset.tone='danger';
+    };
+    tick();
   } else if (status === 'picked_up') {
     label.textContent = '처리 완료'; value.textContent = '수령 완료'; help.textContent = '이용해 주셔서 감사합니다.'; panel.dataset.tone = 'success';
   } else if (status === 'cancelled') {
@@ -236,7 +270,7 @@ function renderReservation(reservation, recovered) {
   }
 
   const canCancel = !recovered && ['waiting', 'called', 'held'].includes(status) && Boolean(session?.token);
-  const canPay = !recovered && status === 'payment_pending' && Boolean(session?.token);
+  const canPay = !recovered && !reservation.confirmingPayment && status === 'payment_pending' && Boolean(session?.token);
   show(qs('#pay-button'), canPay);
   if(status==='payment_pending' && Number.isFinite(reservation.paymentRemainingMs)) {
     const end=performance.now()+reservation.paymentRemainingMs;
@@ -246,7 +280,8 @@ function renderReservation(reservation, recovered) {
       if(!left) {
         clearInterval(paymentTimer);
         show(qs('#pay-button'),false);
-        help.textContent='기한이 지나 예약이 접수되지 않았습니다.';
+        help.textContent='서버에서 최종 결제 상태를 확인하고 있습니다.';
+        void refreshTicket?.();
       }
     };
     paymentTimer=setInterval(tick,500);
@@ -259,7 +294,6 @@ function renderReservation(reservation, recovered) {
   show(refund, Boolean(reservation.paymentTransactionId) && !recovered);
   if (!recovered && session?.token) saveSession({ ...session, reservationNo: reservation.reservationNo, menuName: reservation.menuName });
   renderSavedReservations();
-  if (status === 'no_show') noShowTimer = setTimeout(() => renderReservation(reservation, recovered), 1000);
 }
 
 qs('#refund-ticket').addEventListener('click', async ({ currentTarget: button }) => {
@@ -289,8 +323,9 @@ qs('#cancel-dialog').addEventListener('close', async () => {
   try {
     setBusy(qs('#cancel-button'), true);
     await cancelReservation({ reservationId: session.reservationId, customerToken: session.token, operationId: operationId() });
+    stopPolling();
     saveSession(null);
-    showLanding();
+    if(session?.token) startPolling(); else showLanding();
     showToast('예약이 취소되었습니다.');
   } catch (error) { showToast(friendlyError(error), 5000); }
   finally { setBusy(qs('#cancel-button'), false); }

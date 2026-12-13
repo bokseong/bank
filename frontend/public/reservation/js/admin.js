@@ -40,6 +40,7 @@ function loadAdmin(verifiedProfile) {
   show(qs('#settings-link'), isAdmin1);
   qsa('.admin-only-control').forEach((element) => show(element, isAdmin1));
   subscribeData();
+  void syncMissedClock();
 }
 
 function subscribeData() {
@@ -117,13 +118,36 @@ const BOARD_HELP = {
   history: '최근 처리 기록 · 되돌리기는 가장 최근 기록만 돼요'
 };
 
-function noShowRows() {
-  const grace = Number(settings.noShowGraceSeconds || 60);
-  const rows = (historyRows || []).filter((item) => item.type === 'no_show');
-  return rows.length ? rows.map((item) => {
-    const occurred = item.occurredAt?.toDate?.() || new Date(item.occurredAt);
-    const left = grace - Math.floor((Date.now() - occurred.getTime()) / 1000);
-    return `<article class="q-row"><div class="q-row__info"><strong>${escapeHtml(item.reservationNo)}</strong><small>${formatDateTime(item.occurredAt)} · ${left > 0 ? `${left}초 남음` : '만료됨'}</small></div>${left > 0 ? `<button type="button" class="q-btn q-btn--pickup" data-admin-late-pickup="${escapeHtml(item.reservationId)}">수령</button>` : ''}</article>`;
+let serverAnchor=null, clockPending=false;
+async function syncMissedClock() {
+  if(clockPending || !profile || document.hidden) return;
+  clockPending=true;
+  try {
+    const {data}=await httpsCallable(functions,'getPublicSettings')();
+    if(Number.isFinite(data.serverNow)) serverAnchor=data.serverNow-performance.now();
+  } catch(error) { showToast(friendlyError(error)); }
+  finally { clockPending=false; renderBoard(); }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) serverAnchor=null;
+  else void syncMissedClock();
+});
+function missedRows() {
+  if(serverAnchor===null) return [];
+  const now=serverAnchor+performance.now();
+  const grace=Math.max(10,Math.min(600,Math.trunc(settings.noShowGraceSeconds ?? 60)));
+  const list=Math.max(grace,30,Math.min(3600,Math.trunc(settings.noShowListSeconds ?? 180)));
+  return reservations.filter(item=>item.currentStatus==='no_show').map(item=>{
+    const at=item.missedAt?.toMillis?.() || 0;
+    return {...item,at,left:Math.max(0,Math.ceil((at+grace*1000-now)/1000))};
+  }).filter(item=>item.at>0 && item.at+list*1000>now).sort((a,b)=>b.at-a.at);
+}
+
+function noShowRows(rows) {
+  if(serverAnchor===null) return '<div class="empty-state">서버 시간을 확인하고 있습니다.</div>';
+  return rows.length ? rows.map(item=>{
+    const left=item.left;
+    return `<article class="q-row"><div class="q-row__info"><strong>${escapeHtml(item.reservationNo)}</strong><small>${formatDateTime(item.missedAt)} · ${left>0 ? left+'초 남음' : '만료됨'}</small></div>${left>0 ? `<button type="button" class="q-btn q-btn--pickup" data-admin-late-pickup="${escapeHtml(item.id)}">수령</button>` : ''}</article>`;
   }).join('') : '<div class="empty-state">미수령 팀이 없습니다.</div>';
 }
 
@@ -137,7 +161,8 @@ function renderBoard() {
   const canAct = profile?.role === 'admin';
   qs('#admin-queue-count').textContent = queue.length;
   qs('#admin-held-count').textContent = held.length;
-  qs('#admin-no-show-count').textContent = reservations.filter((item) => item.currentStatus === 'no_show').length;
+  const missed=missedRows();
+  qs('#admin-no-show-count').textContent = missed.length;
   qsa('[data-board]').forEach((button) => {
     const active = button.dataset.board === boardView;
     button.classList.toggle('active', active);
@@ -149,8 +174,10 @@ function renderBoard() {
     list.innerHTML = held.length
       ? held.map((item) => queueRow(item, { actions: canAct ? ['pickup', 'no_show'] : [] })).join('')
       : '<div class="empty-state">보류한 팀이 없습니다.</div>';
-  } else if (boardView === 'no_show' || boardView === 'history') {
-    list.innerHTML = historyRows === null ? '<div class="empty-state">불러오는 중…</div>' : boardView === 'no_show' ? noShowRows() : historyList();
+  } else if (boardView === 'no_show') {
+    list.innerHTML = noShowRows(missed);
+  } else if (boardView === 'history') {
+    list.innerHTML = historyRows === null ? '<div class="empty-state">불러오는 중…</div>' : historyList();
   } else {
     const front = queue.slice(0, PROCESS_WINDOW).map((item, index) => queueRow(item, { position: index + 1, actions: canAct ? ['pickup', 'no_show', 'hold'] : [] })).join('');
     const later = queue.slice(PROCESS_WINDOW).map((item, index) => queueRow(item, { position: PROCESS_WINDOW + index + 1 })).join('');
@@ -169,7 +196,7 @@ async function loadHistory() {
 
 qsa('[data-board]').forEach((button) => button.addEventListener('click', () => {
   boardView = button.dataset.board;
-  if (boardView === 'no_show' || boardView === 'history') loadHistory();
+  if (boardView === 'history') loadHistory();
   else renderBoard();
 }));
 
@@ -273,6 +300,12 @@ function renderBooth() {
       <div class="pause-item__actions">${pause.untilMs === null ? '' : `<button type="button" class="button button--secondary" data-pause-extend="${escapeHtml(pause.target)}">+5분</button>`}<button type="button" class="button button--primary" data-pause-resume="${escapeHtml(pause.target)}">다시 열기</button></div>
     </div>`).join('') : '<p class="pause-active__none">별도로 중지된 메뉴가 없습니다.</p>';
 }
+setInterval(()=>{
+  if(!profile || document.hidden) return;
+  if(boardView==='no_show') renderBoard();
+  else qs('#admin-no-show-count').textContent=missedRows().length;
+},1000);
+setInterval(()=>{if(profile && boardView==='no_show') void syncMissedClock();},60000);
 setInterval(() => { if (document.hidden) return; renderAvailability(); if (!qs('[data-panel="booth"]').hidden && !qs('[data-panel="booth"]').classList.contains('hidden')) renderBooth(); }, 30000);
 
 qs('#notice-input').addEventListener('input', () => { noticeDirty = true; qs('#notice-length').textContent = `${qs('#notice-input').value.length}/100`; });
@@ -348,7 +381,7 @@ qs('#admin-queue-list').addEventListener('click', async (event) => {
       await staffAction({ reservationId: pickupButton.dataset.adminLatePickup, action: 'pickup', operationId: operationId() });
       showToast('늦은 수령으로 처리했습니다.');
     }
-    loadHistory();
+    if(boardView==='history') loadHistory();
   } catch (error) { showToast(friendlyError(error), 5000); }
 });
 

@@ -1,3 +1,4 @@
+import {pickupPolicy} from './pickup-policy.js';
 import {checkOperations} from './reconciliation.js';
 import {onSchedule} from 'firebase-functions/v2/scheduler';
 import {getFirestore} from 'firebase-admin/firestore';
@@ -17,6 +18,10 @@ export async function archiveTicket(snapshot, now = Date.now()) {
   if (!['picked_up','cancelled','no_show'].includes(status) ||
       (council && status === 'picked_up') || now-updated.toMillis() < graceMs) return;
   const db=getFirestore(), rtdb=getDatabase();
+  if (status==='no_show') {
+    const policy=pickupPolicy((await db.doc('reservation/council/settings/event').get()).data());
+    if (now-updated.toMillis()<policy.noShowListSeconds*1000) return;
+  }
   const receipt = {status,uid:data.customerUid || data.uid || null,number:data.reservationNo ?? data.number ?? null,
     menu:data.menuName || data.menu || '',items:data.items || [],amount:data.menuPrice ?? null,
     paymentTransactionId:data.paymentTransactionId || null,bankRefundId:data.bankRefundId || null,
