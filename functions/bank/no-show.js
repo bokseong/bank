@@ -42,8 +42,23 @@ export async function missedSale(tx, db, sale, knownOrder, checkingRefund = fals
   return receipt.exists && receipt.get('uid') === sale.payerUid;
 }
 
-export async function rejectMissedRefund(tx, db, sale, order) {
-  if (await missedSale(tx, db, sale, order, true)) blocked('미수령 결제는 회원 탈퇴를 확정할 때만 환불됩니다.');
+export function pickupRefundUntil(sale) {
+  const at=sale.pickupAt?.toMillis?.();
+  return sale.reservationStatus==='picked_up' && Number.isFinite(at) ? at+10*60_000 : 0;
+}
+
+// Only server-written sale and request timestamps count. An accepted request
+// stays eligible while staff review it, even after the live ticket is archived.
+export async function rejectMissedRefund(tx, db, sale, order, request, receivedAt=Date.now()) {
+  if (sale.reservationStatus==='picked_up') {
+    const deadline=pickupRefundUntil(sale);
+    const time=request?.status==='awaiting_consent' ? request.createdAt?.toMillis?.() : receivedAt;
+    if (!deadline || !Number.isFinite(time) || time>=deadline)
+      blocked('수령 완료 후 10분 이내에만 환불을 요청할 수 있습니다.');
+    return true;
+  }
+  if (sale.reservationStatus==='no_show' || await missedSale(tx, db, sale, order, true)) blocked('미수령 결제는 회원 탈퇴를 확정할 때만 환불됩니다.');
+  return false;
 }
 
 // Read the complete settlement plan before writing anything. If the user
@@ -79,7 +94,9 @@ export async function planMissedRefunds(tx, db, uid) {
       tx.create(refund,{...parties,type:'refund',amount,originalTransactionId:sale.id,cancellationRequestId:sale.id,
         boothName:sale.get('boothName') || '',buyerStudentId:studentId,processedBy:uid,memo:'회원 탈퇴 미수령 환불',createdAt:stamp});
       tx.set(job,{...parties,transactionId:sale.id,kind:'refund',status:'approved',amount,shopUid:shop,
-        reversalTransactionId:refund.id,consentedBy:uid,createdAt:stamp},{merge:true});
+        reversalTransactionId:refund.id,consentedBy:uid,createdAt:stamp,
+        declineReason:FieldValue.delete(),declinedAt:FieldValue.delete(),declinedBy:FieldValue.delete(),
+        pickupRowId:FieldValue.delete()},{merge:true});
     }
   }};
 }

@@ -463,3 +463,8 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .top-bar .app-bar-user, .top-bar-side { justify-self: end; }
 .top-bar .app-bar-user__name { display: none; }
 .top-bar .app-bar-logout { min-height: 44px; }
+
+/* 상단 도움말 버튼: 사용 설명서의 학생회 부스 설명으로 연다. 은행 상단 버튼과 같은 모양. */
+.top-bar-side { display: flex; align-items: center; gap: 6px; }
+.top-bar-help { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 36px; min-width: 36px; padding: 0 5px; border-radius: 10px; background: var(--accent-soft); color: var(--text); text-decoration: none; }
+.top-bar-help small { font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: -0.2px; }

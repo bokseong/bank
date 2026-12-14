@@ -281,3 +281,8 @@ dialog .detail-manage { display: flex; align-items: center; justify-content: cen
 .spot-events li > span:first-child { font-size: 26px; }
 .spot-events b { display: block; font-size: 17px; }
 .spot-events small { color: var(--map-garden-text); font-size: 14px; }
+
+/* 상단 도움말 버튼: 사용 설명서의 부스 지도 설명으로 연다. 은행 상단 버튼과 같은 모양. */
+.top-bar-side { display: flex; justify-content: flex-end; }
+.top-bar-help { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 36px; min-width: 36px; padding: 0 5px; border-radius: 10px; background: var(--color-primary-soft); color: var(--color-text); text-decoration: none; }
+.top-bar-help small { font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: -0.2px; }

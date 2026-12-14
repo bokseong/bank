@@ -1,0 +1,57 @@
+:root{/* 사용 설명서(guide/) 전용 색. 앱과 같은 밝은 화면만 쓴다. */
+  color-scheme:light;--bg:#f3f6fc;--card:#fff;--ink:#111827;--sub:#4b5563;--blue:#1f5fd8;--on-dark:#fff;--on-dark-sub:#dbe6ff;--on-yel:#2b1d00;--glass:#ffffff1f;--glass-line:#ffffff33;--frame:#0b1b44;--shadow:#0005;--staff-head:#0f2a66;--deep:#1747b5;--yel:#ffc933;--em:#1747b5;--line:#dde4f2;--tip:#fff7dc;--warn:#fdecec;--warnink:#b42318}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.65 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all}
+html{scroll-padding-top:72px}
+a{color:inherit}
+header{background:var(--deep);color:var(--on-dark);padding:28px 16px 0;padding-top:max(28px,env(safe-area-inset-top))}
+.wrap{max-width:1040px;margin:0 auto}
+.hero{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.tag{display:inline-block;background:var(--yel);color:var(--on-yel);font-weight:800;font-size:14px;padding:4px 12px;border-radius:99px}
+h1{font-size:clamp(32px,8vw,50px);line-height:1.1;margin:14px 0 10px;font-weight:900}
+.lead{font-size:18px;color:var(--on-dark-sub);margin:0 0 18px;max-width:34em}
+.flow{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px;padding:0;list-style:none}
+.flow li{background:var(--glass);border:1px solid var(--glass-line);border-radius:12px;padding:8px 12px;font-weight:700;font-size:15px}
+.flow b{color:var(--yel);margin-right:6px}
+.hero figure{margin:0;align-self:end;justify-self:center}
+.hero img{width:min(300px,78vw);height:auto;display:block;border-radius:28px 28px 0 0;border:8px solid var(--frame);border-bottom:0;box-shadow:0 -10px 40px var(--shadow);max-height:min(640px,72vh);object-fit:cover;object-position:top}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+nav.toc .wrap{display:flex;gap:6px;overflow-x:auto;padding:8px 16px;scrollbar-width:none}
+nav.toc a{flex:none;text-decoration:none;font-weight:700;font-size:14.5px;padding:10px 14px;border-radius:99px;background:var(--bg);min-height:44px;display:flex;align-items:center}
+nav.toc a:focus-visible,a:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+main{padding:8px 16px 40px}
+.part{font-size:clamp(24px,5vw,32px);line-height:1.2;margin:40px 0 4px;font-weight:900}
+.partsub{color:var(--sub);margin:0 0 8px}
+section.step{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px 18px;margin:16px 0}
+@media(min-width:760px){section.step{grid-template-columns:minmax(0,1fr) auto;padding:28px}}
+.no{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--blue);color:var(--on-dark);font-weight:900;margin-right:10px;vertical-align:middle;font-size:17px}
+h2{display:inline;font-size:23px;line-height:1.3;vertical-align:middle;font-weight:800}
+h3{font-size:17px;margin:18px 0 4px}
+.step ol,.step ul{padding-left:1.3em;margin:12px 0}
+.step li{margin:6px 0}
+.step strong{color:var(--em)}
+.tip,.warn{border-radius:12px;padding:12px 14px;margin:12px 0 0;font-size:15.5px}
+.tip{background:var(--tip)}
+.warn{background:var(--warn);color:var(--warnink);font-weight:500}
+.tip b,.warn b{margin-right:6px}
+.shots{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;align-content:start}
+.shots figure{margin:0;width:min(240px,100%)}
+.shots.two figure{width:min(220px,46%)}
+.shots img{width:100%;height:auto;display:block;border-radius:18px;border:5px solid var(--frame);background:var(--card)}
+figcaption{font-size:13.5px;color:var(--sub);text-align:center;margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:15.5px;margin:12px 0}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--sub)}
+td:first-child{font-weight:800;white-space:nowrap}
+.faq details{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:10px 0}
+.faq summary{cursor:pointer;font-weight:800;padding:14px 16px;min-height:44px}
+.faq details p{margin:0;padding:0 16px 14px}
+footer{padding:24px 16px 40px;padding-bottom:max(40px,env(safe-area-inset-bottom));color:var(--sub);font-size:14px;text-align:center}
+@media(min-width:760px){.hero{grid-template-columns:minmax(0,1fr) auto;align-items:end}.hero>div{padding-bottom:28px}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--sub);font-weight:500;font-size:13px}}
+body.staff header{background:var(--staff-head)}
+.back{display:flex;width:max-content;align-items:center;gap:4px;min-height:44px;margin:-8px 0 8px -6px;padding:0 6px;color:var(--on-dark-sub);font-weight:700;text-decoration:none}
+.back svg{width:22px;height:22px}
+.cross{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:24px 0 0;font-weight:700;text-decoration:none;min-height:44px}
+/* 앱의 도움말 버튼으로 들어온 절을 잠깐 강조한다. */
+section.step:target,.part:target{outline:3px solid var(--yel);outline-offset:3px}
