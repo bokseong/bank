@@ -6,8 +6,8 @@ function cell(value) {
   return '"'+safe.replaceAll('"','""')+'"';
 }
 export function depositCsv(rows) {
-  const header=['등록 시각(KST)','알림 수신(KST)','상태','검토 구분','입금자 표시','대조액(원)','지급(P)','회수(P)','순지급(P)','신청 ID','거래 ID','검토 ID'];
-  const data=rows.map(r=>[time(r.createdAt),time(r.receivedAt),states[r.state]||r.state,r.reason,r.sender,
+  const header=['등록 시각(KST)','알림 수신(KST)','상태','검토 구분','대조액(원)','지급(P)','회수(P)','순지급(P)','신청 ID','거래 ID','검토 ID'];
+  const data=rows.map(r=>[time(r.createdAt),time(r.receivedAt),states[r.state]||r.state,r.reason,
     r.amount,r.credited,r.corrected,r.credited-r.corrected,r.orderId,r.transactionId,r.eventId]);
   return '\uFEFF'+[header,...data].map(row=>row.map(cell).join(',')).join('\r\n');
 }

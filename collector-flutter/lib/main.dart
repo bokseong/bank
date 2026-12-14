@@ -486,14 +486,12 @@ class DepositEvent {
     required this.receivedAt,
     required this.packageName,
     required this.amount,
-    required this.sender,
   });
 
   final String notificationKey;
   final DateTime receivedAt;
   final String packageName;
   final int amount;
-  final String sender;
 
   factory DepositEvent.fromMap(Map<dynamic, dynamic> map) => DepositEvent(
     notificationKey: map['notificationKey'] as String? ?? '',
@@ -502,7 +500,6 @@ class DepositEvent {
     ),
     packageName: map['sourcePackage'] as String? ?? '',
     amount: (map['amount'] as num?)?.toInt() ?? 0,
-    sender: map['senderName'] as String? ?? '',
   );
 }
 
@@ -624,7 +621,6 @@ class _CollectorHomeState extends State<CollectorHome>
           'sourcePackage': event.packageName,
           'receivedAt': event.receivedAt.millisecondsSinceEpoch,
           'amount': event.amount,
-          'senderName': event.sender,
         });
         if (signed == null) throw StateError('기기 서명을 생성하지 못했습니다.');
         if (!mounted || FirebaseAuth.instance.currentUser?.uid != widget.uid) {
@@ -638,7 +634,6 @@ class _CollectorHomeState extends State<CollectorHome>
             'sourcePackage': event.packageName,
             'receivedAt': event.receivedAt.millisecondsSinceEpoch,
             'amount': event.amount,
-            'senderName': event.sender,
             'nonce': signed['nonce'],
             'signature': signed['signature'],
           },
@@ -770,7 +765,7 @@ class _CollectorHomeState extends State<CollectorHome>
                     ),
                   ],
                 ),
-                const Text('알림 원문은 저장하지 않으며, 수신 시각·앱·금액·입금자 표시만 기기에 보관합니다.'),
+                const Text('알림 원문은 저장하지 않으며, 수신 시각·앱·금액·알림 식별값만 기기에 보관합니다.'),
                 const SizedBox(height: 8),
                 FilledButton.icon(
                   onPressed: _uploading ? null : _uploadPendingEvents,
@@ -794,7 +789,7 @@ class _CollectorHomeState extends State<CollectorHome>
                         ),
                         title: Text('${event.amount}원 입금${depositExpired(event.receivedAt) ? ' · 기한 경과 (수동 대조)' : ''}'),
                         subtitle: Text(
-                          '${event.sender.isEmpty ? '입금자 미확인' : event.sender}\n${event.packageName}\n${_format(event.receivedAt)}',
+                          '${event.packageName}\n${_format(event.receivedAt)}',
                         ),
                         isThreeLine: true,
                       ),

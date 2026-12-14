@@ -171,8 +171,12 @@ test('separate notifications stay visible and locked, unregistered payments fail
   await assert.rejects(run(listPendingTopUpOrdersV2,checker,{exportPage:true}),{code:'permission-denied'});
   const summary=await run(listPendingTopUpOrdersV2,admin,{countsOnly:true,total:12000});
   assert.ok(summary.available<30 && summary.ambiguous>=1 && summary.unresolved>=o.transferAmount);
+  // Previous releases recorded labels. Never return them through the UI or CSV.
+  await db.doc('bank/topup/depositEvents/'+third.eventId).update({senderName:'legacy-label'});
+  const list=await run(listPendingTopUpOrdersV2,admin);
+  assert.ok(list.reviews.every(r=>!('senderName' in r)));
   const exported=await run(listPendingTopUpOrdersV2,admin,{exportPage:true});
-  assert.ok(exported.rows.length>0 && exported.rows.every(r=>!r.signature && !r.uid && !r.deviceId));
+  assert.ok(exported.rows.length>0 && exported.rows.every(r=>!r.signature && !r.uid && !r.deviceId && !("sender" in r)));
   await close(third.eventId);
   assert.deepEqual((await slot(o.transferAmount).get()).get('extraReviews'),[]);
 });
