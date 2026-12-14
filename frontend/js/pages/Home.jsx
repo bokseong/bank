@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
-import { Banknote, Map, CalendarCheck, Sparkles, ClipboardCheck, ListOrdered, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { Banknote, BookOpen, Map, CalendarCheck, Sparkles, ClipboardCheck, ListOrdered, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState, useEffect } from "react";
 import { base, paymentRoles, creditOperatorRoles, isAdmin1, isDepositChecker } from "../app/shared";
 import { isBingoToken } from "../app/bingo";
@@ -32,6 +32,8 @@ const tileColors = {
   "booth.html": "green",
   "download.html": "soft-blue",
   "bingo-officer.html": "yellow",
+  "guide/": "soft-blue",
+  "guide/staff.html": "soft-yellow",
 };
 
 // 홈 QR 버튼은 결제 QR과 학생회 빙고 QR을 모두 읽는다.
@@ -73,6 +75,9 @@ export function HomeDashboard({ profile, config = {} }) {
     ...(canPay ? [{ href: "reservations.html", icon: ListOrdered, title: "내 대기 현황" }] : []),
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),
+    { href: "guide/", icon: BookOpen, title: "사용 설명서" },
+    // 운영 설명서: 부스 대표·관리자·입금 확인 담당자에게만 운영 메뉴로 보여 준다.
+    ...(["booth_rep", "admin1", "admin2", "admin3", "deposit_checker"].includes(profile.role) ? [{ href: "guide/staff.html", icon: BookOpen, title: "운영 설명서", staff: true }] : []),
   ];
   // 색이 진한 타일을 앞줄에, 연한 타일을 뒷줄에 모아 줄마다 색감이 섞이지 않게 한다(같은 묶음 안에서는 원래 순서 유지).
   const isSoftTile = (href) => (tileColors[href] || "soft").startsWith("soft");
