@@ -103,6 +103,35 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   assert.equal((await db.doc('reservation/council/tickets/'+id).get()).get('paymentStatus'),'paid');
   assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);
   assert.equal((await merchant.get()).get('balance'),1000);
+
+  // A bad checkout in one burst must not block any other payer or skip a
+  // queue position. Check both counters and the combined merchant credit.
+  const buyers=Array.from({length:6},(_,i)=>'batch-buyer-'+i);
+  await Promise.all(buyers.map((uid,i)=>db.doc('users/'+uid).set({
+    role:'member',status:'active',name:'Test',studentId:String(9100+i),balance:i===2?0:1000
+  })));
+  globalThis.fetch=(url,options)=>{
+    const target=new URL(url);
+    if(target.hostname.endsWith('cloudfunctions.net')) return realFetch('http://127.0.0.1:'+server.address().port+target.pathname,options);
+    return realFetch(url,options);
+  };
+  const rows=await Promise.all(buyers.map(async uid=>{
+    const {reservation:r}=await call(createReservation,{customerToken,menuId:'odeng',operationId:randomUUID()},uid);
+    await call(startReservationPayment,{reservationId:r.id,customerToken},uid);
+    return r.id;
+  }));
+  const charge=(id,i)=>call(payReservationCheckout,{checkoutId:id},buyers[i]);
+  const settled=await Promise.allSettled(rows.map(charge));
+  assert.equal(settled[2].reason.code,'failed-precondition');
+  assert.equal(settled.filter(r=>r.status==='fulfilled').length,5);
+  const docs=await db.getAll(...rows.map(id=>db.doc('reservation/council/tickets/'+id)));
+  assert.equal(new Set(docs.map(d=>d.get('reservationNo'))).size,6);
+  assert.equal(docs[2].get('currentStatus'),'payment_pending');
+  const paid=docs.filter(d=>d.get('paymentStatus')==='paid');
+  assert.equal(new Set(paid.map(d=>d.get('lastEventId'))).size,5);
+  assert.deepEqual(paid.map(d=>d.get('queueOrder')).sort((a,b)=>a-b),[1,2,3,4,5].map(n=>ticket.queueOrder+n));
+  assert.equal((await charge(rows[0],0)).alreadyPaid,true);
+  assert.equal((await merchant.get()).get('balance'),6000);
 });
 
 test('council online window gates display, creation, checkout, extension and final debit',async t=>{

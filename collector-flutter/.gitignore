@@ -18,6 +18,7 @@ android/gradle/wrapper/gradle-wrapper.jar
 **/*.jks
 **/*.keystore
 **/*.p12
+**/*.dpapi
 **/*.pem
 **/.env*
 **/*.log

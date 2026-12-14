@@ -147,6 +147,14 @@ test('away head receives a bounded offer, timeout allows next claimant and block
   await topupQueueChanged.run(offered);
   assert.equal(tasks.size,1);
   assert.equal(sent.length,1);
+  for (const status of [403,404,503]) {
+    getFunctions().taskQueue.mock.mockImplementation(()=>({enqueue:async()=>{
+      throw Object.assign(new Error('task unavailable'),{httpResponse:{status}});
+    }}));
+    if (status===503) await assert.rejects(topupQueueChanged.run(offered),/task unavailable/);
+    else await topupQueueChanged.run(offered);
+  }
+  assert.equal(sent.length,1);
   await q.update({expiresAt:new Date(Date.now()-1)});
   assert.equal((await run(claimQueuedTopUpOrderV2,second,{queueId:y.queueId})).transferAmount,14999);
   assert.equal((await run(claimQueuedTopUpOrderV2,first,{queueId:x.queueId})).closed,true);

@@ -337,32 +337,46 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
 async function requireSettledDeposits(tx, uid) {
   const orders = await tx.get(db.collection("bank/topup/topUpOrders").where("uid","==",uid));
   if (orders.docs.some(order=>order.get('status')==='pending')) {
-    throw new HttpsError('failed-precondition','진행 중인 충전 신청을 먼저 확인하세요.');
+    throw new HttpsError('failed-precondition','진행 중인 충전 신청을 먼저 확인하세요.',{withdrawalReason:'deposit_pending'});
   }
   const ids = orders.docs.map(order=>order.id);
   for (let i=0;i<ids.length;i+=30) {
     const events = await tx.get(db.collection("bank/topup/depositEvents").where("orderId","in",ids.slice(i,i+30)));
     if (events.docs.some(event=>event.get("state")==="review_required")) {
-      throw new HttpsError('failed-precondition','검토 중인 입금이 있습니다. 담당자가 지급 또는 미지급 처리를 마친 뒤 탈퇴하세요.');
+      throw new HttpsError('failed-precondition','검토 중인 입금이 있습니다. 담당자가 지급 또는 미지급 처리를 마친 뒤 탈퇴하세요.',{withdrawalReason:'deposit_review'});
     }
   }
 }
 
 export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  try {
+    const result=await withdrawAccount(request);
+    if(result.state==='confirm_balance') logger.info('withdrawal_pending',{reason:'balance_consent'});
+    return result;
+  } catch(error) {
+    // No email, UID, application payload, exception text or balance in this diagnostic.
+    const reason=error.details?.balance!=null?'balance_consent':error.details?.withdrawalReason;
+    const code=error instanceof HttpsError ? error.code : 'internal';
+    logger.warn('withdrawal_rejected',{reason:reason || code,code});
+    throw error;
+  }
+});
+
+async function withdrawAccount(request) {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
 
   const uid = request.auth.uid;
   const authTime = request.auth.token.auth_time;
   if (!Number.isInteger(authTime) || Date.now()/1000 - authTime > 300) {
-    throw new HttpsError('failed-precondition','탈퇴하려면 다시 본인 인증을 진행해 주세요.');
+    throw new HttpsError('failed-precondition','탈퇴하려면 다시 본인 인증을 진행해 주세요.',{withdrawalReason:'reauth_required'});
   }
   const attempt = await db.runTransaction(async tx => {
     const userRef = await profileRef(db, uid, tx);
     const user = (await tx.get(userRef)).data();
     if (!user) return null;
     if (user.systemMerchant || normalizeRole(user.role) === 'shop') throw new HttpsError('permission-denied','정산 계정은 탈퇴할 수 없습니다.');
-    if (isProtectedAccount('',uid,user) || user.status !== 'active') throw new HttpsError('failed-precondition','이 계정은 탈퇴할 수 없습니다.');
+    if (isProtectedAccount('',uid,user) || user.status !== 'active') throw new HttpsError('failed-precondition','이 계정은 탈퇴할 수 없습니다.',{withdrawalReason:'protected_or_inactive'});
     if (!user.withdrawalId) checkSession(user,request.auth);
     await requireSettledDeposits(tx, uid);
     const id = user.withdrawalId || crypto.randomUUID();
@@ -393,13 +407,13 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
         tx.get(db.collection('info/booths/items').where('managerUids','array-contains',uid))
       ]);
       if (profile.get('withdrawalId') !== attempt.id || profile.get('status') !== 'active' ||
-          reversals.docs.some(job=>!missed.jobs.has(job.id))) throw new HttpsError('failed-precondition','잔액과 처리 중인 거래·충전 요청을 확인해 주세요.');
-      if (bookings.docs.some(d=>[...classStates,'held'].includes(d.get('status')))) throw new HttpsError('failed-precondition','부스 대기표를 먼저 완료하거나 취소해 주세요.');
+          reversals.docs.some(job=>!missed.jobs.has(job.id))) throw new HttpsError('failed-precondition','잔액과 처리 중인 거래·충전 요청을 확인해 주세요.',{withdrawalReason:'settlement_pending'});
+      if (bookings.docs.some(d=>[...classStates,'held'].includes(d.get('status')))) throw new HttpsError('failed-precondition','부스 대기표를 먼저 완료하거나 취소해 주세요.',{withdrawalReason:'reservation_pending'});
       const studentId = String(profile.get('studentId') || '');
       const registry = /^\d{1,10}$/.test(studentId) ? await tx.get(db.doc('users/_directory/studentIds/'+studentId)) : null;
-      if (!Number.isSafeInteger(profile.get('balance')) || profile.get('balance') < 0) throw new HttpsError('failed-precondition','잔액 확인이 필요합니다.');
+      if (!Number.isSafeInteger(profile.get('balance')) || profile.get('balance') < 0) throw new HttpsError('failed-precondition','잔액 확인이 필요합니다.',{withdrawalReason:'invalid_balance'});
       const balance = profile.get('balance') + missed.total;
-      if (!Number.isSafeInteger(balance) || balance<0) throw new HttpsError('failed-precondition','잔액 확인이 필요합니다.');
+      if (!Number.isSafeInteger(balance) || balance<0) throw new HttpsError('failed-precondition','잔액 확인이 필요합니다.',{withdrawalReason:'invalid_balance'});
       if (balance>0) {
         if (request.data?.forfeitBalance !== true || request.data?.confirmedBalance !== balance) {
           // Older clients delete their Auth user on ANY successful response.
@@ -452,7 +466,7 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
     });
     throw error;
   }
-});
+}
 
 // 사용자는 요청만 만들 수 있고, 실제 이름·학번 변경은 1급 관리자의 승인 트랜잭션에서만 수행한다.
 export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
@@ -857,64 +871,84 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "결제 요청을 찾을 수 없습니다.");
   const checkoutRef = db.doc(`bank/checkout/reservationCheckouts/${checkoutId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
-  // Share the council merchant lane with in-person payments. Each checkout
-  // commits its own debit, credit, receipt and queue position together.
-  const commit = () => db.runTransaction(async (tx) => {
-    const [checkoutSnap, payerSnap, merchantSnap, configSnap] = await Promise.all([tx.get(checkoutRef), readProfile(db, request.auth.uid, tx), tx.get(db.doc(`users/${RESERVATION_MERCHANT_UID}`)), tx.get(db.doc("info/site"))]);
-    if (payerSnap.get('withdrawalId') || !paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
-    if (!checkoutSnap.exists) throw new HttpsError("not-found", "결제 요청을 찾을 수 없습니다.");
-    const checkout = checkoutSnap.data(), config = configSnap.exists ? configSnap.data() : {};
-    if (checkout.status === "paid") {
-      if (checkout.payerUid !== request.auth.uid) throw new HttpsError("already-exists", "이미 다른 사용자가 결제한 주문입니다.");
-      return { alreadyPaid: true, transactionId: checkout.transactionId, checkout: { id: checkoutSnap.id, ...checkout } };
-    }
-    const ticketRef = db.doc(`reservation/council/tickets/${checkoutId}`);
-    const ticket = (await tx.get(ticketRef)).data();
-    const settings = (await tx.get(db.doc('reservation/council/settings/event'))).data();
-    const menuIds = (ticket?.items || [{menuId:ticket?.menuId}]).map(item => item.menuId);
-    councilBookingDeadline(settings);
-    if (menuIds.some(key => councilPauseActive(settings, key))) {
-      throw new HttpsError('failed-precondition','판매가 중지된 메뉴는 결제할 수 없습니다.');
-    }
-    if (ticket?.customerUid !== request.auth.uid || (checkout.bookingUid && checkout.bookingUid !== request.auth.uid)) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
-    if (ticket?.currentStatus !== "payment_pending" || ticket.paymentCheckoutId !== checkoutId) throw new HttpsError("failed-precondition","결제 가능한 예약을 확인해 주세요.");
-    if (checkout.status !== "pending" || !(checkout.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "결제 요청이 만료되었거나 사용할 수 없습니다.");
-    if (!Number.isSafeInteger(checkout.amount) || checkout.amount !== ticket.menuPrice ||
-        checkout.amount < Math.max(1, Number(config.minPayment || 1)) || checkout.amount > Number(config.maxPayment || 1000000)) {
-      throw new HttpsError("failed-precondition", "예약 금액과 결제 한도를 확인해 주세요.");
-    }
-    if (config.systemOpen === false || config.paymentStops?.council === true || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
-    if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
-    if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("failed-precondition", "예약 결제 계정을 준비하지 못했습니다.");
-    if (ticket.paymentTransactionId || checkout.reservationId !== checkoutId)
-      throw new HttpsError('failed-precondition','예약 결제 연결을 확인하세요.');
-    const counters = db.collection('reservation/council/counters');
-    const [queue, events] = await tx.getAll(counters.doc('queue'), counters.doc('reservationEvent'));
-    const active = await tx.get(ticketRef.parent.where('currentStatus','in',['waiting','called','preparing','ready']).orderBy('queueOrder').select('queueOrder'));
-    const proofRef=grantRef(db,request.data?.approval);
-    requireApproval(tx,proofRef ? await tx.get(proofRef) : null,payerSnap.data(),request.auth.uid,checkoutRef.path,checkout.amount);
-    const queueOrder = Number(queue.get('value') || 0) + 1;
-    const serial = Number(events.get('value') || 0) + 1;
-    tx.set(queue.ref,{value:queueOrder},{merge:true});
-    tx.set(events.ref,{value:serial},{merge:true});
-    tx.update(ticketRef,{
-      currentStatus:'waiting',queueOrder,teamsAhead:active.size,queueIndexAtCreation:active.size,
-      requiredCookUids:[],completedCookUids:[],cookingStartedAt:null,
-      currentAction:'payment_confirmed',handledBy:null,actionVersion:FieldValue.increment(1),undoState:null,
-      lastEventId:'H-'+String(serial).padStart(4,'0'),paymentStatus:'paid',paymentTransactionId:transactionRef.id,
-      paidAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()
-    });
-    tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.update(merchantSnap.ref, { balance: Number(merchantSnap.data().balance || 0) + checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.update(checkoutRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp(), callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp() });
-    tx.create(transactionRef, { type: "reservation_payment", payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 학생회 부스", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
-    return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
-  }, {maxAttempts:9});
-  // A distinct work function keeps each checkout in its own transaction.
-  const result = await inOrder(db,'payment:'+RESERVATION_MERCHANT_UID,async () => [await commit()],
-    {uid:request.auth.uid,orderId:checkoutId});
+  const result=await inOrder(db,'payment:'+RESERVATION_MERCHANT_UID,payCouncilGroup,{
+    uid:request.auth.uid,orderId:checkoutId,request,checkoutRef,transactionRef,
+    ticketRef:db.doc('reservation/council/tickets/'+checkoutId),
+    proofRef:grantRef(db,request.data?.approval),
+  });
   return { ok: true, alreadyPaid: result.alreadyPaid, returnUrl: `https://bokseong.github.io/bank/reservation/?checkout=${encodeURIComponent(checkoutId)}` };
 });
+
+// One read of the active line and counters per group. inOrder separates repeated
+// payers and order IDs, and retries a rejected group as smaller transactions.
+async function payCouncilGroup(jobs) {
+  return db.runTransaction(async tx=>{
+    const merchantRef=db.doc('users/'+RESERVATION_MERCHANT_UID);
+    const settingsRef=db.doc('reservation/council/settings/event');
+    const queueRef=db.doc('reservation/council/counters/queue');
+    const eventsRef=db.doc('reservation/council/counters/reservationEvent');
+    const refs=jobs.flatMap(j=>[j.checkoutRef,j.ticketRef,j.proofRef].filter(Boolean));
+    const [{user,site,lookup},active]=await Promise.all([
+      readGroupProfiles(tx,jobs.map(j=>j.uid),[merchantRef,settingsRef,queueRef,eventsRef,...refs]),
+      tx.get(jobs[0].ticketRef.parent.where('currentStatus','in',['waiting','called','preparing','ready']).orderBy('queueOrder').select('queueOrder'))
+    ]);
+    const merchantSnap=lookup(merchantRef),config=site.data()||{},settings=lookup(settingsRef).data();
+    let queueOrder=Number(lookup(queueRef).get('value')||0),serial=Number(lookup(eventsRef).get('value')||0);
+    let ahead=active.size,total=0,latest;
+    const results=jobs.map(({uid,orderId:checkoutId,request,checkoutRef,ticketRef,transactionRef,proofRef})=>{
+      const checkoutSnap=lookup(checkoutRef),payerSnap=user(uid);
+      checkSession(payerSnap.data(),request.auth);
+      if (payerSnap.get('withdrawalId') || !paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
+      if (!checkoutSnap.exists) throw new HttpsError("not-found", "결제 요청을 찾을 수 없습니다.");
+      const checkout = checkoutSnap.data();
+      if (checkout.status === "paid") {
+        if (checkout.payerUid !== request.auth.uid) throw new HttpsError("already-exists", "이미 다른 사용자가 결제한 주문입니다.");
+        return { alreadyPaid: true, transactionId: checkout.transactionId, checkout: { id: checkoutSnap.id, ...checkout } };
+      }
+      const ticket = lookup(ticketRef).data();
+      const menuIds = (ticket?.items || [{menuId:ticket?.menuId}]).map(item => item.menuId);
+      councilBookingDeadline(settings);
+      if (menuIds.some(key => councilPauseActive(settings, key))) {
+        throw new HttpsError('failed-precondition','판매가 중지된 메뉴는 결제할 수 없습니다.');
+      }
+      if (ticket?.customerUid !== request.auth.uid || (checkout.bookingUid && checkout.bookingUid !== request.auth.uid)) throw new HttpsError("permission-denied","본인 예약만 결제할 수 있습니다.");
+      if (ticket?.currentStatus !== "payment_pending" || ticket.paymentCheckoutId !== checkoutId) throw new HttpsError("failed-precondition","결제 가능한 예약을 확인해 주세요.");
+      if (checkout.status !== "pending" || !(checkout.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "결제 요청이 만료되었거나 사용할 수 없습니다.");
+      if (!Number.isSafeInteger(checkout.amount) || checkout.amount !== ticket.menuPrice ||
+          checkout.amount < Math.max(1, Number(config.minPayment || 1)) || checkout.amount > Number(config.maxPayment || 1000000)) {
+        throw new HttpsError("failed-precondition", "예약 금액과 결제 한도를 확인해 주세요.");
+      }
+      if (config.systemOpen === false || config.paymentStops?.council === true || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
+      if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
+      if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("failed-precondition", "예약 결제 계정을 준비하지 못했습니다.");
+      if (ticket.paymentTransactionId || checkout.reservationId !== checkoutId)
+        throw new HttpsError('failed-precondition','예약 결제 연결을 확인하세요.');
+      requireApproval(tx,proofRef ? lookup(proofRef) : null,payerSnap.data(),uid,checkoutRef.path,checkout.amount);
+      queueOrder++;
+      serial++;
+      tx.update(ticketRef,{
+        currentStatus:'waiting',queueOrder,teamsAhead:ahead,queueIndexAtCreation:ahead,
+        requiredCookUids:[],completedCookUids:[],cookingStartedAt:null,
+        currentAction:'payment_confirmed',handledBy:null,actionVersion:FieldValue.increment(1),undoState:null,
+        lastEventId:'H-'+String(serial).padStart(4,'0'),paymentStatus:'paid',paymentTransactionId:transactionRef.id,
+        paidAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()
+      });
+      tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+      ahead++;
+      total += checkout.amount;
+      latest = transactionRef.id;
+      tx.update(checkoutRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp(), callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp() });
+      tx.create(transactionRef, { type: "reservation_payment", payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 학생회 부스", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
+      return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
+    });
+    if(latest){
+      tx.set(queueRef,{value:queueOrder},{merge:true});
+      tx.set(eventsRef,{value:serial},{merge:true});
+      tx.update(merchantRef,{balance:FieldValue.increment(total),lastTransactionId:latest,updatedAt:FieldValue.serverTimestamp()});
+    }
+    return results;
+  },{maxAttempts:9});
+}
 
 // Recover checkouts committed by earlier versions while delivery was interrupted.
 export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: "every 1 minutes", timeZone: "Asia/Seoul", serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async () => {
@@ -1354,7 +1388,12 @@ async function scheduleTopupOffer(queueId,until) {
       scheduleTime:new Date(until+1000)
     });
   } catch(error) {
-    if(error.code!=='functions/task-already-exists') throw error;
+    if(error.code==='functions/task-already-exists') return;
+    // A missing queue or IAM binding cannot be fixed by replaying the event.
+    // The scheduled sweep also expires waiting offers from Firestore.
+    const status=error.httpResponse?.status ?? error.cause?.response?.status;
+    if(status!==403 && status!==404) throw error;
+    logger.error('topup_offer_timer_unavailable',{status,fallback:'deadline_sweep'});
   }
 }
 
@@ -1465,7 +1504,7 @@ async function allocateTopUpOrderV2(request,cart,queueId) {
     cart=result.cart;
     queueId=result.id;
   }
-  return inOrder(db,'topup:'+(queueId?'claim:':'new:')+(cart.test?'test':cart.total),allocateGroup,{uid,auth,cart,queueId,accept:request.data?.accept!==false});
+  return inOrder(db,'topup:'+(cart.test?'test':cart.total),allocateGroup,{uid,auth,cart,queueId,accept:request.data?.accept!==false,groupKey:queueId?'claim':'new'});
 }
 
 export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
@@ -1546,7 +1585,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   const deviceRef = db.doc(`bank/topup/collectorDevices/${deviceId}`);
   const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, nonce };
   const eventId = eventHash(event), eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), lockRef = db.doc(`bank/topup/topupAmountLocks/${amount}`), transactionRef = db.collection("bank/ledger/transactions").doc();
-  const result = await db.runTransaction(async (tx) => {
+  const commit = () => db.runTransaction(async (tx) => {
     // Re-check both assignment and device in the transaction that credits points.
     try {
       await requireActiveRole(request, ["deposit_checker", "admin1"], tx);
@@ -1665,6 +1704,20 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     }
     return processEvent();
   });
+  // Use the same event ID for transient retries. Only the transaction may
+  // authorize a credit, even if the response to a prior commit was lost.
+  const until=Date.now()+24000;
+  const result = await inOrder(db,'deposit:'+amount,async ()=>{
+    for(let attempt=0;;attempt++){
+      try { return [await commit()]; }
+      catch(error) {
+        if(![10,4,14].includes(error.code))throw error;
+        if(attempt>=2 || Date.now()+1500>=until)
+          throw new HttpsError('aborted','입금 확인을 다시 시도합니다.');
+        await new Promise(resolve=>setTimeout(resolve,100*2**attempt+crypto.randomInt(100)));
+      }
+    }
+  },{uid:request.auth.uid,orderId:eventId},24000);
   await safeRtdbLog(`audit/transactions/collector/deposits/${eventId}`, { ...result, actorUid:request.auth.uid, amount, deviceId, receivedAt, at: Date.now() });
   return { eventId, ...result };
 });

@@ -164,7 +164,8 @@ test('separate notifications stay visible and locked, unregistered payments fail
   const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const deviceId='split-demo';
   await db.doc('bank/topup/collectorDevices/'+deviceId).set({uid:checker,status:'active',allowedPackages:['bank.test'],publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
-  const o=await issue(uid);
+  // Use a different amount band from the preceding late-deposit test.
+  const o=await run(createTopUpOrderV2,uid,{packageQuantities:{1000:13}});
   const send=async (senderName,sourcePackage='bank.test')=>{
     const event={deviceId,notificationKey:randomUUID(),sourcePackage,receivedAt:Date.now(),amount:o.transferAmount,senderName,nonce:randomUUID()};
     event.signature=sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
@@ -176,12 +177,12 @@ test('separate notifications stay visible and locked, unregistered payments fail
   const second=await send('second'),third=await send('third');
   assert.equal(second.reason,'additional_deposit');
   assert.equal(third.reason,'additional_deposit');
-  assert.equal((await user(uid).get()).get('balance'),12000);
+  assert.equal((await user(uid).get()).get('balance'),13000);
   const close=id=>run(resolveTopUpReviewV2,admin,{reviewEventId:id,decision:'close',reason:'bank reconciled'});
   await close(second.eventId);
   assert.deepEqual((await slot(o.transferAmount).get()).get('extraReviews'),[third.eventId]);
   await assert.rejects(run(listPendingTopUpOrdersV2,checker,{exportPage:true}),{code:'permission-denied'});
-  const summary=await run(listPendingTopUpOrdersV2,admin,{countsOnly:true,total:12000});
+  const summary=await run(listPendingTopUpOrdersV2,admin,{countsOnly:true,total:13000});
   assert.equal(summary.capacity,31);
   assert.ok(summary.available<31 && summary.ambiguous>=1 && summary.unresolved>=o.transferAmount);
   // Previous releases recorded labels. Never return them through the UI or CSV.

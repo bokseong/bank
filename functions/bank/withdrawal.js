@@ -3,7 +3,7 @@ import {HttpsError} from 'firebase-functions/v2/https';
 import {readProfile} from './profile-path.js';
 
 const openStates = ['payment_pending','waiting','called','held','preparing','ready'];
-const fail = message => { throw new HttpsError('failed-precondition',message); };
+const fail = message => { throw new HttpsError('failed-precondition',message,{withdrawalReason:'reservation_conflict'}); };
 
 async function cancelTicket(db, ticketRef, uid, attempt, paidOrders) {
   const council = ticketRef.parent.parent.id === 'council';

@@ -8,7 +8,25 @@ const location = 'projects/hs-bokseong/locations/asia-northeast3';
 const endpoints = Object.entries({...bank,...reservations});
 const auth = new GoogleAuth({scopes:['https://www.googleapis.com/auth/cloud-platform']});
 
+export function verifyManifest() {
+  if (!bank.releaseStudentId?.__endpoint?.callableTrigger) throw Error('Missing releaseStudentId callable');
+  const timer=bank.expireTopupOffer?.__endpoint;
+  const runtime=bank.topupQueueChanged?.__endpoint?.serviceAccountEmail;
+  if (!runtime || timer?.serviceAccountEmail!==runtime ||
+      !timer.taskQueueTrigger?.invoker?.includes(runtime)) throw Error('Inconsistent expiry task identity');
+}
+
+export async function verifyTask(get,name,expected) {
+  const base='cloudtasks.googleapis.com/v2/'+location+'/queues/'+name;
+  const [queue,policy]=await Promise.all([get(base),get(base+':getIamPolicy','POST')]);
+  if(queue.state!=='RUNNING') throw Error(name+' queue not running');
+  const allowed=(policy.bindings||[]).filter(b=>b.role==='roles/cloudtasks.enqueuer'&&!b.condition).flatMap(b=>b.members);
+  if(!allowed.includes('serviceAccount:'+expected) || allowed.some(v=>['allUsers','allAuthenticatedUsers'].includes(v)))
+    throw Error(name+' queue enqueuer policy');
+}
+
 export async function verify(get) {
+  verifyManifest();
   const [functions,services,jobs] = await Promise.all([
     get('cloudfunctions.googleapis.com/v2/'+location+'/functions?pageSize=500'),
     get('run.googleapis.com/v2/'+location+'/services?pageSize=200'),
@@ -30,6 +48,7 @@ export async function verify(get) {
     }
     if (!expected || fn.serviceConfig.serviceAccountEmail!==expected || run.template.serviceAccount!==expected) problem('runtime identity');
     if (spec.eventTrigger && fn.eventTrigger?.serviceAccountEmail!==expected) problem('Eventarc identity');
+    if (spec.taskQueueTrigger) checks.push(()=>verifyTask(get,name,expected));
     if (spec.scheduleTrigger) {
       const job=jobs.jobs?.find(j=>j.name===location+'/jobs/firebase-schedule-'+name+'-asia-northeast3');
       const target=job?.httpTarget;
@@ -48,13 +67,16 @@ export async function verify(get) {
   }
   for(let i=0;i<checks.length;i+=6) await Promise.all(checks.slice(i,i+6).map(check=>check()));
   if(errors.length) throw Error(errors.join(', '));
-  console.log('Verified '+endpoints.length+' functions, Cloud Run policies, Eventarc and Scheduler');
+  console.log('Verified '+endpoints.length+' functions, Cloud Run policies, Eventarc, Tasks and Scheduler');
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url && process.argv.includes('--offline')) {
+  verifyManifest();
+  console.log('Verified local function manifest');
+} else if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const client=await auth.getClient();
-  const get=async path=>{
-    try { return (await client.request({url:'https://'+path,timeout:15000})).data; }
+  const get=async (path,method='GET')=>{
+    try { return (await client.request({url:'https://'+path,method,timeout:15000})).data; }
     catch(error) {throw Error(path.split('/')[0]+' HTTP '+(error.response?.status || 'unavailable'));}
   };
   for(let attempt=1;attempt<=4;attempt++){

@@ -37,7 +37,31 @@ export function AutoTopUp({ profile, config }) {
     setBusy(true); setMsg("");
     try {
       const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
-      const result = await call(test ? { test: true } : { packageQuantities: topUpPackages(amount) });
+      let result;
+      try {
+        result = await call(test ? { test: true } : { packageQuantities: topUpPackages(amount) });
+      } catch (error) {
+        const uncertain=['functions/aborted','functions/deadline-exceeded','functions/unavailable','functions/internal'];
+        if (!uncertain.includes(error.code)) throw error;
+        const resume=httpsCallable(functions,'claimQueuedTopUpOrderV2',{limitedUseAppCheckTokens:true});
+        for (const delay of [500,1500,3000]) {
+          await new Promise(resolve=>setTimeout(resolve,delay));
+          let data;
+          try { ({data}=await resume({resume:true,accept:false})); }
+          catch (lookupError) {
+            if (uncertain.includes(lookupError.code)) continue;
+            throw lookupError;
+          }
+          if (data.queued || data.orderId) {
+            applyClaim(data);
+            setAmount(0);
+            setMsg('기존 충전 신청을 확인했습니다. 중복 신청하지 마세요.');
+            return;
+          }
+        }
+        setMsg('충전 신청 결과를 확인하지 못했습니다. 입금하지 말고 잠시 후 이 페이지를 다시 열어 주세요.');
+        return;
+      }
       if (result.data?.queued) {
         autoClaim.current=!document.hidden;
         setQueue(topUpQueueView(result.data));

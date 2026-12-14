@@ -8,6 +8,7 @@ import { auth, functions } from "../firebase";
 import { httpsCallable } from "firebase/functions";
 import { checkPassword } from "../../public/password-defense.js";
 import { loginWithKey } from "../app/accountSecurity";
+import { PasskeyHelp } from "../components/PasskeyHelp";
 import SchoolLogo from "../logo";
 
 export function Auth() {
@@ -116,6 +117,7 @@ export function Auth() {
         <h2>로그인 · 회원가입</h2>
         <p>처음 로그인하면 자동으로 가입됩니다. 이메일 로그인 전에 Google 비밀번호 유출 검사를 진행합니다.</p>
         <button type="button" disabled={busy} onClick={passkey}>패스키로 로그인</button>
+        <PasskeyHelp busy={busy} failed={error.includes('패스키')} />
         <small className="auth-help">기존 회원은 내 정보에서 등록한 패스키로 로그인할 수 있습니다.</small>
         <form onSubmit={submit}>
           <label>

@@ -10,10 +10,8 @@ import { checkSession } from './operator-auth.js';
 import { normalizeRole } from './bank-roles.js';
 
 const rpID = 'bokseong.github.io';
-const origins = () => {
-  const android=process.env.PASSKEY_ANDROID_ORIGIN;
-  return ['https://'+rpID,...(/^android:apk-key-hash:[a-zA-Z0-9_-]{43}$/.test(android||'')?[android]:[])];
-};
+// Public SHA-256 certificate hash of the release APK. Never accept a debug signer.
+const origins = () => ['https://'+rpID,'android:apk-key-hash:rrJ_aSTVgx0qQVRhho87MU3SvY9GpIf5f-iLkQ7BvSg'];
 export const randomId = () => randomBytes(32).toString('hex');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const failure = message => new HttpsError('failed-precondition',message);

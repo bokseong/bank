@@ -4,6 +4,24 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 
 const lanes = new Map();
+// Bound concurrent Firestore work per instance. One slot covers one amount,
+// including all the waiting requests for it.
+const pools = new Map();
+async function limitedDrain(db,resource,key,jobs) {
+  const kind=resource.split(':')[0];
+  const limit=kind==='deposit'?12:kind==='topup'?4:0;
+  const ref=db.doc('bank/internal/admissionLeases/'+key);
+  if (!limit) return drain(ref,key,jobs);
+  if(!pools.has(kind)) pools.set(kind,{running:0,waiting:[]});
+  const pool=pools.get(kind);
+  if(pool.running>=limit) await new Promise(resolve=>pool.waiting.push(resolve));
+  else pool.running++;
+  try {await drain(ref,key,jobs);}
+  finally {
+    const next=pool.waiting.shift();
+    if(next) next(); else pool.running--;
+  }
+}
 const leaseMs = 10000;
 
 // A short admission lease limits competing instances. Only the business
@@ -93,14 +111,14 @@ async function settle(group) {
   }
 }
 
-export function inOrder(db,resource,work,input) {
+export function inOrder(db,resource,work,input,waitMs=45000) {
   const key=createHash('sha256').update(resource).digest('hex');
   return new Promise((resolve,reject)=>{
-    const job={work,input,resolve,reject,deadline:Date.now()+45000};
+    const job={work,input,resolve,reject,deadline:Date.now()+waitMs};
     const queue=lanes.get(key);
     if (queue) { queue.push(job); return; }
     const jobs=[job];
     lanes.set(key,jobs);
-    void drain(db.doc('bank/internal/admissionLeases/'+key),key,jobs);
+    void limitedDrain(db,resource,key,jobs);
   });
 }

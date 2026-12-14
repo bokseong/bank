@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "kr.hsbokseong.bank_collector",
+      "sha256_cert_fingerprints": [
+        "AE:B2:7F:69:24:D5:83:1D:2A:41:54:61:86:8F:3B:31:4D:D2:BD:8F:46:A4:87:F9:7F:E8:8B:91:0E:C1:BD:28"
+      ]
+    }
+  }
+]
