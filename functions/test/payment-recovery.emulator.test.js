@@ -98,7 +98,7 @@ test('verified test orders survive a test switch change, stale cancelled orders 
   assert.equal((await user(other).get()).get('balance'),0);
 });
 
-test('pickup settles only requests tied to its merged ticket and undo restores them',async()=>{
+test('missed pickup declines merged requests, undo restores them and timely requests survive archival',async()=>{
   const boothId='fix-booth', shop='fix-shop';
   await user(shop).set({uid:shop,role:'settlement',systemMerchant:true,balance:0,status:'active'});
   await db.doc('info/booths/items/'+boothId).set({merchantUid:shop,name:'test',visible:true,products:[{name:'pass',price:100}]});
@@ -115,13 +115,34 @@ test('pickup settles only requests tied to its merged ticket and undo restores t
   assert.equal(rowId,ids[1].rowId);
   const desk=data=>run(festivalDesk,admin,{boothId,rowId,...data});
   await desk({action:'advance',next:'ready'});
-  await desk({action:'advance',next:'picked_up'});
-  for(const {id} of ids) assert.equal((await jobs.doc(id).get()).get('declineReason'),'picked_up');
+  await desk({action:'advance',next:'no_show'});
+  for(const {id} of ids) {
+    assert.equal((await jobs.doc(id).get()).get('declineReason'),'no_show');
+    assert.equal((await ledger.doc(id).get()).get('reservationStatus'),'no_show');
+  }
   assert.equal((await desk({action:'refundInbox'})).rows.length,0);
   await assert.rejects(desk({action:'refund',saleId:ids[0].id}),blocked);
-  await desk({action:'undo',status:'picked_up'});
+  await desk({action:'undo',status:'no_show'});
   assert.equal((await desk({action:'refundInbox'})).rows.length,2);
+  await desk({action:'advance',next:'picked_up'});
+  assert.equal((await desk({action:'refundInbox'})).rows.length,2);
+  await desk({action:'undo',status:'picked_up'});
+  assert.equal((await ledger.doc(ids[0].id).get()).get('pickupAt'),undefined);
   assert.equal((await user(shop).get()).get('balance'),200);
+  await desk({action:'advance',next:'picked_up'});
+  // Request at minute 9, approval at minute 11, after live ticket cleanup.
+  const now=Date.now();
+  for(const {id} of ids) {
+    await ledger.doc(id).update({pickupAt:Timestamp.fromMillis(now-660000)});
+    await jobs.doc(id).update({createdAt:Timestamp.fromMillis(now-120000)});
+  }
+  await db.doc('reservation/'+boothId+'/tickets/'+rowId).delete();
+  const approve=()=>desk({action:'refund',saleId:ids[0].id});
+  await Promise.all([approve(),approve()]);
+  assert.equal((await user(shop).get()).get('balance'),100);
+  assert.equal((await ledger.where('originalTransactionId','==',ids[0].id).get()).size,1);
+  await jobs.doc(ids[1].id).update({createdAt:Timestamp.fromMillis(now-60000)});
+  await assert.rejects(desk({action:'refund',saleId:ids[1].id}),blocked);
 });
 
 test('linked reviews surface first and both lists remain reachable past 100 records',async()=>{

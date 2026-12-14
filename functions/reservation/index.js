@@ -354,7 +354,7 @@ export const getPublicSettings = checkedCall(async () => {
     menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: publicPause(pauses[id]) })),
     acceptingReservations: settings.acceptingReservations === true,
     serverNow: now,
-    acceptingNow: site.get("systemOpen") !== false && site.get("reservationsEnabled") !== false && site.get("paymentsEnabled") !== false && open && !boothPause,
+    acceptingNow: site.get("paymentStops.council") !== true && site.get("systemOpen") !== false && site.get("reservationsEnabled") !== false && site.get("paymentsEnabled") !== false && open && !boothPause,
     reservationStartAt: Number.isFinite(start) ? new Date(start).toISOString() : null,
     reservationEndAt: Number.isFinite(end) ? new Date(end).toISOString() : null,
     notice: settings.notice || '',
@@ -374,7 +374,7 @@ export const issueCouncilOnsiteOrder = checkedCall({consumeAppCheckToken:true}, 
     const [settings, policy, config, merchant] = await tx.getAll(SETTINGS_REF, db.doc('reservation/council/settings/onsiteQr'), db.doc('info/site'), db.doc('users/reservation-system'));
     const pauses = activePauses(settings.get('pauses'));
     if (policy.get('onsiteQrEnabled') !== true || settings.get('breakActive') === true || pauses.all ||
-        order.items.some(item=>pauses[item.menuId]) || config.get('systemOpen') === false || config.get('paymentsEnabled') === false ||
+        order.items.some(item=>pauses[item.menuId]) || config.get('systemOpen') === false || config.get('paymentStops.council') === true || config.get('paymentsEnabled') === false ||
         order.totalPrice < (config.get('minPayment') || 1) || order.totalPrice > (config.get('maxPayment') || 1000000)) {
       throw new HttpsError('failed-precondition','현재 선택한 상품은 현장 QR 결제를 받을 수 없습니다.');
     }
@@ -423,7 +423,7 @@ export const createReservation = checkedCall(async (request) => {
     const latest = await customerIdentity(request);
     if (latest.withdrawalId) throw new HttpsError('failed-precondition','탈퇴 처리 중에는 예약할 수 없습니다.');
     const [settingsSnapshot, site] = await transaction.getAll(SETTINGS_REF, db.doc('info/site'));
-    if (site.get('systemOpen') === false || site.get('reservationsEnabled') === false || site.get('paymentsEnabled') === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
+    if (site.get('systemOpen') === false || site.get('reservationsEnabled') === false || site.get('paymentStops.council') === true || site.get('paymentsEnabled') === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
     if (!settingsSnapshot.exists) throw new HttpsError('failed-precondition', '행사 설정이 아직 준비되지 않았습니다.');
     const settings = settingsSnapshot.data();
     const now = Date.now();
@@ -487,7 +487,7 @@ export const startReservationPayment = checkedCall({ serviceAccount: paymentRunt
   if (!ownedBy(reservation, user) || reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '최초 예약 기기에서만 결제를 시작할 수 있습니다.');
   if (reservation.currentStatus !== 'payment_pending') throw new HttpsError('failed-precondition', '결제를 시작할 수 있는 예약 상태가 아닙니다.');
   const [settings, site] = await Promise.all([ensureSettings(), db.doc('info/site').get()]);
-  if (site.get('systemOpen') === false || site.get('reservationsEnabled') === false || site.get('paymentsEnabled') === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
+  if (site.get('systemOpen') === false || site.get('reservationsEnabled') === false || site.get('paymentStops.council') === true || site.get('paymentsEnabled') === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
   const now = Date.now();
   if (!reservationWindow(settings, now).open) throw new HttpsError('failed-precondition', '현재는 결제를 시작할 수 없습니다.');
   const pauses = activePauses(settings.pauses, now);
@@ -704,7 +704,7 @@ export const staffAction = checkedCall(async (request) => {
       if (['processing', 'approved'].includes(refund.get('status'))) {
         throw new HttpsError('failed-precondition', '환불 중이거나 환불된 예약은 처리할 수 없습니다.');
       }
-      if (action === 'pickup') {
+      if (action === 'pickup' || action === 'no_show') {
         const sale = await transaction.get(db.collection('bank/ledger/transactions').doc(paymentId));
         if (sale.get('type') === 'reservation_payment' && sale.get('reservationId') === reservationId) pickupSale = sale.ref;
       }
@@ -734,7 +734,8 @@ export const staffAction = checkedCall(async (request) => {
     // 보류·수령·미수령·취소 모두 줄에서 빠지므로 남은 팀의 '앞 N팀'을 다시 매긴다.
     if (ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationId });
     const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type, actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, previousSnapshot, lateSeconds, memo: action === 'cancel' ? '직원 취소' : null, undoable: action !== 'pickup' });
-    if (pickupSale) transaction.update(pickupSale, { reservationStatus: 'picked_up' });
+    if (pickupSale) transaction.update(pickupSale, { reservationStatus: nextStatus,
+      pickupAt:action==='pickup'?FieldValue.serverTimestamp():FieldValue.delete() });
     if (action === 'pickup') transaction.create(db.doc(`reservation/council/pickupArchives/${reservationId}`), { operationId, customerUid: reservation.customerUid || null });
     updates.lastEventId = added.id;
     transaction.update(ref, updates);
@@ -811,10 +812,17 @@ export const undoReservationEvent = checkedCall(async (request) => {
       : (await transaction.get(db.collection('reservation/council/reservationEvents').doc(eventId))).data();
     if (!event) throw new HttpsError('not-found','기록이 없습니다.');
     if (reservation.lastEventId !== eventId || event.undoable !== true || !event.previousSnapshot) throw new HttpsError('failed-precondition', '가장 최근 상태 변경 기록만 되돌릴 수 있습니다.');
+    let missedSale;
+    if (reservation.currentStatus==='no_show' && reservation.paymentStatus==='paid' && reservation.paymentTransactionId) {
+      const sale=await transaction.get(db.collection('bank/ledger/transactions').doc(reservation.paymentTransactionId));
+      if (sale.get('type')==='reservation_payment' && sale.get('reservationId')===reservationRef.id &&
+          sale.get('reservationStatus')==='no_show') missedSale=sale.ref;
+    }
     if (ACTIVE.includes(event.previousSnapshot.currentStatus)) await normalizeQueue(transaction, { restore: { id: reservationRef.id, ref: reservationRef, ...event.previousSnapshot } });
     else if (ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationRef.id });
     const added = await addReservationEvent(transaction, reservationRef, reservation, { eventNo, type: 'undo', actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, targetEventId: eventId, undoable: false });
     const restored = { ...event.previousSnapshot, lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() };
+    if (missedSale) transaction.update(missedSale,{reservationStatus:FieldValue.delete()});
     transaction.update(reservationRef, restored);
   });
   return { ok: true };

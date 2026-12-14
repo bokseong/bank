@@ -47,8 +47,12 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   const db=getFirestore(), user=(await readProfile(db, uid)).data();
   if (request.data?.uid !== undefined && request.data.uid !== uid) throw new HttpsError('failed-precondition','로그인 계정이 변경되었습니다.');
   const ref=db.collection('reservation/_alerts/waitAlertSettings').doc(uid), data=request.data || {};
-  if (data.action==='inbox' && user?.status==='active' && !user.withdrawalId && !user.systemMerchant)
-    return inbox(db,uid,data.read);
+  if (data.action==='inbox' && user?.status==='active' && !user.withdrawalId && !user.systemMerchant) {
+    if(data.clear!==undefined && (data.uid!==uid || data.read!==undefined || !Array.isArray(data.clear) ||
+        !data.clear.length || data.clear.length>40 || data.clear.some(id=>typeof id!=='string' || !/^[a-f0-9]{64}$/.test(id))))
+      throw new HttpsError('invalid-argument','삭제할 알림을 확인하세요.');
+    return inbox(db,uid,data.read,data.clear);
+  }
   checkPersonalMode(user,request.auth);
   if (data.action==='read') return {settings:{enabled:true,...(await ref.get()).data()}, publicKey:(await keys()).publicKey};
   if (data.action==='connect') {
@@ -185,18 +189,22 @@ export const notifyBoothDeparture=onDocumentCreated({
   const body=booths.length
     ? booths.map(b=>b.name+' · '+(b.remaining ? '남은 대표 '+b.remaining+'명' : '대표 재배정 필요')).join(' / ')
     : '담당 부스가 없는 부스 대표가 탈퇴했습니다.';
+  await notifyOperations(db,notice,'departure','부스 대표 탈퇴',body,'admin.html#booths');
+});
+
+export async function notifyOperations(db,notice,kind,title,body,link) {
   const admins=await db.collection('users').where('role','in',['admin1','admin']).get();
   for (const admin of admins.docs) {
     if (admin.get('status')!=='active' || admin.get('systemMerchant')) continue;
     const uid=admin.get('uid') || admin.id;
-    const item=await remember(db,uid,notice.ref.path,'부스 대표 탈퇴',body,'admin.html#booths');
+    const item=await remember(db,uid,notice.ref.path+'/'+kind,title,body,link);
     if (!item) continue;
     const settings=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
     if (!settings.exists || settings.get('enabled')===false) continue;
     const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
-    if (!devices.empty) await sendToDevices(db,notice.ref,devices,uid,{operations:true,boothDeparture:true},'departure-'+notice.id);
+    if (!devices.empty) await sendToDevices(db,notice.ref,devices,uid,{operations:true,boothDeparture:kind==='departure',kind,body},kind+'-'+notice.id);
   }
-});
+}
 
 export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'bank/ledger/cancellationRequests/{id}'},async event=>{
   const request=event.data;
@@ -260,12 +268,12 @@ export async function topupNotice(db,ref,kind,until=0) {
 async function sendToDevices(db,ref,devices,uid,message,tag) {
   const pair=await keys();
   async function deliver(device) {
-    const done=ref.collection('devices').doc(message.topupNotice ? tag+'-'+device.id : device.id);
+    const done=ref.collection('devices').doc(message.topupNotice || message.operations ? tag+'-'+device.id : device.id);
     const owner=randomUUID();
     const claimed = await db.runTransaction(async tx => {
       const [receipt,latest] = await tx.getAll(done,device.ref);
       if (latest.get('uid') !== uid || !latest.updateTime?.isEqual(device.updateTime)) return false;
-      if(message.boothDeparture) {
+      if(message.operations) {
         const admin=await readProfile(db,uid,tx);
         const prefs=await tx.get(db.doc('reservation/_alerts/waitAlertSettings/'+uid));
         if(admin.get('status')!=='active' || normalizeRole(admin.get('role'))!=='admin1' ||

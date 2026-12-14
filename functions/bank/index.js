@@ -1,7 +1,8 @@
 import './runtime.js';
 import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
-import {notifyTopupExpiry,topupNotice} from './wait-alerts.js';
+import {heartbeat,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
+import {notifyTopupExpiry,topupNotice,notifyOperations} from './wait-alerts.js';
 import {inOrder} from './admission.js';
 import { collectorAccounts, registerDevice } from "./collector-registration.js";
 import net from "node:net";
@@ -11,7 +12,7 @@ import {festivalCategories, publicBoothCategory} from './booth-categories.js';
 import {assignSettlement, boothProfileId} from './booth-settlement.js';
 import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
-import {planMissedRefunds, rejectMissedRefund} from './no-show.js';
+import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { ROOT_ADMIN_EMAIL, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
@@ -584,6 +585,7 @@ function normalizeOperationalConfig(input) {
     ...(typeof source.reservationsEnabled === 'boolean' ? {reservationsEnabled:source.reservationsEnabled} : {}),
     systemOpen: source.systemOpen === true, paymentsEnabled: source.paymentsEnabled === true,
     topupEnabled: source.topupEnabled === true, autoTopupEnabled: source.autoTopupEnabled === true,
+    ...(typeof source.newTopupsEnabled==='boolean' ? {newTopupsEnabled:source.newTopupsEnabled} : {}),
     refundEnabled: source.refundEnabled === true, forcePaymentPassword: source.forcePaymentPassword === true,
     topupTestEnabled: source.topupTestEnabled === true,
   };
@@ -591,6 +593,20 @@ function normalizeOperationalConfig(input) {
 export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
+  if(request.data?.resumeCollectors===true) return resumeCollectors(db,request,requireActiveRole);
+  if(request.data?.boothPayments) {
+    const {id,paused}=request.data.boothPayments;
+    if(typeof id!=='string' || !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id) || typeof paused!=='boolean')
+      throw new HttpsError('invalid-argument','부스와 결제 상태를 확인하세요.');
+    await db.runTransaction(async tx=>{
+      await requireActiveRole(request,['admin1'],tx);
+      if(id!=='council' && !(await tx.get(db.doc('info/booths/items/'+id))).exists)
+        throw new HttpsError('not-found','부스를 찾을 수 없습니다.');
+      tx.set(db.doc('info/site'),{paymentStops:{[id]:paused},updatedBy:request.auth.uid,
+        updatedAt:FieldValue.serverTimestamp()},{merge:true});
+    });
+    return {ok:true,paused};
+  }
   const next = normalizeOperationalConfig(request.data?.config);
   const configRef = db.doc("info/site");
   await db.runTransaction(async (tx) => {
@@ -640,7 +656,7 @@ export const createReservationCheckout = onRequest({ region: REGION, serviceAcco
     const checkout = await db.runTransaction(async (tx) => {
       const [existing, merchantSnap, ticketSnap, event, site] = await tx.getAll(checkoutRef, merchantRef,
         db.doc(`reservation/council/tickets/${reservationId}`), db.doc("reservation/council/settings/event"), db.doc("info/site"));
-      if (site.get("systemOpen") === false || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
+      if (site.get("systemOpen") === false || site.get("paymentStops.council") === true || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
       const deadline = councilBookingDeadline(event.data());
       const ticket = ticketSnap.data();
       if (!ticket?.customerUid || ticket.currentStatus !== "payment_pending" || ticket.menuPrice !== amount || ticket.reservationNo !== reservationNo) {
@@ -706,7 +722,7 @@ export const extendReservationPayment = onCall({ region: REGION, enforceAppCheck
   const ref = db.doc(`bank/checkout/${council ? "reservationCheckouts" : "orders"}/${id}`);
   return db.runTransaction(async tx => {
     const site = await tx.get(db.doc("info/site"));
-    if (site.get("systemOpen") === false || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","예약 결제가 중지되었습니다.");
+    if (site.get("systemOpen") === false || site.get("paymentStops.council") === true || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","예약 결제가 중지되었습니다.");
     const order = (await tx.get(ref)).data();
     if (!order || (!council && order.source !== "boothReservation")) {
       throw new HttpsError("not-found", "연장할 예약 결제를 찾을 수 없습니다.");
@@ -773,7 +789,7 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
         checkout.amount < Math.max(1, Number(config.minPayment || 1)) || checkout.amount > Number(config.maxPayment || 1000000)) {
       throw new HttpsError("failed-precondition", "예약 금액과 결제 한도를 확인해 주세요.");
     }
-    if (config.systemOpen === false || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
+    if (config.systemOpen === false || config.paymentStops?.council === true || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("failed-precondition", "예약 결제 계정을 준비하지 못했습니다.");
     tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
@@ -870,6 +886,7 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const id = request.data?.transactionId;
+  const requestedAt=Date.now();
   if (typeof id !== "string" || !/^[\w-]{8,160}$/.test(id)) throw new HttpsError("invalid-argument", "결제 코드를 확인해 주세요.");
   const job = db.collection("bank/ledger/cancellationRequests").doc(id);
   const result = await db.runTransaction(async tx => {
@@ -880,22 +897,36 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
       throw new HttpsError("permission-denied", "본인이 결제한 예약만 환불할 수 있습니다.");
     }
     if (existing.exists) return { status: existing.data().status, retry: true };
-    await rejectMissedRefund(tx, db, payment);
-    // Read the same ticket that staff update. A completed/archived pickup
-    // must never reserve money from the council account, even temporarily.
+    const pickedUp=payment.reservationStatus==='picked_up';
+    if (pickedUp && requestedAt>=pickupRefundUntil(payment)) return {status:'declined'};
+    if (!pickedUp) await rejectMissedRefund(tx,db,payment);
     const ticket = await tx.get(db.collection("reservation/council/tickets").doc(payment.reservationId));
-    if (payment.reservationStatus === "picked_up" || !ticket.exists ||
-        ["picked_up", "cancelled"].includes(ticket.get("currentStatus"))) {
-      return {status:"declined"};
-    }
-    if (ticket.get("paymentStatus") !== "paid" || ticket.get("paymentTransactionId") !== id ||
-        ticket.get("menuPrice") !== payment.amount || (ticket.get("customerUid") && ticket.get("customerUid") !== request.auth.uid)) {
+    if ((!ticket.exists && !pickedUp) || (ticket.exists &&
+        (["no_show","cancelled"].includes(ticket.get("currentStatus")) ||
+         pickedUp!==(ticket.get("currentStatus")==='picked_up')))) return {status:"declined"};
+    if (ticket.exists && (ticket.get("paymentStatus") !== "paid" || ticket.get("paymentTransactionId") !== id ||
+        ticket.get("menuPrice") !== payment.amount || (ticket.get("customerUid") && ticket.get("customerUid") !== request.auth.uid))) {
       throw new HttpsError("failed-precondition", "원결제 확인 중입니다. 잠시 후 다시 시도해 주세요.");
     }
     if (payer.data()?.status !== "active") throw new HttpsError("failed-precondition", "계정 상태를 확인하세요.");
     if (config.data()?.refundEnabled === false) throw new HttpsError("failed-precondition", "환불이 중지되어 있습니다.");
     const amount = positiveInteger(payment.amount, "예약 결제 금액");
     if (!Number.isSafeInteger(shop.data()?.balance) || shop.data().balance < amount) throw new HttpsError("failed-precondition", "예약 부스의 환불 가능 잔액이 부족합니다.");
+    // Pickup is final and its live ticket may already be archived. Refund the
+    // original sale atomically, leaving the pickup receipt and queue intact.
+    if (pickedUp) {
+      const refund=db.collection('bank/ledger/transactions').doc();
+      const parties={payerUid:payment.payerUid,amount,participantUids:[payment.payerUid,merchant.id]};
+      const stamp=FieldValue.serverTimestamp();
+      tx.update(merchant,{balance:FieldValue.increment(-amount),updatedAt:stamp,lastTransactionId:refund.id});
+      tx.update(payer.ref,{balance:FieldValue.increment(amount),updatedAt:stamp,lastTransactionId:refund.id});
+      tx.create(refund,{...parties,type:'refund',originalTransactionId:id,cancellationRequestId:id,
+        boothUid:merchant.id,boothName:payment.boothName || '학생회',createdAt:stamp});
+      tx.create(job,{...parties,transactionId:id,channel:'reservation',kind:'refund',status:'approved',
+        requesterUid:payment.payerUid,shopUid:merchant.id,shopName:payment.boothName || '학생회',
+        reservationId:payment.reservationId,reversalTransactionId:refund.id,createdAt:stamp,resolvedAt:stamp});
+      return {status:'approved'};
+    }
     // Hold once, then release to either the payer or the booth after the kitchen decides.
     tx.update(merchant, { balance: FieldValue.increment(-amount) });
     tx.create(job, { transactionId: id, channel: "reservation", kind: "refund", status: "processing",
@@ -949,6 +980,8 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
   await requireActiveRole(request, paymentRoles);
   const transactionId = String(request.data?.transactionId || "").trim();
   const kind = request.data?.kind === "refund" ? "refund" : "cancellation";
+  // Preserve the original server receipt time even if the transaction retries.
+  const requestedAt=Timestamp.now();
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
   const requestRef = db.doc(`bank/ledger/cancellationRequests/${transactionId}`), paymentRef = db.doc(`bank/ledger/transactions/${transactionId}`), configRef = db.doc("info/site");
   const result = await db.runTransaction(async (tx) => {
@@ -960,14 +993,14 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
     if (!isPayer && !isShop) throw new HttpsError("permission-denied", "결제 당사자만 요청할 수 있습니다.");
     const merchant = await readProfile(db, payment.boothUid, tx);
     const order = payment.orderId ? await tx.get(db.collection('bank/checkout/orders').doc(payment.orderId)) : null;
-    await rejectMissedRefund(tx, db, payment, order);
+    await rejectMissedRefund(tx, db, payment, order, undefined, requestedAt.toMillis());
     let boothId = order?.get('festivalBoothId') || merchant.get('settlementBoothId');
     if (!boothId) {
       const match=await tx.get(db.collection('info/booths/items').where('merchantUid','==',payment.boothUid).limit(1));
       boothId=match.docs[0]?.id;
     }
     if (boothId) tx.set(db.doc('info/booths/items/'+boothId+'/staff/refunds'),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
-    tx.create(requestRef, { ...(boothId ? {boothId} : {}), transactionId, kind, requesterUid: request.auth.uid, shopUid: payment.boothUid, shopName: String(payment.boothName || "상점"), payerUid: payment.payerUid, amount: Number(payment.amount), memo: String(payment.memo || "").slice(0, 120), participantUids: [payment.payerUid, payment.boothUid], payerConsent: isPayer, shopConsent: isShop, status: "awaiting_consent", createdAt: FieldValue.serverTimestamp() });
+    tx.create(requestRef, { ...(boothId ? {boothId} : {}), transactionId, kind, requesterUid: request.auth.uid, shopUid: payment.boothUid, shopName: String(payment.boothName || "상점"), payerUid: payment.payerUid, amount: Number(payment.amount), memo: String(payment.memo || "").slice(0, 120), participantUids: [payment.payerUid, payment.boothUid], payerConsent: isPayer, shopConsent: isShop, status: "awaiting_consent", createdAt: requestedAt });
     return { status: "awaiting_consent", kind };
   });
   await safeRtdbLog(`audit/transactions/reversals/${transactionId}`, { event: "requested", uid: request.auth.uid, kind, at: Date.now() });
@@ -996,7 +1029,7 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
     if (!payerSnap.exists || !shopSnap.exists || !originalSnap.exists || originalSnap.data().type !== "payment") throw new HttpsError("failed-precondition", "결제 당사자 정보를 확인할 수 없습니다.");
     const amount = Number(reversal.amount);
     if (!Number.isSafeInteger(amount) || amount <= 0 || Number(shopSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "상점 포인트 잔액이 부족하여 처리할 수 없습니다.");
-    await reconcileBoothRefund(tx, db, transactionId, originalSnap.data());
+    await reconcileBoothRefund(tx, db, transactionId, originalSnap.data(), reversal);
     tx.update(payerRef, { balance: Number(payerSnap.data().balance || 0) + amount, lastTransactionId: reversalTxRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(shopRef, { balance: Number(shopSnap.data().balance || 0) - amount, lastTransactionId: reversalTxRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(requestRef, { payerConsent: true, shopConsent: true, status: "approved", consentedBy: request.auth.uid, consentedAt: FieldValue.serverTimestamp(), reversalTransactionId: reversalTxRef.id });
@@ -1061,15 +1094,18 @@ async function availableAmounts(tx,basket,now) {
     return db.doc('bank/topup/topupAmountLocks/'+(basket.test?offset:basket.total-offset));
   });
   const slots=await tx.getAll(...refs);
-  // Recognize old locks that included an additional grace period. Never free
-  // a live order merely because an old timestamp is missing.
-  const previous=slots.filter(d=>d.get('state')==='reserved' && d.get('orderId') && !d.get('expiresAt'));
-  const legacy=await snapshots(tx,previous.map(d=>topupOrders.doc(d.get('orderId'))));
+  // Never release an unpaid slot on time alone, even before the expiry job runs.
+  // Older cancelled/reviewed orders can still own a legacy reservation.
+  const stale=slots.filter(d=>d.get('state')==='reserved' && d.get('orderId') &&
+    (d.get('expiresAt')?.toMillis() || 0)<=now);
+  const prior=await snapshots(tx,stale.map(d=>topupOrders.doc(d.get('orderId'))));
   return slots.filter(slot=>{
-    if(!slot.exists || slot.get('state')==='paid') return true;
-    const prior=slot.get('orderId') && !slot.get('expiresAt') ? legacy(topupOrders.doc(slot.get('orderId'))) : null;
-    const until=slot.get('expiresAt') || prior?.get('expiresAt') || slot.get('reuseAfter');
-    return until?.toMillis()<=now;
+    if(slot.get('extraReviews')?.length) return false;
+    if(!slot.exists || ['paid','released'].includes(slot.get('state'))) return true;
+    if(!stale.includes(slot)) return false;
+    const order=prior(topupOrders.doc(slot.get('orderId')));
+    return ['cancelled','expired'].includes(order.get('status')) && !order.get('collectorReviewId') &&
+      order.get('expiresAt')?.toMillis()<=now;
   });
 }
 
@@ -1078,10 +1114,9 @@ function issueTopup(tx,uid,cart,slot,config,queueRef) {
   const requestedPoints=cart.test?transferAmount:cart.total;
   const subsidyAmount=requestedPoints-transferAmount;
   const expiresAt=Timestamp.fromMillis(Date.now()+ORDER_TTL_MS);
-  const reusedUnpaid=slot.exists && slot.get('state')!=='paid';
   const order={
     version:2,uid,packageQuantities:cart.quantities,requestedPoints,transferAmount,subsidyAmount,
-    ...(cart.test?{test:true}:{}),...(reusedUnpaid?{reusedUnpaid:true}:{}),
+    ...(cart.test?{test:true}:{}),
     status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt,
     bankAccountLabel:String(config.bankAccountLabel || '학생회 운영 계좌').slice(0,60),
     bankAccountNumber:String(config.bankAccountNumber || '').replace(/\s/g,'').slice(0,32)
@@ -1144,13 +1179,40 @@ export const topupQueueChanged=onDocumentWritten({
   region:REGION,retry:true,timeoutSeconds:90,document:'bank/topup/{kind}/{id}'
 },async e=>{
   const {before,after}=e.data, row=after.data();
-  if(!row || row.test || !row.requestedPoints) return;
+  if(!row) return;
+  if(e.params.kind==='collectorWarnings' && !before.exists) {
+    if(row.pool) {
+      const stopped=row.state==='stopped';
+      const config=await db.doc('info/site').get();
+      if(!config.get('collectorPaused') || !!config.get('collectorRecovered')===stopped) return;
+      return notifyOperations(db,after,'offline','입금 수집기',
+        stopped?'수집기가 모두 끊겨 신규 자동 충전 접수를 중지했습니다.':'수집기가 복구되었습니다. 확인 후 신규 자동 충전 접수를 재개하세요.',
+        'admin.html#collector');
+    }
+    const offline=row.state==='offline';
+    const current=await db.doc('bank/topup/collectorHealth/'+row.deviceId).get();
+    if(current.get('offline')!==offline) return;
+    return notifyOperations(db,after,offline?'offline':'online',
+      '입금 수집기',offline?(row.first?'등록 후 5분 동안 연결되지 않은 수집기가 있습니다.':'3분 이상 연결 신호가 없습니다. 수집기를 확인하세요.'): '수집기 연결이 복구되었습니다.','admin.html#collector');
+  }
+  if(e.params.kind==='depositEvents' && row.state==='review_required' &&
+      (before.get('state')!=='review_required' || row.receiptId!==before.get('receiptId'))) {
+    const current=await after.ref.get();
+    if(current.get('state')!=='review_required' || current.get('reason')!==row.reason || current.get('held')) return;
+    return notifyOperations(db,after,row.reason==='late_receipt'?'late':'review','입금 확인 필요',
+      row.reason==='deadline_elapsed'?'입금 기한이 지났습니다. 금액이 잠겼습니다.':
+      row.reason==='late_receipt'?'만료된 신청에 입금 알림이 도착했습니다.':'확인이 필요한 입금이 있습니다.','deposit.html?review=new');
+  }
+  if(row.test || !row.requestedPoints) return;
+  if(e.params.kind==='topupAmountLocks' && !row.extraReviews?.length &&
+     ((row.state==='released' && before.get('state')!=='released') || before.get('extraReviews')?.length))
+    return offerAvailable(row.requestedPoints);
   if(e.params.kind==='topUpOrders') {
     if(row.status!==before.get('status') && ['paid','expired'].includes(row.status))
       await offerAvailable(row.requestedPoints);
     if(!before.exists && row.status==='pending')
       await topupNotice(db,after.ref,'assigned',row.expiresAt.toMillis());
-    if(row.collectorReviewId && !before.get('collectorReviewId'))
+    if(row.status==='pending' && row.collectorReviewId && !before.get('collectorReviewId'))
       await topupNotice(db,after.ref,'review');
   }
   if(e.params.kind!=='topUpOrderQueues') return;
@@ -1175,6 +1237,8 @@ async function allocateGroup(jobs) {
     const config=site.data()||{};
     if(config.systemOpen===false || config.topupEnabled===false || config.autoTopupEnabled!==true)
       throw new HttpsError('failed-precondition','자동 계좌 충전이 현재 중지되어 있습니다.');
+    if((config.newTopupsEnabled===false || config.collectorPaused===true) && jobs.some(job=>!job.queueId))
+      throw new HttpsError('failed-precondition','신규 자동 충전 신청이 일시 중지되었습니다.');
     if(!basket.test && basket.total>Number(config.maxTopupAmount || MAX_TOPUP_CART_TOTAL))
       throw new HttpsError('failed-precondition','설정된 최대 충전 금액을 초과했습니다.');
     if(basket.test && config.topupTestEnabled!==true) throw new HttpsError('failed-precondition','테스트 충전이 꺼져 있습니다.');
@@ -1208,7 +1272,7 @@ async function allocateGroup(jobs) {
       if(!position) throw new HttpsError('failed-precondition','대기 요청을 확인하세요.');
       if(position<=slots.length && (!q || accept)) {
         if(q) waiting.splice(position-1,1);
-        return issueTopup(tx,uid,cart,slots.shift(),config,q?.ref);
+        return issueTopup(tx,uid,cart,slots.splice(crypto.randomInt(slots.length),1)[0],config,q?.ref);
       }
       if(q) return {queued:true,queueId,position,offerUntil:q.get('offeredAt')?q.get('expiresAt').toMillis():
         position<=slots.length?Math.min(q.get('expiresAt').toMillis(),now+30000):null};
@@ -1256,7 +1320,7 @@ async function allocateTopUpOrderV2(request,cart,queueId) {
     cart=result.cart;
     queueId=result.id;
   }
-  return inOrder(db,'topup:'+(cart.test?'test':cart.total),allocateGroup,{uid,auth,cart,queueId,accept:request.data?.accept!==false});
+  return inOrder(db,'topup:'+(queueId?'claim:':'new:')+(cart.test?'test':cart.total),allocateGroup,{uid,auth,cart,queueId,accept:request.data?.accept!==false});
 }
 
 export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
@@ -1285,24 +1349,24 @@ function recordDepositPayment(tx, amount, orderId, eventId, event = {}) {
     orderId, eventId, paidAt: FieldValue.serverTimestamp(),
     deviceId: event.deviceId || null,
     keyHash: event.notificationKey ? depositDigest(event.notificationKey) : null,
-    senderHash: event.senderName ? depositDigest(event.senderName) : null,
   });
+}
+// Never use the bank label as a transfer ID. Only correlate simultaneous
+// notifications from different phones for the same amount and bank app.
+function sameBankCopy(original,event) {
+  return !!original?.deviceId && original.deviceId !== event.deviceId &&
+    original.sourcePackage === event.sourcePackage && original.amount === event.amount &&
+    Number.isFinite(original.receivedAt) && Math.abs(original.receivedAt-event.receivedAt) <= 15000;
 }
 function ambiguousDeposit(previous, event) {
   if (!previous || Date.now() - previous.paidAt.toMillis() > MAX_NOTIFICATION_AGE_MS) return false;
-  // 수동 대조 건, 다른 기기에서 온 지연 알림, 같은 알림의 내용 갱신을 구별한다.
-  if (!previous.deviceId) return true;
-  const sender = event.senderName ? depositDigest(event.senderName) : null;
-  if (previous.deviceId !== event.deviceId) {
-    return !sender || !previous.senderHash || sender === previous.senderHash ||
-      Date.now() - previous.paidAt.toMillis() <= NOTIFICATION_CLOCK_SKEW_MS;
-  }
-  return previous.keyHash === depositDigest(event.notificationKey) ||
-    Boolean(sender && sender === previous.senderHash);
+  return previous.deviceId !== event.deviceId || previous.multipleDevices === true ||
+    previous.keyHash === depositDigest(event.notificationKey);
 }
 
 export const listCollectorAccounts = onCall({ region: REGION, serviceAccount: collectorRuntime, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1"]);
+  if(request.data?.devicesOnly) return {devices:await deviceStatus(db)};
   return collectorAccounts(db);
 });
 
@@ -1324,6 +1388,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   requireSignedIn(request);
   if (request.auth.token?.collector !== true) rejectCollector("claim_missing", "등록된 입금 수집기만 사용할 수 있습니다.");
   if (request.data?.collectorUid != null && request.data.collectorUid !== request.auth.uid) rejectCollector("session_changed", "등록된 입금 수집기만 사용할 수 있습니다.");
+  if(request.data?.heartbeat) return heartbeat(db,request,requireActiveRole,verifySignature);
   const raw = request.data?.event || {};
   const amount = positiveInteger(raw.amount, "입금 금액");
   const receivedAt = positiveInteger(raw.receivedAt, "수신 시각");
@@ -1334,7 +1399,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   if (age < -MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "기기의 날짜와 시간을 확인하세요.", {reason:"notification_clock_skew"});
   if (deviceId.includes("/") || deviceId.length > 160) throw new HttpsError("invalid-argument", "기기 ID가 올바르지 않습니다.");
   const deviceRef = db.doc(`bank/topup/collectorDevices/${deviceId}`);
-  const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, senderName: safeSenderName(raw.senderName), nonce };
+  const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, nonce };
   const eventId = eventHash(event), eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), lockRef = db.doc(`bank/topup/topupAmountLocks/${amount}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     // Re-check both assignment and device in the transaction that credits points.
@@ -1348,81 +1413,115 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     const device = deviceSnap.data();
     const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
     if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") rejectCollector("device_ineligible", "등록되지 않은 수집기입니다.");
-    if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) rejectCollector("signature_invalid", "수집기 서명을 검증하지 못했습니다.");
+    // Legacy APKs signed the label. Only reconstruct it here, never store or match it.
+    if (!verifySignature(device.publicKeySpki, canonicalEvent({ ...event, senderName: safeSenderName(raw.senderName) }), signature)) rejectCollector("signature_invalid", "수집기 서명을 검증하지 못했습니다.");
     // 동일 기기의 재시도와 다른 기기가 전송한 사본 모두 원래 처리 결과에 묶는다.
     const guardRef = depositGuard(amount), copyRef = guardRef.collection("copies").doc(eventId);
     const [seen, copy, lock, guard] = await tx.getAll(eventRef, copyRef, lockRef, guardRef);
     if (seen.exists || copy.exists) return { state: "duplicate", eventId: copy.get("eventId") || eventId };
-    const previous = guard.data();
-    const duplicate = original => {
-      tx.create(copyRef, { eventId: original, createdAt: FieldValue.serverTimestamp() });
-      return { state: "duplicate", eventId: original };
-    };
-    if (packageAllowed && lock.get("state") === "paid" && lock.get("depositEventId") &&
-        Date.now() - (lock.get("updatedAt")?.toMillis?.() || 0) <= NOTIFICATION_CLOCK_SKEW_MS) {
-      return duplicate(lock.get("depositEventId"));
+    async function processEvent() {
+      const previous = guard.data();
+      const duplicate = async original => {
+        // One copy per phone. A second notification from that phone can be
+        // a separate transfer even when the amounts and timestamps coincide.
+        const copies = await tx.get(guardRef.collection('copies').where('eventId','==',original));
+        if (copies.docs.some(d=>d.get('deviceId')===deviceId)) return extraReview('additional_deposit',lock.get('orderId') || null);
+        tx.create(copyRef, { eventId: original, deviceId, receivedAt, sourcePackage,
+          createdAt: FieldValue.serverTimestamp() });
+        if (previous?.eventId === original && !previous.multipleDevices)
+          tx.update(guardRef,{multipleDevices:true});
+        return { state: "duplicate", eventId: original };
+      };
+      if (!packageAllowed) {
+        const orderId = lock.exists && lock.data().state === "reserved" && lock.data().version === 2 ? String(lock.data().orderId || "") : "";
+        tx.create(eventRef, { ...event, orderId, state: "review_required", reason: "unregistered_source", createdAt: FieldValue.serverTimestamp() });
+        return { state: "review_required", reason: "unregistered_source" };
+      }
+      const extraIds=lock.get('extraReviews')||[];
+      const extraReview=(reason,relatedOrderId=null)=>{
+        tx.create(eventRef,{...event,state:'review_required',reason,verifiedCollector:true,
+          relatedOrderId,extraReview:true,createdAt:FieldValue.serverTimestamp()});
+        tx.set(lockRef,{extraReviews:FieldValue.arrayUnion(eventId),
+          ...(!lock.exists?{state:'released',transferAmount:amount,requestedPoints:Math.ceil(amount/1000)*1000}:{})},{merge:true});
+        return {state:'review_required',reason};
+      };
+      if(extraIds.length) {
+        const last=await tx.get(db.collection('bank/topup/depositEvents').doc(extraIds.at(-1)));
+        if(sameBankCopy(last.data(),event)) return duplicate(last.id);
+      }
+      if (lock.get('state')==='paid' && lock.get('depositEventId')) {
+        const paid=await tx.get(db.collection('bank/topup/depositEvents').doc(lock.get('depositEventId')));
+        if(sameBankCopy(paid.data(),event)) return duplicate(paid.id);
+        return extraReview('additional_deposit',lock.get('orderId'));
+      }
+      if (!lock.exists || !["reserved","review"].includes(lock.data().state) || lock.data().version !== 2)
+        return extraReview('no_pending_v2_amount');
+      const orderRef = db.doc(`bank/topup/topUpOrders/${lock.data().orderId}`);
+      const orderSnap = await tx.get(orderRef);
+      const existingId=orderSnap.get("collectorReviewId");
+      if (existingId) {
+        const pending=await tx.get(db.doc('bank/topup/depositEvents/'+existingId));
+        if (pending.get('state')==='review_required' && pending.get('reason')==='deadline_elapsed' &&
+            receivedAt>=orderSnap.get('createdAt')?.toMillis()) {
+          // An expiry and its late receipt are one decision, whichever arrives first.
+          tx.update(pending.ref,{...event,verifiedCollector:true,held:false,reason:'late_receipt',
+            receiptId:eventId,receiptAt:FieldValue.serverTimestamp()});
+          tx.create(copyRef,{eventId:existingId,createdAt:FieldValue.serverTimestamp()});
+          return {state:'review_required',reason:'late_receipt',eventId:existingId};
+        }
+        if(sameBankCopy(pending.data(),event)) return duplicate(existingId);
+        return extraReview('additional_deposit',orderRef.id);
+      }
+      const review = reason => {
+        tx.create(eventRef, { ...event, orderId: orderRef.id, verifiedCollector:true, state: "review_required", reason, createdAt: FieldValue.serverTimestamp() });
+        if (orderSnap.exists) tx.update(orderRef, { collectorReviewId: eventId });
+        return { state: "review_required", reason };
+      };
+      const order = orderSnap.data();
+      if (!order || order.version !== 2) return review("order_expired");
+      // 재사용된 금액은 현재 주문이 열린 뒤 수신한 알림만 연결한다.
+      if (event.receivedAt < (order.createdAt?.toMillis?.() || Date.now())) {
+        if (previous?.eventId) {
+          const paid=await tx.get(db.collection('bank/topup/depositEvents').doc(previous.eventId));
+          if(sameBankCopy(paid.data(),event)) return duplicate(previous.eventId);
+        }
+        tx.create(eventRef, { ...event, state: "review_required", reason: "received_before_order", createdAt: FieldValue.serverTimestamp() });
+        return { state: "review_required", reason: "received_before_order" };
+      }
+      if (order.status !== "pending" || order.expiresAt?.toMillis?.() <= Date.now()) {
+        return review(ambiguousDeposit(previous, event) ? "possible_duplicate" : "order_expired");
+      }
+      if (event.receivedAt >= order.expiresAt.toMillis()) {
+        return review("received_after_deadline");
+      }
+      const validTest = order.test === true && Number(order.requestedPoints) === amount && amount >= MIN_TOPUP_DISCOUNT && amount <= MAX_TOPUP_DISCOUNT;
+      if (Number(order.transferAmount) !== amount || !Number.isSafeInteger(Number(order.requestedPoints)) || (!validTest && (Number(order.requestedPoints) < 1000 || Number(order.requestedPoints) > MAX_TOPUP_CART_TOTAL))) {
+        tx.set(eventRef, { ...event, orderId: orderRef.id, state: "review_required", reason: "invalid_order", createdAt: FieldValue.serverTimestamp() });
+        return { state: "review_required", reason: "invalid_order" };
+      }
+      if (ambiguousDeposit(previous, event)) return review("possible_duplicate");
+      // Preserve a real deposit received during a shutdown for reconciliation after reopening.
+      const site = await tx.get(db.doc("info/site"));
+      if (site.get("systemOpen") === false) return review("system_closed");
+      if (site.get("topupEnabled") === false || site.get("autoTopupEnabled") === false) return review("topup_paused");
+      const userRef = await profileRef(db, order.uid, tx);
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists || userSnap.get("withdrawalId")) return review("withdrawal_pending");
+      if (userSnap.get("status") !== "active") return review("account_suspended");
+      if (!autoTopupRoles.includes(normalizeRole(userSnap.get("role")))) return review("role_changed");
+      recordDepositPayment(tx, amount, orderRef.id, eventId, event);
+      tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+      tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id });
+      tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+      tx.set(db.doc(`bank/topup/topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.create(transactionRef, { type: "topup", uid: order.uid, amount: Number(order.requestedPoints), cashAmount: amount, subsidyAmount: Number(order.subsidyAmount || 0), memo: order.test === true ? "운영 계좌 입금 자동 확인(1원 테스트)" : "운영 계좌 입금 자동 확인", participantUids: [order.uid], processedBy: `collector:${deviceId}`, topUpOrderId: orderRef.id, depositEventId: eventId, createdAt: FieldValue.serverTimestamp() });
+      tx.create(eventRef, { ...event, orderId: orderRef.id, transactionId: transactionRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
+      return { state: "paid", orderId: orderRef.id, transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: amount };
     }
-    if (!packageAllowed) {
-      const orderId = lock.exists && lock.data().state === "reserved" && lock.data().version === 2 ? String(lock.data().orderId || "") : "";
-      tx.create(eventRef, { ...event, orderId, state: "review_required", reason: "unregistered_source", createdAt: FieldValue.serverTimestamp() });
-      return { state: "review_required", reason: "unregistered_source" };
-    }
-    if (!lock.exists || lock.data().state !== "reserved" || lock.data().version !== 2) {
-      tx.set(eventRef, { ...event, state: "review_required", reason: "no_pending_v2_amount", createdAt: FieldValue.serverTimestamp() });
-      return { state: "review_required", reason: "no_pending_v2_amount" };
-    }
-    const orderRef = db.doc(`bank/topup/topUpOrders/${lock.data().orderId}`);
-    const orderSnap = await tx.get(orderRef);
-    if (orderSnap.get("collectorReviewId")) return duplicate(orderSnap.get("collectorReviewId"));
-    const review = reason => {
-      tx.create(eventRef, { ...event, orderId: orderRef.id, verifiedCollector:true, state: "review_required", reason, createdAt: FieldValue.serverTimestamp() });
-      if (orderSnap.exists) tx.update(orderRef, { collectorReviewId: eventId });
-      return { state: "review_required", reason };
-    };
-    const order = orderSnap.data();
-    if (!order || order.version !== 2) return review("order_expired");
-    // 재사용된 금액은 현재 주문이 열린 뒤 수신한 알림만 연결한다.
-    if (event.receivedAt < (order.createdAt?.toMillis?.() || Date.now())) {
-      if (previous && previous.deviceId !== deviceId && ambiguousDeposit(previous, event)) return duplicate(previous.eventId);
-      tx.create(eventRef, { ...event, state: "review_required", reason: "received_before_order", createdAt: FieldValue.serverTimestamp() });
-      return { state: "review_required", reason: "received_before_order" };
-    }
-    if (order.status !== "pending" || order.expiresAt?.toMillis?.() <= Date.now()) {
-      return review(ambiguousDeposit(previous, event) ? "possible_duplicate" : "order_expired");
-    }
-    if (event.receivedAt >= order.expiresAt.toMillis()) {
-      tx.create(eventRef, { ...event, state: "review_required", reason: "received_after_deadline", createdAt: FieldValue.serverTimestamp() });
-      return { state: "review_required", reason: "received_after_deadline" };
-    }
-    const validTest = order.test === true && Number(order.requestedPoints) === amount && amount >= MIN_TOPUP_DISCOUNT && amount <= MAX_TOPUP_DISCOUNT;
-    if (Number(order.transferAmount) !== amount || !Number.isSafeInteger(Number(order.requestedPoints)) || (!validTest && (Number(order.requestedPoints) < 1000 || Number(order.requestedPoints) > MAX_TOPUP_CART_TOTAL))) {
-      tx.set(eventRef, { ...event, orderId: orderRef.id, state: "review_required", reason: "invalid_order", createdAt: FieldValue.serverTimestamp() });
-      return { state: "review_required", reason: "invalid_order" };
-    }
-    if (ambiguousDeposit(previous, event)) return review("possible_duplicate");
-    // Preserve a real deposit received during a shutdown for reconciliation after reopening.
-    const site = await tx.get(db.doc("info/site"));
-    if (site.get("systemOpen") === false) return review("system_closed");
-    if (site.get("topupEnabled") === false || site.get("autoTopupEnabled") === false) return review("topup_paused");
-    const userRef = await profileRef(db, order.uid, tx);
-    const userSnap = await tx.get(userRef);
-    if (!userSnap.exists || userSnap.get("withdrawalId")) return review("withdrawal_pending");
-    if (userSnap.get("status") !== "active") return review("account_suspended");
-    if (!autoTopupRoles.includes(normalizeRole(userSnap.get("role")))) return review("role_changed");
-    if (order.reusedUnpaid) {
-      const normalize=name=>String(name || '').normalize('NFC').trim().replace(/\s+/g,'');
-      const sender=normalize(event.senderName);
-      if (!sender || sender.includes('*') || sender!==normalize(userSnap.get('name')))
-        return review('reused_amount');
-    }
-    recordDepositPayment(tx, amount, orderRef.id, eventId, event);
-    tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, senderName: event.senderName });
-    tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
-    tx.set(db.doc(`bank/topup/topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    tx.create(transactionRef, { type: "topup", uid: order.uid, amount: Number(order.requestedPoints), cashAmount: amount, subsidyAmount: Number(order.subsidyAmount || 0), memo: order.test === true ? "운영 계좌 입금 자동 확인(1원 테스트)" : "운영 계좌 입금 자동 확인", participantUids: [order.uid], processedBy: `collector:${deviceId}`, topUpOrderId: orderRef.id, depositEventId: eventId, createdAt: FieldValue.serverTimestamp() });
-    tx.create(eventRef, { ...event, orderId: orderRef.id, transactionId: transactionRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
-    return { state: "paid", orderId: orderRef.id, transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: amount };
+    const outcome=await processEvent();
+    if(packageAllowed) tx.set(db.collection('bank/topup/collectorHealth').doc(deviceId),
+      {lastNotificationAt:FieldValue.serverTimestamp()},{merge:true});
+    return outcome;
   });
   await safeRtdbLog(`audit/transactions/collector/deposits/${eventId}`, { ...result, actorUid:request.auth.uid, amount, deviceId, receivedAt, at: Date.now() });
   return { eventId, ...result };
@@ -1432,6 +1531,56 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
 // 남아 있으나, 현재 관리자 화면과 수집기 앱은 이 목록을 사용한다.
 export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
+  if(request.data?.exportPage || request.data?.countsOnly) {
+    await requireActiveRole(request,['admin1']);
+    const events=db.collection('bank/topup/depositEvents');
+    if(request.data.exportPage) {
+      const cursor=request.data.after || '';
+      if(typeof cursor!=='string' || !/^[\w-]{0,160}$/.test(cursor))
+        throw new HttpsError('invalid-argument','내보내기를 다시 시작하세요.');
+      const query=events.orderBy(FieldPath.documentId());
+      const page=await (cursor?query.startAfter(cursor):query).limit(151).get();
+      const docs=page.docs.slice(0,150);
+      const ids=[...new Set(docs.map(d=>d.get('transactionId')).filter(Boolean))];
+      const payments=new Map();
+      if(ids.length) {
+        const ledger=db.collection('bank/ledger/transactions');
+        const entries=await db.getAll(...ids.flatMap(id=>[ledger.doc(id),ledger.doc('correct-'+sha256(id))]));
+        for(const doc of entries) payments.set(doc.id,doc.data());
+      }
+      const rows=docs.map(d=>{
+        const e=d.data(), id=e.transactionId || '';
+        const tx=payments.get(id), correction=payments.get('correct-'+sha256(id));
+        return {eventId:d.id,orderId:e.orderId||e.relatedOrderId||'',transactionId:id,
+          createdAt:e.createdAt?.toMillis?.()||null,receivedAt:e.receivedAt||null,
+          amount:e.amount||0,reason:e.reason||'',
+          state:e.state==='review_required' && e.held?'held':e.state,
+          credited:tx?.type==='topup'?tx.amount:0,
+          corrected:correction?.type==='topup_correction'?correction.amount:0};
+      });
+      await safeRtdbLog('audit/transactions/collector/exports/'+crypto.randomUUID(),
+        {event:'deposit_csv',actorUid:request.auth.uid,count:rows.length,at:Date.now()});
+      return {rows,next:page.size>150?docs.at(-1).id:null};
+    }
+    const amount=request.data.total??5000;
+    if(!Number.isInteger(amount) || amount<1000 || amount>MAX_TOPUP_CART_TOTAL || amount%1000)
+      throw new HttpsError('invalid-argument','조회 금액을 확인하세요.');
+    const [open,waiting,pending,devices,available]=await Promise.all([
+      events.where('state','==','review_required').select('held','reason','amount').get(),
+      topupQueues.where('status','==','waiting').where('expiresAt','>',Timestamp.now()).count().get(),
+      topupOrders.where('status','==','pending').where('expiresAt','>',Timestamp.now()).count().get(),
+      deviceStatus(db),db.runTransaction(async tx=>(await availableAmounts(tx,{total:amount},Date.now())).length)
+    ]);
+    const review=open.docs.map(d=>d.data()),heldCount=review.filter(r=>r.held).length;
+    const active=devices.filter(d=>d.status!=='inactive');
+    const noReceipt=['deadline_elapsed','unregistered_source'];
+    return {newCount:review.length-heldCount,heldCount,pending:pending.data().count,waiting:waiting.data().count,
+      expired:review.filter(r=>['deadline_elapsed','order_expired','late_receipt','received_after_deadline'].includes(r.reason)).length,
+      ambiguous:review.filter(r=>['possible_duplicate','additional_deposit'].includes(r.reason)).length,
+      unresolved:review.reduce((n,r)=>n+(noReceipt.includes(r.reason)?0:Number(r.amount||0)),0),
+      total:amount,available,capacity:MAX_TOPUP_DISCOUNT-MIN_TOPUP_DISCOUNT+1,
+      online:active.filter(d=>d.status==='online').length,active:active.length};
+  }
   const pageSize=25;
   const {ordersAfter='',reviewsAfter=''}=request.data || {};
   if (typeof ordersAfter!=='string' || typeof reviewsAfter!=='string' ||
@@ -1447,7 +1596,10 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
     db.collection("bank/topup/depositEvents").where("state","==","review_required").select("orderId","held").get(),
     db.doc("info/site").get()
   ]);
-  const byPriority=reviewIndex.docs.map(doc=>({
+  const heldCount=reviewIndex.docs.filter(d=>d.get('held')).length;
+  const filter=request.data?.reviewFilter;
+  const filtered=reviewIndex.docs.filter(d=>filter==='held'?d.get('held'):filter==='new'?!d.get('held'):true);
+  const byPriority=filtered.map(doc=>({
     key:((doc.get('held') ? 2 : 0)+(doc.get('orderId') ? 0 : 1))+':'+doc.id, ref:doc.ref
   })).filter(item=>item.key>reviewsAfter).sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
   const page=byPriority.slice(0,pageSize);
@@ -1471,9 +1623,9 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
   const orders = pendingPage.map(orderView);
   const reviews = reviewEvents.map((item) => {
     const event = item.data(), order = event.orderId ? orderRefs.get(event.orderId) : null;
-    return { id: item.id, held:!!event.held, note:event.reviewNote || "", verifiedCollector:event.verifiedCollector===true, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, senderName: String(event.senderName || ""), sourcePackage: String(event.sourcePackage || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
+    return { id: item.id, extraReview:!!event.extraReview, relatedOrderId:event.relatedOrderId||null, receiptId:event.receiptId || null, held:!!event.held, note:event.reviewNote || "", verifiedCollector:event.verifiedCollector===true, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, sourcePackage: String(event.sourcePackage || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
   });
-  return {orders,reviews,orderCount:total.data().count,reviewCount:reviewIndex.size,
+  return {orders,reviews,orderCount:total.data().count,reviewCount:filtered.length,heldCount,newCount:reviewIndex.size-heldCount,
     ordersNext:pending.size>pageSize ? pendingPage.at(-1).id : null,
     reviewsNext:byPriority.length>pageSize ? page.at(-1).key : null};
 });
@@ -1492,7 +1644,7 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
     if (order.status === "expired" || (order.status === "pending" && order.expiresAt?.toMillis() <= Date.now())) {
-      if (order.status === "pending") tx.update(orderRef,expiredTopup());
+      if (order.status === "pending") markExpired(tx,orderRef,order,await tx.get(db.doc('bank/topup/topupAmountLocks/'+order.transferAmount)));
       return {state:"expired_unpaid"};
     }
     if (order.status === "cancelled") return { state: "cancelled_unpaid" };
@@ -1541,6 +1693,8 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     const eventSnap = await tx.get(eventRef);
     if (!eventSnap.exists) throw new HttpsError("not-found", "입금 검토 기록을 찾을 수 없습니다.");
     const event = eventSnap.data();
+    if (event.receiptId && request.data.receiptId!==event.receiptId && event.state==='review_required')
+      throw new HttpsError('aborted','새 입금 알림이 도착했습니다. 새로고침 후 다시 확인하세요.');
     if (nonPayment) {
       const note=String(request.data.reason || '').trim();
       if (!note || note.length>160) throw new HttpsError("invalid-argument","처리 사유를 160자 이내로 입력하세요.");
@@ -1555,13 +1709,22 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
       if (close && linked?.get('status')==='pending' && linked.get('collectorReviewId')===eventId) {
         throw new HttpsError("failed-precondition","진행 중인 신청입니다. 보류 후 신청 취소 또는 기한 만료 처리가 끝나면 종결하세요.");
       }
+      if(close && event.extraReview) {
+        if(actor.role!=='admin1') throw new HttpsError('permission-denied','추가 입금 종결은 1급 관리자만 가능합니다.');
+        tx.update(db.doc('bank/topup/topupAmountLocks/'+event.amount),{extraReviews:FieldValue.arrayRemove(eventId)});
+      }
       if (close && linked?.get('collectorReviewId')===eventId) {
+        const slot=await tx.get(db.doc('bank/topup/topupAmountLocks/'+event.amount));
+        if(slot.get('orderId')===linked.id && ['review','reserved'].includes(slot.get('state')))
+          tx.update(slot.ref,{state:'released',reviewId:FieldValue.delete(),reuseAfter:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
         tx.update(linked.ref,{collectorReviewId:FieldValue.delete()});
       }
       tx.update(eventRef,{state:close?'closed_unpaid':'review_required',held:!close,reviewNote:note,
         reviewedBy:request.auth.uid,reviewedAt:FieldValue.serverTimestamp()});
       return {state:close?'closed_unpaid':'held',orderId:event.orderId || null};
     }
+    if(event.reason==='unregistered_source' || event.extraReview)
+      throw new HttpsError('failed-precondition','출처 미확인 또는 별도 대조가 필요한 입금입니다. 직접 지급할 수 없습니다.');
     if (event.state === "duplicate" && dismiss) return { state: "duplicate", orderId: event.orderId };
     if (event.state === "paid") return { state: "already_confirmed", transactionId: event.transactionId || null };
     if (event.state !== "review_required" || !event.orderId) throw new HttpsError("failed-precondition", "이 입금 기록은 자동으로 연결할 수 없습니다. 은행 거래내역을 보관하고 기부 부스에 문의해 주세요.");
@@ -1575,6 +1738,9 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     if (dismiss && event.reason !== "possible_duplicate") throw new HttpsError("failed-precondition", "중복 의심 알림만 미지급 처리할 수 있습니다.");
     if (event.reason === "possible_duplicate") {
       if (dismiss) {
+        const slot=await tx.get(db.doc('bank/topup/topupAmountLocks/'+event.amount));
+        if (slot.get('orderId')===orderRef.id && slot.get('state')==='review')
+          tx.update(slot.ref,{state:'released',reviewId:FieldValue.delete(),reuseAfter:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
         tx.update(eventRef, {state:"duplicate", reviewedBy:request.auth.uid, reviewedAt:FieldValue.serverTimestamp()});
         tx.update(orderRef, {collectorReviewId: FieldValue.delete()});
         return {state:"duplicate", orderId:orderRef.id};
@@ -1583,7 +1749,12 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     }
     if (!["pending", "expired", "cancelled"].includes(order.status) || Number(order.transferAmount) !== Number(event.amount)) throw new HttpsError("failed-precondition", "충전 요청 상태 또는 입금 금액이 일치하지 않습니다.");
     const createdAt = order.createdAt?.toMillis?.() || 0, expiresAt = order.expiresAt?.toMillis?.() || 0, receivedAt = Number(event.receivedAt || 0);
-    if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt || receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
+    if (event.reason==='deadline_elapsed') {
+      if (actor.role!=='admin1' || order.status!=='expired' || order.collectorReviewId!==eventId ||
+          request.data.confirmedAmount!==event.amount)
+        throw new HttpsError('failed-precondition','1급 관리자가 실제 은행 입금액을 확인해야 합니다.');
+    } else if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt ||
+        (receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS && !(event.verifiedCollector && order.collectorReviewId===eventId))) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
     const site = await tx.get(db.doc("info/site"));
     if (site.get("systemOpen") === false || site.get("topupEnabled") === false) throw new HttpsError("failed-precondition","충전이 중지되었습니다.");
     const userRef = await profileRef(db, order.uid, tx), lockRef = db.doc(`bank/topup/topupAmountLocks/${Number(event.amount)}`), userLockRef = db.doc(`bank/topup/topUpUserLocks/${order.uid}`);
@@ -1595,7 +1766,7 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "late_notification_review" });
     tx.update(eventRef, { state: "paid", transactionId: transactionRef.id, reviewedBy: request.auth.uid, reviewerName: String(checker.name || "").slice(0, 40), reviewedAt: FieldValue.serverTimestamp() });
-    if (lockSnap.exists && lockSnap.data().orderId === orderRef.id) tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    if (lockSnap.exists && lockSnap.data().orderId === orderRef.id) tx.update(lockRef, { state: "paid", reviewId:FieldValue.delete(), depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
     if (userLockSnap.exists && userLockSnap.data().itemId === orderRef.id) tx.update(userLockRef, { state: "paid", itemId: orderRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() });
     tx.create(transactionRef, { type: "topup", uid: order.uid, amount: Number(order.requestedPoints), cashAmount: Number(event.amount), subsidyAmount: Number(order.subsidyAmount || 0), memo: "지연 입금 알림 관리자 대조", participantUids: [order.uid], processedBy: request.auth.uid, topUpOrderId: orderRef.id, depositEventId: eventId, createdAt: FieldValue.serverTimestamp() });
     return { state: "paid", transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: Number(event.amount) };
@@ -1652,6 +1823,10 @@ export const cancelTopUpRequestV2 = onCall({ region: REGION, enforceAppCheck: tr
     const item = snap.data();
     if (item.status === "paid") throw new HttpsError("failed-precondition", "이미 충전이 완료되어 취소할 수 없습니다.");
     if (item.status !== activeStatus) return { state: "already_closed", status: item.status };
+    if(orderId && item.expiresAt?.toMillis()<=Date.now()) {
+      markExpired(tx,ref,item,await tx.get(db.doc('bank/topup/topupAmountLocks/'+item.transferAmount)));
+      return {state:'expired_unpaid'};
+    }
     tx.update(ref, { status: "cancelled", cancelledAt: FieldValue.serverTimestamp() });
     if (userLockSnap.exists && userLockSnap.data().itemId === itemId) tx.update(userLockRef, { state: "cancelled", updatedAt: FieldValue.serverTimestamp() });
     return { state: "cancelled" };
@@ -1660,9 +1835,25 @@ export const cancelTopUpRequestV2 = onCall({ region: REGION, enforceAppCheck: tr
   return result;
 });
 
-// The expiry timestamp itself releases the amount. The scheduler looks ahead
+// Hold the slot until a reviewer reconciles the bank statement. Look ahead
 // one interval so an on-time invocation can notify at the actual deadline.
 const expiredTopup=()=>({status:'expired',expiredAt:FieldValue.serverTimestamp(),expiryNotice:'pending'});
+
+function markExpired(tx,ref,item,slot) {
+  const patch=expiredTopup();
+  if(slot?.get('orderId')===ref.id && slot.get('state')==='reserved') {
+    const id=item.collectorReviewId || sha256('timeout|'+ref.id);
+    if(!item.collectorReviewId) {
+      tx.create(db.doc('bank/topup/depositEvents/'+id),{
+        orderId:ref.id,amount:item.transferAmount,state:'review_required',reason:'deadline_elapsed',
+        createdAt:FieldValue.serverTimestamp()
+      });
+    }
+    patch.collectorReviewId=id;
+    tx.update(slot.ref,{state:'review',reviewId:id,updatedAt:FieldValue.serverTimestamp()});
+  }
+  tx.update(ref,patch);
+}
 
 async function expireDue(ref,status) {
   return db.runTransaction(async tx=>{
@@ -1672,9 +1863,8 @@ async function expireDue(ref,status) {
     const slot=status==='pending' && item.transferAmount
       ? await tx.get(db.doc('bank/topup/topupAmountLocks/'+item.transferAmount)) : null;
     if(owner?.get('itemId')===ref.id) tx.update(owner.ref,{state:'expired',reuseAfter:now,updatedAt:FieldValue.serverTimestamp()});
-    if(slot?.get('orderId')===ref.id && slot.get('state')==='reserved')
-      tx.update(slot.ref,{expiresAt:item.expiresAt,reuseAfter:item.expiresAt,updatedAt:FieldValue.serverTimestamp()});
-    tx.update(ref,status==='pending' ? expiredTopup() : {status:'expired',expiredAt:FieldValue.serverTimestamp()});
+    if(status==='pending') markExpired(tx,ref,item,slot);
+    else tx.update(ref,{status:'expired',expiredAt:FieldValue.serverTimestamp()});
     return true;
   });
 }
@@ -1691,6 +1881,7 @@ export const expireStaleTopUpRequests = onSchedule({
     topupQueues.where('status','==','waiting').select('requestedPoints').get()
   ]);
   const operations=[
+    ()=>checkCollectorHealth(db),
     ...unsent.docs.map(d=>()=>notifyTopupExpiry(db,d.ref)),
     ...[...new Set(waiting.docs.map(d=>d.get('requestedPoints')))].map(total=>()=>offerAvailable(total)),
     ...queues.docs.map(d=>()=>expireDue(d.ref,'waiting')),
@@ -1817,6 +2008,9 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     if (order.source === "kiosk") throw new HttpsError("failed-precondition","운영이 종료된 키오스크 주문입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
     const amount = Number(order.amount);
+    const paymentBooth=order.source==='councilOnsite' || order.shopUid===RESERVATION_MERCHANT_UID ? 'council' : order.festivalBoothId;
+    if (paymentBooth && config.paymentStops?.[paymentBooth]===true)
+      throw new HttpsError('failed-precondition','이 부스는 결제가 일시 중지되었습니다.');
     const freeBoothOrder = order.amount === 0 && order.festivalBoothId && order.items?.length > 0 &&
       order.items.every(item => item.price === 0 && Number.isSafeInteger(item.quantity) && item.quantity > 0);
     if (config.systemOpen === false || config.paymentsEnabled === false || (order.source === "boothReservation" && config.reservationsEnabled === false) || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");

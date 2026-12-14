@@ -72,6 +72,7 @@ export const defaultConfig = {
   maxPayment: 1000000,
   maxTopupAmount: 50000,
   autoTopupEnabled: false,
+  newTopupsEnabled: true,
   bankAccountLabel: "학생회 운영 계좌",
   bankAccountNumber: "",
   qrExpirySeconds: 180,

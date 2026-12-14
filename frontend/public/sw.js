@@ -13,7 +13,7 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener('push', event => {
   if (!event.data) return;
-  const {uid, booth, ahead, tag, batchReminder, status, number, refund, operations, boothDeparture, topupExpired, deadline, topupNotice, title, body} = event.data.json();
+  const {uid, booth, ahead, tag, batchReminder, status, number, refund, operations, kind, boothDeparture, topupExpired, deadline, topupNotice, title, body} = event.data.json();
   const statusBody = {preparing:'예약이 접수되어 준비 중입니다.', ready:'준비가 완료되었습니다. 부스에서 수령해 주세요.', picked_up:'수령이 완료되었습니다.'}[status];
   if (topupNotice && (!Number.isFinite(deadline) || Date.now()>=deadline)) return;
   if (!topupNotice && !topupExpired && !operations && !refund && !statusBody && (!Number.isSafeInteger(ahead) || ahead < 0)) return;
@@ -23,17 +23,17 @@ self.addEventListener('push', event => {
     if (!uid || (await account?.text())!==uid) return;
     const time = topupExpired && Number.isFinite(deadline) ? new Date(deadline).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}) : '';
     await self.registration.showNotification(topupNotice ? title : topupExpired ? '복성페이 입금 기한 만료' : operations ? '복성페이 운영 알림' : String(booth), {
-      body: topupNotice ? body : topupExpired ? time+'에 입금 기한이 끝났습니다. 이전 안내 금액으로 송금하지 마세요.' : boothDeparture ? '부스 대표가 탈퇴했습니다. 담당자 배정을 확인하세요.' : operations ? '거래 점검 항목이 있습니다. 관리자 화면에서 확인하세요.' : refund ? '새 환불 요청이 있습니다. 부스 관리에서 확인해 주세요.' : statusBody ? number+'번 · '+statusBody : ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.' + (batchReminder ? ' 입장을 준비해 주세요.' : ''),
+      body: topupNotice ? body : topupExpired ? time+'에 입금 기한이 끝났습니다. 이전 안내 금액으로 송금하지 마세요.' : boothDeparture ? '부스 대표가 탈퇴했습니다. 담당자 배정을 확인하세요.' : operations && kind && body ? body : operations ? '거래 점검 항목이 있습니다. 관리자 화면에서 확인하세요.' : refund ? '새 환불 요청이 있습니다. 부스 관리에서 확인해 주세요.' : statusBody ? number+'번 · '+statusBody : ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.' + (batchReminder ? ' 입장을 준비해 주세요.' : ''),
       icon: new URL('icons/app-icon-192.png', self.registration.scope).href,
       badge: new URL('icons/notification-badge.png', self.registration.scope).href,
-      tag, data: {wait:true,topupExpired:!!topupExpired || !!topupNotice,refund:!!refund,operations:!!operations,boothDeparture:!!boothDeparture}
+      tag, data: {wait:true,topupExpired:!!topupExpired || !!topupNotice,refund:!!refund,operations:!!operations,kind,boothDeparture:!!boothDeparture}
     });
   })());
 });
 self.addEventListener('notificationclick', event => {
   if (!event.notification.data?.wait) return;
   event.notification.close();
-  const url = new URL(event.notification.data.topupExpired ? 'topup.html' : event.notification.data.boothDeparture ? 'admin.html#booths' : event.notification.data.operations ? 'admin.html#recovery' : event.notification.data.refund ? 'booth-management.html' : 'reservations.html',self.registration.scope).href;
+  const url = new URL(event.notification.data.topupExpired ? 'topup.html' : event.notification.data.boothDeparture ? 'admin.html#booths' : ['review','late'].includes(event.notification.data.kind) ? 'deposit.html?review=new' : ['online','offline'].includes(event.notification.data.kind) ? 'admin.html#collector' : event.notification.data.operations ? 'admin.html#recovery' : event.notification.data.refund ? 'booth-management.html' : 'reservations.html',self.registration.scope).href;
   event.waitUntil(self.clients.matchAll({type:'window'}).then(windows => {
     const existing=windows.find(client=>client.url===url);
     return existing ? existing.focus() : self.clients.openWindow(url);

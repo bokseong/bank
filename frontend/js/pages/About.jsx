@@ -16,7 +16,7 @@ export function About() {
         <section className="about-intro">
           <span>ABOUT THE SERVICE</span>
           <h1>사이트 정보</h1>
-          <p>복성페이는 순천복성고등학교 축제에서 부스를 찾고, 예약하고, 포인트로 결제하는 서비스입니다. 가입 전에는 개인정보 수집 항목을, 충전 전에는 환불과 잔액 처리 기준을 확인해 주세요.</p>
+          <p>복성페이는 순천복성고등학교 축제에서 부스를 찾고, 예약하고, 포인트로 결제하는 복성고에서 자체 제작한 서비스입니다. <br/>가입 전에는 개인정보 수집 항목을, 충전 전에는 환불과 잔액 처리 기준을 확인해 주세요.</p>
           <div className="contact-links" role="navigation" aria-label="안내 바로가기">
             <a href="#terms">이용약관</a>
             <a href="#refunds">환불·정산</a>

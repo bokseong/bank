@@ -96,6 +96,76 @@ class StartupFailure {
   final Object error;
 }
 
+const _blue = Color(0xff2261d8);
+const _navy = Color(0xff182a50);
+const _line = Color(0xffd8e4ff);
+const _pale = Color(0xffeaf1ff);
+
+ThemeData collectorTheme() {
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
+  const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.bold);
+  return ThemeData(
+    useMaterial3: true,
+    scaffoldBackgroundColor: const Color(0xfff5f8ff),
+    colorScheme: ColorScheme.fromSeed(seedColor: _blue).copyWith(
+      primary: _blue, onPrimary: Colors.white, onSurface: _navy,
+      secondaryContainer: _pale, onSecondaryContainer: _blue, surface: Colors.white,
+    ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.white, foregroundColor: _navy,
+      surfaceTintColor: Colors.transparent, centerTitle: true,
+      titleTextStyle: TextStyle(color: _navy,fontSize: 20,fontWeight: FontWeight.bold),
+      shape: Border(bottom: BorderSide(color: _line)),
+    ),
+    cardTheme: CardThemeData(
+      margin: EdgeInsets.zero, elevation: 0, color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),side: const BorderSide(color: _line)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+      minimumSize: const Size(0,52),shape: shape,textStyle: buttonText,
+    )),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
+      minimumSize: const Size(0,50),shape: shape,side: const BorderSide(color: _line),
+      textStyle: buttonText,backgroundColor: Colors.white,
+    )),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,fillColor: Colors.white,
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),borderSide: const BorderSide(color: _line)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),borderSide: const BorderSide(color: _blue,width: 2)),
+    ),
+  );
+}
+
+class CollectorStatus extends StatelessWidget {
+  const CollectorStatus({super.key,required this.registered,required this.access,required this.signalAt});
+  final bool registered, access;
+  final int signalAt;
+  @override
+  Widget build(BuildContext context) {
+    final age = DateTime.now().millisecondsSinceEpoch - signalAt;
+    final online = registered && access && signalAt > 0 && age >= 0 && age < 180000;
+    final title = !registered ? '기기 등록 필요' : !access ? '알림 접근 권한 필요'
+        : online ? '서버 연결됨' : signalAt == 0 ? '첫 연결 대기 중' : '연결 확인 필요';
+    final detail = !registered ? '관리자에게 아래 등록 정보를 전달한 뒤 다시 로그인하세요.'
+        : !access ? '설정에서 입금 확인기의 알림 접근을 허용하세요.'
+        : signalAt == 0 ? '1분마다 연결을 확인합니다. 계속 대기 중이면 기기 등록과 네트워크를 확인하세요.'
+        : '마지막 서버 응답  ${DateTime.fromMillisecondsSinceEpoch(signalAt).toLocal().toString().substring(5,19)}';
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: online ? _blue : _navy,borderRadius: BorderRadius.circular(20)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(online ? Icons.check_circle : Icons.info_outline,color: online ? Colors.white : const Color(0xffffcc34)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(title,style: const TextStyle(color: Colors.white,fontWeight: FontWeight.bold,fontSize: 21))),
+        ]),
+        const SizedBox(height: 10),
+        Text(detail,style: const TextStyle(color: Colors.white,height: 1.5)),
+      ]),
+    );
+  }
+}
+
 class CollectorApp extends StatelessWidget {
   const CollectorApp({super.key, this.startupFailure});
 
@@ -105,10 +175,7 @@ class CollectorApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: '복성고 입금 확인기',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff1769c2)),
-      useMaterial3: true,
-    ),
+    theme: collectorTheme(),
     home: startupFailure == null
         ? const AuthenticationGate()
         : SetupErrorPage(failure: startupFailure!),
@@ -238,7 +305,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('입금 확인기 로그인')),
+    appBar: AppBar(title: const Text('복성페이')),
     body: Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -247,7 +314,7 @@ class _LoginPageState extends State<LoginPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.admin_panel_settings_outlined, size: 56),
+              const Center(child: CircleAvatar(radius: 34,backgroundColor: _pale,child: Icon(Icons.account_balance_rounded,color: _blue,size: 36))),
               const SizedBox(height: 20),
               Text(
                 '입금 확인기 로그인',
@@ -419,14 +486,12 @@ class DepositEvent {
     required this.receivedAt,
     required this.packageName,
     required this.amount,
-    required this.sender,
   });
 
   final String notificationKey;
   final DateTime receivedAt;
   final String packageName;
   final int amount;
-  final String sender;
 
   factory DepositEvent.fromMap(Map<dynamic, dynamic> map) => DepositEvent(
     notificationKey: map['notificationKey'] as String? ?? '',
@@ -435,7 +500,6 @@ class DepositEvent {
     ),
     packageName: map['sourcePackage'] as String? ?? '',
     amount: (map['amount'] as num?)?.toInt() ?? 0,
-    sender: map['senderName'] as String? ?? '',
   );
 }
 
@@ -453,10 +517,11 @@ class CollectorHome extends StatefulWidget {
 
 class _CollectorHomeState extends State<CollectorHome>
     with WidgetsBindingObserver {
-  final _packages = TextEditingController();
+  String _packages = '';
+  Timer? _pulseTimer;
+  int _signalAt = 0;
   bool _canCollect = false;
   bool _notificationAccess = false;
-  bool _allowAllBanks = false;
   bool _loading = true;
   String _deviceId = '';
   String _publicKeySpki = '';
@@ -469,12 +534,25 @@ class _CollectorHomeState extends State<CollectorHome>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_refresh());
+    _pulseTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
+      if (!mounted || !_canCollect || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      try {
+        final status = await _channel.invokeMapMethod<String,dynamic>('status');
+        if (mounted) setState(() {
+          _signalAt = status?['signalAt'] as int? ?? 0;
+          _packages = status?['packages'] as String? ?? '';
+          _notificationAccess = status?['notificationAccess'] == true;
+        });
+      } on PlatformException {
+        if (mounted) setState(() => _signalAt = 0);
+      }
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _packages.dispose();
+    _pulseTimer?.cancel();
     super.dispose();
   }
 
@@ -502,22 +580,16 @@ class _CollectorHomeState extends State<CollectorHome>
       setState(() {
         _canCollect = registered;
         _notificationAccess = status['notificationAccess'] == true;
+        _signalAt = status['signalAt'] as int? ?? 0;
         _deviceId = status['deviceId'] as String? ?? '';
         _publicKeySpki = status['publicKeySpki'] as String? ?? '';
-        _packages.text = status['packages'] as String? ?? '';
-        _allowAllBanks = status['allowAllBanks'] == true;
+        _packages = status['packages'] as String? ?? '';
         _events = rawEvents.whereType<Map>().map(DepositEvent.fromMap).toList();
         _loading = false;
       });
     } catch (_) {
       if (mounted) setState(() { _loading = false; _message = '기기 상태를 읽지 못했습니다. 화면을 아래로 당겨 다시 확인하세요.'; });
     }
-  }
-
-  Future<void> _savePackages() async {
-    await _channel.invokeMethod<void>('savePackages', _packages.text);
-    await _channel.invokeMethod<void>('saveAllowAllBanks', _allowAllBanks);
-    if (mounted) setState(() => _message = _allowAllBanks ? '전체 은행 알림 검사 모드를 저장했습니다.' : '허용 은행 앱 목록을 저장했습니다.');
   }
 
   Future<void> _openAccessSettings() =>
@@ -549,7 +621,6 @@ class _CollectorHomeState extends State<CollectorHome>
           'sourcePackage': event.packageName,
           'receivedAt': event.receivedAt.millisecondsSinceEpoch,
           'amount': event.amount,
-          'senderName': event.sender,
         });
         if (signed == null) throw StateError('기기 서명을 생성하지 못했습니다.');
         if (!mounted || FirebaseAuth.instance.currentUser?.uid != widget.uid) {
@@ -563,7 +634,6 @@ class _CollectorHomeState extends State<CollectorHome>
             'sourcePackage': event.packageName,
             'receivedAt': event.receivedAt.millisecondsSinceEpoch,
             'amount': event.amount,
-            'senderName': event.sender,
             'nonce': signed['nonce'],
             'signature': signed['signature'],
           },
@@ -596,7 +666,7 @@ class _CollectorHomeState extends State<CollectorHome>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('복성고 입금 확인기'),
+      title: const Text('복성페이 입금 확인기'),
       actions: [
         IconButton(
           tooltip: '로그아웃',
@@ -617,12 +687,9 @@ class _CollectorHomeState extends State<CollectorHome>
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 12),
+                CollectorStatus(registered: _canCollect,access: _notificationAccess,signalAt: _packages.isEmpty ? 0 : _signalAt),
+                const SizedBox(height: 16),
                 if (!_canCollect) ...[
-                  const Card(child: ListTile(
-                    leading: Icon(Icons.visibility_outlined),
-                    title: Text('수집기 등록 필요'),
-                    subtitle: Text('아래 기기 ID와 공개키로 수집 기기를 등록한 뒤 다시 로그인하세요.'),
-                  )),
                   ListTile(title: const Text('기기 알림 접근 권한'),
                       subtitle: Text(_notificationAccess ? '허용됨' : '허용되지 않음')),
                 ] else ...[
@@ -653,35 +720,27 @@ class _CollectorHomeState extends State<CollectorHome>
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: _packages,
-                  enabled: !_allowAllBanks,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    labelText: '허용 은행 앱 package name',
-                    hintText: '예: com.example.bank, com.example.bank2',
-                    helperText: '쉼표로 구분하세요. 지정된 앱의 알림만 수집합니다.',
-                  ),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('전체 은행 알림 검사'),
-                  subtitle: const Text('모든 앱 알림에서 입금 금액 형식을 검사합니다. 등록된 은행 앱의 알림만 자동 지급 대상이며, 중복 의심 건은 수동 확인합니다.'),
-                  value: _allowAllBanks,
-                  onChanged: (value) => setState(() => _allowAllBanks = value),
-                ),
+                Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('등록된 은행 앱',style: TextStyle(fontSize: 18,fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                Text(_packages.isEmpty ? '아직 동기화된 은행 앱이 없습니다. 관리자 페이지의 기기 등록을 확인하세요.'
+                  : _packages.split(',').map((id) => const {
+                      'viva.republica.toss': '토스',
+                      'com.nonghyup.nhallonebank': 'NH올원뱅크',
+                      'com.kakaobank.channel': '카카오뱅크',
+                    }[id] ?? id).join(' · ')),
                 const SizedBox(height: 8),
-                FilledButton.tonalIcon(
-                  onPressed: _savePackages,
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('은행 앱 목록 저장'),
-                ),
-                const SizedBox(height: 20),
-                Text('기기 정보', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 4),
+                const Text('관리자가 등록한 은행 앱의 알림만 확인합니다. 은행 앱에서도 입금 알림을 켜 주세요.'),
+                ]))),
+                const SizedBox(height: 14),
                 ],
+                Card(child: ExpansionTile(
+                  initiallyExpanded: !_canCollect,shape: const Border(),collapsedShape: const Border(),
+                  leading: const Icon(Icons.phonelink_setup,color: _blue),
+                  title: const Text('기기 등록 정보',style: TextStyle(fontWeight: FontWeight.bold)),
+                  childrenPadding: const EdgeInsets.fromLTRB(16,0,16,16),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,children: [
                 SelectableText(
                   '기기 ID: ${_deviceId.isEmpty ? '확인 중' : _deviceId}',
                 ),
@@ -689,6 +748,7 @@ class _CollectorHomeState extends State<CollectorHome>
                 SelectableText(
                   '수집기 공개키(등록용): ${_publicKeySpki.isEmpty ? '확인 중' : _publicKeySpki}',
                 ),
+                ])),
                 const SizedBox(height: 20),
                 if (_canCollect) ...[
                 Row(
@@ -705,7 +765,7 @@ class _CollectorHomeState extends State<CollectorHome>
                     ),
                   ],
                 ),
-                const Text('알림 원문은 저장하지 않으며, 수신 시각·앱·금액·입금자 표시만 기기에 보관합니다.'),
+                const Text('알림 원문은 저장하지 않으며, 수신 시각·앱·금액·알림 식별값만 기기에 보관합니다.'),
                 const SizedBox(height: 8),
                 FilledButton.icon(
                   onPressed: _uploading ? null : _uploadPendingEvents,
@@ -729,7 +789,7 @@ class _CollectorHomeState extends State<CollectorHome>
                         ),
                         title: Text('${event.amount}원 입금${depositExpired(event.receivedAt) ? ' · 기한 경과 (수동 대조)' : ''}'),
                         subtitle: Text(
-                          '${event.sender.isEmpty ? '입금자 미확인' : event.sender}\n${event.packageName}\n${_format(event.receivedAt)}',
+                          '${event.packageName}\n${_format(event.receivedAt)}',
                         ),
                         isThreeLine: true,
                       ),

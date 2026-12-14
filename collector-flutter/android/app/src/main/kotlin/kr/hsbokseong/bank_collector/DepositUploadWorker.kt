@@ -20,8 +20,7 @@ class DepositUploadWorker(context: Context, params: WorkerParameters) : Worker(c
         val event = DepositEvent(
             inputData.getString("notificationKey") ?: return Result.failure(),
             inputData.getString("sourcePackage") ?: return Result.failure(),
-            inputData.getLong("receivedAt", 0), inputData.getLong("amount", 0),
-            inputData.getString("senderName").orEmpty()
+            inputData.getLong("receivedAt", 0), inputData.getLong("amount", 0)
         )
         return when (send(applicationContext, uid, event)) {
             Outcome.DONE -> Result.success()
@@ -53,11 +52,10 @@ class DepositUploadWorker(context: Context, params: WorkerParameters) : Worker(c
                 val nonce = UUID.randomUUID().toString().replace("-", "")
                 val key = event.notificationKey.trim().take(200)
                 val source = event.sourcePackage.trim().take(160)
-                val sender = event.senderName.trim().take(40)
                 val signed = CollectorKeys.sign(listOf(device, key, source, event.receivedAt,
-                    event.amount, sender, nonce).joinToString("|"))
+                    event.amount, "", nonce).joinToString("|"))
                 val body = mapOf("deviceId" to device, "notificationKey" to key, "receivedAt" to event.receivedAt,
-                    "sourcePackage" to source, "amount" to event.amount, "senderName" to sender,
+                    "sourcePackage" to source, "amount" to event.amount,
                     "nonce" to nonce, "signature" to signed)
                 val call = FirebaseFunctions.getInstance("asia-northeast3").getHttpsCallable("ingestDepositNotificationV2")
                 if (CollectorStore.owner(context, event.receivedAt) != uid) return Outcome.STOP
@@ -89,7 +87,7 @@ class DepositUploadWorker(context: Context, params: WorkerParameters) : Worker(c
             fun job(delay: Long) = OneTimeWorkRequestBuilder<DepositUploadWorker>()
                 .setInputData(workDataOf("collectorUid" to uid, "notificationKey" to event.notificationKey,
                     "sourcePackage" to event.sourcePackage, "receivedAt" to event.receivedAt,
-                    "amount" to event.amount, "senderName" to event.senderName))
+                    "amount" to event.amount))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setInitialDelay(delay, TimeUnit.SECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)

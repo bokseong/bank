@@ -84,6 +84,40 @@ test('a credited amount can be reissued immediately without attributing old noti
   assert.equal((await db.doc('users/'+second).get()).get('balance'),5000);
 });
 
+test('reissued unpaid amounts accept mismatched, masked and absent labels without storing them', async()=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), checker='amount-checker', deviceId='amount-only';
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  await db.doc('users/'+checker).set({role:'deposit_checker',status:'active'});
+  await db.doc('bank/topup/collectorDevices/'+deviceId).set({uid:checker,status:'active',allowedPackages:['bank.test'],
+    publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
+  await db.doc('info/site').set({autoTopupEnabled:true});
+  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{collector:uid===checker}},data});
+  for (const [i,label] of ['다른사람',undefined,'이*수'].entries()) {
+    const uid='amount-only-'+i;
+    await db.doc('users/'+uid).set({name:'신청학생',balance:0,role:'member',status:'active'});
+    const o=await call(createTopUpOrderV2,uid,{packageQuantities:{1000:7}});
+    const ref=db.doc('bank/topup/topUpOrders/'+o.orderId);
+    await ref.update({reusedUnpaid:true}); // outstanding order issued by the previous backend
+    const event={deviceId,notificationKey:'notice-'+i,sourcePackage:'bank.test',receivedAt:Date.now(),
+      amount:o.transferAmount,senderName:label,nonce:'nonce-'+i};
+    event.signature=sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
+    if(label===undefined) delete event.senderName;
+    if(i===0) await assert.rejects(call(ingestDepositNotificationV2,checker,{event:{...event,senderName:'tampered'}}),{code:'permission-denied'});
+    const res=await call(ingestDepositNotificationV2,checker,{event});
+    assert.equal(res.state,'paid');
+    assert.equal((await call(ingestDepositNotificationV2,checker,{event})).state,'duplicate');
+    assert.equal((await db.doc('users/'+uid).get()).get('balance'),7000);
+    for(const doc of [ref,db.doc('bank/topup/depositEvents/'+res.eventId),db.doc('bank/topup/depositGuards/'+o.transferAmount)]) {
+      const snap=await doc.get();
+      assert.ok(snap.exists);
+      assert.equal(snap.get('senderName'),undefined);
+      assert.equal(snap.get('senderHash'),undefined);
+    }
+  }
+});
+
 test('registered phones share one credit, reused amounts require independent review', async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
@@ -95,6 +129,11 @@ test('registered phones share one credit, reused amounts require independent rev
   const call = (fn,uid,data) => fn.run({auth:{uid,token:{collector:true}},data});
   const issue = uid => call(createTopUpOrderV2,uid,{packageQuantities:{10000:1}});
   const order = await issue(member);
+  // Force a single remaining slot so reuse is deterministic under random assignment.
+  const busy=db.batch();
+  for(let n=9970;n<10000;n++) if(n!==order.transferAmount)
+    busy.set(db.doc('bank/topup/topupAmountLocks/'+n),{state:'reserved',expiresAt:new Date(Date.now()+600000)});
+  await busy.commit();
   const phones = [];
   for (const uid of [admin,checker,admin]) {
     const {publicKey,privateKey} = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
@@ -104,8 +143,9 @@ test('registered phones share one credit, reused amounts require independent rev
       publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64'),
     });
     phones.push((key,receivedAt=Date.now()) => {
-      const event={deviceId,notificationKey:key,sourcePackage:'bank.test',receivedAt,amount:order.transferAmount,senderName:'테스트',nonce:key};
+      const event={deviceId,notificationKey:key,sourcePackage:'bank.test',receivedAt,amount:order.transferAmount,senderName:deviceId==='phone-0'?'다른사람':'',nonce:key};
       event.signature = sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
+      if(!event.senderName) delete event.senderName;
       return call(ingestDepositNotificationV2,uid,{event,collectorUid:uid});
     });
   }
@@ -117,6 +157,13 @@ test('registered phones share one credit, reused amounts require independent rev
   assert.equal(await count('bank/topup/depositEvents','orderId',order.orderId),1);
   assert.equal(await count('bank/ledger/transactions','topUpOrderId',order.orderId),1);
   assert.equal((await db.doc('users/'+member).get()).get('balance'),10000);
+  // A phone that already supplied a copy now reports another notification.
+  const original=await db.doc('bank/topup/depositEvents/'+results[0].eventId).get();
+  const other=original.get('deviceId')==='phone-0'?1:0;
+  const extra=await phones[other]('another-transfer',receivedAt+5);
+  assert.equal(extra.reason,'additional_deposit');
+  assert.equal((await db.doc('users/'+member).get()).get('balance'),10000);
+  await call(resolveTopUpReviewV2,admin,{decision:'close',reviewEventId:extra.eventId,reason:'reconciled'});
   const second = await issue(next);
   assert.equal(second.transferAmount,order.transferAmount);
   for (let i=0;i<phones.length;i++) assert.equal((await phones[i]('local-id-'+i,receivedAt+i)).state,'duplicate');
@@ -139,7 +186,9 @@ test('registered phones share one credit, reused amounts require independent rev
   assert.equal((await db.doc('users/'+next).get()).get('balance'),10000);
   const third = await issue(member);
   assert.equal((await call(confirmTopUpOrderV2,admin,{orderId:third.orderId,confirmedAmount:third.transferAmount})).state,'paid');
-  assert.equal((await phones[1]('late-manual')).state,'duplicate');
+  const uncertain=await phones[1]('late-manual');
+  assert.equal(uncertain.reason,'additional_deposit');
+  await call(resolveTopUpReviewV2,admin,{decision:'close',reviewEventId:uncertain.eventId,reason:'matched manual payment'});
   const fourth = await issue(next);
   assert.equal(fourth.transferAmount,order.transferAmount);
   assert.equal((await phones[0]('new-after-manual')).reason,'possible_duplicate');

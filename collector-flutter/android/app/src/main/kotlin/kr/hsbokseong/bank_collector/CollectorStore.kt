@@ -6,8 +6,8 @@ import org.json.JSONObject
 
 object CollectorStore {
     private const val file = "collector_settings"
-    private const val packagesKey = "allowed_packages"
-    private const val allowAllBanksKey = "allow_all_banks"
+    // Never inherit a locally edited allowlist or the old all-apps preference.
+    private const val packagesKey = "server_bank_packages"
     private const val eventsKey = "deposit_events"
     private const val maxEvents = 30
 
@@ -17,7 +17,7 @@ object CollectorStore {
         val prefs = preferences(context)
         val owner = uid?.takeIf { it.isNotBlank() && it == signedInUid() }
         if (owner == prefs.getString("collectorUid", null)) return
-        prefs.edit().putString("collectorUid", owner)
+        prefs.edit().remove("signalAt").remove(packagesKey).putString("collectorUid", owner)
             .putLong("collectorSince", System.currentTimeMillis()).apply()
     }
 
@@ -28,11 +28,16 @@ object CollectorStore {
         return uid
     }
 
+    @Synchronized fun acknowledge(context: Context, uid: String, at: Long, packages: String) {
+        if (owner(context, at) == uid && at > signalAt(context))
+            preferences(context).edit().putLong("signalAt", at).putString(packagesKey, packages).apply()
+    }
+
+    fun signalAt(context: Context): Long = preferences(context).getLong("signalAt", 0L)
+
     fun allowedPackages(context: Context): Set<String> = preferences(context).getString(packagesKey, "").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     fun packageText(context: Context): String = preferences(context).getString(packagesKey, "").orEmpty()
-    fun savePackages(context: Context, value: String) { preferences(context).edit().putString(packagesKey, value).apply() }
-    fun allowAllBanks(context: Context): Boolean = preferences(context).getBoolean(allowAllBanksKey, true)
-    fun saveAllowAllBanks(context: Context, value: Boolean) { preferences(context).edit().putBoolean(allowAllBanksKey, value).apply() }
+
     @Synchronized fun addEvent(context: Context, uid: String, event: DepositEvent) {
         val existing = readJson(context, uid)
         val updated = JSONArray().put(event.toJson())
@@ -52,7 +57,6 @@ object CollectorStore {
                 "receivedAt" to event.optLong("receivedAt"),
                 "sourcePackage" to event.optString("sourcePackage"),
                 "amount" to event.optLong("amount"),
-                "senderName" to event.optString("senderName"),
             )
         } }
     }
@@ -67,9 +71,14 @@ object CollectorStore {
     }
     @Synchronized fun clearEvents(context: Context, uid: String) { preferences(context).edit().remove("$eventsKey:$uid").apply() }
     private fun preferences(context: Context) = context.getSharedPreferences(file, Context.MODE_PRIVATE)
-    private fun readJson(context: Context, uid: String): JSONArray = try { JSONArray(preferences(context).getString("$eventsKey:$uid", "[]")) } catch (_: Exception) { JSONArray() }
+    private fun readJson(context: Context, uid: String): JSONArray = try {
+        JSONArray(preferences(context).getString("$eventsKey:$uid", "[]")).also { items ->
+            // Never carry forward labels from pending events saved by older versions.
+            for (i in 0 until items.length()) items.optJSONObject(i)?.remove("senderName")
+        }
+    } catch (_: Exception) { JSONArray() }
 }
 
-data class DepositEvent(val notificationKey: String, val sourcePackage: String, val receivedAt: Long, val amount: Long, val senderName: String) {
-    fun toJson() = JSONObject().put("notificationKey", notificationKey).put("sourcePackage", sourcePackage).put("receivedAt", receivedAt).put("amount", amount).put("senderName", senderName)
+data class DepositEvent(val notificationKey: String, val sourcePackage: String, val receivedAt: Long, val amount: Long) {
+    fun toJson() = JSONObject().put("notificationKey", notificationKey).put("sourcePackage", sourcePackage).put("receivedAt", receivedAt).put("amount", amount)
 }

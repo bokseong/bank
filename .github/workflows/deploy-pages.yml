@@ -49,6 +49,8 @@ jobs:
       - run: npm test
       - run: npm run test:reservation
       - run: npm run build
+      # 로그인 없이 가짜 데이터로 보는 미리보기(/bank/preview/)를 함께 올린다.
+      - run: npm run build:preview
       - id: images
         run: node scripts/sync-banners.mjs build
       - uses: actions/configure-pages@v6

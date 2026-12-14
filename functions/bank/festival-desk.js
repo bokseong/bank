@@ -1,4 +1,5 @@
 import {catalogProducts,legacyMatch} from './booth-products.js';
+import {pickupRefundUntil} from './no-show.js';
 import {pickupPolicy} from './pickup-policy.js';
 import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
@@ -37,40 +38,59 @@ function id(value) {
   if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value)) throw new HttpsError('invalid-argument', '대상을 선택하세요.');
   return value;
 }
-// Only settle requests for orders on this exact ticket, including merged QR sales.
-// Undo restores only requests automatically declined by this pickup.
-async function syncPickupRefunds(tx,db,boothRef,row,ticket,uid,undo=false) {
+// A ticket can cover several QR payments. Keep the buyer history and the
+// merchant's pending requests in the same transaction as the ticket change.
+async function syncTicketRefunds(tx,db,boothRef,row,ticket,uid,next) {
   if (!ticket.uid || ticket.free===true) return;
-  const requests=db.collection('bank/ledger/cancellationRequests');
-  const matches=(await tx.get(requests.where('payerUid','==',ticket.uid))).docs.filter(job=>
-    job.get('boothId')===boothRef.id && (undo
-      ? job.get('status')==='declined' && job.get('pickupRowId')===row.id
-      : job.get('status')==='awaiting_consent'));
-  if (!matches.length) return;
-  const sales=await tx.getAll(...matches.map(job=>db.collection('bank/ledger/transactions').doc(job.id)));
-  const updates=[];
-  let pointer;
-  for (const [index,sale] of sales.entries()) {
-    if (sale.get('type')!=='payment' || sale.get('payerUid')!==ticket.uid || !sale.get('orderId')) continue;
-    const order=await tx.get(db.collection('bank/checkout/orders').doc(sale.get('orderId')));
-    if (order.get('festivalBoothId')!==boothRef.id || order.get('transactionId')!==sale.id) continue;
-    const link=order.get('waitRowId') || (order.get('bookingUid') ? order.id : 'payment-'+order.id);
-    if (link===row.id) updates.push(matches[index].ref);
-    else if (!order.get('waitRowId') && !order.get('bookingUid') && ticket.source==='onsite' &&
-        order.get('paidAt')?.toMillis() >= ticket.createdAt?.toMillis()) {
-      // Merged onsite orders issued before waitRowId used the buyer's active ticket.
-      pointer ??= await tx.get(row.parent.parent.collection('customerTickets').doc(ticket.uid));
-      if (pointer.get('rowId')===row.id) updates.push(matches[index].ref);
+  const missed=next==='no_show';
+  const orders=db.collection('bank/checkout/orders');
+  const linked=await tx.get(orders.where('waitRowId','==',row.id));
+  const candidates=linked.docs.filter(order=>order.get('festivalBoothId')===boothRef.id &&
+    order.get('payerUid')===ticket.uid && order.get('transactionId'));
+  // Older payments had no waitRowId. Check the original booth, buyer and
+  // ticket lifetime before including a merged on-site payment.
+  if (!candidates.length || (ticket.source==='onsite' &&
+      (ticket.paymentCount==null || ticket.paymentCount>candidates.length))) {
+    const prior=await tx.get(orders.where('payerUid','==',ticket.uid));
+    const pointer=ticket.source==='onsite' && await tx.get(row.parent.parent.collection('customerTickets').doc(ticket.uid));
+    for (const order of prior.docs) {
+      if (order.get('waitRowId') || !order.get('transactionId') || order.get('festivalBoothId')!==boothRef.id) continue;
+      const booking=order.get('bookingUid');
+      if ((booking ? order.id : 'payment-'+order.id)===row.id ||
+        (!booking && pointer && pointer.get('rowId')===row.id &&
+         order.get('paidAt')?.toMillis()>=ticket.createdAt?.toMillis())) candidates.push(order);
     }
   }
-  for(const job of updates) tx.update(job,undo ? {
-    status:'awaiting_consent',declinedBy:FieldValue.delete(),declinedAt:FieldValue.delete(),
-    pickupRowId:FieldValue.delete(),declineReason:FieldValue.delete()
-  } : {
-    status:'declined',declinedBy:uid,declinedAt:FieldValue.serverTimestamp(),
-    pickupRowId:row.id,declineReason:'picked_up'
+  if (!candidates.length) return;
+  const ledger=db.collection('bank/ledger/transactions'), requests=db.collection('bank/ledger/cancellationRequests');
+  const refs=candidates.flatMap(order=>{
+    const id=order.get('transactionId');
+    return [ledger.doc(id),requests.doc(id)];
   });
-  if (updates.length) tx.set(boothRef.collection('staff').doc('refunds'),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+  const docs=await tx.getAll(...refs);
+  for (const [i,order] of candidates.entries()) {
+    const sale=docs[2*i],job=docs[2*i+1];
+    if (sale.get('type')!=='payment' || sale.get('payerUid')!==ticket.uid ||
+        sale.get('orderId')!==order.id) continue;
+    if (job.get('status')==='approved') {
+      if (ticket.status==='picked_up' && sale.get('reservationStatus')==='picked_up')
+        throw new HttpsError('failed-precondition','수령 후 환불된 대기표는 되돌릴 수 없습니다.');
+      continue;
+    }
+    tx.update(sale.ref,{reservationStatus:missed || next==='picked_up'?next:FieldValue.delete(),
+      pickupAt:next==='picked_up'?FieldValue.serverTimestamp():FieldValue.delete()});
+    const autoDeclined=job.get('status')==='declined' && job.get('pickupRowId')===row.id &&
+      job.get('declineReason')===ticket.status;
+    if (!autoDeclined && !(missed && job.get('status')==='awaiting_consent')) continue;
+    tx.update(job.ref,missed ? {
+      status:'declined',declinedBy:uid,declinedAt:FieldValue.serverTimestamp(),
+      pickupRowId:row.id,declineReason:next
+    } : {
+      status:'awaiting_consent',declinedBy:FieldValue.delete(),declinedAt:FieldValue.delete(),
+      pickupRowId:FieldValue.delete(),declineReason:FieldValue.delete()
+    });
+  }
+  tx.set(boothRef.collection('staff').doc('refunds'),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
 }
 
 export const festivalDesk = onCall(options, async request => {
@@ -174,7 +194,7 @@ export const festivalDesk = onCall(options, async request => {
       const paused = booth.breakActive || booth.breakUntil > Date.now();
       const site = action === 'catalog' ? await tx.get(db.doc('info/site')) : null;
       if (action === 'catalog') return {
-        boothName:booth.name, acceptingNow:!paused && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
+        boothName:booth.name, acceptingNow:!paused && site.get('paymentStops')?.[boothId]!==true && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
         menus:catalogProducts(booth.products).map((p,index)=>({id:String(index), productId:p.productId, name:p.name, price:p.price,
           description:p.description || '', paused:p.soldOut ? {label:'품절'} : null}))
       };
@@ -232,7 +252,7 @@ export const festivalDesk = onCall(options, async request => {
         if (!front.docs.some(doc => doc.id === row.id)) throw new HttpsError('failed-precondition','앞 10팀까지 처리할 수 있습니다.');
       }
       // 되돌리기를 위해 바로 앞 상태만 남긴다. 다시 처리하면 덮어써서 가장 최근 처리만 되돌릴 수 있다.
-      if (requested==='picked_up') await syncPickupRefunds(tx,db,ref,row,old,auth.uid);
+      if (['picked_up','no_show'].includes(requested)) await syncTicketRefunds(tx,db,ref,row,old,auth.uid,requested);
       tx.update(row,{status:requested,handledBy:auth.uid,handledAt:FieldValue.serverTimestamp(),
         undo:{status:old.status, missedAt:old.missedAt || null},
         ...(requested === 'no_show' ? {missedAt:FieldValue.serverTimestamp()} : {})}); return {};
@@ -242,7 +262,7 @@ export const festivalDesk = onCall(options, async request => {
       const old = (await tx.get(row)).data();
       // 화면에 보인 처리 결과 그대로일 때만 되돌린다. 그사이 다른 직원이 바꿨으면 거절한다.
       if (!old || old.status !== input.status || !undoable(old, auth.uid, scope)) throw new HttpsError('failed-precondition','이미 바뀐 예약이에요. 새로고침하세요.');
-      if (old.status==='picked_up') await syncPickupRefunds(tx,db,ref,row,old,auth.uid,true);
+      if (['picked_up','no_show'].includes(old.status)) await syncTicketRefunds(tx,db,ref,row,old,auth.uid,old.undo.status);
       tx.update(row,{status:old.undo.status, missedAt:old.undo.missedAt, handledBy:auth.uid, handledAt:FieldValue.delete(), undo:FieldValue.delete()});
       return {};
     }
@@ -269,7 +289,7 @@ export const festivalDesk = onCall(options, async request => {
       // 연장 후에도 동일한 주문 ID와 현재 유효한 만료 시각을 돌려준다.
       if (prior) return {...prior.bookingResult, expiresAt:prior.expiresAt.toMillis()};
       const config = (await tx.get(db.doc('info/site'))).data() || {};
-      if (config.systemOpen === false || config.paymentsEnabled === false || (booking && config.reservationsEnabled === false)) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
+      if (config.systemOpen === false || config.paymentStops?.[boothId]===true || config.paymentsEnabled === false || (booking && config.reservationsEnabled === false)) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
       const guard = booking ? db.doc('reservation/'+boothId).collection('bookingLimits').doc(auth.uid) : null;
       const recent = guard ? (await tx.get(guard)).data() : null;
       const now = Date.now();
@@ -353,7 +373,10 @@ export const festivalDesk = onCall(options, async request => {
         const sale = doc.data();
         const reversal = sale.type==='payment' ? await tx.get(requests.doc(doc.id)) : null;
         return {id:doc.id,amount:sale.amount,type:sale.type,memo:sale.memo || '',studentId:await studentNumber(sale),
-          refundStatus:reversal?.get('status') || null, pickupDeclined:reversal?.get('declineReason')==='picked_up'};
+          refundStatus:reversal?.get('status') || null,
+          refundUntil:pickupRefundUntil(sale),
+          pickupDeclined:sale.reservationStatus==='picked_up' || reversal?.get('declineReason')==='picked_up',
+          missed:sale.reservationStatus==='no_show' || reversal?.get('declineReason')==='no_show'};
       }));
       return {balance:groups.reduce((n,g)=>n+g.balance,0),count:groups.reduce((n,g)=>n+g.count,0),
         units:groups.reduce((n,g)=>n+g.units,0),rows,next:sorted.length>15 ? rows.at(-1).id : null};
@@ -372,7 +395,7 @@ export const festivalDesk = onCall(options, async request => {
       const merchant = await profileRef(db, sale.boothUid, tx), payer = await profileRef(db, sale.payerUid, tx);
       const [m,p,config] = await tx.getAll(merchant,payer,db.doc('info/site'));
       if (!p.exists || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
-      await reconcileBoothRefund(tx, db, saleRef.id, sale);
+      await reconcileBoothRefund(tx, db, saleRef.id, sale, existing);
       const refund = db.collection('bank/ledger/transactions').doc();
       tx.update(merchant,{balance:FieldValue.increment(-sale.amount),lastTransactionId:refund.id});
       tx.update(payer,{balance:FieldValue.increment(sale.amount),lastTransactionId:refund.id});

@@ -1,0 +1,101 @@
+import {FieldValue} from 'firebase-admin/firestore';
+import {HttpsError} from 'firebase-functions/v2/https';
+
+const threshold=180_000, firstDeadline=300_000;
+const heartbeatRef=(db,id)=>db.collection('bank/topup/collectorHealth').doc(id);
+const stamp=()=>FieldValue.serverTimestamp();
+const packages=d=>[...(d.get('allowedPackages')||[])].sort();
+
+export async function heartbeat(db,request,authorize,verify) {
+  const {deviceId,at,signature,applied}=request.data.heartbeat || {};
+  const uid=request.auth.uid;
+  if(typeof deviceId!=='string' || !/^[\w.-]{1,160}$/.test(deviceId) || /^\.{1,2}$/.test(deviceId) ||
+    (applied!==undefined && (typeof applied!=='string' || applied.length>5200)) ||
+    !Number.isSafeInteger(at) || Math.abs(Date.now()-at)>90000 || typeof signature!=='string')
+    throw new HttpsError('invalid-argument','기기와 시간을 확인하세요.');
+  const message=applied===undefined?['heartbeat',deviceId,uid,at]:['heartbeat-v2',deviceId,uid,at,applied];
+  return db.runTransaction(async tx=>{
+    await authorize(request,['admin1','deposit_checker'],tx);
+    const [device,health]=await tx.getAll(db.collection('bank/topup/collectorDevices').doc(deviceId),heartbeatRef(db,deviceId));
+    if(device.get('status')!=='active' || device.get('uid')!==uid ||
+        !verify(device.get('publicKeySpki'),message.join('|'),signature))
+      throw new HttpsError('permission-denied','등록된 기기를 확인하세요.');
+    if((health.get('signedAt')||0)>=at) throw new HttpsError('failed-precondition','이미 처리된 신호입니다.');
+    const allowedPackages=packages(device);
+    if(health.get('offline')) warn(tx,db,{state:'online',deviceId});
+    tx.set(health.ref,{uid,signedAt:at,lastHeartbeatAt:stamp(),offline:false,
+      applied:applied??null,unsyncedSince:applied!=null && (!allowedPackages.length || applied!==allowedPackages.join(',')) ? (health.get('unsyncedSince') || stamp()) : null},{merge:true});
+    return {connected:true,allowedPackages};
+  });
+}
+
+function warn(tx,db,data) {
+  tx.create(db.collection('bank/topup/collectorWarnings').doc(),{...data,createdAt:stamp()});
+}
+
+function describe(device,h,now) {
+  const assigned=h.get('uid')===device.get('uid');
+  const last=assigned && h.get('lastHeartbeatAt')?.toMillis();
+  const started=device.get('updatedAt') || device.get('createdAt') || h.get('monitorSince');
+  const active=device.get('status')==='active', banks=packages(device);
+  const status=!active?'inactive':last ? (now-last>=threshold?'offline':'online') :
+    started && now-started.toMillis()>=firstDeadline?'offline':'waiting';
+  const applied=assigned?h.get('applied'):null;
+  const sync=applied==null?'unknown':banks.length && banks.join(',')===applied?'synced':'pending';
+  return {id:device.id,email:device.get('email')||'',packages:banks,status,sync,
+    lastHeartbeatAt:last || null,lastNotificationAt:h.get('lastNotificationAt')?.toMillis() || null};
+}
+
+async function readDevices(db,tx) {
+  const query=db.collection('bank/topup/collectorDevices').select('status','email','uid','allowedPackages','updatedAt','createdAt');
+  const devices=tx?await tx.get(query):await query.get();
+  const signals=devices.empty ? [] : await (tx||db).getAll(...devices.docs.map(d=>heartbeatRef(db,d.id)));
+  const now=Date.now();
+  return devices.docs.map((device,i)=>({device,signal:signals[i],view:describe(device,signals[i],now)}));
+}
+
+export async function deviceStatus(db) {
+  return (await readDevices(db)).map(row=>row.view);
+}
+
+// The health stop is independent of all operator switches. Recovery never reopens payment automatically.
+export async function checkCollectorHealth(db) {
+  await db.runTransaction(async tx=>{
+    const rows=await readDevices(db,tx);
+    const site=await tx.get(db.doc('info/site'));
+    const active=rows.filter(({view})=>view.status!=='inactive');
+    for(const {device,signal,view} of active) {
+      if(!device.get('updatedAt') && !device.get('createdAt') && !signal.get('monitorSince'))
+        tx.set(signal.ref,{monitorSince:stamp()},{merge:true});
+      if(view.status!=='offline' || signal.get('offline')) continue;
+      tx.set(signal.ref,{offline:true},{merge:true});
+      warn(tx,db,{state:'offline',deviceId:device.id,first:!view.lastHeartbeatAt});
+    }
+    if(!site.exists) return;
+    const usable=active.some(({view:v})=>v.status==='online' && v.sync!=='pending' && v.packages.length);
+    const allDown=active.length ? active.every(({view:v,signal})=>v.status==='offline' ||
+      (v.status==='online' && (!v.packages.length || (v.sync==='pending' && Date.now()-signal.get('unsyncedSince')?.toMillis()>=threshold)))) : !!rows.length || site.get('collectorMonitored')===true;
+    const patch={};
+    if(active.length && !site.get('collectorMonitored')) patch.collectorMonitored=true;
+    if(allDown && !site.get('collectorPaused')) {
+      Object.assign(patch,{collectorPaused:true,collectorRecovered:false});
+      warn(tx,db,{state:'stopped',pool:true});
+    } else if(site.get('collectorPaused') && usable!==!!site.get('collectorRecovered')) {
+      patch.collectorRecovered=usable;
+      if(usable) warn(tx,db,{state:'recovered',pool:true});
+    }
+    if(Object.keys(patch).length) tx.set(site.ref,patch,{merge:true});
+  });
+}
+
+export async function resumeCollectors(db,request,authorize) {
+  await db.runTransaction(async tx=>{
+    await authorize(request,['admin1'],tx);
+    const rows=await readDevices(db,tx);
+    if(!rows.some(({view:v})=>v.status==='online' && v.sync!=='pending' && v.packages.length))
+      throw new HttpsError('failed-precondition','연결된 수집기의 은행 앱 설정을 확인하세요.');
+    tx.update(db.doc('info/site'),{collectorPaused:false,collectorRecovered:false,
+      updatedBy:request.auth.uid,updatedAt:stamp()});
+  });
+  return {ok:true};
+}
