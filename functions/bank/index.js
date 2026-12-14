@@ -1,7 +1,7 @@
 import './runtime.js';
 import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
-import {heartbeat,deviceStatus,checkCollectorHealth} from './collector-health.js';
+import {heartbeat,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
 import {notifyTopupExpiry,topupNotice,notifyOperations} from './wait-alerts.js';
 import {inOrder} from './admission.js';
 import { collectorAccounts, registerDevice } from "./collector-registration.js";
@@ -593,6 +593,7 @@ function normalizeOperationalConfig(input) {
 export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
+  if(request.data?.resumeCollectors===true) return resumeCollectors(db,request,requireActiveRole);
   if(request.data?.boothPayments) {
     const {id,paused}=request.data.boothPayments;
     if(typeof id!=='string' || !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id) || typeof paused!=='boolean')
@@ -1082,6 +1083,7 @@ async function availableAmounts(tx,basket,now) {
     (d.get('expiresAt')?.toMillis() || 0)<=now);
   const prior=await snapshots(tx,stale.map(d=>topupOrders.doc(d.get('orderId'))));
   return slots.filter(slot=>{
+    if(slot.get('extraReviews')?.length) return false;
     if(!slot.exists || ['paid','released'].includes(slot.get('state'))) return true;
     if(!stale.includes(slot)) return false;
     const order=prior(topupOrders.doc(slot.get('orderId')));
@@ -1163,11 +1165,19 @@ export const topupQueueChanged=onDocumentWritten({
   const {before,after}=e.data, row=after.data();
   if(!row) return;
   if(e.params.kind==='collectorWarnings' && !before.exists) {
+    if(row.pool) {
+      const stopped=row.state==='stopped';
+      const config=await db.doc('info/site').get();
+      if(!config.get('collectorPaused') || !!config.get('collectorRecovered')===stopped) return;
+      return notifyOperations(db,after,'offline','입금 수집기',
+        stopped?'수집기가 모두 끊겨 신규 자동 충전 접수를 중지했습니다.':'수집기가 복구되었습니다. 확인 후 신규 자동 충전 접수를 재개하세요.',
+        'admin.html#collector');
+    }
     const offline=row.state==='offline';
     const current=await db.doc('bank/topup/collectorHealth/'+row.deviceId).get();
     if(current.get('offline')!==offline) return;
     return notifyOperations(db,after,offline?'offline':'online',
-      '입금 수집기',offline?'3분 이상 연결 신호가 없습니다. 수집기를 확인하세요.':'수집기 연결이 복구되었습니다.','admin.html#collector');
+      '입금 수집기',offline?(row.first?'등록 후 5분 동안 연결되지 않은 수집기가 있습니다.':'3분 이상 연결 신호가 없습니다. 수집기를 확인하세요.'): '수집기 연결이 복구되었습니다.','admin.html#collector');
   }
   if(e.params.kind==='depositEvents' && row.state==='review_required' &&
       (before.get('state')!=='review_required' || row.receiptId!==before.get('receiptId'))) {
@@ -1178,7 +1188,8 @@ export const topupQueueChanged=onDocumentWritten({
       row.reason==='late_receipt'?'만료된 신청에 입금 알림이 도착했습니다.':'확인이 필요한 입금이 있습니다.','deposit.html?review=new');
   }
   if(row.test || !row.requestedPoints) return;
-  if(e.params.kind==='topupAmountLocks' && row.state==='released' && before.get('state')!=='released')
+  if(e.params.kind==='topupAmountLocks' && !row.extraReviews?.length &&
+     ((row.state==='released' && before.get('state')!=='released') || before.get('extraReviews')?.length))
     return offerAvailable(row.requestedPoints);
   if(e.params.kind==='topUpOrders') {
     if(row.status!==before.get('status') && ['paid','expired'].includes(row.status))
@@ -1210,7 +1221,7 @@ async function allocateGroup(jobs) {
     const config=site.data()||{};
     if(config.systemOpen===false || config.topupEnabled===false || config.autoTopupEnabled!==true)
       throw new HttpsError('failed-precondition','자동 계좌 충전이 현재 중지되어 있습니다.');
-    if(config.newTopupsEnabled===false && jobs.some(job=>!job.queueId))
+    if((config.newTopupsEnabled===false || config.collectorPaused===true) && jobs.some(job=>!job.queueId))
       throw new HttpsError('failed-precondition','신규 자동 충전 신청이 일시 중지되었습니다.');
     if(!basket.test && basket.total>Number(config.maxTopupAmount || MAX_TOPUP_CART_TOTAL))
       throw new HttpsError('failed-precondition','설정된 최대 충전 금액을 초과했습니다.');
@@ -1245,7 +1256,7 @@ async function allocateGroup(jobs) {
       if(!position) throw new HttpsError('failed-precondition','대기 요청을 확인하세요.');
       if(position<=slots.length && (!q || accept)) {
         if(q) waiting.splice(position-1,1);
-        return issueTopup(tx,uid,cart,slots.shift(),config,q?.ref);
+        return issueTopup(tx,uid,cart,slots.splice(crypto.randomInt(slots.length),1)[0],config,q?.ref);
       }
       if(q) return {queued:true,queueId,position,offerUntil:q.get('offeredAt')?q.get('expiresAt').toMillis():
         position<=slots.length?Math.min(q.get('expiresAt').toMillis(),now+30000):null};
@@ -1325,6 +1336,14 @@ function recordDepositPayment(tx, amount, orderId, eventId, event = {}) {
     senderHash: event.senderName ? depositDigest(event.senderName) : null,
   });
 }
+// A fresh notification from the same phone or a conflicting sender needs its own review.
+// Only correlate near-simultaneous bank copies across phones. Exact retries use eventHash.
+function sameBankCopy(original,event) {
+  if(!original || !original.deviceId || original.deviceId===event.deviceId ||
+      original.sourcePackage!==event.sourcePackage || Math.abs(original.receivedAt-event.receivedAt)>15000 ||
+      !Number.isFinite(original.receivedAt)) return false;
+  return !!event.senderName && !event.senderName.includes('*') && original.senderName===event.senderName;
+}
 function ambiguousDeposit(previous, event) {
   if (!previous || Date.now() - previous.paidAt.toMillis() > MAX_NOTIFICATION_AGE_MS) return false;
   // 수동 대조 건, 다른 기기에서 온 지연 알림, 같은 알림의 내용 갱신을 구별한다.
@@ -1399,20 +1418,30 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
           senderHash:event.senderName ? depositDigest(event.senderName) : null, createdAt: FieldValue.serverTimestamp() });
         return { state: "duplicate", eventId: original };
       };
-      if (packageAllowed && lock.get("state") === "paid" && lock.get("depositEventId") &&
-          (ambiguousDeposit(previous,event) ||
-           Date.now() - (lock.get("updatedAt")?.toMillis?.() || 0) <= NOTIFICATION_CLOCK_SKEW_MS)) {
-        return duplicate(lock.get("depositEventId"));
-      }
       if (!packageAllowed) {
         const orderId = lock.exists && lock.data().state === "reserved" && lock.data().version === 2 ? String(lock.data().orderId || "") : "";
         tx.create(eventRef, { ...event, orderId, state: "review_required", reason: "unregistered_source", createdAt: FieldValue.serverTimestamp() });
         return { state: "review_required", reason: "unregistered_source" };
       }
-      if (!lock.exists || !["reserved","review"].includes(lock.data().state) || lock.data().version !== 2) {
-        tx.set(eventRef, { ...event, state: "review_required", reason: "no_pending_v2_amount", createdAt: FieldValue.serverTimestamp() });
-        return { state: "review_required", reason: "no_pending_v2_amount" };
+      const extraIds=lock.get('extraReviews')||[];
+      const extraReview=(reason,relatedOrderId=null)=>{
+        tx.create(eventRef,{...event,state:'review_required',reason,verifiedCollector:true,
+          relatedOrderId,extraReview:true,createdAt:FieldValue.serverTimestamp()});
+        tx.set(lockRef,{extraReviews:FieldValue.arrayUnion(eventId),
+          ...(!lock.exists?{state:'released',transferAmount:amount,requestedPoints:Math.ceil(amount/1000)*1000}:{})},{merge:true});
+        return {state:'review_required',reason};
+      };
+      if(extraIds.length) {
+        const last=await tx.get(db.collection('bank/topup/depositEvents').doc(extraIds.at(-1)));
+        if(sameBankCopy(last.data(),event)) return duplicate(last.id);
       }
+      if (lock.get('state')==='paid' && lock.get('depositEventId')) {
+        const paid=await tx.get(db.collection('bank/topup/depositEvents').doc(lock.get('depositEventId')));
+        if(sameBankCopy(paid.data(),event)) return duplicate(paid.id);
+        return extraReview('additional_deposit',lock.get('orderId'));
+      }
+      if (!lock.exists || !["reserved","review"].includes(lock.data().state) || lock.data().version !== 2)
+        return extraReview('no_pending_v2_amount');
       const orderRef = db.doc(`bank/topup/topUpOrders/${lock.data().orderId}`);
       const orderSnap = await tx.get(orderRef);
       const existingId=orderSnap.get("collectorReviewId");
@@ -1426,7 +1455,8 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
           tx.create(copyRef,{eventId:existingId,createdAt:FieldValue.serverTimestamp()});
           return {state:'review_required',reason:'late_receipt',eventId:existingId};
         }
-        return duplicate(existingId);
+        if(sameBankCopy(pending.data(),event)) return duplicate(existingId);
+        return extraReview('additional_deposit',orderRef.id);
       }
       const review = reason => {
         tx.create(eventRef, { ...event, orderId: orderRef.id, verifiedCollector:true, state: "review_required", reason, createdAt: FieldValue.serverTimestamp() });
@@ -1437,7 +1467,10 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       if (!order || order.version !== 2) return review("order_expired");
       // 재사용된 금액은 현재 주문이 열린 뒤 수신한 알림만 연결한다.
       if (event.receivedAt < (order.createdAt?.toMillis?.() || Date.now())) {
-        if (previous && previous.deviceId !== deviceId && ambiguousDeposit(previous, event)) return duplicate(previous.eventId);
+        if (previous?.eventId) {
+          const paid=await tx.get(db.collection('bank/topup/depositEvents').doc(previous.eventId));
+          if(sameBankCopy(paid.data(),event)) return duplicate(previous.eventId);
+        }
         tx.create(eventRef, { ...event, state: "review_required", reason: "received_before_order", createdAt: FieldValue.serverTimestamp() });
         return { state: "review_required", reason: "received_before_order" };
       }
@@ -1490,10 +1523,55 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
 // 남아 있으나, 현재 관리자 화면과 수집기 앱은 이 목록을 사용한다.
 export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
-  if(request.data?.countsOnly) {
-    const events=db.collection('bank/topup/depositEvents').where('state','==','review_required');
-    const [total,held]=await Promise.all([events.count().get(),events.where('held','==',true).count().get()]);
-    return {newCount:total.data().count-held.data().count,heldCount:held.data().count};
+  if(request.data?.exportPage || request.data?.countsOnly) {
+    await requireActiveRole(request,['admin1']);
+    const events=db.collection('bank/topup/depositEvents');
+    if(request.data.exportPage) {
+      const cursor=request.data.after || '';
+      if(typeof cursor!=='string' || !/^[\w-]{0,160}$/.test(cursor))
+        throw new HttpsError('invalid-argument','내보내기를 다시 시작하세요.');
+      const query=events.orderBy(FieldPath.documentId());
+      const page=await (cursor?query.startAfter(cursor):query).limit(151).get();
+      const docs=page.docs.slice(0,150);
+      const ids=[...new Set(docs.map(d=>d.get('transactionId')).filter(Boolean))];
+      const payments=new Map();
+      if(ids.length) {
+        const ledger=db.collection('bank/ledger/transactions');
+        const entries=await db.getAll(...ids.flatMap(id=>[ledger.doc(id),ledger.doc('correct-'+sha256(id))]));
+        for(const doc of entries) payments.set(doc.id,doc.data());
+      }
+      const rows=docs.map(d=>{
+        const e=d.data(), id=e.transactionId || '';
+        const tx=payments.get(id), correction=payments.get('correct-'+sha256(id));
+        return {eventId:d.id,orderId:e.orderId||e.relatedOrderId||'',transactionId:id,
+          createdAt:e.createdAt?.toMillis?.()||null,receivedAt:e.receivedAt||null,
+          sender:e.senderName||'',amount:e.amount||0,reason:e.reason||'',
+          state:e.state==='review_required' && e.held?'held':e.state,
+          credited:tx?.type==='topup'?tx.amount:0,
+          corrected:correction?.type==='topup_correction'?correction.amount:0};
+      });
+      await safeRtdbLog('audit/transactions/collector/exports/'+crypto.randomUUID(),
+        {event:'deposit_csv',actorUid:request.auth.uid,count:rows.length,at:Date.now()});
+      return {rows,next:page.size>150?docs.at(-1).id:null};
+    }
+    const amount=request.data.total??5000;
+    if(!Number.isInteger(amount) || amount<1000 || amount>MAX_TOPUP_CART_TOTAL || amount%1000)
+      throw new HttpsError('invalid-argument','조회 금액을 확인하세요.');
+    const [open,waiting,pending,devices,available]=await Promise.all([
+      events.where('state','==','review_required').select('held','reason','amount').get(),
+      topupQueues.where('status','==','waiting').where('expiresAt','>',Timestamp.now()).count().get(),
+      topupOrders.where('status','==','pending').where('expiresAt','>',Timestamp.now()).count().get(),
+      deviceStatus(db),db.runTransaction(async tx=>(await availableAmounts(tx,{total:amount},Date.now())).length)
+    ]);
+    const review=open.docs.map(d=>d.data()),heldCount=review.filter(r=>r.held).length;
+    const active=devices.filter(d=>d.status!=='inactive');
+    const noReceipt=['deadline_elapsed','unregistered_source'];
+    return {newCount:review.length-heldCount,heldCount,pending:pending.data().count,waiting:waiting.data().count,
+      expired:review.filter(r=>['deadline_elapsed','order_expired','late_receipt','received_after_deadline'].includes(r.reason)).length,
+      ambiguous:review.filter(r=>['possible_duplicate','additional_deposit'].includes(r.reason)).length,
+      unresolved:review.reduce((n,r)=>n+(noReceipt.includes(r.reason)?0:Number(r.amount||0)),0),
+      total:amount,available,capacity:MAX_TOPUP_DISCOUNT-MIN_TOPUP_DISCOUNT+1,
+      online:active.filter(d=>d.status==='online').length,active:active.length};
   }
   const pageSize=25;
   const {ordersAfter='',reviewsAfter=''}=request.data || {};
@@ -1537,7 +1615,7 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
   const orders = pendingPage.map(orderView);
   const reviews = reviewEvents.map((item) => {
     const event = item.data(), order = event.orderId ? orderRefs.get(event.orderId) : null;
-    return { id: item.id, receiptId:event.receiptId || null, held:!!event.held, note:event.reviewNote || "", verifiedCollector:event.verifiedCollector===true, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, senderName: String(event.senderName || ""), sourcePackage: String(event.sourcePackage || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
+    return { id: item.id, extraReview:!!event.extraReview, relatedOrderId:event.relatedOrderId||null, receiptId:event.receiptId || null, held:!!event.held, note:event.reviewNote || "", verifiedCollector:event.verifiedCollector===true, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, senderName: String(event.senderName || ""), sourcePackage: String(event.sourcePackage || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
   });
   return {orders,reviews,orderCount:total.data().count,reviewCount:filtered.length,heldCount,newCount:reviewIndex.size-heldCount,
     ordersNext:pending.size>pageSize ? pendingPage.at(-1).id : null,
@@ -1623,6 +1701,10 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
       if (close && linked?.get('status')==='pending' && linked.get('collectorReviewId')===eventId) {
         throw new HttpsError("failed-precondition","진행 중인 신청입니다. 보류 후 신청 취소 또는 기한 만료 처리가 끝나면 종결하세요.");
       }
+      if(close && event.extraReview) {
+        if(actor.role!=='admin1') throw new HttpsError('permission-denied','추가 입금 종결은 1급 관리자만 가능합니다.');
+        tx.update(db.doc('bank/topup/topupAmountLocks/'+event.amount),{extraReviews:FieldValue.arrayRemove(eventId)});
+      }
       if (close && linked?.get('collectorReviewId')===eventId) {
         const slot=await tx.get(db.doc('bank/topup/topupAmountLocks/'+event.amount));
         if(slot.get('orderId')===linked.id && ['review','reserved'].includes(slot.get('state')))
@@ -1633,6 +1715,8 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
         reviewedBy:request.auth.uid,reviewedAt:FieldValue.serverTimestamp()});
       return {state:close?'closed_unpaid':'held',orderId:event.orderId || null};
     }
+    if(event.reason==='unregistered_source' || event.extraReview)
+      throw new HttpsError('failed-precondition','출처 미확인 또는 별도 대조가 필요한 입금입니다. 직접 지급할 수 없습니다.');
     if (event.state === "duplicate" && dismiss) return { state: "duplicate", orderId: event.orderId };
     if (event.state === "paid") return { state: "already_confirmed", transactionId: event.transactionId || null };
     if (event.state !== "review_required" || !event.orderId) throw new HttpsError("failed-precondition", "이 입금 기록은 자동으로 연결할 수 없습니다. 은행 거래내역을 보관하고 기부 부스에 문의해 주세요.");

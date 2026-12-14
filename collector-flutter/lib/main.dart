@@ -520,12 +520,11 @@ class CollectorHome extends StatefulWidget {
 
 class _CollectorHomeState extends State<CollectorHome>
     with WidgetsBindingObserver {
-  final _packages = TextEditingController();
+  String _packages = '';
   Timer? _pulseTimer;
   int _signalAt = 0;
   bool _canCollect = false;
   bool _notificationAccess = false;
-  bool _allowAllBanks = false;
   bool _loading = true;
   String _deviceId = '';
   String _publicKeySpki = '';
@@ -544,6 +543,7 @@ class _CollectorHomeState extends State<CollectorHome>
         final status = await _channel.invokeMapMethod<String,dynamic>('status');
         if (mounted) setState(() {
           _signalAt = status?['signalAt'] as int? ?? 0;
+          _packages = status?['packages'] as String? ?? '';
           _notificationAccess = status?['notificationAccess'] == true;
         });
       } on PlatformException {
@@ -556,7 +556,6 @@ class _CollectorHomeState extends State<CollectorHome>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pulseTimer?.cancel();
-    _packages.dispose();
     super.dispose();
   }
 
@@ -587,20 +586,13 @@ class _CollectorHomeState extends State<CollectorHome>
         _signalAt = status['signalAt'] as int? ?? 0;
         _deviceId = status['deviceId'] as String? ?? '';
         _publicKeySpki = status['publicKeySpki'] as String? ?? '';
-        _packages.text = status['packages'] as String? ?? '';
-        _allowAllBanks = status['allowAllBanks'] == true;
+        _packages = status['packages'] as String? ?? '';
         _events = rawEvents.whereType<Map>().map(DepositEvent.fromMap).toList();
         _loading = false;
       });
     } catch (_) {
       if (mounted) setState(() { _loading = false; _message = '기기 상태를 읽지 못했습니다. 화면을 아래로 당겨 다시 확인하세요.'; });
     }
-  }
-
-  Future<void> _savePackages() async {
-    await _channel.invokeMethod<void>('savePackages', _packages.text);
-    await _channel.invokeMethod<void>('saveAllowAllBanks', _allowAllBanks);
-    if (mounted) setState(() => _message = _allowAllBanks ? '전체 은행 알림 검사 모드를 저장했습니다.' : '허용 은행 앱 목록을 저장했습니다.');
   }
 
   Future<void> _openAccessSettings() =>
@@ -700,7 +692,7 @@ class _CollectorHomeState extends State<CollectorHome>
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 12),
-                CollectorStatus(registered: _canCollect,access: _notificationAccess,signalAt: _signalAt),
+                CollectorStatus(registered: _canCollect,access: _notificationAccess,signalAt: _packages.isEmpty ? 0 : _signalAt),
                 const SizedBox(height: 16),
                 if (!_canCollect) ...[
                   ListTile(title: const Text('기기 알림 접근 권한'),
@@ -735,33 +727,16 @@ class _CollectorHomeState extends State<CollectorHome>
                 const SizedBox(height: 12),
                 Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('은행 앱 설정',style: TextStyle(fontSize: 18,fontWeight: FontWeight.bold)),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _packages,
-                  enabled: !_allowAllBanks,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    labelText: '허용 은행 앱 package name',
-                    hintText: '예: com.example.bank, com.example.bank2',
-                    helperText: '쉼표로 구분하세요. 지정된 앱의 알림만 수집합니다.',
-                  ),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('전체 은행 알림 검사'),
-                  subtitle: const Text('모든 앱 알림에서 입금 금액 형식을 검사합니다. 등록된 은행 앱의 알림만 자동 지급 대상이며, 중복 의심 건은 수동 확인합니다.'),
-                  value: _allowAllBanks,
-                  onChanged: (value) => setState(() => _allowAllBanks = value),
-                ),
+                const Text('등록된 은행 앱',style: TextStyle(fontSize: 18,fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                Text(_packages.isEmpty ? '아직 동기화된 은행 앱이 없습니다. 관리자 페이지의 기기 등록을 확인하세요.'
+                  : _packages.split(',').map((id) => const {
+                      'viva.republica.toss': '토스',
+                      'com.nonghyup.nhallonebank': 'NH올원뱅크',
+                      'com.kakaobank.channel': '카카오뱅크',
+                    }[id] ?? id).join(' · ')),
                 const SizedBox(height: 8),
-                FilledButton.tonalIcon(
-                  onPressed: _savePackages,
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('은행 앱 목록 저장'),
-                ),
+                const Text('관리자가 등록한 은행 앱의 알림만 확인합니다. 은행 앱에서도 입금 알림을 켜 주세요.'),
                 ]))),
                 const SizedBox(height: 14),
                 ],

@@ -20,7 +20,15 @@ function collectorError(error) {
   return friendlyError(error);
 }
 
-function CollectorDevices({revision}) {
+function CollectorDevices({revision,config}) {
+  const [resuming,setResuming]=useState(false);
+  async function resume() {
+    if(!window.confirm("은행 앱의 알림 수신을 확인했나요? 수집기 장애로 인한 중지를 해제합니다. 운영 설정에서 끈 항목은 그대로 유지됩니다."))return;
+    setResuming(true);
+    try {await httpsCallable(functions,"saveOperationalConfig",{limitedUseAppCheckTokens:true})({resumeCollectors:true});}
+    catch(e){window.alert(collectorError(e));}
+    finally{setResuming(false);}
+  }
   const [devices,setDevices]=useState();
   const [error,setError]=useState("");
   const [refresh,reload]=useState(0);
@@ -45,13 +53,17 @@ function CollectorDevices({revision}) {
   return <section className="panel admin-settings">
     <div className="deposit-review-heading"><h2>등록 기기 {devices?.length ?? "–"}대</h2>
       <button className="secondary" type="button" onClick={()=>reload(v=>v+1)}>새로고침</button></div>
-    <p className="hint">앱 v1.3.3부터 1분마다 연결을 확인합니다. 첫 연결 후 3분 이상 신호가 없으면 1급 관리자에게 알립니다. 입금 알림 수신 여부는 별도로 확인하세요.</p>
+    <p className="hint">등록 후 5분간 첫 신호가 없거나 연결 후 3분간 신호가 끊기면 알려 드립니다. 실제 입금 알림 수신은 은행 앱에서도 확인하세요.</p>
+    {config.collectorPaused && <><p className="error">수집기 장애로 신규 자동 충전이 중지되었습니다.</p>
+      <button type="button" disabled={resuming || !devices?.some(d=>d.status==="online" && d.sync!=="pending" && d.packages.length)} onClick={resume}>연결 확인 후 접수 재개</button></>}
     {error?<p className="error">{error}</p>:!devices?<p>확인 중…</p>:!devices.length?<p>등록한 기기가 없습니다.</p>:
       <div className="deposit-order-list">{devices.map(d=><article className="deposit-order" key={d.id}>
         <div style={{overflowWrap:"anywhere"}}>
           <strong className={d.status==="offline"?"error":""}>{labels[d.status]} · {d.id}</strong>
           <span>{d.email}</span>
           <small>{d.packages.map(name=>bankApps.find(([,id])=>id===name)?.[0] || name).join(", ")}</small>
+          <small>알림 접근 · {d.status==="online"?"수집 서비스 연결됨":"확인 필요"}</small>
+          <small>은행 앱 설정 · {d.sync==="synced"?"동기화 완료":d.sync==="pending"?"동기화 대기":"확인 불가 · v1.3.4 이상 필요"}</small>
           <small>마지막 연결 · {when(d.lastHeartbeatAt)}</small>
           <small>입금 알림 수신 · {when(d.lastNotificationAt)}</small>
         </div>
@@ -59,7 +71,7 @@ function CollectorDevices({revision}) {
   </section>;
 }
 
-export function CollectorRegistration() {
+export function CollectorRegistration({config={}}) {
   const [revision,setRevision]=useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -139,7 +151,7 @@ export function CollectorRegistration() {
       setBusy(false);
     }
   }
-  return <><CollectorDevices revision={revision} /><form className="panel admin-settings collector-registration" onSubmit={submit} aria-busy={busy}>
+  return <><CollectorDevices revision={revision} config={config} /><form className="panel admin-settings collector-registration" onSubmit={submit} aria-busy={busy}>
     <label htmlFor="collector-account">담당 계정</label>
     <select id="collector-account" name="uid" required disabled={loading || busy || !accounts.length}
       value={selectedUid} onChange={event => setSelectedUid(event.target.value)}>

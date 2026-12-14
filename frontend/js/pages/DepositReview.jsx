@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import { friendlyError, won } from "../domain";
 import { functions } from "../firebase";
 
+import { depositCsv } from "../app/deposit-csv";
+
 const reasons = {
+  additional_deposit:"추가 입금 의심 · 별도 은행 대조 필요",
   deadline_elapsed:"입금 기한 만료 · 은행 내역 확인 전까지 금액 잠금",
   late_receipt:"만료 후 입금 알림 도착 · 중복 지급 여부 확인",
   reused_amount: "만료 후 재배정된 금액 · 입금자와 신청자 대조 필요",
@@ -41,6 +44,28 @@ export function DepositReview({fullAccess=false}) {
       <span>{stack.length+1}페이지</span>
       <button className="secondary" disabled={busy || !next} onClick={()=>load({...cursors,[key]:[...stack,next]})}>다음</button>
     </div>;
+  }
+  async function download() {
+    if(!window.confirm("입금자 표시와 금액이 포함된 대조 자료입니다. 운영 담당자만 보관하세요. 대조액에는 미입금과 중복 의심 건도 포함됩니다."))return;
+    setBusy(true);
+    try {
+      const call=httpsCallable(functions,"listPendingTopUpOrdersV2",{limitedUseAppCheckTokens:true});
+      const rows=[];
+      let after="";
+      do {
+        const {data}=await call({exportPage:true,after});
+        if(!Array.isArray(data.rows))throw new Error("입금 대조 자료를 불러오지 못했습니다.");
+        rows.push(...data.rows);
+        after=data.next;
+      }while(after);
+      const url=URL.createObjectURL(new Blob([depositCsv(rows)],{type:"text/csv;charset=utf-8"}));
+      const link=document.createElement("a");
+      link.href=url;
+      link.download="복성페이-입금대조-"+new Date(Date.now()+32400000).toISOString().slice(0,10)+".csv";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(error){setMsg(friendlyError(error));}
+    finally{setBusy(false);}
   }
   async function markReview(review,decision) {
     const close=decision==="close";
@@ -104,6 +129,7 @@ export function DepositReview({fullAccess=false}) {
   }
   return <section className="panel deposit-review">
     <div className="deposit-review-heading"><div><h2>입금 확인 · {info.orderCount ?? orders.length}건</h2><p>은행 거래내역의 입금 금액과 아래 고유 금액이 정확히 일치할 때만 확정하세요. 확정 처리는 감사 로그에 남습니다.</p></div><button className="secondary" disabled={busy} onClick={()=>load()}><RefreshCw /> 새로고침</button></div>
+    {fullAccess && <button type="button" className="secondary" disabled={busy} onClick={download}>전체 입금 대조 CSV 다운로드</button>}
     {!filtered && <>{orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 차감 {won(Number(order.subsidyAmount || 0))}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small><small>기한 {order.expiresAt ? new Date(order.expiresAt).toLocaleTimeString("ko-KR") : "확인 중"}{order.extensionCount ? " · 연장됨" : ""}</small></div><div className="deposit-order-actions"><button disabled={busy || order.accountBlocked || order.needsReview || order.collectorOnly} onClick={() => confirmOrder(order)}>{order.collectorOnly ? "입금 확인기 전용" : order.needsReview ? "아래 알림 검토 필요" : "입금 확인·지급"}</button><button className="secondary" disabled={busy || order.collectorOnly || order.extensionCount === 1} onClick={() => extendOrder(order)}>2분 연장</button></div></article>)}</div>}
     {pages("orders")}</>}
     <nav className="deposit-order-actions" aria-label="검토 필터">
@@ -117,11 +143,14 @@ export function DepositReview({fullAccess=false}) {
     </div>
     {reviews.length === 0 && !busy ? <p className="empty">검토할 입금 알림이 없습니다.</p> : <div className="deposit-order-list">{reviews.map(review=>{
       const order=review.order, paid=order?.status==="paid";
-      const canPay=(review.reason!=="deadline_elapsed" || fullAccess) && order && !order.accountBlocked && !paid && (!order.collectorOnly || review.verifiedCollector);
+      const canPay=!review.extraReview && review.reason!=="unregistered_source" && (review.reason!=="deadline_elapsed" || fullAccess) && order && !order.accountBlocked && !paid && (!order.collectorOnly || review.verifiedCollector);
       return <article className="deposit-order" key={review.id}>
         <div>
           <strong>{review.held && "보류 · "}{order?.name || "연결되지 않은 입금 알림"}</strong>
           <span>{order?.studentId || review.senderName || "입금자 정보 없음"}</span>
+          {review.reason==="unregistered_source" && <small className="error">출처 미확인 · 이 알림으로는 지급할 수 없습니다.</small>}
+          {review.extraReview && <small>해당 금액 잠금 중 · 실제 별도 입금이면 은행 내역과 기존 지급을 대조하고 별도 정산한 후 종결하세요.</small>}
+          {review.relatedOrderId && <small style={{overflowWrap:"anywhere"}}>관련 신청 {review.relatedOrderId}</small>}
           {review.reason==="reused_amount" && <small>입금자명 {review.senderName || "미표시"} · 이전 신청자의 송금인지 먼저 확인하세요.</small>}
           {review.reason==="deadline_elapsed" ? <small>입금 알림 없음 · 배정액 {won(review.amount)}</small> :
           <small>알림 금액 {won(review.amount)} · {review.receivedAt ? new Date(review.receivedAt).toLocaleString("ko-KR") : "시각 확인 불가"}</small>}
@@ -139,7 +168,7 @@ export function DepositReview({fullAccess=false}) {
             <button disabled={busy} onClick={()=>resolveReview(review,"distinct")}>별도 입금 확인 후 지급</button>
           </> : <button disabled={busy} onClick={()=>resolveReview(review,"confirm")}>은행 내역 대조 후 지급</button>)}
           <button className="secondary" disabled={busy} onClick={()=>markReview(review,"hold")}>{review.held ? "보류 사유 변경" : "보류"}</button>
-          {(fullAccess || !order || paid) && <button className="danger" disabled={busy} onClick={()=>markReview(review,"close")}>{paid ? "추가 지급 없이 종결" : "미지급 종결"}</button>}
+          {(fullAccess || (!review.extraReview && (!order || paid))) && <button className="danger" disabled={busy} onClick={()=>markReview(review,"close")}>{paid ? "추가 지급 없이 종결" : "미지급 종결"}</button>}
         </div>
       </article>;
     })}</div>}

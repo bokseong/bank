@@ -75,15 +75,12 @@ class MainActivity : FlutterActivity() {
                             "signalAt" to CollectorStore.signalAt(this),
                             "deviceId" to Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty(),
                             "publicKeySpki" to CollectorKeys.publicKeySpki(),
-                            "packages" to CollectorStore.packageText(this),
-                            "allowAllBanks" to CollectorStore.allowAllBanks(this)))
+                            "packages" to CollectorStore.packageText(this)))
                     } catch (_: Exception) {
                         result.error("device-key", "기기 키를 확인하지 못했습니다.", null)
                     }
                 }
                 "events" -> result.success(CollectorStore.events(this, requireNotNull(owner)))
-                "savePackages" -> { CollectorStore.savePackages(this, call.arguments as? String ?: ""); result.success(null) }
-                "saveAllowAllBanks" -> { CollectorStore.saveAllowAllBanks(this, call.arguments == true); result.success(null) }
                 "removeEvent" -> { val args = call.arguments as Map<*, *>
                     CollectorStore.removeEvent(this, requireNotNull(owner), args["notificationKey"] as String, (args["receivedAt"] as Number).toLong(),
                         (args["amount"] as Number).toLong()); result.success(null) }

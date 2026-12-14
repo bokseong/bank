@@ -400,7 +400,8 @@ function useAdminOverview(enabled) {
   return [data, load];
 }
 
-function DepositTasks() {
+function DepositTasks({config}) {
+  const [amount,setAmount]=useState(5000);
   const [counts,setCounts]=useState();
   useEffect(()=>{
     let live=true,loading=false;
@@ -408,7 +409,7 @@ function DepositTasks() {
       if(loading || document.hidden) return;
       loading=true;
       try {
-        const {data}=await httpsCallable(functions,"listPendingTopUpOrdersV2")({countsOnly:true});
+        const {data}=await httpsCallable(functions,"listPendingTopUpOrdersV2")({countsOnly:true,total:amount});
         if(live) setCounts(data);
       } catch { if(live) setCounts(null); }
       finally { loading=false; }
@@ -418,9 +419,22 @@ function DepositTasks() {
     document.addEventListener("visibilitychange",update);
     window.addEventListener("pageshow",update);
     return ()=>{live=false;clearInterval(timer);document.removeEventListener("visibilitychange",update);window.removeEventListener("pageshow",update);};
-  },[]);
+  },[amount]);
   const count=n=>Number.isInteger(n)?n+"건":counts===null?"조회 실패":"확인 중…";
   return <div className="adm-list" aria-label="입금 검토">
+    {config.collectorPaused && <MenuLink href="#collector" title="신규 자동 충전 일시 중지" note={config.collectorRecovered?"수집기 복구됨 · 재개 확인":"수집기 연결 확인"} />}
+    {counts && <div className="adm-link">
+      <span><b>입금 대기 {counts.pending}건 · 배정 대기 {counts.waiting}명</b>
+        <small>기한 만료 {counts.expired}건 · 중복 의심 {counts.ambiguous}건</small>
+        <small>미해결 알림 합계 {counts.unresolved?.toLocaleString("ko-KR")}원 (중복 가능)</small>
+        <small>수집기 연결 {counts.online}/{counts.active}대</small>
+      </span>
+    </div>}
+    <label className="adm-link"><span>사용 가능 고유 금액 <b>{counts?.total===amount?counts.available+"/"+counts.capacity:"…"}</b></span>
+      <select value={amount} onChange={e=>setAmount(Number(e.target.value))} style={{width:"auto"}}>
+        {Array.from({length:20},(_,i)=>(i+1)*1000).map(n=><option key={n} value={n}>{n.toLocaleString("ko-KR")}P</option>)}
+      </select>
+    </label>
     <MenuLink href={base+"deposit.html?review=new"} title={"새 입금 검토 · "+count(counts?.newCount)} note="기한 만료와 대조가 필요한 입금" />
     <MenuLink href={base+"deposit.html?review=held"} title={"보류 중 · "+count(counts?.heldCount)} note="추가 확인이 필요한 입금" />
   </div>;
@@ -470,7 +484,7 @@ function AdminHome({ config, onOpen }) {
   return <div className="adm">
     <p className={`adm-state ${healthy ? "" : "adm-state--off"}`}><span aria-hidden="true" />{healthy ? "정상 운영 중" : config.systemOpen ? "결제 멈춤" : "사이트 운영 멈춤"}</p>
     <h2 className="adm-group">입금 확인</h2>
-    <DepositTasks />
+    <DepositTasks config={config} />
     <section className="adm-todo" aria-labelledby="adm-todo-title">
       <h2 id="adm-todo-title">계정·부스 처리 {data.requests !== undefined && <span className="adm-count">{total}</span>}</h2>
       {data.requests === undefined && <p className="adm-empty">확인하는 중…</p>}
@@ -657,7 +671,7 @@ export function Admin({ config, profile }) {
         <h2>{adminViews[view]}</h2>
       </div>
       {msg && <p className="notice">{msg}</p>}
-      {view === "collector" && <CollectorRegistration />}
+      {view === "collector" && <CollectorRegistration config={config} />}
       {view === "audit" && <ActivityLogPanel />}
       {view === "council" && <StudentCouncilSummary />}
       {view === "recovery" && <PaymentRecoveryAdmin />}

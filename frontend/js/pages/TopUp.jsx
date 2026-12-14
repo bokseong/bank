@@ -11,7 +11,7 @@ export function AutoTopUp({ profile, config }) {
   const [restoring, setRestoring] = useState(true);
   const checking = useRef(false);
   const [claiming,setClaiming]=useState(false);
-  const enabled = config.newTopupsEnabled !== false && config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
+  const enabled = !config.collectorPaused && config.newTopupsEnabled !== false && config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
   const topupMax = Math.max(0, Math.floor(Math.min(TOPUP_MAX, Number(config.maxTopupAmount) || TOPUP_MAX) / TOPUP_STEP) * TOPUP_STEP);
   const deadline=order?.expiresAt?.toMillis?.();
   const now=useServerTimer(!!queue || order?.status==="pending" || restoring);
@@ -136,7 +136,7 @@ export function AutoTopUp({ profile, config }) {
       <ol className="topup-steps" aria-label="충전 순서">
         {["금액 고르기", "입금 금액 받기", "송금"].map((label, index) => <li key={label} className={index + 1 === step ? "on" : undefined} aria-current={index + 1 === step ? "step" : undefined}>{index + 1} {label}</li>)}
       </ol>
-      {!enabled && view === "pick" && <p className="error">{config.newTopupsEnabled === false ? "신규 자동 충전 접수가 일시 중지되었습니다. 기존 신청은 계속 처리됩니다." : "충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요."}</p>}
+      {!enabled && view === "pick" && <p className="error">{config.collectorPaused ? "입금 확인기 연결을 점검하고 있어요. 새 신청은 잠시 기다려 주세요. 이미 송금했다면 다시 보내지 마세요." : config.newTopupsEnabled === false ? "신규 자동 충전 접수가 일시 중지되었습니다. 기존 신청은 계속 처리됩니다." : "충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요."}</p>}
       {view === "pick" && <>
         <form onSubmit={createOrder}>
           <div className="topup-picker" role="group" aria-labelledby="topup-amount-title">
@@ -155,7 +155,7 @@ export function AutoTopUp({ profile, config }) {
           <button className="topup-submit" disabled={!enabled || busy || !amount}>{busy ? "입금 금액을 받는 중…" : "입금 금액 받기"}</button>
         </form>
         {config.topupTestEnabled === true && <button type="button" className="plain topup-test" disabled={!enabled || busy} onClick={(e) => createOrder(e, true)}>1원 테스트 충전</button>}
-        <p className="hint">입금 기한은 3분이고, 만료 전에 한 번만 2분 연장할 수 있어요. 기한이 지나면 안내 금액이 다른 사람에게 배정될 수 있어요.</p>
+        <p className="hint">입금 기한은 3분이고, 만료 전에 한 번만 2분 연장할 수 있어요. 기한이 지나면 금액을 잠그고 관리자 확인 후 다시 배정해요.</p>
       </>}
       {view === "queue" && <div className="topup-order">
         <h2>입금 금액을 준비하고 있어요</h2>
@@ -181,7 +181,7 @@ export function AutoTopUp({ profile, config }) {
       </div>}
       {view === "done" && <div className="topup-order">
         <h2>{order.status === "paid" ? "충전 완료" : "입금 기한이 지났어요"}</h2>
-        {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 충전됐어요. 지갑 잔액과 거래 내역에서 확인할 수 있어요.</p> : <div role="alert"><p className="error">이전 안내 금액으로 송금하지 마세요. 다른 사람에게 배정될 수 있어요.</p><p>이미 송금했다면 다시 보내지 말고 기부 부스에 입금 확인을 요청하세요.</p></div>}
+        {order.status === "paid" ? <p className="success">{requestedPoints.toLocaleString("ko-KR")}P가 충전됐어요. 지갑 잔액과 거래 내역에서 확인할 수 있어요.</p> : <div role="alert"><p className="error">기한이 지났어요. 이전 금액은 관리자 확인 후 다시 배정되니 송금하지 마세요.</p><p>이미 송금했다면 다시 보내지 말고 기부 부스에 입금 확인을 요청하세요.</p></div>}
         <button type="button" className="topup-submit" onClick={restart}>다시 충전하기</button>
       </div>}
     </section>
