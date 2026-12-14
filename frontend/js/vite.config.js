@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const pages=['index','signup','bingo','bingo-officer','wallet','booth-management','reservations','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
 const appBase='/bank/';
@@ -70,10 +70,33 @@ const publicFolderIndex={
     });
   },
 };
+function mockImportMap(base){
+  const sdk='https://www.gstatic.com/firebasejs/13.2.0/';
+  const local=`${base}js/dev-mock/public/`;
+  const names=['firebase-app','firebase-app-check','firebase-functions','firebase-auth','firebase-firestore','firebase-messaging'];
+  return `<script type="importmap">${JSON.stringify({imports:Object.fromEntries(names.map(name=>[`${sdk}${name}.js`,`${local}${name}.js`]))})}</script><script type="module" src="${local}badge.js"></script>`;
+}
+// `npm run build:preview`: 미리보기 모드를 로그인 없이 볼 수 있는 정적 사이트(/bank/preview/)로 만든다.
+// 가짜 Firebase 모듈을 복사하고, 빌드 없이 쓰는 예약·부스 지도 화면에 import map을 넣는다.
+const previewBase=appBase+'preview/';
+const previewStatic={
+  name:'preview-static',
+  apply:(_config,{command,mode})=>command==='build'&&mode==='preview',
+  writeBundle({dir}){
+    cpSync(mockDir+'public/',resolve(dir,'js/dev-mock/public/'),{recursive:true});
+    cpSync(mockDir+'booth.js',resolve(dir,'js/dev-mock/booth.js'));
+    for(const name of readdirSync(dir,{recursive:true}).filter(file=>file.endsWith('.html'))){
+      const path=resolve(dir,name);
+      let html=readFileSync(path,'utf8');
+      if(/^(reservation|festival)[\\/][\w-]+\.html$/.test(name))html=html.replace(/<head>/i,`<head>${mockImportMap(previewBase)}`);
+      writeFileSync(path,html.replace(/<head>/i,'<head><meta name="robots" content="noindex">'));
+    }
+  },
+};
 const devMock={
   name:'dev-mock',
   enforce:'pre',
-  apply:(_config,{command,mode})=>command==='serve'&&mode==='mock',
+  apply:(_config,{command,mode})=>(command==='serve'&&mode==='mock')||(command==='build'&&mode==='preview'),
   resolveId(source,importer){
     if(importer?.startsWith(mockDir))return null;
     if(mockTargets[source])return mockDir+mockTargets[source];
@@ -83,10 +106,7 @@ const devMock={
   // 빌드 없이 쓰는 예약·부스 지도 화면은 Firebase를 gstatic 주소에서 직접 불러온다.
   // 미리보기에서는 HTML에 import map을 넣어 그 주소를 dev-mock/public/의 가짜 모듈로 바꾼다.
   configureServer(server){
-    const sdk='https://www.gstatic.com/firebasejs/13.2.0/';
-    const local=`${appBase}js/dev-mock/public/`;
-    const names=['firebase-app','firebase-app-check','firebase-functions','firebase-auth','firebase-firestore','firebase-messaging'];
-    const importMap=`<script type="importmap">${JSON.stringify({imports:Object.fromEntries(names.map(name=>[`${sdk}${name}.js`,`${local}${name}.js`]))})}</script><script type="module" src="${local}badge.js"></script>`;
+    const importMap=mockImportMap(appBase);
     server.middlewares.use((req,res,next)=>{
       const path=(req.url||'').split('?')[0];
       const page=path.startsWith(appBase)?path.slice(appBase.length).replace(/\/$/,'/index.html'):'';
@@ -98,4 +118,4 @@ const devMock={
     });
   },
 };
-export default defineConfig({root,base:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock,securityHead],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}});
+export default defineConfig(({mode})=>({root,base:mode==='preview'?previewBase:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock,previewStatic,...(mode==='preview'?[]:[securityHead])],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:mode==='preview'?'../dist/preview':'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}}));
