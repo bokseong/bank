@@ -16,6 +16,7 @@
     "test:reservation": "node --test tests/reservation/*.test.js"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "14.2.0",
     "@zxing/browser": "^0.1.5",
     "firebase": "^13.1.0",
     "lucide-react": "^0.468.0",
@@ -24,10 +25,13 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@noble/hashes": "2.5.0",
     "@vitejs/plugin-react": "^5.1.1",
+    "esbuild": "0.28.2",
     "firebase-admin": "14.5.1",
     "firebase-tools": "15.39.0",
     "google-auth-library": "11.3.4",
+    "recaptcha-password-check-helpers": "1.0.4",
     "vite": "^7.2.2",
     "vitest": "^4.0.9"
   },

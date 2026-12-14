@@ -12,6 +12,7 @@ import {serverTime,useServerTimer} from "../app/serverTime";
 import { useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
+import { checkPassword } from '../../public/password-defense.js';
 import { QRCodeSVG } from 'qrcode.react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, functions, db } from '../firebase';
@@ -172,7 +173,10 @@ function EnterBoothMode({ boothId, boothName, optional = false }) {
     entering.current = true; setBusy(true); setMessage('');
     try {
       const user = auth.currentUser;
-      if (provider === 'password') await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      if (provider === 'password') {
+        await checkPassword(functions, httpsCallable, user.email, password);
+        await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      }
       else if (provider === 'google.com' || provider === 'github.com') await reauthenticateWithPopup(user, provider === 'google.com' ? googleProvider : githubProvider);
       else throw new Error('이 계정의 로그인 방식은 재인증을 지원하지 않습니다.');
       await user.getIdToken(true);

@@ -2,6 +2,7 @@ import { withProgress } from '../../action-progress.js';
 import { watchStaffAccess } from './staff-access.js?v=20261213-session';
 import { functions } from './firebase.js?v=20261213-session';
 import { auth, db, signOutReservation } from './firebase-staff.js?v=20261213-session';
+import { staffPasswordLogin } from '../../password-defense.js';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
@@ -390,7 +391,7 @@ qs('#admin-queue-list').addEventListener('click', async (event) => {
 
 qs('#admin-login-form').addEventListener('submit', async (event) => {
   event.preventDefault(); show(qs('#admin-login-error'), false);
-  try { await signInWithEmailAndPassword(auth, qs('#admin-email').value.trim(), qs('#admin-password').value); }
+  try { await staffPasswordLogin(auth, functions, httpsCallable, signInWithEmailAndPassword, qs('#admin-email'), qs('#admin-password')); }
   catch (error) { qs('#admin-login-error').textContent = friendlyError(error); show(qs('#admin-login-error'), true); }
 });
 qs('#admin-google-login').addEventListener('click', async () => {

@@ -1,5 +1,6 @@
 import 'deposit_upload.dart';
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
@@ -224,8 +225,41 @@ class AuthenticationGate extends StatelessWidget {
   );
 }
 
+Future<Map> _keyCall(Map<String,dynamic> data, {FirebaseApp? app}) async {
+  final fn = FirebaseFunctions.instanceFor(app:app, region:'asia-northeast3').httpsCallable(
+    'accountPasskey', options:HttpsCallableOptions(limitedUseAppCheckToken:true));
+  return (await fn.call(data)).data as Map;
+}
+
+Future<void> _passkey({required bool register}) async {
+  final start = await _keyCall({'action':register ? 'startRegistration' : 'startLogin'});
+  final response = await _channel.invokeMethod<String>('passkey',{
+    'options': jsonEncode(start['options']), 'register':register,
+  });
+  if (response == null) throw const FormatException();
+  final result = await _keyCall({'action':register ? 'register' : 'login',
+    'requestId':start['requestId'],'response':jsonDecode(response)});
+  if (!register) await FirebaseAuth.instance.signInWithCustomToken(result['token'] as String);
+}
+
+// A leaked combination must also match the current account. This secondary
+// app never emits a session to the collector's auth listener.
+Future<void> _reportExposure(String email, String password) async {
+  final isolated = await Firebase.initializeApp(name:'exposure-check',options:DefaultFirebaseOptions.currentPlatform);
+  final auth = FirebaseAuth.instanceFor(app:isolated);
+  try {
+    await FirebaseAppCheck.instanceFor(app:isolated).activate(providerAndroid:kDebugMode
+        ? const AndroidDebugProvider() : const AndroidReCaptchaProvider(_androidFraudDefenseSiteKey));
+    await auth.signInWithEmailAndPassword(email:email,password:password);
+    await _keyCall({'action':'exposure'},app:isolated);
+  } finally {
+    try { await auth.signOut(); } finally { await isolated.delete(); }
+  }
+}
+
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, this.reportExposure = _reportExposure});
+  final Future<void> Function(String,String) reportExposure;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -245,7 +279,10 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _login() async {
-    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+    if (_busy) return;
+    final email = _email.text.trim();
+    final password = _password.text;
+    if (email.isEmpty || password.isEmpty) {
       setState(() => _message = '이메일과 비밀번호를 입력하세요.');
       return;
     }
@@ -254,12 +291,30 @@ class _LoginPageState extends State<LoginPage> {
       _message = null;
     });
     try {
+      final leaked = await _channel.invokeMethod<bool>(
+        'checkPasswordExposure', {'email': email, 'password': password},
+      ).timeout(const Duration(seconds: 18));
+      if (!mounted) return;
+      if (leaked == true) {
+        _password.clear();
+        try { await widget.reportExposure(email,password); }
+        catch (_) {
+          if (mounted) setState(() => _message = '유출된 이메일과 비밀번호 조합입니다. 패스키 차단 여부를 확인할 수 없습니다. 웹에서 비밀번호를 변경하세요.');
+          return;
+        }
+        if (!mounted) return;
+        setState(() => _message = '유출된 이메일과 비밀번호 조합입니다. 로그인을 차단했습니다. 복성페이 웹에서 비밀번호를 재설정해 주세요.');
+        return;
+      }
+      if (leaked == null) throw StateError('check-unavailable');
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _email.text.trim(),
-        password: _password.text,
+        email: email,
+        password: password,
       );
     } on FirebaseAuthException catch (error) {
       if (mounted) setState(() => _message = error.message ?? '로그인에 실패했습니다.');
+    } catch (_) {
+      if (mounted) setState(() => _message = '비밀번호 유출 여부를 확인할 수 없어 로그인을 중단했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -286,6 +341,8 @@ class _LoginPageState extends State<LoginPage> {
     });
     try {
       await action();
+    } on FirebaseFunctionsException catch (error) {
+      if (mounted) setState(() => _message = error.message ?? '패스키를 확인할 수 없습니다.');
     } on FirebaseAuthException catch (error) {
       if (mounted) {
         setState(() => _message = error.message ?? '소셜 로그인에 실패했습니다.');
@@ -327,6 +384,12 @@ class _LoginPageState extends State<LoginPage> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: _busy ? null : () => _runProviderLogin(() => _passkey(register:false)),
+                icon: const Icon(Icons.fingerprint),
+                label: const Text('패스키로 로그인'),
+              ),
+              const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _signInWithGoogle,
                 icon: const Icon(Icons.account_circle_outlined),
@@ -517,6 +580,23 @@ class CollectorHome extends StatefulWidget {
 
 class _CollectorHomeState extends State<CollectorHome>
     with WidgetsBindingObserver {
+  bool _creatingKey = false;
+  Future<void> _registerKey() async {
+    if (_creatingKey) return;
+    setState(()=>_creatingKey=true);
+    String result;
+    try {
+      await _passkey(register:true);
+      result='패스키가 등록되었습니다. 해제는 웹 내 정보에서 할 수 있습니다.';
+    } on FirebaseFunctionsException catch(e) {
+      result=e.message ?? '기존 계정으로 다시 로그인한 뒤 시도하세요.';
+    } catch (_) {
+      result='패스키 등록을 완료하지 못했습니다.';
+    }
+    if (!mounted) return;
+    setState(()=>_creatingKey=false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(result)));
+  }
   String _packages = '';
   Timer? _pulseTimer;
   int _signalAt = 0;
@@ -668,6 +748,8 @@ class _CollectorHomeState extends State<CollectorHome>
     appBar: AppBar(
       title: const Text('복성페이 입금 확인기'),
       actions: [
+        IconButton(tooltip:'패스키 등록',icon:const Icon(Icons.fingerprint),
+          onPressed:_creatingKey ? null : _registerKey),
         IconButton(
           tooltip: '로그아웃',
           icon: const Icon(Icons.logout),

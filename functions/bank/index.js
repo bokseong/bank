@@ -1,4 +1,8 @@
 import './runtime.js';
+import { beforeUserSignedIn } from 'firebase-functions/v2/identity';
+import { lockExposed, registerKey, startKey, verifyKey } from './passkeys.js';
+import { grantRef, paymentSecurity, requireApproval } from './payment-security.js';
+import { checkLoginStatus, checkSession } from './operator-auth.js';
 import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
 import {heartbeat,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
@@ -16,7 +20,8 @@ import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-sho
 import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { ROOT_ADMIN_EMAIL, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
-import { initializeApp } from "firebase-admin/app";
+import { getApp, initializeApp } from "firebase-admin/app";
+import { assessPassword } from './password-defense.js';
 import { getFirestore, FieldPath, FieldValue, Timestamp, AggregateField } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
@@ -45,6 +50,48 @@ onInit(async () => {
 });
 const rtdb = getDatabase();
 const REGION = "asia-northeast3";
+export const validateFestivalSignIn = beforeUserSignedIn({region: REGION}, async event => {
+  const uid = event.data?.uid;
+  if (!uid) throw new HttpsError('permission-denied', '계정을 확인할 수 없습니다.');
+  const profile = (await readProfile(db,uid)).data();
+  checkLoginStatus(profile);
+});
+
+const pinKey = defineSecret('PAYMENT_PIN_KEY');
+export const accountPasskey = onCall({
+  region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,maxInstances:6
+}, async request=>{
+  rejectReplayedAppCheck(request);
+  const {auth,data}=request;
+  if (data?.action==='startLogin') return startKey(db,null,'login');
+  if (data?.action==='login') return verifyKey(db,null,data,'login');
+  requireSignedIn(request);
+  if (data?.action==='exposure') return lockExposed(db,auth);
+  if (data?.action==='startRegistration') return startKey(db,auth,'register');
+  if (data?.action==='register') return registerKey(db,auth,data);
+  throw new HttpsError('invalid-argument','지원하지 않는 인증 요청입니다.');
+});
+
+export const paymentVerification = onCall({
+  region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,secrets:[pinKey]
+}, async request=>{
+  rejectReplayedAppCheck(request);
+  requireSignedIn(request);
+  return paymentSecurity(db,request.auth,request.data,Buffer.from(pinKey.value(),'base64'));
+});
+
+// Before sign-in there is no Firebase user yet. Require a one-use App Check token.
+export const checkPasswordExposure = onCall({
+  region: REGION, enforceAppCheck: true, consumeAppCheckToken: true,
+  timeoutSeconds: 15, maxInstances: 4, concurrency: 40
+}, async request => {
+  rejectReplayedAppCheck(request);
+  if (!request.app?.appId) throw new HttpsError('unauthenticated','앱 확인이 필요합니다.');
+  if (demoProject || process.env.FUNCTIONS_EMULATOR)
+    throw new HttpsError('unavailable','로컬 시험에서는 외부 유출 검사를 호출하지 않습니다.');
+  return assessPassword(request.data, process.env.GCLOUD_PROJECT, getApp().options.credential);
+});
+
 export const logPaymentTransaction = onDocumentCreated({
   region: REGION, document: "bank/ledger/transactions/{transactionId}", retry: true,
 }, async event => {
@@ -79,6 +126,7 @@ async function requireActiveRole(request, acceptedRoles, tx) {
     throw new HttpsError("permission-denied", "이 작업을 수행할 권한이 없습니다.");
   }
   const value = profile.data();
+  checkSession(value,request.auth);
   if (normalizeRole(value.role) === 'booth_rep' && hasBoothSession(value, request.auth) && acceptedRoles !== boothManagementRoles) {
     throw new HttpsError("permission-denied", "일반 모드로 전환하세요.");
   }
@@ -313,6 +361,7 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
     if (!user) return null;
     if (user.systemMerchant || normalizeRole(user.role) === 'shop') throw new HttpsError('permission-denied','정산 계정은 탈퇴할 수 없습니다.');
     if (isProtectedAccount('',uid,user) || user.status !== 'active') throw new HttpsError('failed-precondition','이 계정은 탈퇴할 수 없습니다.');
+    if (!user.withdrawalId) checkSession(user,request.auth);
     await requireSettledDeposits(tx, uid);
     const id = user.withdrawalId || crypto.randomUUID();
     if (!user.withdrawalId) {
@@ -381,6 +430,8 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
       if (registry?.get('uid') === uid) tx.delete(registry.ref);
       for (const device of devices.docs) tx.delete(device.ref);
       tx.delete(inboxRef(db,uid));
+      if (profile.get('passkeyId')) tx.delete(db.collection('passkeys').doc(profile.get('passkeyId')));
+      for (const name of ['paymentSecrets','paymentEnrollments','operatorFactors']) tx.delete(db.collection(name).doc(uid));
       tx.delete(db.doc('reservation/_alerts/waitAlertSettings/'+uid));
       tx.delete(routeRef(db, uid));
       tx.delete(userRef);
@@ -406,6 +457,7 @@ export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: tr
     const userRef = await profileRef(db, request.auth.uid, tx);
     const [userSnap, changeSnap] = await Promise.all([tx.get(userRef), tx.get(requestRef)]);
     if (!userSnap.exists || userSnap.data().status !== "active") throw new HttpsError("permission-denied", "사용할 수 없는 계정입니다.");
+    checkSession(userSnap.data(),request.auth);
     if (changeSnap.exists && changeSnap.data().status === "pending") {
       throw new HttpsError("already-exists", "이미 처리 대기 중인 정보 수정 요청이 있습니다.");
     }
@@ -831,6 +883,8 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     const counters = db.collection('reservation/council/counters');
     const [queue, events] = await tx.getAll(counters.doc('queue'), counters.doc('reservationEvent'));
     const active = await tx.get(ticketRef.parent.where('currentStatus','in',['waiting','called','preparing','ready']).orderBy('queueOrder').select('queueOrder'));
+    const proofRef=grantRef(db,request.data?.approval);
+    requireApproval(tx,proofRef ? await tx.get(proofRef) : null,payerSnap.data(),request.auth.uid,checkoutRef.path,checkout.amount);
     const queueOrder = Number(queue.get('value') || 0) + 1;
     const serial = Number(events.get('value') || 0) + 1;
     tx.set(queue.ref,{value:queueOrder},{merge:true});
@@ -2014,6 +2068,10 @@ async function payGroup(jobs) {
     const {shopUid,boothId,source}=jobs[0];
     const boothRef=boothId ? db.collection('info/booths/items').doc(boothId) : null;
     const refs=jobs.map(job=>job.orderRef);
+    for (const {request} of jobs) {
+      const proofRef=grantRef(db,request.data?.approval);
+      if (proofRef) refs.push(proofRef);
+    }
     if(boothRef) {
       refs.push(boothRef);
       for(const {uid,orderId} of jobs) {
@@ -2066,6 +2124,8 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     if (config.systemOpen === false || config.paymentsEnabled === false || (order.source === "boothReservation" && config.reservationsEnabled === false) || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!shopSnap.exists || shopSnap.data().status !== "active" || !shopSnap.get("systemMerchant") || !["settlement","shop","booth"].includes(shopSnap.get("role"))) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
+    const proofRef=grantRef(db,request.data?.approval);
+    requireApproval(tx,proofRef ? ctx.lookup(proofRef) : null,payerSnap.data(),request.auth.uid,orderRef.path,amount);
     let waitRowId;
     if (order.source === "councilOnsite") {
       const root = "reservation/council";
@@ -2207,6 +2267,7 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     if (actor?.status !== "active" || !creditOperatorRoles.includes(normalizeRole(actor.role))) {
       throw new HttpsError("permission-denied", "충전 권한이 없습니다.");
     }
+    checkSession(actor,request.auth);
     const prior = await tx.get(transactionRef);
     if (prior.exists) {
       const saved = prior.data();
