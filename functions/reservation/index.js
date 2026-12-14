@@ -104,7 +104,12 @@ async function bankIdentity(request, tx) {
   const route = await read(db.collection('users/_directory/profileIds').doc(user.uid));
   const snap = await read(db.collection('users').doc(route.get('profileId') || user.uid));
   const data = (snap.get('uid') || snap.id) === user.uid ? snap.data() : null;
-  if (data?.status !== 'active') throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
+  if (data?.status !== 'active' || data.withdrawalId || data.systemMerchant)
+    throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
+  const passkey = user.token?.passkeyLogin;
+  if (passkey && (user.token.firebase?.sign_in_provider!=='custom' || passkey!==data.passkeyId ||
+      user.token.passkeyRole!==data.role || data.passkeyLockedAt))
+    throw new HttpsError('permission-denied','계정 보안 설정을 확인하고 다시 로그인하세요.');
   return { ...data, role: data.role === 'class_rep' ? 'booth_rep' : data.role, uid: user.uid };
 }
 async function customerIdentity(request) {

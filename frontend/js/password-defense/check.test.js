@@ -1,0 +1,61 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { staffPasswordLogin } from '../../public/password-defense.js';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function attempt(verdict, call) {
+  const stop = vi.fn();
+  const signIn = vi.fn();
+  const field = {value:'synthetic'};
+  vi.stubGlobal('location', {pathname:'/bank/reservation/admin.html'});
+  vi.stubGlobal('Worker', class {
+    terminate = stop;
+    postMessage(data) {
+      if (data.email) {
+        this.onmessage({data:{...data,lookupHashPrefix:'prefix',encryptedUserCredentialsHash:'encrypted'}});
+      } else {
+        this.onmessage({data:{leaked:verdict}});
+      }
+    }
+  });
+  const callable = vi.fn(() => call);
+  const result = staffPasswordLogin('auth', 'functions', callable, signIn, {value:'test@example.invalid'}, field);
+  return {result, field, stop, signIn, callable};
+}
+
+it('only sends blinded fields and authenticates the checked pair once', async () => {
+  const call = vi.fn(async () => ({data:{}}));
+  const {result, field, stop, signIn, callable} = attempt(false, call);
+  await result;
+  expect(callable).toHaveBeenCalledWith('functions','checkPasswordExposure',expect.objectContaining({limitedUseAppCheckTokens:true}));
+  expect(call).toHaveBeenCalledWith({lookupHashPrefix:'prefix',encryptedUserCredentialsHash:'encrypted'});
+  expect(signIn).toHaveBeenCalledExactlyOnceWith('auth','test@example.invalid','synthetic');
+  expect(field).toEqual({value:'',disabled:false});
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [true, async () => ({data:{}}), /유출된/],
+  [undefined, async () => ({data:{}}), /확인할 수 없어/],
+  [false, async () => {throw Object.assign(Error(),{code:'auth/invalid-credential'});}, /확인할 수 없어/]
+])('stops before Firebase authentication on a leak or failed check', async (verdict, call, message) => {
+  const {result, field, stop, signIn} = attempt(verdict, call);
+  await expect(result).rejects.toThrow(message);
+  expect(signIn).not.toHaveBeenCalled();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(field).toEqual({value:'',disabled:false});
+});
+
+it('releases the form and the worker after timeout', async () => {
+  vi.useFakeTimers();
+  const {result, stop, signIn, field} = attempt(false, () => new Promise(() => {}));
+  const rejected = expect(result).rejects.toThrow(/확인할 수 없어/);
+  await vi.advanceTimersByTimeAsync(18000);
+  await rejected;
+  expect(signIn).not.toHaveBeenCalled();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(field.disabled).toBe(false);
+});

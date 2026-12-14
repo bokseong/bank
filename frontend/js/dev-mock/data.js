@@ -35,6 +35,7 @@ const people = [
 people.forEach(([name, role], i) => {
   DB[`users/u${i}`] = { name, studentId: String(10101 + i * 7), role, status: i === 9 ? "suspended" : "active", balance: (i * 3700) % 20000, createdAt: ago(8000 - i * 300) };
 });
+DB["users/teacher1"] = { name: "송하늘", studentId: "", role: "teacher", isTeacher: true, status: "active", balance: 5000, createdAt: ago(7000) };
 
 const transactions = [
   { type: "payment", boothName: "2학년 3반 떡볶이", amount: 3000, payerUid: ME, boothUid: "u2" },

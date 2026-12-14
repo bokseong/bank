@@ -2,6 +2,7 @@ import {createHash,createPublicKey,verify} from 'node:crypto';
 import {onCall,onRequest,HttpsError} from 'firebase-functions/v2/https';
 import {getFirestore,FieldValue} from 'firebase-admin/firestore';
 import {readProfile} from './profile-path.js';
+import {checkSession} from './operator-auth.js';
 import {normalizeRole} from './bank-roles.js';
 
 const region='asia-northeast3';
@@ -50,6 +51,7 @@ export const festivalBanners=onCall({region,enforceAppCheck:true},async ({auth,d
     if(action!=='list') {
       if(!auth?.uid) throw new HttpsError('unauthenticated','로그인하세요.');
       const user=(await readProfile(db,auth.uid,tx)).data();
+      checkSession(user,auth);
       if(user?.status!=='active' || user.withdrawalId || normalizeRole(user.role)!=='admin1')
         throw new HttpsError('permission-denied','1급 관리자만 배너를 관리할 수 있습니다.');
     }

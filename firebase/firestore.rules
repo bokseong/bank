@@ -8,10 +8,17 @@ service cloud.firestore {
     function me(){ return get(userPath(request.auth.uid)); }
     function config(){ return get(/databases/$(database)/documents/info/site).data; }
     // Document IDs can be student numbers. Only legacy UID paths may omit uid.
+    function passkeyValid() {
+      return request.auth.token.get('passkeyLogin','') != '' &&
+        request.auth.token.firebase.sign_in_provider == 'custom' &&
+        request.auth.token.passkeyLogin == me().data.get('passkeyId','') &&
+        request.auth.token.passkeyRole == me().data.role && me().data.get('passkeyLockedAt',null) == null;
+    }
     function activeUser() {
       return signedIn() && me().data.get('uid', profileId(request.auth.uid)) == request.auth.uid
         && me().data.status == 'active' && me().data.get('systemMerchant', false) != true
-        && me().data.get('withdrawalId', null) == null;
+        && me().data.get('withdrawalId', null) == null &&
+        (request.auth.token.get('passkeyLogin','') == '' || passkeyValid());
     }
     function roleIs(values){ return activeUser() && me().data.role in values; }
     function admin1(){ return roleIs(['admin1', 'admin']); }

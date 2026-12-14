@@ -1,9 +1,12 @@
 import { EmailAuthProvider, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
+import { checkPassword } from "../../public/password-defense.js";
 import { useEffect, useState } from "react";
 import { TEXT_SCALES, applyTextScale, displayRole, githubProvider, googleProvider, isRootAdmin, readTextScale, roles } from "../app/shared";
 import { friendlyError, won } from "../domain";
 import { auth, functions } from "../firebase";
+
+import { PaymentSecurity } from '../components/PaymentSecurity';
 
 export function ProfileChangeRequestForm({ profile }) {
   const [open, setOpen] = useState(false),
@@ -85,6 +88,8 @@ export function UserSettings({ profile }) {
       const providerId = user.providerData[0]?.providerId;
       if (providerId === "password") {
         if (!password) throw new Error("탈퇴하려면 비밀번호를 입력해 주세요.");
+        setPassword("");
+        await checkPassword(functions, httpsCallable, user.email, password);
         await reauthenticateWithCredential(
           user,
           EmailAuthProvider.credential(user.email, password),
@@ -141,6 +146,7 @@ export function UserSettings({ profile }) {
         <p>이 기기에서 웹사이트와 설치형 웹 앱(PWA)의 글자 크기를 조절합니다.</p>
         <label>화면 글자 크기<select value={textScale} onChange={(e) => changeTextScale(e.target.value)}>{TEXT_SCALES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </section>
+      <PaymentSecurity key={profile.id + (profile.paymentSecurity?.version || '')} profile={profile} />
       <ProfileChangeRequestForm profile={profile} />
       <section className="password-reset-section">
         <h3>비밀번호</h3>

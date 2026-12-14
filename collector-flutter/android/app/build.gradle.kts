@@ -48,7 +48,15 @@ kotlin {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-auth")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     implementation("com.google.firebase:firebase-functions")
+    implementation("com.google.cloud:recaptcha-password-check-helpers:1.0.10") {
+        exclude(group = "com.google.guava", module = "guava")
+    }
+    implementation("com.google.guava:guava:33.4.8-android")
+    // Guava already provides ListenableFuture for AndroidX.
+    implementation("com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava")
     implementation("com.google.firebase:firebase-appcheck-recaptcha")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 }

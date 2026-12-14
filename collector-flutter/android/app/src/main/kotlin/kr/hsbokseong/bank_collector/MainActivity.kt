@@ -1,5 +1,8 @@
 package kr.hsbokseong.bank_collector
 
+import androidx.credentials.*
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
@@ -58,6 +61,41 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
+            if (call.method == "passkey") {
+                lifecycleScope.launch {
+                    try {
+                        val manager = CredentialManager.create(this@MainActivity)
+                        val json = requireNotNull(call.argument<String>("options"))
+                        if (call.argument<Boolean>("register") == true) {
+                            val answer = manager.createCredential(this@MainActivity,
+                                CreatePublicKeyCredentialRequest(requestJson = json)) as CreatePublicKeyCredentialResponse
+                            result.success(answer.registrationResponseJson)
+                        } else {
+                            val answer = manager.getCredential(this@MainActivity,
+                                GetCredentialRequest(listOf(GetPublicKeyCredentialOption(requestJson = json))))
+                            result.success((answer.credential as PublicKeyCredential).authenticationResponseJson)
+                        }
+                    } catch (_: Exception) {
+                        result.error("passkey-unavailable", "패스키 인증을 완료하지 못했습니다.", null)
+                    }
+                }
+                return@setMethodCallHandler
+            }
+            // This check runs before sign-in. Collector operations below
+            // still require the registered owner and an authenticated session.
+            if (call.method == "checkPasswordExposure") {
+                val email = call.argument<String>("email").orEmpty().trim()
+                val password = call.argument<String>("password").orEmpty()
+                try {
+                    checkPassword(email, password, keyTasks).whenComplete { leaked, error ->
+                        if (error == null) result.success(leaked)
+                        else result.error("check-unavailable", null, null)
+                    }
+                } catch (_: Exception) {
+                    result.error("check-unavailable", null, null)
+                }
+                return@setMethodCallHandler
+            }
             if (call.method == "setCollectorSession") {
                 CollectorStore.bind(this, call.arguments as? String)
                 result.success(null)
