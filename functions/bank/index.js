@@ -504,6 +504,36 @@ export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppChe
 
 // 권한·정지 변경은 브라우저의 직접 Firestore 쓰기가 아니라 서버 트랜잭션과
 // 감사 로그를 거치게 한다. 이력에는 민감한 계정 정보가 아닌 변경 전후 값만 남긴다.
+// 다른 사람이 먼저 가입해 차지한 학번을 1급 관리자가 풀어 준다.
+// 차지한 계정은 학번을 비우고 정지하며, 잔액과 거래 기록은 그대로 둔다.
+export const releaseStudentId = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+  rejectReplayedAppCheck(request);
+  await requireActiveRole(request, ["admin1"]);
+  const uid = String(request.data?.uid || "").trim();
+  const studentId = profileStudentId(request.data?.studentId);
+  if (!uid || uid.length > 160 || uid.includes("/") || uid === request.auth.uid) throw new HttpsError("invalid-argument", "다른 사용자 계정만 처리할 수 있습니다.");
+  await db.runTransaction(async (tx) => {
+    await requireActiveRole(request, ["admin1"], tx);
+    const target = await readProfile(db, uid, tx);
+    const registry = db.doc(`users/_directory/studentIds/${studentId}`);
+    const registered = await tx.get(registry);
+    if (!target.exists || isProtectedAccount(request.auth.uid, uid, target.data())) {
+      throw new HttpsError("permission-denied", "이 계정의 학번은 해제할 수 없습니다.");
+    }
+    if (!["member", "booth_rep"].includes(normalizeRole(target.get("role"))) || target.get("studentId") !== studentId ||
+        (registered.exists && registered.get("uid") !== uid)) {
+      throw new HttpsError("failed-precondition", "이 계정에 등록된 학번이 아닙니다. 새로고침한 뒤 다시 확인하세요.");
+    }
+    if (target.get("withdrawalId")) throw new HttpsError("failed-precondition", "탈퇴 처리 중인 계정입니다.");
+    relocateProfile(tx, db, uid, target, { studentId: "", status: "suspended", releasedStudentId: studentId,
+      studentIdReleasedAt: FieldValue.serverTimestamp(), adminChangeAt: FieldValue.serverTimestamp(), updatedBy: request.auth.uid,
+      workBooth: FieldValue.delete(), boothSession: FieldValue.delete(), boothChallenge: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
+    if (registered.exists) tx.delete(registry);
+  });
+  await syncReservationAccess(uid);
+  return { ok: true };
+});
+
 async function syncReservationAccess(uid) {
   const reservation = getFirestore();
   const ref = reservation.doc(`reservation/council/bankAccess/${uid}`);
@@ -543,8 +573,9 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
       throw new HttpsError("permission-denied", "이 계정의 권한은 변경할 수 없습니다.");
     }
     const before = { role: normalizeRole(target.data().role || "member"), status: String(target.data().status || "active") };
-    if ((before.role === "teacher" || (before.role === "member" && target.get("isTeacher") === true)) && role !== "teacher") {
-      throw new HttpsError("failed-precondition", "교사 계정은 다른 등급으로 변경할 수 없습니다.");
+    // 교사는 다른 등급으로 올릴 수 없다. 스스로 교사라고 잘못 가입한 계정만 회원으로 되돌린다.
+    if ((before.role === "teacher" || (before.role === "member" && target.get("isTeacher") === true)) && !["teacher", "member"].includes(role)) {
+      throw new HttpsError("failed-precondition", "교사 계정은 회원으로만 되돌릴 수 있습니다.");
     }
     if (before.role === "shop") {
       throw new HttpsError("invalid-argument", "기존 상점은 먼저 원래 부스의 정산 계정으로 연결하세요.");

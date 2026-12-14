@@ -121,16 +121,46 @@ test('withdrawal removes only the departing representative, hands off the queue 
   assert.equal(sent.find(s=>s.uid===admin).boothDeparture,true);
 });
 
-test('teacher is a one-way role and suspension is still available',async()=>{
+test('teacher can only return to member and suspension is still available',async()=>{
   const uid='fix-teacher',editor='fix-editor';
   await seed(uid); await seed(editor,'admin1');
   const edit=(role,status='active')=>call(bank.updateUserAccess,editor,{uid,role,status});
   await edit('teacher');
-  for(const role of ['admin1','admin2','admin3','member','booth_rep','deposit_checker']) {
+  for(const role of ['admin1','admin2','admin3','booth_rep','deposit_checker']) {
     await assert.rejects(edit(role),{code:'failed-precondition'});
   }
   await edit('teacher','suspended');
   assert.equal((await user('t-'+uid).get()).get('status'),'suspended');
   await edit('teacher');
   assert.equal((await user('t-'+uid).get()).get('status'),'active');
+  // 스스로 교사라고 가입한 계정은 회원으로 되돌린다. 학번이 없으므로 uid 경로로 옮긴다.
+  await edit('member');
+  const back=(await user(uid).get()).data();
+  assert.equal(back.role,'member'); assert.equal(back.isTeacher,false);
+  assert.equal((await user('t-'+uid).get()).exists,false);
+  assert.equal((await doc('users/_directory/profileIds/'+uid).get()).get('profileId'),uid);
+});
+
+test('admin1 releases a student number taken by another account',async()=>{
+  const editor='fix-release-admin', squatter='fix-squatter', owner='fix-owner', number='8765';
+  await seed(editor,'admin1'); await seed('fix-release-a2','admin2');
+  const signup=(uid,studentId)=>bank.provisionUserProfile.run({auth:{uid},data:{name:'학생',studentId,termsAccepted:true,privacyAccepted:true}});
+  await signup(squatter,number);
+  await user(number).update({balance:700});
+  await assert.rejects(signup(owner,number),{code:'already-exists'});
+  const release=(uid,data)=>call(bank.releaseStudentId,uid,data);
+  await assert.rejects(release(squatter,{uid:owner,studentId:number}),{code:'permission-denied'});
+  await assert.rejects(release('fix-release-a2',{uid:squatter,studentId:number}),{code:'permission-denied'});
+  await assert.rejects(release(editor,{uid:squatter,studentId:'1111'}),{code:'failed-precondition'});
+  await assert.rejects(release(editor,{uid:editor,studentId:number}),{code:'invalid-argument'});
+  await release(editor,{uid:squatter,studentId:number});
+  const moved=(await user(squatter).get()).data();
+  assert.equal(moved.studentId,''); assert.equal(moved.status,'suspended');
+  assert.equal(moved.balance,700); assert.equal(moved.releasedStudentId,number);
+  assert.equal((await user(number).get()).exists,false);
+  assert.equal((await doc('users/_directory/studentIds/'+number).get()).exists,false);
+  await signup(owner,number);
+  assert.equal((await user(number).get()).get('uid'),owner);
+  await assert.rejects(release(editor,{uid:squatter,studentId:number}),{code:'failed-precondition'});  // 다른 테스트가 학번 레지스트리 개수를 세므로 남기지 않는다.
+  await Promise.all([user(number).delete(),doc('users/_directory/studentIds/'+number).delete()]);
 });
