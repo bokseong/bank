@@ -5,7 +5,7 @@ import express from 'express';
 import { createRequire } from 'node:module';
 import { getDatabase } from 'firebase-admin/database';
 import { requestReservationRefund, settleReservationRefund } from '../../bank/index.js';
-import { authorizeBankRefund, staffAction } from '../index.js';
+import { authorizeBankRefund, staffAction, undoReservationEvent } from '../index.js';
 
 // Trigger snapshots must use the same Firestore SDK instance as the bank transaction.
 const { getFirestore } = createRequire(new URL('../../bank/index.js', import.meta.url))('firebase-admin/firestore');
@@ -32,12 +32,12 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
   const jobs = db.collection('bank/ledger/cancellationRequests');
   await Promise.all([
     db.doc('users/'+buyer).set({status:'active',role:'member',balance:0}),
-    db.doc('users/'+shop).set({status:'active',role:'settlement',balance:750,systemMerchant:true}),
+    db.doc('users/'+shop).set({status:'active',role:'settlement',balance:1000,systemMerchant:true}),
     db.doc('users/refund-admin').set({status:'active',role:'admin1'}),
     db.doc('info/site').set({refundEnabled:true})
   ]);
   const balance = async uid => (await db.doc('users/'+uid).get()).get('balance');
-  for (const kind of ['online', 'onsite', 'picked_up']) {
+  for (const kind of ['online', 'onsite', 'expired', 'picked_up', 'archived']) {
     const sale = ledger.doc(), ticket = db.collection('reservation/council/tickets').doc();
     await sale.set({type:'reservation_payment',reservationId:ticket.id,payerUid:buyer,
       boothUid:shop,boothName:'학생회',amount:250,participantUids:[buyer,shop]});
@@ -46,15 +46,33 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
     const refund = () => call(requestReservationRefund,buyer,{transactionId:sale.id});
     const pickup = () => call(staffAction,'refund-admin',{reservationId:ticket.id,action:'pickup',operationId:randomUUID()});
     const before = await balance(buyer);
-    if (kind === 'picked_up') {
+    if (kind === 'online') {
+      await call(staffAction,'refund-admin',{reservationId:ticket.id,action:'no_show',operationId:randomUUID()});
+      assert.equal((await sale.get()).get('reservationStatus'),'no_show');
+      await assert.rejects(refund(),{code:'failed-precondition'});
+      assert.equal(await balance(buyer),before);
+      await call(undoReservationEvent,'refund-admin',{eventId:(await ticket.get()).get('lastEventId'),operationId:randomUUID()});
+      assert.equal((await sale.get()).get('reservationStatus'),undefined);
+    }
+    if (['picked_up','expired','archived'].includes(kind)) {
       await pickup();
       assert.equal((await sale.get()).get('reservationStatus'),'picked_up');
-      assert.equal((await refund()).status,'declined');
-      await ticket.delete();
-      assert.equal((await refund()).status,'declined');
-      assert.equal((await jobs.doc(sale.id).get()).exists,false);
-      assert.equal(await balance(buyer),before);
-      assert.equal(await balance(shop),250);
+      assert.ok((await sale.get()).get('pickupAt').toMillis()>0);
+      if(kind==='archived') await ticket.delete();
+      if(kind==='expired') {
+        await sale.update({pickupAt:new Date(Date.now()-600000)});
+        assert.equal((await refund()).status,'declined');
+        await ticket.delete();
+        assert.equal((await refund()).status,'declined');
+        assert.equal((await jobs.doc(sale.id).get()).exists,false);
+        assert.equal(await balance(buyer),before);
+      } else {
+        for (const result of await Promise.all([refund(),refund()])) assert.equal(result.status,'approved');
+        assert.equal(await balance(buyer),before+250);
+        assert.equal((await ledger.where('originalTransactionId','==',sale.id).get()).size,1);
+        if(kind==='picked_up') assert.equal((await ticket.get()).get('currentStatus'),'picked_up');
+        await ticket.delete();
+      }
       continue;
     }
     assert.equal((await refund()).status,'processing');

@@ -1,3 +1,4 @@
+import {refundWindow} from "../app/refund-window";
 import {serverTime,useServerTimer} from "../app/serverTime";
 // 부스 관리: 부스 선택 → 부스 카드(상태·휴식) → 탭(판매·예약·부스 정보·매출).
 // 누가 무엇을 하는지:
@@ -708,6 +709,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
 
 function SalesTab({ boothId, requests, revision }) {
   const [sales, setSales] = useState(null);
+  const now=useServerTimer(!!sales?.rows.some(r=>r.refundUntil));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [pages,setPages] = useState([null]);
@@ -748,13 +750,16 @@ function SalesTab({ boothId, requests, revision }) {
         {sales === null ? <p className="bm-note">불러오는 중이에요…</p>
           : sales.rows.length === 0 ? <p className="bm-note">아직 판매 내역이 없어요.</p>
           : <ul className="bm-sales">
-            {sales.rows.map((r) => (
+            {sales.rows.map((r) => {
+              const {blocked,remaining}=refundWindow(r,r.refundStatus,now);
+              const state=blocked || remaining || (r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type);
+              return (
               <li key={r.id}>
-                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {r.pickupDeclined ? '수령 완료 · 환불 불가' : r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type}</small></span>
+                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {state}</small></span>
                 <strong className={reversed(r.type) ? 'minus' : ''}>{reversed(r.type) ? '−' : ''}{won(r.amount)}</strong>
-                {r.type === 'payment' && !r.pickupDeclined && r.refundStatus !== 'approved' && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
+                {r.type === 'payment' && !blocked && r.refundStatus !== 'approved' && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
               </li>
-            ))}
+            );})}
           </ul>}
         {pages.length>1 && <button className="secondary" onClick={()=>setPages(p=>p.slice(0,-1))}>이전 15건</button>}
         {sales?.next && <button className="secondary" onClick={()=>setPages(p=>[...p,sales.next])}>다음 15건</button>}

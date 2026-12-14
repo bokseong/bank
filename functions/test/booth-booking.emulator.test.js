@@ -71,9 +71,14 @@ test('booth booking snapshots the representative catalog and settles exactly onc
   const handle = next=>call(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId:row.id,next});
   await handle('held');
   await handle('no_show');
+  const refund=()=>call(festivalDesk,rep.id,{action:'refund',boothId:booth.id,saleId:receipts[0].transactionId});
+  await assert.rejects(refund(),{code:'failed-precondition'});
   await handle('picked_up');
+  assert.equal((await refund()).status,'refunded');
+  assert.equal((await refund()).status,'already_refunded');
   assert.equal((await row.get()).get('status'),'picked_up');
-  await assert.rejects(call(festivalDesk,rep.id,{action:'refund',boothId:booth.id,saleId:receipts[0].transactionId}),{code:'failed-precondition'});
+  assert.equal((await buyer.get()).get('balance'),500);
+  await assert.rejects(call(festivalDesk,rep.id,{action:'undo',boothId:booth.id,rowId:row.id,status:'picked_up'}),{code:'failed-precondition'});
   const second = db.collection('users').doc();
   await second.set({role:'member',status:'active',name:'테스트',balance:500});
   const pending = await call(festivalDesk,second.id,{...reserve,items:[{index:0,name:'새 체험',price:120,quantity:1}]});

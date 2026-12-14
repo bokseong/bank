@@ -704,7 +704,7 @@ export const staffAction = checkedCall(async (request) => {
       if (['processing', 'approved'].includes(refund.get('status'))) {
         throw new HttpsError('failed-precondition', '환불 중이거나 환불된 예약은 처리할 수 없습니다.');
       }
-      if (action === 'pickup') {
+      if (action === 'pickup' || action === 'no_show') {
         const sale = await transaction.get(db.collection('bank/ledger/transactions').doc(paymentId));
         if (sale.get('type') === 'reservation_payment' && sale.get('reservationId') === reservationId) pickupSale = sale.ref;
       }
@@ -734,7 +734,8 @@ export const staffAction = checkedCall(async (request) => {
     // 보류·수령·미수령·취소 모두 줄에서 빠지므로 남은 팀의 '앞 N팀'을 다시 매긴다.
     if (ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationId });
     const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type, actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, previousSnapshot, lateSeconds, memo: action === 'cancel' ? '직원 취소' : null, undoable: action !== 'pickup' });
-    if (pickupSale) transaction.update(pickupSale, { reservationStatus: 'picked_up' });
+    if (pickupSale) transaction.update(pickupSale, { reservationStatus: nextStatus,
+      pickupAt:action==='pickup'?FieldValue.serverTimestamp():FieldValue.delete() });
     if (action === 'pickup') transaction.create(db.doc(`reservation/council/pickupArchives/${reservationId}`), { operationId, customerUid: reservation.customerUid || null });
     updates.lastEventId = added.id;
     transaction.update(ref, updates);
@@ -811,10 +812,17 @@ export const undoReservationEvent = checkedCall(async (request) => {
       : (await transaction.get(db.collection('reservation/council/reservationEvents').doc(eventId))).data();
     if (!event) throw new HttpsError('not-found','기록이 없습니다.');
     if (reservation.lastEventId !== eventId || event.undoable !== true || !event.previousSnapshot) throw new HttpsError('failed-precondition', '가장 최근 상태 변경 기록만 되돌릴 수 있습니다.');
+    let missedSale;
+    if (reservation.currentStatus==='no_show' && reservation.paymentStatus==='paid' && reservation.paymentTransactionId) {
+      const sale=await transaction.get(db.collection('bank/ledger/transactions').doc(reservation.paymentTransactionId));
+      if (sale.get('type')==='reservation_payment' && sale.get('reservationId')===reservationRef.id &&
+          sale.get('reservationStatus')==='no_show') missedSale=sale.ref;
+    }
     if (ACTIVE.includes(event.previousSnapshot.currentStatus)) await normalizeQueue(transaction, { restore: { id: reservationRef.id, ref: reservationRef, ...event.previousSnapshot } });
     else if (ACTIVE.includes(reservation.currentStatus)) await normalizeQueue(transaction, { removeId: reservationRef.id });
     const added = await addReservationEvent(transaction, reservationRef, reservation, { eventNo, type: 'undo', actorType: 'staff', actorUid: profile.uid, actorName: profile.name, operationId, targetEventId: eventId, undoable: false });
     const restored = { ...event.previousSnapshot, lastEventId: added.id, updatedAt: FieldValue.serverTimestamp() };
+    if (missedSale) transaction.update(missedSale,{reservationStatus:FieldValue.delete()});
     transaction.update(reservationRef, restored);
   });
   return { ok: true };
