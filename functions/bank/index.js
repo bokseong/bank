@@ -1410,8 +1410,18 @@ export const expireTopupOffer=onTaskDispatched({
   await expireDue(topupQueues.doc(queueId),'waiting',until);
 });
 
+// Different amounts still query the same pending orders and queues. Give each
+// batch a turn per instance, releasing it before RTDB logging. Firestore remains
+// authoritative across instances, and a failed batch cannot block later ones.
+let allocationTail=Promise.resolve();
+function commitAllocation(work) {
+  const pending=allocationTail.then(()=>db.runTransaction(work,{maxAttempts:9}));
+  allocationTail=pending.then(()=>{},()=>{});
+  return pending;
+}
+
 async function allocateGroup(jobs) {
-  const results=await db.runTransaction(async tx=>{
+  const results=await commitAllocation(async tx=>{
     const {cart:basket}=jobs[0];
     const ids=jobs.map(job=>job.uid);
     const counter=db.doc('bank/topup/topUpQueueCounters/'+(basket.test?'test':basket.total));
@@ -1470,7 +1480,7 @@ async function allocateGroup(jobs) {
     offerPlaces(tx,waiting,slots.length,now);
     if(added) tx.set(counter,{nextSequence:sequence,updatedAt:FieldValue.serverTimestamp()},{merge:true});
     return responses;
-  },{maxAttempts:9});
+  });
   await Promise.all(results.map(async (result,i)=>{
     const {uid,queueId,cart}=jobs[i];
     if(result.orderId && !result.assigned) {
@@ -1528,9 +1538,11 @@ export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck:
 // 은행의 공통 거래번호가 없는 알림은 추정만으로 다음 주문에 지급하지 않는다.
 const depositGuard = amount => db.doc(`bank/topup/depositGuards/${amount}`);
 const depositDigest = value => crypto.createHash("sha256").update(value).digest("hex");
-function recordDepositPayment(tx, amount, orderId, eventId, event = {}) {
+function recordDepositPayment(tx, amount, orderId, eventId, event = {}, {newReceipt=false} = {}) {
   tx.set(depositGuard(amount), {
     orderId, eventId, paidAt: FieldValue.serverTimestamp(),
+    // Manually confirmed receipts may already have copies from their review.
+    ...(newReceipt ? {copyDeviceHashes: []} : {}),
     deviceId: event.deviceId || null,
     keyHash: event.notificationKey ? depositDigest(event.notificationKey) : null,
   });
@@ -1608,11 +1620,21 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       const duplicate = async original => {
         // One copy per phone. A second notification from that phone can be
         // a separate transfer even when the amounts and timestamps coincide.
-        const copies = await tx.get(guardRef.collection('copies').where('eventId','==',original));
-        if (copies.docs.some(d=>d.get('deviceId')===deviceId)) return extraReview('additional_deposit',lock.get('orderId') || null);
+        // The amount guard already participates in every credit transaction.
+        // Avoid a range read followed by an insert into the same collection.
+        const indexed = previous?.eventId === original && Array.isArray(previous.copyDeviceHashes)
+          && (!previous.multipleDevices || previous.copyDeviceHashes.length > 0);
+        const deviceHash = depositDigest(deviceId);
+        const alreadyCopied = indexed
+          ? previous.copyDeviceHashes.includes(deviceHash)
+          : !(await tx.get(guardRef.collection('copies').where('eventId','==',original)
+              .where('deviceId','==',deviceId).limit(1))).empty;
+        if (alreadyCopied) return extraReview('additional_deposit',lock.get('orderId') || null);
         tx.create(copyRef, { eventId: original, deviceId, receivedAt, sourcePackage,
           createdAt: FieldValue.serverTimestamp() });
-        if (previous?.eventId === original && !previous.multipleDevices)
+        if (indexed)
+          tx.update(guardRef,{multipleDevices:true,copyDeviceHashes:FieldValue.arrayUnion(deviceHash)});
+        else if (previous?.eventId === original && !previous.multipleDevices)
           tx.update(guardRef,{multipleDevices:true});
         return { state: "duplicate", eventId: original };
       };
@@ -1693,7 +1715,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       if (!userSnap.exists || userSnap.get("withdrawalId")) return review("withdrawal_pending");
       if (userSnap.get("status") !== "active") return review("account_suspended");
       if (!autoTopupRoles.includes(normalizeRole(userSnap.get("role")))) return review("role_changed");
-      recordDepositPayment(tx, amount, orderRef.id, eventId, event);
+      recordDepositPayment(tx, amount, orderRef.id, eventId, event, {newReceipt:true});
       tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
       tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id });
       tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
