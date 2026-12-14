@@ -64,6 +64,30 @@ test('booth refunds remove only the last onsite entitlement from the active queu
     await assert.rejects(run(createPaymentReversalRequest,payer.id,{transactionId:collected,kind:'refund'}),{code:'failed-precondition'});
     assert.equal((await payer.get()).get('balance'),afterPickup);
   }
+  const timely=await pay('timely-qr-order');
+  const moveTimely=next=>run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId:'payment-timely-qr-order',next});
+  await moveTimely('ready');
+  await moveTimely('picked_up');
+  const timelySale=db.doc('bank/ledger/transactions/'+timely);
+  await timelySale.update({pickupAt:Timestamp.fromMillis(Date.now()-540000)});
+  await run(createPaymentReversalRequest,payer.id,{transactionId:timely,kind:'refund'});
+  const timelyJob=db.doc('bank/ledger/cancellationRequests/'+timely);
+  assert.equal((await timelyJob.get()).get('status'),'awaiting_consent');
+  const now=Date.now();
+  await timelySale.update({pickupAt:Timestamp.fromMillis(now-660000)});
+  await timelyJob.update({createdAt:Timestamp.fromMillis(now-120000)});
+  await refund(timely);
+  assert.equal((await timelyJob.get()).get('status'),'approved');
+  assert.equal((await payer.get()).get('balance'),afterPickup);
+  const deadlineSale=await pay('deadline-qr-order');
+  const moveDeadline=next=>run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId:'payment-deadline-qr-order',next});
+  await moveDeadline('ready');
+  await moveDeadline('picked_up');
+  const original=db.doc('bank/ledger/transactions/'+deadlineSale);
+  assert.ok((await original.get()).get('pickupAt'));
+  await original.update({pickupAt:Timestamp.fromMillis(Date.now()-600000)});
+  await assert.rejects(refund(deadlineSale),{code:'failed-precondition'});
+  await assert.rejects(run(createPaymentReversalRequest,payer.id,{transactionId:deadlineSale,kind:'refund'}),{code:'failed-precondition'});
   for (const next of ['held','no_show']) {
     const orderId = 'onsite-' + next;
     const before = (await payer.get()).get('balance');

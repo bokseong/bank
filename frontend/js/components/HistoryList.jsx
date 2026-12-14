@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { base, types } from "../app/shared";
 import { friendlyError, won } from "../domain";
 import { db, functions } from "../firebase";
+import {useServerTimer} from "../app/serverTime";
+import {refundWindow} from "../app/refund-window";
 
 export function PaymentAuditList() {
   const [rows, setRows] = useState([]), [more, setMore] = useState(true), [busy, setBusy] = useState(false);
@@ -34,6 +36,7 @@ export function PaymentAuditList() {
 
 export function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) {
   const [items, setItems] = useState([]), [reversals, setReversals] = useState([]);
+  const now=useServerTimer(items.some(x=>x.payerUid===uid && x.reservationStatus==='picked_up'));
   useEffect(() => {
     const q = admin
       ? query(
@@ -71,11 +74,11 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
     } catch (e) { window.alert(friendlyError(e)); }
   }
   async function refundReservation(transactionId) {
-    if (!window.confirm("수령이 완료되면 환불할 수 없습니다. 이 학생회 예약을 취소하고 포인트를 환불받을까요?")) return;
+    if (!window.confirm("이 학생회 결제를 포인트로 환불받을까요? 수령 전 예약은 취소됩니다.")) return;
     try {
       const call = httpsCallable(functions, "requestReservationRefund", { limitedUseAppCheckTokens: true });
       const { data } = await call({ transactionId });
-      window.alert(({ processing: "환불을 접수했습니다. 결제 내역에서 처리 결과를 확인하세요.", approved: "환불이 완료되었습니다.", declined: "수령 완료 등으로 환불할 수 없는 예약입니다." })[data.status]);
+      window.alert(({ processing: "환불을 접수했습니다. 결제 내역에서 처리 결과를 확인하세요.", approved: "환불이 완료되었습니다.", declined: "기한이 지났거나 환불할 수 없는 예약입니다." })[data.status]);
     } catch (e) { window.alert(friendlyError(e)); }
   }
   async function respondToCancellation(request, approved) {
@@ -98,6 +101,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
         {items.map((x) => {
           const reversal = reversals.find((r) => r.transactionId === x.id);
           const label = reversal?.kind === "refund" ? "환불" : "결제 취소";
+          const {blocked,remaining}=refundWindow(x,reversal?.status,now);
           const isRequester = reversal?.requesterUid === uid;
           const returning = ["cancellation", "refund"].includes(x.type);
           const outgoing = returning ? x.boothUid === uid : x.type === "topup_correction" || x.payerUid === uid;
@@ -119,18 +123,18 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
               {outgoing ? "-" : "+"}
               {won(x.amount)}
             </strong>
-            {x.type === "reservation_payment" && x.payerUid === uid && (x.reservationStatus === "picked_up"
-              ? <small>수령 완료 · 환불 불가</small>
-              : reversal
+            {x.payerUid===uid && blocked && <small className="consent-state">{blocked}</small>}
+            {x.payerUid===uid && !reversal && remaining && <small className="consent-state">{remaining}</small>}
+            {x.type === "reservation_payment" && x.payerUid === uid && !blocked && (reversal
               ? (reversal.status === "processing"
-                ? <button className="secondary" onClick={() => refundReservation(x.id)}>환불 처리 상태 다시 확인</button>
-                : <small>{({ approved: "환불 완료", declined: "환불 불가 · 수령 완료 또는 처리 종료" })[reversal.status]}</small>)
+                ? <button className="secondary" onClick={()=>refundReservation(x.id)}>환불 처리 상태 다시 확인</button>
+                : <small>{({approved:"환불 완료",declined:"환불 불가 · 처리 종료"})[reversal.status]}</small>)
               : <button className="secondary" onClick={() => refundReservation(x.id)}>예약 포인트 환불</button>)}
-            {canCancel && x.payerUid === uid && x.type === "payment" && !reversal && <span className="transaction-actions"><button className="secondary" onClick={() => requestCancellation(x.id, "refund")}>환불 요청</button><button className="secondary" onClick={() => requestCancellation(x.id, "cancellation")}>결제 취소 요청</button></span>}
-            {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && isRequester && <small className="consent-state">{label} · 상대방 동의 대기</small>}
-            {canCancel && x.type === "payment" && reversal?.status === "awaiting_consent" && !isRequester && <span className="transaction-actions"><button onClick={() => respondToCancellation(reversal, true)}>동의</button><button className="danger" onClick={() => respondToCancellation(reversal, false)}>거절</button></span>}
+            {canCancel && x.payerUid === uid && x.type === "payment" && !reversal && !blocked && <span className="transaction-actions"><button className="secondary" onClick={() => requestCancellation(x.id, "refund")}>환불 요청</button><button className="secondary" onClick={() => requestCancellation(x.id, "cancellation")}>결제 취소 요청</button></span>}
+            {canCancel && !blocked && x.type === "payment" && reversal?.status === "awaiting_consent" && isRequester && <small className="consent-state">{label} · 상대방 동의 대기</small>}
+            {canCancel && !blocked && x.type === "payment" && reversal?.status === "awaiting_consent" && !isRequester && <span className="transaction-actions"><button onClick={() => respondToCancellation(reversal, true)}>동의</button><button className="danger" onClick={() => respondToCancellation(reversal, false)}>거절</button></span>}
             {canCancel && x.type === "payment" && reversal?.status === "approved" && <small className="consent-state">{label} · 처리 완료</small>}
-            {canCancel && x.type === "payment" && reversal?.status === "declined" && <small className="consent-state">{label} · {reversal.declineReason === "picked_up" ? "수령 완료로 환불 불가" : "상대방이 거절함"}</small>}
+            {canCancel && !blocked && x.type === "payment" && reversal?.status === "declined" && <small className="consent-state">{label} · {reversal.declineReason === "no_show" ? "미수령으로 자동 반려" : reversal.declineReason === "picked_up" ? "수령 완료로 처리 종료" : "상대방이 거절함"}</small>}
           </div>
         );
         })}

@@ -226,7 +226,7 @@ function renderReservation(reservation, recovered) {
       return;
     }
     if (session?.token) startPolling(); else showLanding();
-    showToast(reservation.currentStatus === 'picked_up' ? '수령 처리가 완료되어 이 기기의 예약 표시를 정리했습니다.' : '처리된 예약이라 화면에서 정리했습니다.');
+    showToast(reservation.currentStatus === 'picked_up' ? '수령 완료 · 10분 이내에 거래 내역에서 환불을 요청할 수 있습니다.' : '처리된 예약이라 화면에서 정리했습니다.');
     return;
   }
   show(qs('#landing-view'), false);
@@ -303,7 +303,7 @@ qs('#refund-ticket').addEventListener('click', async ({ currentTarget: button })
   try {
     const { data } = await refundReservation({ transactionId });
     showToast(({ processing: '환불을 접수했습니다. 결제 내역에서 결과를 확인하세요.',
-      approved: '환불이 완료되었습니다.', declined: '수령 완료 등으로 환불할 수 없는 예약입니다.' })[data.status], 5000);
+      approved: '환불이 완료되었습니다.', declined: '기한이 지났거나 환불할 수 없는 예약입니다.' })[data.status], 5000);
   } catch (error) { showToast(friendlyError(error), 5000); }
   finally { button.disabled = false; }
 });

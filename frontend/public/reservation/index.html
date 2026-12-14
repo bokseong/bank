@@ -25,7 +25,7 @@
 
     <section id="reservation-view" class="hidden" aria-label="내 예약 상태">
       <div id="saved-reservations" class="data-list saved-reservations hidden" aria-label="이 기기에 저장된 예약"></div>
-      <article class="ticket card"><div class="ticket__top"><span class="eyebrow">내 예약 상태</span><strong id="reservation-no">R-0000</strong></div><p id="reservation-owner" class="muted"></p><div id="status-panel" class="status-panel"><span id="status-label" class="status-panel__label">대기 중</span><strong id="status-value" class="status-panel__value">앞에 0팀</strong><p id="status-help" class="status-panel__help"></p></div><a class="button button--secondary" href="../reservations.html">내 대기 현황 · 알림 설정</a><button id="pay-button" class="button button--primary hidden">복성페이에서 결제하기</button><button id="cancel-button" class="button button--danger-outline hidden">예약 취소</button><div id="bank-refund" class="refund-note hidden"><strong>포인트로 결제한 예약 취소</strong><span>수령 완료 후에는 환불할 수 없습니다. 환불하면 이 예약도 취소돼요.</span><button type="button" id="refund-ticket" class="button button--danger-outline hidden">이 예약 환불하기</button><a id="bank-refund-link" class="button button--danger-outline" href="../history.html">결제 내역 확인하기</a></div></article>
+      <article class="ticket card"><div class="ticket__top"><span class="eyebrow">내 예약 상태</span><strong id="reservation-no">R-0000</strong></div><p id="reservation-owner" class="muted"></p><div id="status-panel" class="status-panel"><span id="status-label" class="status-panel__label">대기 중</span><strong id="status-value" class="status-panel__value">앞에 0팀</strong><p id="status-help" class="status-panel__help"></p></div><a class="button button--secondary" href="../reservations.html">내 대기 현황 · 알림 설정</a><button id="pay-button" class="button button--primary hidden">복성페이에서 결제하기</button><button id="cancel-button" class="button button--danger-outline hidden">예약 취소</button><div id="bank-refund" class="refund-note hidden"><strong>포인트로 결제한 예약 취소</strong><span>수령 전 환불하면 예약이 취소됩니다. 수령 완료 후에는 10분 이내에 거래 내역에서 환불을 요청하세요. 미수령 상태에서는 일반 환불이 불가능합니다.</span><button type="button" id="refund-ticket" class="button button--danger-outline hidden">이 예약 환불하기</button><a id="bank-refund-link" class="button button--danger-outline" href="../history.html">결제 내역 확인하기</a></div></article>
     </section>
     <div id="toast" class="toast hidden" role="alert"></div>
   </main>
@@ -37,7 +37,7 @@
     <p class="recaptcha-legal">이 사이트는 reCAPTCHA로 보호되며 Google의 <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">개인정보처리방침</a> 및 <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">서비스 약관</a>이 적용됩니다.</p>
     <a class="about-button" href="../about.html">이 사이트에 대해 알아보기</a>
   </footer>
-  <script type="module" src="./js/customer.js?v=20261213-checkout"></script>
+  <script type="module" src="./js/customer.js?v=20261214-refunds"></script>
   <script type="module" src="./js/site-name.js?v=20261213-session"></script>
   <script type="module" src="./js/app-bar.js?v=20261213-session"></script>
 <script defer src="../page-back.js"></script>

@@ -12,7 +12,7 @@ import {festivalCategories, publicBoothCategory} from './booth-categories.js';
 import {assignSettlement, boothProfileId} from './booth-settlement.js';
 import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
-import {planMissedRefunds, rejectMissedRefund} from './no-show.js';
+import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { ROOT_ADMIN_EMAIL, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
@@ -886,6 +886,7 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const id = request.data?.transactionId;
+  const requestedAt=Date.now();
   if (typeof id !== "string" || !/^[\w-]{8,160}$/.test(id)) throw new HttpsError("invalid-argument", "결제 코드를 확인해 주세요.");
   const job = db.collection("bank/ledger/cancellationRequests").doc(id);
   const result = await db.runTransaction(async tx => {
@@ -896,22 +897,36 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
       throw new HttpsError("permission-denied", "본인이 결제한 예약만 환불할 수 있습니다.");
     }
     if (existing.exists) return { status: existing.data().status, retry: true };
-    await rejectMissedRefund(tx, db, payment);
-    // Read the same ticket that staff update. A completed/archived pickup
-    // must never reserve money from the council account, even temporarily.
+    const pickedUp=payment.reservationStatus==='picked_up';
+    if (pickedUp && requestedAt>=pickupRefundUntil(payment)) return {status:'declined'};
+    if (!pickedUp) await rejectMissedRefund(tx,db,payment);
     const ticket = await tx.get(db.collection("reservation/council/tickets").doc(payment.reservationId));
-    if (payment.reservationStatus === "picked_up" || !ticket.exists ||
-        ["picked_up", "cancelled"].includes(ticket.get("currentStatus"))) {
-      return {status:"declined"};
-    }
-    if (ticket.get("paymentStatus") !== "paid" || ticket.get("paymentTransactionId") !== id ||
-        ticket.get("menuPrice") !== payment.amount || (ticket.get("customerUid") && ticket.get("customerUid") !== request.auth.uid)) {
+    if ((!ticket.exists && !pickedUp) || (ticket.exists &&
+        (["no_show","cancelled"].includes(ticket.get("currentStatus")) ||
+         pickedUp!==(ticket.get("currentStatus")==='picked_up')))) return {status:"declined"};
+    if (ticket.exists && (ticket.get("paymentStatus") !== "paid" || ticket.get("paymentTransactionId") !== id ||
+        ticket.get("menuPrice") !== payment.amount || (ticket.get("customerUid") && ticket.get("customerUid") !== request.auth.uid))) {
       throw new HttpsError("failed-precondition", "원결제 확인 중입니다. 잠시 후 다시 시도해 주세요.");
     }
     if (payer.data()?.status !== "active") throw new HttpsError("failed-precondition", "계정 상태를 확인하세요.");
     if (config.data()?.refundEnabled === false) throw new HttpsError("failed-precondition", "환불이 중지되어 있습니다.");
     const amount = positiveInteger(payment.amount, "예약 결제 금액");
     if (!Number.isSafeInteger(shop.data()?.balance) || shop.data().balance < amount) throw new HttpsError("failed-precondition", "예약 부스의 환불 가능 잔액이 부족합니다.");
+    // Pickup is final and its live ticket may already be archived. Refund the
+    // original sale atomically, leaving the pickup receipt and queue intact.
+    if (pickedUp) {
+      const refund=db.collection('bank/ledger/transactions').doc();
+      const parties={payerUid:payment.payerUid,amount,participantUids:[payment.payerUid,merchant.id]};
+      const stamp=FieldValue.serverTimestamp();
+      tx.update(merchant,{balance:FieldValue.increment(-amount),updatedAt:stamp,lastTransactionId:refund.id});
+      tx.update(payer.ref,{balance:FieldValue.increment(amount),updatedAt:stamp,lastTransactionId:refund.id});
+      tx.create(refund,{...parties,type:'refund',originalTransactionId:id,cancellationRequestId:id,
+        boothUid:merchant.id,boothName:payment.boothName || '학생회',createdAt:stamp});
+      tx.create(job,{...parties,transactionId:id,channel:'reservation',kind:'refund',status:'approved',
+        requesterUid:payment.payerUid,shopUid:merchant.id,shopName:payment.boothName || '학생회',
+        reservationId:payment.reservationId,reversalTransactionId:refund.id,createdAt:stamp,resolvedAt:stamp});
+      return {status:'approved'};
+    }
     // Hold once, then release to either the payer or the booth after the kitchen decides.
     tx.update(merchant, { balance: FieldValue.increment(-amount) });
     tx.create(job, { transactionId: id, channel: "reservation", kind: "refund", status: "processing",
@@ -965,6 +980,8 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
   await requireActiveRole(request, paymentRoles);
   const transactionId = String(request.data?.transactionId || "").trim();
   const kind = request.data?.kind === "refund" ? "refund" : "cancellation";
+  // Preserve the original server receipt time even if the transaction retries.
+  const requestedAt=Timestamp.now();
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
   const requestRef = db.doc(`bank/ledger/cancellationRequests/${transactionId}`), paymentRef = db.doc(`bank/ledger/transactions/${transactionId}`), configRef = db.doc("info/site");
   const result = await db.runTransaction(async (tx) => {
@@ -976,14 +993,14 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
     if (!isPayer && !isShop) throw new HttpsError("permission-denied", "결제 당사자만 요청할 수 있습니다.");
     const merchant = await readProfile(db, payment.boothUid, tx);
     const order = payment.orderId ? await tx.get(db.collection('bank/checkout/orders').doc(payment.orderId)) : null;
-    await rejectMissedRefund(tx, db, payment, order);
+    await rejectMissedRefund(tx, db, payment, order, undefined, requestedAt.toMillis());
     let boothId = order?.get('festivalBoothId') || merchant.get('settlementBoothId');
     if (!boothId) {
       const match=await tx.get(db.collection('info/booths/items').where('merchantUid','==',payment.boothUid).limit(1));
       boothId=match.docs[0]?.id;
     }
     if (boothId) tx.set(db.doc('info/booths/items/'+boothId+'/staff/refunds'),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
-    tx.create(requestRef, { ...(boothId ? {boothId} : {}), transactionId, kind, requesterUid: request.auth.uid, shopUid: payment.boothUid, shopName: String(payment.boothName || "상점"), payerUid: payment.payerUid, amount: Number(payment.amount), memo: String(payment.memo || "").slice(0, 120), participantUids: [payment.payerUid, payment.boothUid], payerConsent: isPayer, shopConsent: isShop, status: "awaiting_consent", createdAt: FieldValue.serverTimestamp() });
+    tx.create(requestRef, { ...(boothId ? {boothId} : {}), transactionId, kind, requesterUid: request.auth.uid, shopUid: payment.boothUid, shopName: String(payment.boothName || "상점"), payerUid: payment.payerUid, amount: Number(payment.amount), memo: String(payment.memo || "").slice(0, 120), participantUids: [payment.payerUid, payment.boothUid], payerConsent: isPayer, shopConsent: isShop, status: "awaiting_consent", createdAt: requestedAt });
     return { status: "awaiting_consent", kind };
   });
   await safeRtdbLog(`audit/transactions/reversals/${transactionId}`, { event: "requested", uid: request.auth.uid, kind, at: Date.now() });
@@ -1012,7 +1029,7 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
     if (!payerSnap.exists || !shopSnap.exists || !originalSnap.exists || originalSnap.data().type !== "payment") throw new HttpsError("failed-precondition", "결제 당사자 정보를 확인할 수 없습니다.");
     const amount = Number(reversal.amount);
     if (!Number.isSafeInteger(amount) || amount <= 0 || Number(shopSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "상점 포인트 잔액이 부족하여 처리할 수 없습니다.");
-    await reconcileBoothRefund(tx, db, transactionId, originalSnap.data());
+    await reconcileBoothRefund(tx, db, transactionId, originalSnap.data(), reversal);
     tx.update(payerRef, { balance: Number(payerSnap.data().balance || 0) + amount, lastTransactionId: reversalTxRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(shopRef, { balance: Number(shopSnap.data().balance || 0) - amount, lastTransactionId: reversalTxRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(requestRef, { payerConsent: true, shopConsent: true, status: "approved", consentedBy: request.auth.uid, consentedAt: FieldValue.serverTimestamp(), reversalTransactionId: reversalTxRef.id });
