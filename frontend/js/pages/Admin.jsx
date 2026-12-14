@@ -539,8 +539,8 @@ const accountFilters = [
   ["pending", "정산 대기", [where("role", "in", ["shop", "booth"])]],
 ];
 
-// 계정 전체(축제 당일 200명 이상)를 한꺼번에 읽지 않는다. 검색이나 구분 하나를 눌렀을 때 그 계정만 읽는다.
-function AccountList({ profile, accounts, filter, setFilter, changeRole, changeStatus }) {
+// 계정 전체(축제 당일 200명 이상)를 한꺼번에 읽지 않는다. 검색하거나 등급을 골랐을 때 그 계정만 읽는다.
+function AccountList({ profile, accounts, filter, setFilter, changeRole, changeStatus, releaseStudentId }) {
   const [text, setText] = useState(""), [error, setError] = useState("");
   const { users, loading, loaded, run, reload, hasMore, loadMore } = accounts;
   const visibleUsers = users.filter(user => {
@@ -565,30 +565,37 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
       <input type="search" aria-label="학번이나 이름" value={text} onChange={e => setText(e.target.value)} placeholder="학번이나 이름" />
       <button type="submit" disabled={loading}>{loading ? "찾는 중…" : "찾기"}</button>
     </form>
-    <div className="adm-chips" role="group" aria-label="구분으로 보기">
-      {accountFilters.map(item => <button key={item[0]} type="button" className={`plain adm-chip ${filter === item[0] ? "is-on" : ""}`} aria-pressed={filter === item[0]} disabled={loading} onClick={() => pick(item)}>{item[1]}</button>)}
-    </div>
+    <select className="adm-filter" aria-label="등급으로 보기" value={filter} disabled={loading}
+      onChange={e => { const item = accountFilters.find(f => f[0] === e.target.value); if (item) void pick(item); }}>
+      <option value="" disabled>등급으로 보기</option>
+      {accountFilters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </select>
     {error && <p className="error">{error}</p>}
-    {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 구분을 눌러 필요한 계정만 불러오세요.</p>}
+    {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 등급을 골라 필요한 계정만 불러오세요.</p>}
     {loaded && <div className="adm-acc-meta"><span>{visibleUsers.length}명{hasMore ? " 이상" : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
     {loaded && !visibleUsers.length && !hasMore && <p className="empty">찾는 계정이 없어요.</p>}
     <ul className="adm-acc-list">
       {visibleUsers.map(u => {
         const locked = isProtectedAccount(profile.id, u.id, u);
         const suspended = u.status === "suspended";
+        const teacher = displayRole(u) === "teacher";
+        // 학번 해제는 학번으로 찾았을 때만 보여 준다. 다른 사람이 차지한 학번을 풀 때 쓴다.
+        const releasable = !filter && !locked && /^\d{1,10}$/.test(u.studentId || "") && ["member", "booth_rep"].includes(displayRole(u));
         return <li key={u.id} className={suspended ? "is-suspended" : ""}>
           <div className="adm-acc__head">
             <span><b>{u.name || "-"}</b><small>{u.studentId || "학번 없음"} · {won(u.balance)}</small></span>
             <span className={`account-status ${suspended ? "suspended" : "active"}`}>{suspended ? "정지" : "활성"}</span>
           </div>
           <div className="adm-acc__actions">
-            <select disabled={normalizeRole(u.role) === "shop" || displayRole(u) === "teacher" || locked} aria-label={`${u.name} 등급`} value={displayRole(u)} onChange={e => changeRole(u, e.target.value)}>
-              {roleOptions.map(r => <option key={r} value={r}>{roles[r]}</option>)}
+            <select disabled={normalizeRole(u.role) === "shop" || locked} aria-label={`${u.name} 등급`} value={displayRole(u)} onChange={e => changeRole(u, e.target.value)}>
+              {(teacher ? ["teacher", "member"] : roleOptions).map(r => <option key={r} value={r}>{roles[r]}</option>)}
               {normalizeRole(u.role) === "shop" && <option disabled value="shop">정산 연결 대기</option>}
               {u.role === "settlement" && <option disabled value="settlement">부스 정산 계정</option>}
             </select>
             <button type="button" className={suspended ? "secondary" : "danger"} disabled={locked} onClick={() => changeStatus(u)}>{suspended ? "정지 해제" : "계정 정지"}</button>
+            {releasable && <button type="button" className="secondary adm-acc__release" onClick={() => releaseStudentId(u)}>학번 해제</button>}
           </div>
+          {teacher && !locked && <small className="hint">교사는 회원으로만 되돌릴 수 있어요.</small>}
         </li>;
       })}
     </ul>
@@ -623,8 +630,8 @@ export function Admin({ config, profile }) {
   }
   async function changeRole(u, role) {
     const current = displayRole(u);
-    if (role === current || current === "teacher") return;
-    if (role === "teacher" && !window.confirm("교사로 변경하면 다른 등급으로 다시 변경할 수 없습니다. 계속할까요?")) return;
+    if (role === current || (current === "teacher" && role !== "member")) return;
+    if (role === "teacher" && !window.confirm("교사로 변경하면 회원으로만 되돌릴 수 있습니다. 계속할까요?")) return;
     // 목록을 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
     const warning = ["admin2", "admin3"].includes(role) ? "\n2·3급 관리자는 일반회원·부스 대표에게 포인트를 충전할 수 있습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
     if (!window.confirm(`${u.name || "이 계정"}의 권한을 ${roles[current] || current}에서 ${roles[role]}(으)로 변경합니까?${warning}`)) return;
@@ -642,6 +649,14 @@ export function Admin({ config, profile }) {
       await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role: displayRole(u), status });
       void refreshUser(u.id);
       setMsg(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}했습니다.`);
+    } catch (e) { setMsg(friendlyError(e)); }
+  }
+  async function releaseStudentId(u) {
+    if (!window.confirm(`${u.name || "이 계정"}의 학번 ${u.studentId}을(를) 해제합니까?\n이 계정은 학번이 비워지고 정지됩니다. 잔액과 거래 기록은 남고, 학번 주인이 이 학번으로 새로 가입할 수 있습니다.`)) return;
+    try {
+      await httpsCallable(functions, "releaseStudentId", { limitedUseAppCheckTokens: true })({ uid: u.id, studentId: u.studentId });
+      void refreshUser(u.id);
+      setMsg(`학번 ${u.studentId}을(를) 해제하고 ${u.name} 계정을 정지했습니다.`);
     } catch (e) { setMsg(friendlyError(e)); }
   }
   async function save(e) {
@@ -680,7 +695,7 @@ export function Admin({ config, profile }) {
       {view === "council" && <StudentCouncilSummary />}
       {view === "recovery" && <PaymentRecoveryAdmin />}
       {view === "history" && <HistoryList admin />}
-      {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} />}
+      {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} releaseStudentId={releaseStudentId} />}
       {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
       {view === "banners" && <BannerManager />}
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>

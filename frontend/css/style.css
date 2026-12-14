@@ -833,10 +833,12 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .adm-acc__actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .adm-acc__actions select{margin:0;min-height:44px}
 .adm-acc__actions button{min-height:44px;margin:0;white-space:nowrap}
+.adm-acc__actions .adm-acc__release{grid-column:1/-1}
 .adm-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:0}
 .adm-search input{margin:0;min-height:48px}
 .shell .adm-search button{min-height:48px;margin:0;width:auto;padding:0 18px}
 .adm-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.adm-accounts .adm-filter{width:100%;min-height:48px;margin:12px 0 0}
 .shell .adm-chip{min-height:44px;margin:0;padding:0 14px;border:1px solid var(--color-border);border-radius:22px;background:var(--color-surface);color:var(--color-text);font-size:15px;font-weight:700}
 .shell .adm-chip.is-on{border-color:var(--color-primary);background:var(--color-primary);color:var(--color-on-primary)}
 .adm-acc-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;font-size:14px;font-weight:700;color:var(--color-text-muted)}
