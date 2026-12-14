@@ -39,7 +39,9 @@ export function Auth() {
         try {
           await createUserWithEmailAndPassword(auth, address, password);
         } catch (createError) {
-          setError(friendlyError(createError));
+          setError(createError.code === 'auth/email-already-in-use'
+            ? '이메일 또는 비밀번호를 확인하세요. 필요한 경우 비밀번호를 재설정하세요.'
+            : friendlyError(createError));
         }
       } else {
         setError(friendlyError(e));
@@ -67,7 +69,7 @@ export function Auth() {
     try {
       await sendPasswordResetEmail(auth, resetEmail);
       setEmail(resetEmail);
-      alert("비밀번호 재설정 메일을 보냈습니다. 받은편지함과 스팸함을 확인해 주세요.");
+      alert("등록된 주소라면 재설정 메일이 전송됩니다. 받은편지함과 스팸함을 확인해 주세요.");
     } catch (e) {
       setError(friendlyError(e));
     } finally {

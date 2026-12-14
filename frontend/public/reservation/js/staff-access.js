@@ -68,6 +68,10 @@ export function watchStaffAccess(page, openPage, clearPage) {
         opened = true;
         display(view);
       } catch (error) {
+        if (current() && active === attempt && error.details?.reason === 'operator-verification') {
+          location.replace('../index.html');
+          return;
+        }
         if (active === attempt) deny(error);
       }
     },deny);

@@ -104,7 +104,20 @@ async function bankIdentity(request, tx) {
   const route = await read(db.collection('users/_directory/profileIds').doc(user.uid));
   const snap = await read(db.collection('users').doc(route.get('profileId') || user.uid));
   const data = (snap.get('uid') || snap.id) === user.uid ? snap.data() : null;
-  if (data?.status !== 'active') throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
+  if (data?.status !== 'active' || data.withdrawalId || data.systemMerchant)
+    throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
+  // This codebase deploys separately. Match bank/operator-auth.js and Firestore rules.
+  if (['admin1','admin','admin2','field_admin','admin3','deposit_checker'].includes(data.role)) {
+    const policy = (await read(db.doc('info/site'))).get('operatorAuth');
+    if (policy?.enabled) {
+      const id = user.token?.operatorSession;
+      const proof = /^[a-f0-9]{32}$/.test(id || '') ? (await read(db.doc('operatorSessions/'+id))).data() : null;
+      if (!proof || !policy.version || proof.version !== policy.version || proof.uid !== user.uid ||
+          proof.role !== data.role || proof.email !== user.token.email || !user.token.email_verified ||
+          !(proof.until?.toMillis() > Date.now()))
+        throw new HttpsError('permission-denied','복성페이 홈에서 추가 인증을 완료한 뒤 다시 시도하세요.',{reason:'operator-verification'});
+    }
+  }
   return { ...data, role: data.role === 'class_rep' ? 'booth_rep' : data.role, uid: user.uid };
 }
 async function customerIdentity(request) {

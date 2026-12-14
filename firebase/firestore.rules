@@ -8,11 +8,26 @@ service cloud.firestore {
     function me(){ return get(userPath(request.auth.uid)); }
     function config(){ return get(/databases/$(database)/documents/info/site).data; }
     // Document IDs can be student numbers. Only legacy UID paths may omit uid.
-    function activeUser() {
+    // Keep self profile + directory gets available for MFA onboarding.
+    function validSession(id) {
+      let proof = get(/databases/$(database)/documents/operatorSessions/$(id)).data;
+      return proof.uid == request.auth.uid && proof.role == me().data.role &&
+        proof.email == request.auth.token.email && proof.until > request.time &&
+        proof.version == config().operatorAuth.version;
+    }
+    function operatorVerified() {
+      return !(me().data.role in ['admin','admin1','admin2','field_admin','admin3','deposit_checker']) ||
+        !exists(/databases/$(database)/documents/info/site) ||
+        config().get('operatorAuth', {}).get('enabled', false) == false ||
+        (request.auth.token.get('email_verified', false) == true &&
+          validSession(request.auth.token.get('operatorSession','missing')));
+    }
+    function activeProfile() {
       return signedIn() && me().data.get('uid', profileId(request.auth.uid)) == request.auth.uid
         && me().data.status == 'active' && me().data.get('systemMerchant', false) != true
         && me().data.get('withdrawalId', null) == null;
     }
+    function activeUser() { return activeProfile() && operatorVerified(); }
     function roleIs(values){ return activeUser() && me().data.role in values; }
     function admin1(){ return roleIs(['admin1', 'admin']); }
     function personalMode() {
@@ -77,7 +92,7 @@ service cloud.firestore {
         request.auth.uid in get(/databases/$(database)/documents/info/booths/items/$(boothId)).data.managerUids);
     }
     match /info/site {
-      allow get: if activeUser();
+      allow get: if activeProfile();
       allow write: if false;
     }
     match /reservation/council/settings/{doc} { allow read: if admin1(); }

@@ -7,6 +7,7 @@ import { profileRef, readProfile } from './profile-path.js';
 import { classStates, ownWaits, reconcileBoothRefund } from './booth-wait.js';
 import { getFirestore, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { requireOperatorProof } from './operator-auth.js';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
 
 const options = { region: 'asia-northeast3', enforceAppCheck: true };
@@ -102,6 +103,7 @@ export const festivalDesk = onCall(options, async request => {
     const who = await profileRef(db, auth.uid, tx);
     const user = (await tx.get(who)).data();
     if (user?.status !== 'active') deny();
+    await requireOperatorProof(db,user,auth,tx);
     const role = normalizeRole(user.role);
     const session = hasBoothSession(user, auth);
     if (action === 'leave') {

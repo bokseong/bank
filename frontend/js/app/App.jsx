@@ -1,3 +1,5 @@
+import { OperatorEnrollment } from '../components/OperatorEnrollment';
+import { operatorGateKey } from '../../public/operator-login.js';
 import { useActionProgress } from "./useActionProgress";
 import { ReservationLookup } from '../pages/ReservationLookup';
 import { BoothManager } from '../pages/BoothManager';
@@ -69,6 +71,8 @@ function WithTopBar({ page, children }) {
 
 export function AuthenticatedApp() {
   const { loading, user, profile, config, error } = useSession();
+  const [verified,setVerified] = React.useState(null);
+  const gate = operatorGateKey(user,profile,config.operatorAuth);
   const page = location.pathname.split("/").pop() || "index.html";
   useActionProgress(loading && page === "index.html", "홈을 불러오고 있어요");
   useEffect(() => {
@@ -107,6 +111,9 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main></WithTopBar>
     );
+  if (gate && (verified?.user !== user || verified.key !== gate))
+    return <main className="auth"><OperatorEnrollment key={gate} user={user}
+      onComplete={()=>setVerified({user,key:gate})} /></main>;
   if (!config.systemOpen && !isAdmin1(profile))
     return (
       <WithTopBar page={page}><main className="pending">

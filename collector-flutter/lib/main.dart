@@ -446,6 +446,7 @@ class _AdminOnlyGateState extends State<AdminOnlyGate> {
     await _signOutCollector();
   }
 
+  late final _policy = FirebaseFirestore.instance.doc('info/site').snapshots(includeMetadataChanges: true);
   final _users = FirebaseFirestore.instance.collection('users');
   late final _route = _users.doc('_directory').collection('profileIds')
       .doc(widget.user.uid).snapshots(includeMetadataChanges: true);
@@ -487,12 +488,123 @@ class _AdminOnlyGateState extends State<AdminOnlyGate> {
             unawaited(_reject());
             return const Scaffold(body: Center(child: Text('입금 확인 권한이 없는 계정입니다.')));
           }
-          return CollectorHome(key: ValueKey(data!['role']), uid: uid,
-              email: widget.user.email ?? '', isAdmin: data['role'] != 'deposit_checker');
+          return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: _policy, builder: (context, settings) {
+              if (settings.hasError) return _readError();
+              if (!settings.hasData || settings.data!.metadata.isFromCache) return _waiting();
+              final policy = settings.data!.data()?['operatorAuth'];
+              final home = CollectorHome(key: ValueKey(data!['role']), uid: uid,
+                email: widget.user.email ?? '', isAdmin: data['role'] != 'deposit_checker');
+              if (policy is! Map || policy['enabled'] != true) return home;
+              return _OperatorUnlock(key: ValueKey((uid, data['role'], policy['version'])),
+                  user: widget.user, child: home);
+            },
+          );
         },
       );
     },
   );
+}
+
+class _OperatorUnlock extends StatefulWidget {
+  const _OperatorUnlock({super.key, required this.user, required this.child});
+  final User user;
+  final Widget child;
+  @override
+  State<_OperatorUnlock> createState() => _OperatorUnlockState();
+}
+
+class _OperatorUnlockState extends State<_OperatorUnlock> {
+  final code = TextEditingController();
+  bool busy = false, ready = false, email = false, registered = false, loaded = false;
+  String? secret, message;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(run('status'));
+  }
+
+  @override
+  void dispose() {
+    code.dispose();
+    super.dispose();
+  }
+
+  Future<void> run(String action) async {
+    if (busy) return;
+    setState(() { busy = true; message = null; });
+    try {
+      if (action == 'email') {
+        await widget.user.sendEmailVerification();
+        message = '받은편지함에서 인증 링크를 확인하세요.';
+        return;
+      }
+      if (action == 'refresh') {
+        await widget.user.reload();
+        await widget.user.getIdToken(true);
+        action = 'status';
+      }
+      final call = FirebaseFunctions.instanceFor(region:'asia-northeast3').httpsCallable(
+        'operatorVerification', options: HttpsCallableOptions(limitedUseAppCheckToken:true));
+      final result = await call.call({'action':action, if(action=='verify') 'code':code.text});
+      if (!mounted) return;
+      final data = result.data as Map;
+      if (action == 'status') {
+        loaded = true;
+        ready = data['required'] == false;
+        email = data['verifyEmail'] == true;
+        registered = data['registered'] == true;
+      } else if (action == 'begin') {
+        secret = data['secret'] as String;
+      } else if (data['verified'] == true) {
+        ready = true;
+        secret = null;
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'failed-precondition') secret = null;
+      message = ['invalid-argument','permission-denied','failed-precondition','resource-exhausted'].contains(e.code)
+          ? e.message : '인증을 확인할 수 없습니다. 잠시 후 다시 시도하세요.';
+    } catch (_) {
+      message = '인증을 완료하지 못했습니다. 다시 로그인하세요.';
+    } finally {
+      if (mounted) {
+        code.clear();
+        setState(() => busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (ready) return widget.child;
+    return Scaffold(appBar: AppBar(title: const Text('운영 계정 추가 인증')),
+      body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(widget.user.email ?? ''),
+          if (busy) const CircularProgressIndicator()
+          else if (!loaded) FilledButton(onPressed: ()=>run('status'),child:const Text('다시 확인'))
+          else if (email) ...[
+            const Text('처음 한 번 이메일 주소를 확인해 주세요.'),
+            FilledButton(onPressed: ()=>run('email'),child:const Text('인증 메일 보내기')),
+            TextButton(onPressed: ()=>run('refresh'),child:const Text('이메일 확인 완료')),
+          ] else if (!registered && secret == null) ...[
+            const Text('Google Authenticator 등 인증 앱을 준비하세요. 문자 발송은 없습니다.'),
+            FilledButton(onPressed: ()=>run('begin'),child:const Text('인증 앱 등록 시작')),
+          ] else ...[
+            if (secret != null) ...[
+              const Text('5분 안에 인증 앱에 다음 키를 시간 기반으로 등록하세요. 키를 공유하지 마세요.'),
+              SelectableText(secret!),
+            ],
+            TextField(controller:code,keyboardType:TextInputType.number,maxLength:6,
+              inputFormatters:[FilteringTextInputFormatter.digitsOnly],
+              decoration:const InputDecoration(labelText:'인증 앱의 6자리 코드')),
+            FilledButton(onPressed: ()=>run('verify'),child:const Text('인증하기')),
+          ],
+          if (message != null) Text(message!),
+          TextButton(onPressed:busy ? null : _signOutCollector,child:const Text('로그아웃')),
+        ]))));
+  }
 }
 
 class DepositEvent {
