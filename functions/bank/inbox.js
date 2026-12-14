@@ -11,7 +11,7 @@ export async function remember(db,uid,key,title,body,page,until=0) {
   return db.runTransaction(async tx=>{
     const user=await readProfile(db,uid,tx);
     if(user.get('status')!=='active' || user.get('withdrawalId') || user.get('systemMerchant')) return;
-    if(page==='admin.html#booths' && !['admin1','admin'].includes(user.get('role'))) return;
+    if(['admin.html#booths','admin.html#collector','deposit.html?review=new'].includes(page) && !['admin1','admin'].includes(user.get('role'))) return;
     const ref=inboxRef(db,uid), snap=await tx.get(ref);
     const items=snap.get('items') || [];
     const seen=items.find(n=>n.id===id);

@@ -22,7 +22,7 @@ const fixture=async(ids)=>{
   for(const uid of ids) await user(uid).set({uid,name:'Test',studentId:'3211',role:'member',status:'active',balance:0});
 };
 
-test('legacy grace periods do not delay reuse, and delayed expiry cannot release a new order',async()=>{
+test('legacy reservations stay locked at expiry without affecting a new order',async()=>{
   const uid='critical-expiry';
   await fixture([uid]);
   const first=await create(uid);
@@ -33,7 +33,7 @@ test('legacy grace periods do not delay reuse, and delayed expiry cannot release
   await amountSlot(first.transferAmount).set({state:'reserved',version:2,orderId:first.orderId,reuseAfter:Timestamp.fromMillis(Date.now()+600000)});
   await lock(uid).update({reuseAfter:Timestamp.fromMillis(Date.now()+600000)});
   const second=await create(uid);
-  assert.equal(first.transferAmount,second.transferAmount);
+  assert.notEqual(first.transferAmount,second.transferAmount);
   await expireStaleTopUpRequests.run({});
   assert.equal((await lock(uid).get()).get('itemId'),second.orderId);
   assert.equal((await amountSlot(second.transferAmount).get()).get('orderId'),second.orderId);

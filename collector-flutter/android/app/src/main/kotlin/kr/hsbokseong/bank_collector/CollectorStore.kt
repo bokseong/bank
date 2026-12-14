@@ -17,7 +17,7 @@ object CollectorStore {
         val prefs = preferences(context)
         val owner = uid?.takeIf { it.isNotBlank() && it == signedInUid() }
         if (owner == prefs.getString("collectorUid", null)) return
-        prefs.edit().putString("collectorUid", owner)
+        prefs.edit().remove("signalAt").putString("collectorUid", owner)
             .putLong("collectorSince", System.currentTimeMillis()).apply()
     }
 
@@ -27,6 +27,13 @@ object CollectorStore {
         if (uid != signedInUid() || postedAt < prefs.getLong("collectorSince", Long.MAX_VALUE)) return null
         return uid
     }
+
+    @Synchronized fun acknowledge(context: Context, uid: String, at: Long) {
+        if (owner(context, at) == uid && at > signalAt(context))
+            preferences(context).edit().putLong("signalAt", at).apply()
+    }
+
+    fun signalAt(context: Context): Long = preferences(context).getLong("signalAt", 0L)
 
     fun allowedPackages(context: Context): Set<String> = preferences(context).getString(packagesKey, "").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     fun packageText(context: Context): String = preferences(context).getString(packagesKey, "").orEmpty()
