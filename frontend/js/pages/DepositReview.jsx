@@ -10,7 +10,7 @@ const reasons = {
   additional_deposit:"추가 입금 의심 · 별도 은행 대조 필요",
   deadline_elapsed:"입금 기한 만료 · 은행 내역 확인 전까지 금액 잠금",
   late_receipt:"만료 후 입금 알림 도착 · 중복 지급 여부 확인",
-  reused_amount: "만료 후 재배정된 금액 · 입금자와 신청자 대조 필요",
+  reused_amount: "만료 후 재배정된 금액 · 입금 시각과 금액 확인 필요",
   possible_duplicate: "같은 금액의 이전 지급 건과 중복 의심",
   unregistered_source: "등록되지 않은 앱", system_closed: "운영 중지 중 접수된 입금",
   order_expired: "알림 처리 시점에 주문이 만료됨", topup_paused: "충전 중지 중 접수된 입금",
@@ -46,7 +46,7 @@ export function DepositReview({fullAccess=false}) {
     </div>;
   }
   async function download() {
-    if(!window.confirm("입금자 표시와 금액이 포함된 대조 자료입니다. 운영 담당자만 보관하세요. 대조액에는 미입금과 중복 의심 건도 포함됩니다."))return;
+    if(!window.confirm("입금 시각과 금액이 포함된 대조 자료입니다. 운영 담당자만 보관하세요. 대조액에는 미입금과 중복 의심 건도 포함됩니다."))return;
     setBusy(true);
     try {
       const call=httpsCallable(functions,"listPendingTopUpOrdersV2",{limitedUseAppCheckTokens:true});
@@ -147,11 +147,11 @@ export function DepositReview({fullAccess=false}) {
       return <article className="deposit-order" key={review.id}>
         <div>
           <strong>{review.held && "보류 · "}{order?.name || "연결되지 않은 입금 알림"}</strong>
-          <span>{order?.studentId || review.senderName || "입금자 정보 없음"}</span>
+          {order?.studentId && <span>{order.studentId}</span>}
           {review.reason==="unregistered_source" && <small className="error">출처 미확인 · 이 알림으로는 지급할 수 없습니다.</small>}
           {review.extraReview && <small>해당 금액 잠금 중 · 실제 별도 입금이면 은행 내역과 기존 지급을 대조하고 별도 정산한 후 종결하세요.</small>}
           {review.relatedOrderId && <small style={{overflowWrap:"anywhere"}}>관련 신청 {review.relatedOrderId}</small>}
-          {review.reason==="reused_amount" && <small>입금자명 {review.senderName || "미표시"} · 이전 신청자의 송금인지 먼저 확인하세요.</small>}
+          {review.reason==="reused_amount" && <small>은행 내역에서 이전 신청 건과 입금 시각이 겹치는지 확인하세요.</small>}
           {review.reason==="deadline_elapsed" ? <small>입금 알림 없음 · 배정액 {won(review.amount)}</small> :
           <small>알림 금액 {won(review.amount)} · {review.receivedAt ? new Date(review.receivedAt).toLocaleString("ko-KR") : "시각 확인 불가"}</small>}
           {order?.expiresAt && <small>입금 기한 {new Date(order.expiresAt).toLocaleString("ko-KR")}</small>}

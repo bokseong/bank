@@ -95,7 +95,7 @@ class MainActivity : FlutterActivity() {
                         Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty(),
                         event["notificationKey"].toString().trim().take(200), event["sourcePackage"].toString().trim().take(160),
                         event["receivedAt"].toString(), event["amount"].toString(),
-                        event["senderName"].toString(), nonce,
+                        "", nonce,
                     ).joinToString("|")
                     keyTasks.execute {
                         try {

@@ -76,7 +76,7 @@ class BankNotificationListener : NotificationListenerService() {
         val amount = DepositParser.amount(text) ?: return
         val key = sbn.key.trim().take(200)
         if (key.isEmpty()) return
-        val event = DepositEvent(key, sbn.packageName, sbn.postTime, amount, DepositParser.sender(text))
+        val event = DepositEvent(key, sbn.packageName, sbn.postTime, amount)
         CollectorStore.addEvent(this, uid, event)
         DepositUploadWorker.sendNow(applicationContext, uid, event)
     }

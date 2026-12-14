@@ -1114,10 +1114,9 @@ function issueTopup(tx,uid,cart,slot,config,queueRef) {
   const requestedPoints=cart.test?transferAmount:cart.total;
   const subsidyAmount=requestedPoints-transferAmount;
   const expiresAt=Timestamp.fromMillis(Date.now()+ORDER_TTL_MS);
-  const reusedUnpaid=slot.exists && slot.get('state')!=='paid';
   const order={
     version:2,uid,packageQuantities:cart.quantities,requestedPoints,transferAmount,subsidyAmount,
-    ...(cart.test?{test:true}:{}),...(reusedUnpaid?{reusedUnpaid:true}:{}),
+    ...(cart.test?{test:true}:{}),
     status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt,
     bankAccountLabel:String(config.bankAccountLabel || '학생회 운영 계좌').slice(0,60),
     bankAccountNumber:String(config.bankAccountNumber || '').replace(/\s/g,'').slice(0,32)
@@ -1350,28 +1349,19 @@ function recordDepositPayment(tx, amount, orderId, eventId, event = {}) {
     orderId, eventId, paidAt: FieldValue.serverTimestamp(),
     deviceId: event.deviceId || null,
     keyHash: event.notificationKey ? depositDigest(event.notificationKey) : null,
-    senderHash: event.senderName ? depositDigest(event.senderName) : null,
   });
 }
-// A fresh notification from the same phone or a conflicting sender needs its own review.
-// Only correlate near-simultaneous bank copies across phones. Exact retries use eventHash.
+// Never use the bank label as a transfer ID. Only correlate simultaneous
+// notifications from different phones for the same amount and bank app.
 function sameBankCopy(original,event) {
-  if(!original || !original.deviceId || original.deviceId===event.deviceId ||
-      original.sourcePackage!==event.sourcePackage || Math.abs(original.receivedAt-event.receivedAt)>15000 ||
-      !Number.isFinite(original.receivedAt)) return false;
-  return !!event.senderName && !event.senderName.includes('*') && original.senderName===event.senderName;
+  return !!original?.deviceId && original.deviceId !== event.deviceId &&
+    original.sourcePackage === event.sourcePackage && original.amount === event.amount &&
+    Number.isFinite(original.receivedAt) && Math.abs(original.receivedAt-event.receivedAt) <= 15000;
 }
 function ambiguousDeposit(previous, event) {
   if (!previous || Date.now() - previous.paidAt.toMillis() > MAX_NOTIFICATION_AGE_MS) return false;
-  // 수동 대조 건, 다른 기기에서 온 지연 알림, 같은 알림의 내용 갱신을 구별한다.
-  if (!previous.deviceId) return true;
-  const sender = event.senderName ? depositDigest(event.senderName) : null;
-  if (previous.deviceId !== event.deviceId) {
-    // Banks may redact the sender differently on each device.
-    return true;
-  }
-  return previous.keyHash === depositDigest(event.notificationKey) ||
-    Boolean(sender && sender === previous.senderHash);
+  return previous.deviceId !== event.deviceId || previous.multipleDevices === true ||
+    previous.keyHash === depositDigest(event.notificationKey);
 }
 
 export const listCollectorAccounts = onCall({ region: REGION, serviceAccount: collectorRuntime, enforceAppCheck: true }, async request => {
@@ -1409,7 +1399,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
   if (age < -MAX_NOTIFICATION_AGE_MS) throw new HttpsError("failed-precondition", "기기의 날짜와 시간을 확인하세요.", {reason:"notification_clock_skew"});
   if (deviceId.includes("/") || deviceId.length > 160) throw new HttpsError("invalid-argument", "기기 ID가 올바르지 않습니다.");
   const deviceRef = db.doc(`bank/topup/collectorDevices/${deviceId}`);
-  const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, senderName: safeSenderName(raw.senderName), nonce };
+  const event = { deviceId, notificationKey, sourcePackage, receivedAt, amount, nonce };
   const eventId = eventHash(event), eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), lockRef = db.doc(`bank/topup/topupAmountLocks/${amount}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
     // Re-check both assignment and device in the transaction that credits points.
@@ -1423,16 +1413,23 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
     const device = deviceSnap.data();
     const packageAllowed = Array.isArray(device?.allowedPackages) && device.allowedPackages.includes(sourcePackage);
     if (!deviceSnap.exists || device.uid !== request.auth.uid || device.status !== "active") rejectCollector("device_ineligible", "등록되지 않은 수집기입니다.");
-    if (!verifySignature(device.publicKeySpki, canonicalEvent(event), signature)) rejectCollector("signature_invalid", "수집기 서명을 검증하지 못했습니다.");
+    // Legacy APKs signed the label. Only reconstruct it here, never store or match it.
+    if (!verifySignature(device.publicKeySpki, canonicalEvent({ ...event, senderName: safeSenderName(raw.senderName) }), signature)) rejectCollector("signature_invalid", "수집기 서명을 검증하지 못했습니다.");
     // 동일 기기의 재시도와 다른 기기가 전송한 사본 모두 원래 처리 결과에 묶는다.
     const guardRef = depositGuard(amount), copyRef = guardRef.collection("copies").doc(eventId);
     const [seen, copy, lock, guard] = await tx.getAll(eventRef, copyRef, lockRef, guardRef);
     if (seen.exists || copy.exists) return { state: "duplicate", eventId: copy.get("eventId") || eventId };
     async function processEvent() {
       const previous = guard.data();
-      const duplicate = original => {
+      const duplicate = async original => {
+        // One copy per phone. A second notification from that phone can be
+        // a separate transfer even when the amounts and timestamps coincide.
+        const copies = await tx.get(guardRef.collection('copies').where('eventId','==',original));
+        if (copies.docs.some(d=>d.get('deviceId')===deviceId)) return extraReview('additional_deposit',lock.get('orderId') || null);
         tx.create(copyRef, { eventId: original, deviceId, receivedAt, sourcePackage,
-          senderHash:event.senderName ? depositDigest(event.senderName) : null, createdAt: FieldValue.serverTimestamp() });
+          createdAt: FieldValue.serverTimestamp() });
+        if (previous?.eventId === original && !previous.multipleDevices)
+          tx.update(guardRef,{multipleDevices:true});
         return { state: "duplicate", eventId: original };
       };
       if (!packageAllowed) {
@@ -1512,15 +1509,9 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       if (!userSnap.exists || userSnap.get("withdrawalId")) return review("withdrawal_pending");
       if (userSnap.get("status") !== "active") return review("account_suspended");
       if (!autoTopupRoles.includes(normalizeRole(userSnap.get("role")))) return review("role_changed");
-      if (order.reusedUnpaid) {
-        const normalize=name=>String(name || '').normalize('NFC').trim().replace(/\s+/g,'');
-        const sender=normalize(event.senderName);
-        if (!sender || sender.includes('*') || sender!==normalize(userSnap.get('name')))
-          return review('reused_amount');
-      }
       recordDepositPayment(tx, amount, orderRef.id, eventId, event);
       tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
-      tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, senderName: event.senderName });
+      tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id });
       tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       tx.set(db.doc(`bank/topup/topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       tx.create(transactionRef, { type: "topup", uid: order.uid, amount: Number(order.requestedPoints), cashAmount: amount, subsidyAmount: Number(order.subsidyAmount || 0), memo: order.test === true ? "운영 계좌 입금 자동 확인(1원 테스트)" : "운영 계좌 입금 자동 확인", participantUids: [order.uid], processedBy: `collector:${deviceId}`, topUpOrderId: orderRef.id, depositEventId: eventId, createdAt: FieldValue.serverTimestamp() });
@@ -1562,7 +1553,7 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
         const tx=payments.get(id), correction=payments.get('correct-'+sha256(id));
         return {eventId:d.id,orderId:e.orderId||e.relatedOrderId||'',transactionId:id,
           createdAt:e.createdAt?.toMillis?.()||null,receivedAt:e.receivedAt||null,
-          sender:e.senderName||'',amount:e.amount||0,reason:e.reason||'',
+          amount:e.amount||0,reason:e.reason||'',
           state:e.state==='review_required' && e.held?'held':e.state,
           credited:tx?.type==='topup'?tx.amount:0,
           corrected:correction?.type==='topup_correction'?correction.amount:0};
@@ -1632,7 +1623,7 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
   const orders = pendingPage.map(orderView);
   const reviews = reviewEvents.map((item) => {
     const event = item.data(), order = event.orderId ? orderRefs.get(event.orderId) : null;
-    return { id: item.id, extraReview:!!event.extraReview, relatedOrderId:event.relatedOrderId||null, receiptId:event.receiptId || null, held:!!event.held, note:event.reviewNote || "", verifiedCollector:event.verifiedCollector===true, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, senderName: String(event.senderName || ""), sourcePackage: String(event.sourcePackage || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
+    return { id: item.id, extraReview:!!event.extraReview, relatedOrderId:event.relatedOrderId||null, receiptId:event.receiptId || null, held:!!event.held, note:event.reviewNote || "", verifiedCollector:event.verifiedCollector===true, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, sourcePackage: String(event.sourcePackage || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
   });
   return {orders,reviews,orderCount:total.data().count,reviewCount:filtered.length,heldCount,newCount:reviewIndex.size-heldCount,
     ordersNext:pending.size>pageSize ? pendingPage.at(-1).id : null,

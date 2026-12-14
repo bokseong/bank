@@ -57,7 +57,6 @@ object CollectorStore {
                 "receivedAt" to event.optLong("receivedAt"),
                 "sourcePackage" to event.optString("sourcePackage"),
                 "amount" to event.optLong("amount"),
-                "senderName" to event.optString("senderName"),
             )
         } }
     }
@@ -72,9 +71,14 @@ object CollectorStore {
     }
     @Synchronized fun clearEvents(context: Context, uid: String) { preferences(context).edit().remove("$eventsKey:$uid").apply() }
     private fun preferences(context: Context) = context.getSharedPreferences(file, Context.MODE_PRIVATE)
-    private fun readJson(context: Context, uid: String): JSONArray = try { JSONArray(preferences(context).getString("$eventsKey:$uid", "[]")) } catch (_: Exception) { JSONArray() }
+    private fun readJson(context: Context, uid: String): JSONArray = try {
+        JSONArray(preferences(context).getString("$eventsKey:$uid", "[]")).also { items ->
+            // Never carry forward labels from pending events saved by older versions.
+            for (i in 0 until items.length()) items.optJSONObject(i)?.remove("senderName")
+        }
+    } catch (_: Exception) { JSONArray() }
 }
 
-data class DepositEvent(val notificationKey: String, val sourcePackage: String, val receivedAt: Long, val amount: Long, val senderName: String) {
-    fun toJson() = JSONObject().put("notificationKey", notificationKey).put("sourcePackage", sourcePackage).put("receivedAt", receivedAt).put("amount", amount).put("senderName", senderName)
+data class DepositEvent(val notificationKey: String, val sourcePackage: String, val receivedAt: Long, val amount: Long) {
+    fun toJson() = JSONObject().put("notificationKey", notificationKey).put("sourcePackage", sourcePackage).put("receivedAt", receivedAt).put("amount", amount)
 }
