@@ -1,4 +1,4 @@
-import { EmailAuthProvider, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from "firebase/auth";
+import { EmailAuthProvider, deleteUser, initializeRecaptchaConfig, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { checkPassword } from "../../public/password-defense.js";
 import { useEffect, useState } from "react";
@@ -45,7 +45,7 @@ export function ProfileChangeRequestForm({ profile }) {
   </section>;
 }
 
-export function UserSettings({ profile }) {
+export function UserSettings({ profile, onWithdrawalBusy }) {
   const [msg, setMsg] = useState(""),
     [withdrawOpen, setWithdrawOpen] = useState(false),
     [confirmedBalance,setConfirmedBalance] = useState(null),
@@ -74,10 +74,22 @@ export function UserSettings({ profile }) {
       setBusy(false);
     }
   }
+  function resetWithdrawal() {
+    setConfirmedBalance(null);
+    setForfeit(false);
+    setPassword("");
+    setMsg("");
+  }
+  function showBalance(balance) {
+    setConfirmedBalance(balance);
+    setForfeit(false);
+    setMsg(confirmedBalance === null ? "" : "잔액이 변경됐습니다. 새 금액을 확인하고 다시 동의해 주세요.");
+  }
   async function withdraw(e) {
     e.preventDefault();
+    if (busy || (confirmedBalance !== null && !forfeit)) return;
     const user = auth.currentUser;
-    if (!user) return;
+    if (!user || user.uid !== profile.id) return setMsg("다시 로그인한 뒤 탈퇴를 진행해 주세요.");
     if (isRootAdmin(user)) {
       setMsg("절대 관리자 계정은 이 화면에서 탈퇴할 수 없습니다.");
       return;
@@ -85,34 +97,54 @@ export function UserSettings({ profile }) {
     setBusy(true);
     setMsg("");
     try {
-      const providerId = user.providerData[0]?.providerId;
-      if (providerId === "password") {
-        if (!password) throw new Error("탈퇴하려면 비밀번호를 입력해 주세요.");
-        setPassword("");
-        await checkPassword(functions, httpsCallable, user.email, password);
-        await reauthenticateWithCredential(
-          user,
-          EmailAuthProvider.credential(user.email, password),
-        );
-      } else if (providerId === "google.com") {
-        await reauthenticateWithPopup(user, googleProvider);
-      } else if (providerId === "github.com") {
-        await reauthenticateWithPopup(user, githubProvider);
-      } else {
-        throw new Error("이 로그인 방식은 재인증을 지원하지 않습니다.");
+      // Reuse the recent authentication only inside this confirmation dialog.
+      // The server checks auth_time and the exact post-refund balance on every call.
+      if (confirmedBalance === null) {
+        const providerId = user.providerData[0]?.providerId;
+        if (providerId === "password") {
+          if (!password) throw new Error("탈퇴하려면 비밀번호를 입력해 주세요.");
+          setPassword("");
+          await Promise.all([
+            checkPassword(functions, httpsCallable, user.email, password),
+            // The SDK still performs its automatic challenge if preloading fails.
+            initializeRecaptchaConfig(auth).catch(() => {}),
+          ]);
+          await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+        } else if (providerId === "google.com") {
+          await reauthenticateWithPopup(user, googleProvider);
+        } else if (providerId === "github.com") {
+          await reauthenticateWithPopup(user, githubProvider);
+        } else {
+          throw new Error("이 로그인 방식은 재인증을 지원하지 않습니다.");
+        }
+        await user.getIdToken(true);
       }
-      await user.getIdToken(true);
-      await httpsCallable(functions, "deleteOwnProfile", { limitedUseAppCheckTokens: true })({forfeitBalance:forfeit,confirmedBalance});
+      if (auth.currentUser !== user) throw new Error("로그인 계정이 변경되었습니다. 다시 로그인해 주세요.");
+      onWithdrawalBusy(true);
+      const {data} = await httpsCallable(functions, "deleteOwnProfile", { limitedUseAppCheckTokens: true })({
+        confirmationFlow:true, forfeitBalance:forfeit, confirmedBalance,
+      });
+      if (data?.state === "confirm_balance" && Number.isSafeInteger(data.balance) && data.balance > 0) {
+        showBalance(data.balance);
+        return;
+      }
+      if (!["deleted","already_deleted"].includes(data?.state)) {
+        throw new Error("탈퇴 완료 여부를 확인하지 못했습니다. 다시 로그인한 뒤 확인해 주세요.");
+      }
       await deleteUser(user);
       setWithdrawOpen(false);
       setPassword("");
       setMsg("회원 탈퇴가 완료되었습니다.");
     } catch (e) {
-      if (Number.isSafeInteger(e.details?.balance)) {
-        setConfirmedBalance(e.details.balance); setForfeit(false); return;
+      // Older Functions return the balance in failed-precondition details.
+      if (e.code === "functions/failed-precondition" && Number.isSafeInteger(e.details?.balance) && e.details.balance > 0) {
+        showBalance(e.details.balance);
+        return;
       }
+      resetWithdrawal();
       setMsg(friendlyError(e));
     } finally {
+      onWithdrawalBusy(false);
       setBusy(false);
     }
   }
@@ -158,22 +190,25 @@ export function UserSettings({ profile }) {
         <section className="withdraw-section">
           <h3>회원 탈퇴</h3>
           <p>계정과 내 프로필이 삭제됩니다. 이미 처리된 거래 기록은 정산·감사 목적으로 보존됩니다.</p>
-          <button className="danger" type="button" onClick={() => {setConfirmedBalance(null); setForfeit(false); setWithdrawOpen(true);}}>회원 탈퇴</button>
+          <button className="danger" type="button" disabled={busy} onClick={() => {resetWithdrawal(); setWithdrawOpen(true);}}>회원 탈퇴</button>
         </section>
       )}
       {withdrawOpen && (
-        <div className="legal-backdrop" role="presentation" onClick={() => !busy && setWithdrawOpen(false)}>
-          <form className="legal-modal withdraw-modal" onSubmit={withdraw} onClick={(e) => e.stopPropagation()}>
-            <h2>회원 탈퇴</h2>
-            <p>탈퇴를 진행하면 대기 중인 예약이 취소되고 결제한 포인트가 환불됩니다. 남은 포인트가 있으면 금액을 확인하고 포기에 동의해야 계정이 삭제됩니다.</p>
-            {auth.currentUser?.providerData[0]?.providerId === "password" && (
+        <div className="legal-backdrop" role="presentation" onClick={() => {if (!busy) { resetWithdrawal(); setWithdrawOpen(false); }}}>
+          <form className="legal-modal withdraw-modal" role="dialog" aria-modal="true" aria-labelledby="withdraw-title" onSubmit={withdraw} onClick={(e) => e.stopPropagation()}>
+            <h2 id="withdraw-title">{confirmedBalance === null ? "회원 탈퇴" : "탈퇴 전 잔액 확인"}</h2>
+            {confirmedBalance === null && <p>본인 인증 후 대기 중인 예약을 취소하고 포인트를 환불합니다. 잔액이 없으면 바로 탈퇴하며, 잔액이 있으면 포기 여부를 한 번 더 확인합니다.</p>}
+            {confirmedBalance === null && auth.currentUser?.providerData[0]?.providerId === "password" && (
               <label>비밀번호<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
             )}
-            {msg && <p role="status">{msg}</p>}
-            {confirmedBalance !== null && <label><input type="checkbox" checked={forfeit} onChange={e=>setForfeit(e.target.checked)} />
-              예약 취소·환불 후 잔액 {won(confirmedBalance)}을 포기하고 탈퇴하는 데 동의합니다.</label>}
-            <button className="danger" disabled={busy || (confirmedBalance !== null && !forfeit)}>{busy ? "탈퇴 처리 중…" : "계정 삭제 및 탈퇴"}</button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => setWithdrawOpen(false)}>취소</button>
+            {msg && <p role="alert">{msg}</p>}
+            {confirmedBalance !== null && <>
+              <p role="status">아직 탈퇴되지 않았습니다. 환불을 반영한 잔액은 <strong>{won(confirmedBalance)}</strong>입니다. 여기서 취소하면 계정은 유지되고 이미 취소된 예약은 복구되지 않습니다.</p>
+              <label className="withdraw-consent"><input type="checkbox" required disabled={busy} checked={forfeit} onChange={e=>setForfeit(e.target.checked)} />
+                <span>잔액 {won(confirmedBalance)}을 포기하고 탈퇴하는 데 동의합니다.</span></label>
+            </>}
+            <button className="danger" disabled={busy || (confirmedBalance !== null && !forfeit)}>{busy ? "탈퇴 처리 중…" : confirmedBalance === null ? "본인 인증 후 탈퇴 진행" : "잔액 포기 및 회원 탈퇴"}</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => {resetWithdrawal();setWithdrawOpen(false);}}>취소</button>
           </form>
         </div>
       )}

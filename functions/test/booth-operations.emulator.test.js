@@ -66,6 +66,31 @@ test('refund inbox, 15-sale pages, manager visibility and terminal archive',asyn
   assert.ok((await rtdb.ref('audit/reservations/finished/ops-booth/example').get()).exists());
 });
 
+test('withdrawal prompts for the exact balance without deleting an account or leaving it locked',async()=>{
+  const db=getFirestore(),uid='withdraw-confirm',user=db.doc('users/'+uid);
+  const start={confirmationFlow:true};
+  await user.set({uid,name:'테스트',role:'member',status:'active',balance:100});
+  const submit=data=>call(deleteOwnProfile,uid,{...start,...data});
+  const forfeits=()=>db.collection('bank/ledger/transactions').where('uid','==',uid).get();
+  await assert.rejects(call(deleteOwnProfile,uid),e=>e.code==='failed-precondition' && e.details.balance===100);
+  assert.deepEqual(await submit(),{state:'confirm_balance',balance:100});
+  assert.equal((await user.get()).get('withdrawalId'),undefined);
+  assert.deepEqual(await submit({confirmedBalance:100,forfeitBalance:false}),{state:'confirm_balance',balance:100});
+  await user.update({balance:120});
+  assert.deepEqual(await submit({confirmedBalance:100,forfeitBalance:true}),{state:'confirm_balance',balance:120});
+  assert.equal((await forfeits()).size,0);
+  const consent={...start,confirmedBalance:120,forfeitBalance:true};
+  await assert.rejects(deleteOwnProfile.run({auth:{uid,token:{auth_time:1}},data:consent}),{code:'failed-precondition'});
+  assert.equal((await user.get()).get('balance'),120);
+  assert.equal((await submit(consent)).state,'deleted');
+  assert.equal((await submit(consent)).state,'already_deleted');
+  const ledger=await forfeits();
+  assert.equal(ledger.size,1);
+  assert.equal(ledger.docs[0].get('type'),'balance_forfeiture');
+  assert.equal(ledger.docs[0].get('amount'),-120);
+  assert.equal((await user.get()).exists,false);
+});
+
 test('paid council checkout in callback gap is refunded before exact forfeiture consent',async()=>{
   const db=getFirestore(),batch=db.batch(),uid='ops-withdraw',id='ops-ticket',saleId='ops-council-sale';
   batch.set(db.doc('users/'+uid),{role:'member',status:'active',balance:7,uid,name:'테스트'});
@@ -74,6 +99,8 @@ test('paid council checkout in callback gap is refunded before exact forfeiture 
   batch.set(db.doc('bank/checkout/reservationCheckouts/'+id),{status:'paid',transactionId:saleId,callbackState:'pending'});
   batch.set(db.doc('bank/ledger/transactions/'+saleId),{type:'reservation_payment',payerUid:uid,boothUid:'reservation-system',amount:40});
   await batch.commit();
+  assert.deepEqual(await call(deleteOwnProfile,uid,{confirmationFlow:true}),{state:'confirm_balance',balance:47});
+  assert.equal((await db.doc('users/'+uid).get()).get('withdrawalId'),undefined);
   await assert.rejects(call(deleteOwnProfile,uid),e=>e.details.balance===47);
   await assert.rejects(call(deleteOwnProfile,uid,{forfeitBalance:true,confirmedBalance:7}),e=>e.details.balance===47);
   assert.equal((await db.doc('users/reservation-system').get()).get('balance'),460);

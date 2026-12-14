@@ -402,6 +402,12 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
       if (!Number.isSafeInteger(balance) || balance<0) throw new HttpsError('failed-precondition','잔액 확인이 필요합니다.');
       if (balance>0) {
         if (request.data?.forfeitBalance !== true || request.data?.confirmedBalance !== balance) {
+          // Older clients delete their Auth user on ANY successful response.
+          // Only clients that check the result state can receive a consent step.
+          if (request.data?.confirmationFlow === true) {
+            tx.update(userRef, {withdrawalId: FieldValue.delete()});
+            return {state:'confirm_balance', balance};
+          }
           throw new HttpsError('failed-precondition','예약 취소·환불 후 남은 포인트의 포기 여부를 확인하세요.',{balance});
         }
         tx.create(db.collection('bank/ledger/transactions').doc(),{type:'balance_forfeiture',uid,amount:-balance,
