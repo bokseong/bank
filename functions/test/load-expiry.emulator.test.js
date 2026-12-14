@@ -69,7 +69,7 @@ test('expiry quarantines the amount before the schedule, then reconciles one lat
   assert.equal((await user(a).get()).get('balance'),12000);
   assert.equal((await slot(first.transferAmount).get()).get('state'),'paid');
   const nextIssue=await issue(a);
-  assert.ok(nextIssue.transferAmount>=11970 && nextIssue.transferAmount<=11999);
+  assert.ok(nextIssue.transferAmount>=11970 && nextIssue.transferAmount<=12000);
 });
 
 test('unpaid closure releases only after review, new-only stop permits extensions',async()=>{
@@ -182,7 +182,8 @@ test('separate notifications stay visible and locked, unregistered payments fail
   assert.deepEqual((await slot(o.transferAmount).get()).get('extraReviews'),[third.eventId]);
   await assert.rejects(run(listPendingTopUpOrdersV2,checker,{exportPage:true}),{code:'permission-denied'});
   const summary=await run(listPendingTopUpOrdersV2,admin,{countsOnly:true,total:12000});
-  assert.ok(summary.available<30 && summary.ambiguous>=1 && summary.unresolved>=o.transferAmount);
+  assert.equal(summary.capacity,31);
+  assert.ok(summary.available<31 && summary.ambiguous>=1 && summary.unresolved>=o.transferAmount);
   // Previous releases recorded labels. Never return them through the UI or CSV.
   await db.doc('bank/topup/depositEvents/'+third.eventId).update({senderName:'legacy-label'});
   const list=await run(listPendingTopUpOrdersV2,admin);

@@ -14,3 +14,13 @@ export function topUpPackages(amount) {
   }
   return quantities;
 }
+
+// Existing servers return a one-based position. Never guess first place if it is missing.
+export function topUpQueueView(data) {
+  const ahead = Number.isSafeInteger(data.ahead) && data.ahead >= 0 ? data.ahead :
+    Number.isSafeInteger(data.position) && data.position > 0 ? data.position - 1 : null;
+  return {
+    id: data.queueId, ahead, position: ahead == null ? null : ahead + 1,
+    offerUntil: data.offerUntil, requestedPoints: data.requestedPoints,
+  };
+}

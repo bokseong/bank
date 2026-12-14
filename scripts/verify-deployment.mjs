@@ -38,7 +38,7 @@ export async function verify(get) {
           target?.httpMethod!=='POST' || target.oidcToken?.serviceAccountEmail!==expected ||
           !urls.includes(target.uri.replace(/\/$/,'')) || (target.oidcToken.audience && target.oidcToken.audience!==target.uri)) problem('Scheduler configuration');
     }
-    const internal=!!(spec.eventTrigger || spec.scheduleTrigger);
+    const internal=!!(spec.eventTrigger || spec.scheduleTrigger || spec.taskQueueTrigger);
     checks.push(async()=>{
       const iam=await get('run.googleapis.com/v2/'+run.name+':getIamPolicy');
       const invokers=(iam.bindings||[]).filter(b=>b.role==='roles/run.invoker' && !b.condition).flatMap(b=>b.members);

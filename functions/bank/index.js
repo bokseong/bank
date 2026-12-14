@@ -1,11 +1,13 @@
 import './runtime.js';
+import { getFunctions } from 'firebase-admin/functions';
+import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { beforeUserSignedIn } from 'firebase-functions/v2/identity';
 import { lockExposed, registerKey, startKey, verifyKey } from './passkeys.js';
 import { grantRef, paymentSecurity, requireApproval } from './payment-security.js';
 import { checkLoginStatus, checkSession } from './operator-auth.js';
 import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
-import {heartbeat,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
+import {heartbeat,legacyNotification,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
 import {notifyTopupExpiry,topupNotice,notifyOperations} from './wait-alerts.js';
 import {inOrder} from './admission.js';
 import { collectorAccounts, registerDevice } from "./collector-registration.js";
@@ -1148,9 +1150,9 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
 // 웹과 입금 수집기는 상품권 묶음과 관리자 설정형 기한을 적용하는 V2 경로를 사용한다.
 const TOPUP_PACKAGES_V2 = [1000, 5000, 10000, 15000, 20000];
 const MAX_TOPUP_CART_TOTAL = 20000;
-// 사용자는 원금보다 최대 30원 적은 고유 금액을 송금한다. 같은 금액은
-// 유효 시간 동안 잠그므로, 같은 충전 총액 기준 동시 30건까지 식별할 수 있다.
-const MIN_TOPUP_DISCOUNT = 1;
+// 일반 충전은 정액을 포함해 31개, 테스트 송금은 0원을 제외한 1~30원이다.
+const MIN_TOPUP_DISCOUNT = 0;
+const MIN_TEST_TRANSFER = 1;
 const MAX_TOPUP_DISCOUNT = 30;
 function normalizeTopUpCart(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpsError("invalid-argument", "상품권 수량을 확인해 주세요.");
@@ -1194,8 +1196,9 @@ async function outstanding(tx,uids,now) {
 }
 
 async function availableAmounts(tx,basket,now) {
-  const refs=Array.from({length:MAX_TOPUP_DISCOUNT-MIN_TOPUP_DISCOUNT+1},(_,i)=>{
-    const offset=MIN_TOPUP_DISCOUNT+i;
+  const first=basket.test ? MIN_TEST_TRANSFER : MIN_TOPUP_DISCOUNT;
+  const refs=Array.from({length:MAX_TOPUP_DISCOUNT-first+1},(_,i)=>{
+    const offset=first+i;
     return db.doc('bank/topup/topupAmountLocks/'+(basket.test?offset:basket.total-offset));
   });
   const slots=await tx.getAll(...refs);
@@ -1299,6 +1302,11 @@ export const topupQueueChanged=onDocumentWritten({
       stopped?'수집기가 모두 끊겨 신규 자동 충전 접수를 중지했습니다.':'수집기가 복구되었습니다. 확인 후 신규 자동 충전 접수를 재개하세요.',
       'admin.html#collector');
   }
+  if(e.params.kind==='depositEvents' && row.deviceId && Number.isSafeInteger(row.receivedAt) &&
+      row.receivedAt>0 && row.reason!=='unregistered_source' && (!before.exists || row.receiptId!==before.get('receiptId'))) {
+    await legacyNotification(db,row.deviceId,Math.min(row.receivedAt,after.updateTime.toMillis()))
+      .catch(()=>logger.warn('Collector notification timestamp could not be refreshed'));
+  }
   if(e.params.kind==='depositEvents' && row.state==='review_required' &&
       (before.get('state')!=='review_required' || row.receiptId!==before.get('receiptId'))) {
     const current=await after.ref.get();
@@ -1324,10 +1332,37 @@ export const topupQueueChanged=onDocumentWritten({
     return offerAvailable(row.requestedPoints);
   if(row.status!=='waiting' || !row.offeredAt || before.get('offeredAt')) return;
   const until=row.expiresAt.toMillis();
-  await topupNotice(db,after.ref,'offer',until);
-  const delay=until-Date.now();
-  if(delay>0 && delay<=30000) await new Promise(resolve=>setTimeout(resolve,delay));
-  await expireDue(after.ref,'waiting');
+  if(until<=Date.now()) return expireDue(after.ref,'waiting',until);
+  // Cloud Tasks can deliver twice and is not FIFO. Firestore owns the queue order.
+  await Promise.all([
+    topupNotice(db,after.ref,'offer',until),
+    scheduleTopupOffer(after.id,until)
+  ]);
+});
+
+async function scheduleTopupOffer(queueId,until) {
+  const queue=getFunctions().taskQueue('locations/'+REGION+'/functions/expireTopupOffer');
+  try {
+    await queue.enqueue({queueId,until},{
+      id:sha256('topup-offer|'+queueId+'|'+until),
+      scheduleTime:new Date(until+1000)
+    });
+  } catch(error) {
+    if(error.code!=='functions/task-already-exists') throw error;
+  }
+}
+
+// Only the backend can dispatch this timer. The existing minute sweep is a fallback.
+export const expireTopupOffer=onTaskDispatched({
+  region:REGION,invoker:['festival-runtime@hs-bokseong.iam.gserviceaccount.com'],
+  rateLimits:{maxConcurrentDispatches:10,maxDispatchesPerSecond:20},
+  retryConfig:{maxAttempts:8,minBackoffSeconds:2,maxBackoffSeconds:30}
+},async ({data})=>{
+  const {queueId,until}=data||{};
+  if(typeof queueId!=='string' || !/^[A-Za-z0-9_-]{1,160}$/.test(queueId) || !Number.isSafeInteger(until))
+    throw new HttpsError('invalid-argument','대기 번호와 확인 기한을 확인하세요.');
+  if(Date.now()<until) throw new HttpsError('unavailable','확인 기한이 아직 지나지 않았습니다.');
+  await expireDue(topupQueues.doc(queueId),'waiting',until);
 });
 
 async function allocateGroup(jobs) {
@@ -1378,14 +1413,14 @@ async function allocateGroup(jobs) {
         if(q) waiting.splice(position-1,1);
         return issueTopup(tx,uid,cart,slots.splice(crypto.randomInt(slots.length),1)[0],config,q?.ref);
       }
-      if(q) return {queued:true,queueId,position,offerUntil:q.get('offeredAt')?q.get('expiresAt').toMillis():
+      if(q) return {queued:true,queueId,position,ahead:position-1,requestedPoints:cart.total,offerUntil:q.get('offeredAt')?q.get('expiresAt').toMillis():
         position<=slots.length?Math.min(q.get('expiresAt').toMillis(),now+30000):null};
       if(cart.test) throw new HttpsError('resource-exhausted','테스트 금액이 모두 사용 중입니다. 잠시 뒤 다시 시도해 주세요.');
       const entry=topupQueues.doc(),expiresAt=Timestamp.fromMillis(Date.now()+TOPUP_QUEUE_TTL_MS);
       sequence++;added++;
       tx.create(entry,{uid,requestedPoints:cart.total,packageQuantities:cart.quantities,sequence,status:'waiting',createdAt:FieldValue.serverTimestamp(),expiresAt});
       tx.set(topupLocks.doc(uid),{state:'queued',itemId:entry.id,reuseAfter:expiresAt,updatedAt:FieldValue.serverTimestamp()});
-      return {queued:true,queueId:entry.id,requestedPoints:cart.total,position,sequence};
+      return {queued:true,queueId:entry.id,requestedPoints:cart.total,position,ahead:position-1,sequence};
     });
     offerPlaces(tx,waiting,slots.length,now);
     if(added) tx.set(counter,{nextSequence:sequence,updatedAt:FieldValue.serverTimestamp()},{merge:true});
@@ -1598,7 +1633,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       if (event.receivedAt >= order.expiresAt.toMillis()) {
         return review("received_after_deadline");
       }
-      const validTest = order.test === true && Number(order.requestedPoints) === amount && amount >= MIN_TOPUP_DISCOUNT && amount <= MAX_TOPUP_DISCOUNT;
+      const validTest = order.test === true && Number(order.requestedPoints) === amount && amount >= MIN_TEST_TRANSFER && amount <= MAX_TOPUP_DISCOUNT;
       if (Number(order.transferAmount) !== amount || !Number.isSafeInteger(Number(order.requestedPoints)) || (!validTest && (Number(order.requestedPoints) < 1000 || Number(order.requestedPoints) > MAX_TOPUP_CART_TOTAL))) {
         tx.set(eventRef, { ...event, orderId: orderRef.id, state: "review_required", reason: "invalid_order", createdAt: FieldValue.serverTimestamp() });
         return { state: "review_required", reason: "invalid_order" };
@@ -1622,10 +1657,7 @@ export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCh
       tx.create(eventRef, { ...event, orderId: orderRef.id, transactionId: transactionRef.id, state: "paid", createdAt: FieldValue.serverTimestamp() });
       return { state: "paid", orderId: orderRef.id, transactionId: transactionRef.id, uid: order.uid, requestedPoints: Number(order.requestedPoints), transferAmount: amount };
     }
-    const outcome=await processEvent();
-    if(packageAllowed) tx.set(db.collection('bank/topup/collectorHealth').doc(deviceId),
-      {lastNotificationAt:FieldValue.serverTimestamp()},{merge:true});
-    return outcome;
+    return processEvent();
   });
   await safeRtdbLog(`audit/transactions/collector/deposits/${eventId}`, { ...result, actorUid:request.auth.uid, amount, deviceId, receivedAt, at: Date.now() });
   return { eventId, ...result };
@@ -1959,10 +1991,11 @@ function markExpired(tx,ref,item,slot) {
   tx.update(ref,patch);
 }
 
-async function expireDue(ref,status) {
+async function expireDue(ref,status,offerDeadline) {
   return db.runTransaction(async tx=>{
     const current=await tx.get(ref), item=current.data(), now=Timestamp.now();
     if(!item || item.status!==status || !(item.expiresAt?.toMillis()<=now.toMillis())) return false;
+    if(offerDeadline!==undefined && (!item.offeredAt || item.expiresAt.toMillis()!==offerDeadline)) return false;
     const owner=item.uid ? await tx.get(topupLocks.doc(item.uid)) : null;
     const slot=status==='pending' && item.transferAmount
       ? await tx.get(db.doc('bank/topup/topupAmountLocks/'+item.transferAmount)) : null;

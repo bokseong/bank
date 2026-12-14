@@ -1,6 +1,7 @@
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
+import {getFunctions} from 'firebase-admin/functions';
 import {getFirestore} from 'firebase-admin/firestore';
 import {festivalBanners,waitAlertSettings,createTopUpOrderV2,claimQueuedTopUpOrderV2,topupQueueChanged} from '../bank/index.js';
 import {trustedJob} from '../bank/banners.js';
@@ -116,11 +117,12 @@ test('away head receives a bounded offer, timeout allows next claimant and block
   await seed(first);await seed(second);
   await db.doc('info/site').set({autoTopupEnabled:true,systemOpen:true});
   const batch=db.batch(),slot=i=>db.doc('bank/topup/topupAmountLocks/'+i);
-  for(let i=14970;i<15000;i++) batch.set(slot(i),{state:'reserved',reuseAfter:new Date(Date.now()+600000)});
+  for(let i=14970;i<=15000;i++) batch.set(slot(i),{state:'reserved',reuseAfter:new Date(Date.now()+600000)});
   await batch.commit();
   const make=uid=>run(createTopUpOrderV2,uid,{packageQuantities:{15000:1}});
   const x=await make(first),y=await make(second);
   const q=db.doc('bank/topup/topUpOrderQueues/'+x.queueId);
+  const beforeOffer=await q.get();
   await slot(14999).update({state:'paid'});
   await topupQueueChanged.run({data:{before:{get:()=> 'pending'},after:{data:()=>({status:'paid',requestedPoints:15000})}},params:{kind:'topUpOrders'}});
   const result=await run(claimQueuedTopUpOrderV2,first,{resume:true,accept:false});
@@ -130,11 +132,23 @@ test('away head receives a bounded offer, timeout allows next claimant and block
   const original=webpush.sendNotification, sent=[];
   webpush.sendNotification=async (_,payload)=>sent.push(JSON.parse(payload));
   t.after(()=>{webpush.sendNotification=original;});
-  await topupNotice(db,q,'offer',result.offerUntil);
-  await topupNotice(db,q,'offer',result.offerUntil);
+  const tasks=new Map();
+  t.mock.method(getFunctions(),'taskQueue',name=>{
+    assert.equal(name,'locations/asia-northeast3/functions/expireTopupOffer');
+    return {enqueue:async(data,options)=>{
+      assert.deepEqual(data,{queueId:q.id,until:result.offerUntil});
+      assert.ok(options.scheduleTime.getTime()>=result.offerUntil);
+      if(tasks.has(options.id)) throw Object.assign(new Error('duplicate'),{code:'functions/task-already-exists'});
+      tasks.set(options.id,data);
+    }};
+  });
+  const offered={data:{before:beforeOffer,after:await q.get()},params:{kind:'topUpOrderQueues'}};
+  await topupQueueChanged.run(offered);
+  await topupQueueChanged.run(offered);
+  assert.equal(tasks.size,1);
   assert.equal(sent.length,1);
   await q.update({expiresAt:new Date(Date.now()-1)});
   assert.equal((await run(claimQueuedTopUpOrderV2,second,{queueId:y.queueId})).transferAmount,14999);
   assert.equal((await run(claimQueuedTopUpOrderV2,first,{queueId:x.queueId})).closed,true);
-  for(let i=14970;i<15000;i++) await slot(i).delete();
+  for(let i=14970;i<=15000;i++) await slot(i).delete();
 });

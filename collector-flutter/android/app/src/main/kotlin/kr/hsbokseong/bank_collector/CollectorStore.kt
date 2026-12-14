@@ -17,7 +17,7 @@ object CollectorStore {
         val prefs = preferences(context)
         val owner = uid?.takeIf { it.isNotBlank() && it == signedInUid() }
         if (owner == prefs.getString("collectorUid", null)) return
-        prefs.edit().remove("signalAt").remove(packagesKey).putString("collectorUid", owner)
+        prefs.edit().remove("signalAt").remove("lastBankNotificationAt").remove(packagesKey).putString("collectorUid", owner)
             .putLong("collectorSince", System.currentTimeMillis()).apply()
     }
 
@@ -38,6 +38,9 @@ object CollectorStore {
     fun allowedPackages(context: Context): Set<String> = preferences(context).getString(packagesKey, "").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     fun packageText(context: Context): String = preferences(context).getString(packagesKey, "").orEmpty()
 
+    @Synchronized fun lastBankNotification(context: Context, uid: String): Long =
+        if (owner(context) == uid) preferences(context).getLong("lastBankNotificationAt", 0L) else 0L
+
     @Synchronized fun addEvent(context: Context, uid: String, event: DepositEvent) {
         val existing = readJson(context, uid)
         val updated = JSONArray().put(event.toJson())
@@ -47,7 +50,10 @@ object CollectorStore {
                 item.optLong("receivedAt") == event.receivedAt && item.optLong("amount") == event.amount
             if (!same && updated.length() < maxEvents) updated.put(item)
         }
-        preferences(context).edit().putString("$eventsKey:$uid", updated.toString()).apply()
+        val write = preferences(context).edit().putString("$eventsKey:$uid", updated.toString())
+        if (owner(context, event.receivedAt) == uid && event.receivedAt > lastBankNotification(context, uid))
+            write.putLong("lastBankNotificationAt", event.receivedAt)
+        write.apply()
     }
     fun events(context: Context, uid: String): List<Map<String, Any>> {
         val saved = readJson(context, uid)
