@@ -81,6 +81,36 @@ test('inbox ownership, deduplication and read acknowledgements with push disable
   await ref.delete();
 });
 
+test('clear displayed inbox items only, including read ones, without restoring delivery retries',async()=>{
+  const uid='inbox-clear-test';
+  await seed(uid);
+  const call=data=>run(waitAlertSettings,uid,{action:'inbox',uid,...data});
+  const ref=db.doc('reservation/_alerts/inboxes/'+uid);
+  const add=key=>remember(db,uid,key,key,'message-'+key,'history.html');
+  await add('first');
+  await add('second');
+  const clear=(await call()).items.map(n=>n.id);
+  assert.equal(clear.length,2);
+  assert.deepEqual((await call({read:[clear[0]]})).items.map(n=>n.read),[true,false]);
+  await assert.rejects(call({uid:a,clear}),{code:'failed-precondition'});
+  for(const invalid of [true,[],['invalid'],Array(41).fill(clear[0])])
+    await assert.rejects(call({clear:invalid}),{code:'invalid-argument'});
+  await add('new');
+  const result=await call({clear});
+  assert.deepEqual(result.items.map(n=>n.title),['new']);
+  assert.equal(result.items[0].read,false);
+  assert.deepEqual(await call({clear}),result);
+  await add('first');
+  assert.deepEqual(await call(),result);
+  assert.ok(!JSON.stringify((await ref.get()).data()).includes('message-first'));
+  await call({read:[result.items[0].id]});
+  await call({clear:[result.items[0].id]});
+  assert.deepEqual((await ref.get()).get('items'),[]);
+  await add('third');
+  await add('second');
+  assert.deepEqual((await call()).items.map(n=>n.title),['third']);
+});
+
 test('away head receives a bounded offer, timeout allows next claimant and blocks stale claims',async t=>{
   const first='away-a',second='away-b';
   await seed(first);await seed(second);

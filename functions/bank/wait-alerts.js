@@ -47,8 +47,12 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   const db=getFirestore(), user=(await readProfile(db, uid)).data();
   if (request.data?.uid !== undefined && request.data.uid !== uid) throw new HttpsError('failed-precondition','로그인 계정이 변경되었습니다.');
   const ref=db.collection('reservation/_alerts/waitAlertSettings').doc(uid), data=request.data || {};
-  if (data.action==='inbox' && user?.status==='active' && !user.withdrawalId && !user.systemMerchant)
-    return inbox(db,uid,data.read);
+  if (data.action==='inbox' && user?.status==='active' && !user.withdrawalId && !user.systemMerchant) {
+    if(data.clear!==undefined && (data.uid!==uid || data.read!==undefined || !Array.isArray(data.clear) ||
+        !data.clear.length || data.clear.length>40 || data.clear.some(id=>typeof id!=='string' || !/^[a-f0-9]{64}$/.test(id))))
+      throw new HttpsError('invalid-argument','삭제할 알림을 확인하세요.');
+    return inbox(db,uid,data.read,data.clear);
+  }
   checkPersonalMode(user,request.auth);
   if (data.action==='read') return {settings:{enabled:true,...(await ref.get()).data()}, publicKey:(await keys()).publicKey};
   if (data.action==='connect') {

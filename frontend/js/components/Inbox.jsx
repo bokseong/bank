@@ -11,18 +11,24 @@ const date=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"numeric
 export function Inbox({uid,announcement}) {
   const dialog=useRef(), loading=useRef(null);
   const [items,setItems]=useState([]),[error,setError]=useState(false);
-  async function refresh(read) {
-    if(loading.current) {
-      if(!read) return;
-      await loading.current.catch(()=>{});
-    }
+  const [saving,setSaving]=useState(false);
+  async function refresh(change) {
+    if(loading.current && !change) return;
+    if(change) setSaving(true);
+    // Queue changes behind any refresh. Keep the IDs captured at click time.
+    const pending=Promise.resolve(loading.current).catch(()=>{}).then(()=>
+      httpsCallable(functions,"waitAlertSettings")({action:"inbox",uid,...change}));
+    loading.current=pending;
     try {
-      loading.current=httpsCallable(functions,"waitAlertSettings")({action:"inbox",uid,...(read ? {read} : {})});
-      const {data}=await loading.current;
+      const {data}=await pending;
+      if(loading.current!==pending) return;
       setItems(data.items || []);
-      setError(false);
-    } catch { setError(true); }
-    finally { loading.current=null; }
+      setError(change?.clear && data.items?.some(n=>change.clear.includes(n.id)) ? "삭제하지 못했어요." : false);
+    } catch {
+      if(loading.current===pending) setError(change?.clear ? "삭제하지 못했어요." : "알림을 불러오지 못했어요.");
+    } finally {
+      if(loading.current===pending) {loading.current=null;setSaving(false);}
+    }
   }
   useEffect(()=>{
     const sync=()=>{ if(!document.hidden) void refresh(); };
@@ -42,15 +48,16 @@ export function Inbox({uid,announcement}) {
         <div><strong>내 알림함</strong>
           <button className="secondary" type="button" onClick={()=>dialog.current.close()} aria-label="닫기"><X size={18}/></button></div>
         <div><small>최근 40건 · 한국 시각</small>
-          {unread.length>0 && <button className="secondary" onClick={()=>refresh(unread.map(i=>i.id))}>모두 읽음</button>}</div>
-        {error && <button className="secondary" onClick={()=>refresh()}>알림을 불러오지 못했어요. 다시 시도</button>}
+          {items.length>0 && <button type="button" className="secondary" disabled={saving}
+            onClick={()=>refresh({clear:items.map(i=>i.id)})}>전체 확인 및 삭제</button>}</div>
+        {error && <button type="button" className="secondary" disabled={saving} onClick={()=>refresh()}>{error} 새로고침</button>}
         {announcement && <p><b>운영 공지</b> {announcement}</p>}
-        {!items.length && !error && <p>아직 받은 알림이 없습니다.</p>}
+        {!items.length && !error && <p role="status">받은 알림이 없습니다.</p>}
         {items.map(item=><article key={item.id}>
           <small>{date.format(item.at)}{item.until && item.until<=serverTime() ? " · 기한 지남" : ""}</small>
           <a href={base+item.page}>{item.title} ›</a>
           <span>{item.body}</span>
-          {!item.read && <button type="button" className="secondary" onClick={()=>refresh([item.id])}>읽음 처리</button>}
+          {!item.read && <button type="button" className="secondary" disabled={saving} onClick={()=>refresh({read:[item.id]})}>읽음 처리</button>}
         </article>)}
       </section>
     </dialog>
