@@ -40,7 +40,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
           // The site document is member-only. Resolve enrollment before reading it.
           let [p, token] = await Promise.all([access.get(getDocFromServer), user.getIdTokenResult()]);
           if (auth.currentUser?.uid !== user.uid) return;
-          if (!publicPage && !p.exists() && isRootAdmin(user)) {
+          if (!publicPage && !p.exists() && await isRootAdmin(user)) {
             await httpsCallable(functions, 'provisionUserProfile')({bootstrapRoot:true});
             p = await access.get(getDocFromServer);
             if (auth.currentUser?.uid !== user.uid) return;

@@ -18,8 +18,18 @@ export function canCreditRole(actor, recipient) {
 
 export const ROOT_ADMIN_EMAIL = "github.jwastro09@gmail.com";
 
+// Pin the single verified account even after an email or student number change.
+// The client uses this only to hide controls. The server checks the Auth UID.
+export async function isRootUid(uid) {
+  if (!uid || typeof uid !== 'string') return false;
+  const data = new TextEncoder().encode('festival-root-v1:' + uid);
+  const hash = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', data));
+  return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('') ===
+    'bf114ce961dbe5b8d2a53eb8ae7de2a2c8a2ba75c8aa834b612eab93f6ef7f63';
+}
+
 export function isProtectedAccount(actorUid, targetUid, target) {
-  return target.systemMerchant === true || actorUid === targetUid || target.studentId === 'ADMIN' ||
+  return target.rootProtected === true || target.systemMerchant === true || actorUid === targetUid || target.studentId === 'ADMIN' ||
     String(target.email || '').toLowerCase() === ROOT_ADMIN_EMAIL;
 }
 

@@ -1,8 +1,14 @@
+import { useEffect } from "react";
+import { useSession } from "../app/useSession";
 import { base } from "../app/shared";
 import { TopBar } from "../components/TopBar";
-import { QuickNav } from "../components/QuickNav";
+import { QuickNav, accountShortcuts } from "../components/QuickNav";
 
 export function About() {
+  const {profile,config}=useSession({publicPage:true});
+  useEffect(()=>{
+    if(location.hash==="#contact") document.getElementById("contact")?.scrollIntoView();
+  },[]);
   const legal = {
     terms: document.getElementById("terms-content")?.innerHTML || "",
     privacy: document.getElementById("privacy-content")?.innerHTML || "",
@@ -25,7 +31,7 @@ export function About() {
             <a href="#laws">관련 법령</a>
           </div>
         </section>
-        <section className="info-card" id="contact">
+        <section className="info-card" id="contact" style={{scrollMarginTop:"6rem"}}>
           <h2>운영 및 문의 창구</h2>
           <p>충전·결제 오류와 개인정보 관련 요청은 학생회 기부 부스(운영본부)에서 접수합니다. 방문이 어려우면 아래 연락처로 문의해 주세요. 공개 채팅에는 학번, 계좌번호, 거래 화면을 올리지 마세요. 비밀번호나 인증번호는 운영자에게도 보내지 마세요.</p>
           <div dangerouslySetInnerHTML={{ __html: contacts }} />
@@ -36,7 +42,7 @@ export function About() {
           <article className="info-card legal-body" id="laws" dangerouslySetInnerHTML={{ __html: legal.laws }} />
         </section>
       </div>
-      <QuickNav />
+      <QuickNav shortcuts={accountShortcuts(profile,config)} />
     </main>
   );
 }

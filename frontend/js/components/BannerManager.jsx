@@ -1,3 +1,4 @@
+import {bannerPath} from "../../../functions/bank/banner-path.js";
 import {useEffect,useState} from "react";
 import {httpsCallable} from "firebase/functions";
 import {functions} from "../firebase";
@@ -5,38 +6,18 @@ import {base} from "../app/shared";
 import {friendlyError} from "../domain";
 import "../../css/banners.css";
 
-const blank={alt:"",boothId:"",start:"",end:"",published:false};
+const blank={filename:"",alt:"",boothId:"",start:"",end:"",published:false};
 const kst=value=>value==null?"":new Date(value+9*3600000).toISOString().slice(0,16);
 const instant=value=>value?Date.parse(value+":00+09:00"):null;
-
-async function compress(file) {
-  if(!["image/png","image/jpeg","image/webp"].includes(file.type) || file.size>10000000)
-    throw Error("10MB 이하 PNG, JPEG, WebP 이미지를 선택하세요.");
-  const image=await createImageBitmap(file);
-  try {
-    const canvas=document.createElement("canvas");
-    const scale=Math.min(1,1440/Math.max(image.width,image.height));
-    canvas.width=Math.max(1,Math.round(image.width*scale));
-    canvas.height=Math.max(1,Math.round(image.height*scale));
-    const ctx=canvas.getContext("2d");
-    ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    for(const quality of [0.9,0.8,0.7,0.58,0.45]) {
-      const jpeg=canvas.toDataURL("image/jpeg",quality).split(",")[1];
-      if(jpeg.length<=700000) return jpeg;
-    }
-    throw Error("파일 크기를 조금 더 줄여 주세요.");
-  } finally { image.close(); }
-}
 
 export function BannerManager() {
   const [list,setList]=useState(null),[booths,setBooths]=useState([]),[form,setForm]=useState(blank);
   const [busy,setBusy]=useState(true),[notice,setNotice]=useState(""),[error,setError]=useState("");
-  const [fileKey,setFileKey]=useState(0);
+  const [preview,setPreview]=useState("");
+  const image=bannerPath(form.filename.trim());
   const call=httpsCallable(functions,"festivalBanners");
   const change=fields=>setForm(v=>({...v,...fields}));
   function edit(item) {
-    setFileKey(n=>n+1);
     setForm(item?{...item,start:kst(item.start),end:kst(item.end)}:blank);
     setNotice("");setError("");
     document.getElementById("banner-form")?.scrollIntoView({block:"center"});
@@ -48,7 +29,6 @@ export function BannerManager() {
       setList(current.data);setBooths(places.data.booths);
       if(list && current.data.version!==list.version && form.id) {
         setForm(blank);
-        setFileKey(n=>n+1);
       }
     } catch(e) {setError(friendlyError(e));}
     finally {setBusy(false);}
@@ -58,35 +38,29 @@ export function BannerManager() {
     if(busy || !list) return;
     setBusy(true);setError("");setNotice("");
     try {
-      const {data}=await call({...payload,version:list.version});
+      await call({...payload,version:list.version});
       edit();
-      setNotice(data.dirty?"저장했습니다. GitHub Pages 배포가 끝나면 이미지가 반영됩니다.":"저장했습니다.");
+      setNotice("저장했습니다.");
       await refresh();
     } catch(e) {setError(friendlyError(e));}
     finally {setBusy(false);}
   }
-  async function choose(file) {
-    setBusy(true);setError("");change({jpeg:null});
-    try {if(file) change({jpeg:await compress(file)});}
-    catch(e) {setError(e.message);}
-    finally {setBusy(false);}
-  }
   function submit(e) {
     e.preventDefault();
-    const {id,alt,boothId,published,jpeg}=form,start=instant(form.start),end=instant(form.end);
-    if(!id && !jpeg) return setError("배너 이미지를 선택하세요.");
+    const {id,alt,boothId,published,filename}=form,start=instant(form.start),end=instant(form.end);
+    if(!image) return setError("PNG, JPEG, WebP 파일명을 입력하세요.");
+    if(published && preview!==image) return setError("미리보기가 표시된 뒤 공개할 수 있습니다.");
     if(start!=null && end!=null && end<=start) return setError("종료 시간을 시작 시간보다 늦게 설정하세요.");
-    void update({action:"save",id:id || "",alt,boothId,published,start,end,jpeg:jpeg || ""});
+    void update({action:"save",id:id || "",alt,boothId,published,start,end,filename:filename.trim()});
   }
   return <section className="panel banner-manager">
-    <p className="hint">이미지는 GitHub Pages에서 제공하며 재배포용 압축본을 서버에 보관합니다. 비공개는 홈에서만 숨깁니다. 업로드한 이미지 주소는 누구나 열 수 있으니 공개 가능한 자료만 올려 주세요.</p>
-    {list?.version===0 && <p>첫 배너를 저장하면 기존 예시 배너가 사라집니다.</p>}
-    {list?.pending && <p role="status">이미지 배포 대기 중 · 새로고침으로 확인하세요.</p>}
+    <p className="hint"><a href="https://github.com/bokseong/bank/tree/main/frontend/public/posters" target="_blank" rel="noopener noreferrer">GitHub의 frontend/public/posters</a>에 이미지를 올린 후 Pages 배포가 끝나면 파일명을 입력하세요. 비공개로 바꾸거나 배너를 삭제해도 GitHub 파일은 공개됩니다.</p>
     <form id="banner-form" onSubmit={submit}>
       <fieldset disabled={busy || !list}>
         <legend>{form.id ? "배너 수정 · "+form.id : "새 배너 등록"}</legend>
-        <label>이미지 · 정사각형 권장<input key={fileKey} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>choose(e.target.files[0])}/></label>
-        {(form.jpeg || form.image) && <img alt="배너 미리보기" src={form.jpeg?"data:image/jpeg;base64,"+form.jpeg:base+form.image}/>}
+        <label>GitHub 파일명<input required placeholder="축제 안내.png" value={form.filename} onChange={e=>change({filename:e.target.value})}/></label>
+        {image && <img key={image} alt="배너 미리보기" src={base+image} onLoad={()=>setPreview(image)} onError={()=>setPreview("!"+image)}/>}
+        {preview==="!"+image && <p role="alert">이미지를 찾을 수 없습니다. 파일명과 Pages 배포 상태를 확인해 주세요.</p>}
         <label>배너 설명<input value={form.alt} required maxLength={100} onChange={e=>change({alt:e.target.value})}/></label>
         <label>부스 바로가기<select value={form.boothId} onChange={e=>change({boothId:e.target.value})}>
           <option value="">연결 안 함</option>
@@ -106,7 +80,7 @@ export function BannerManager() {
     {list?.items.map((item,i)=><article key={item.id}>
       {item.image && <img alt="" src={base+item.image}/>}
       <strong>{i+1}. {item.alt}</strong>
-      <small>{item.published?"공개":"비공개"}{!item.image?" · 배포 대기":""} · {booths.find(b=>b.id===item.boothId)?.name || "연결 없음"}</small>
+      <small>{item.published?"공개":"비공개"} · {item.filename} · {booths.find(b=>b.id===item.boothId)?.name || "연결 없음"}</small>
       <small>{kst(item.start).replace("T"," ") || "시작 제한 없음"} ~ {kst(item.end).replace("T"," ") || "종료 제한 없음"}</small>
       <div className="banner-actions">
         <button className="secondary" disabled={busy || !i || !!form.id} onClick={()=>update({action:"move",id:item.id,direction:-1})}>위로</button>

@@ -1,10 +1,11 @@
+import {festivalDesk} from '../../bank/festival-desk.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import express from 'express';
 import { createRequire } from 'node:module';
 import { getDatabase } from 'firebase-admin/database';
-import { requestReservationRefund, settleReservationRefund } from '../../bank/index.js';
+import { requestReservationRefund, completeCouncilRefund } from '../../bank/index.js';
 import { authorizeBankRefund, staffAction, undoReservationEvent } from '../index.js';
 
 // Trigger snapshots must use the same Firestore SDK instance as the bank transaction.
@@ -44,6 +45,7 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
     await ticket.set({customerUid:buyer,menuPrice:250,currentStatus:'waiting',queueOrder:-1,
       paymentMethod:kind==='onsite'?'onsite':'points',paymentStatus:'paid',paymentTransactionId:sale.id});
     const refund = () => call(requestReservationRefund,buyer,{transactionId:sale.id});
+    const approve=()=>call(festivalDesk,'refund-admin',{boothId:'council',action:'refund',saleId:sale.id});
     const pickup = () => call(staffAction,'refund-admin',{reservationId:ticket.id,action:'pickup',operationId:randomUUID()});
     const before = await balance(buyer);
     if (kind === 'online') {
@@ -67,7 +69,12 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
         assert.equal((await jobs.doc(sale.id).get()).exists,false);
         assert.equal(await balance(buyer),before);
       } else {
-        for (const result of await Promise.all([refund(),refund()])) assert.equal(result.status,'approved');
+        for (const result of await Promise.all([refund(),refund()])) assert.equal(result.status,'awaiting_consent');
+        assert.equal(await balance(buyer),before);
+        const now=Date.now();
+        await sale.update({pickupAt:new Date(now-660000)});
+        await jobs.doc(sale.id).update({createdAt:new Date(now-120000)}); // 9 min after pickup
+        assert.deepEqual((await Promise.all([approve(),approve()])).map(x=>x.status).sort(),['already_refunded','refunded']);
         assert.equal(await balance(buyer),before+250);
         assert.equal((await ledger.where('originalTransactionId','==',sale.id).get()).size,1);
         if(kind==='picked_up') assert.equal((await ticket.get()).get('currentStatus'),'picked_up');
@@ -75,10 +82,15 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
       }
       continue;
     }
-    assert.equal((await refund()).status,'processing');
+    assert.equal((await refund()).status,'awaiting_consent');
+    const pending=await jobs.doc(sale.id).get();
+    assert.ok((await call(festivalDesk,'refund-admin',{boothId:'council',action:'refundInbox'})).rows.some(r=>r.id===sale.id));
+    await assert.rejects(call(festivalDesk,buyer,{boothId:'council',action:'refund',saleId:sale.id}),{code:'permission-denied'});
+    await assert.rejects(pickup(),{code:'failed-precondition'});
+    assert.equal((await approve()).status,'processing');
     await assert.rejects(pickup(),{code:'failed-precondition'});
     const job = await jobs.doc(sale.id).get();
-    await Promise.all([settleReservationRefund.run({data:job}), refund()]);
+    await Promise.all([completeCouncilRefund.run({data:{before:pending,after:job}}), refund()]);
     assert.equal((await refund()).status,'approved');
     assert.equal((await ticket.get()).get('currentStatus'),'cancelled');
     assert.equal(await balance(buyer),before+250);

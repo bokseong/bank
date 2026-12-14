@@ -117,8 +117,8 @@ async function evaluate(row, observed) {
 async function queueChanged(event,boothId) {
   const prev=event.data.before.data(),next=event.data.after.data();
   if(boothId==='council' && next?.customerUid && next.currentStatus==='called' && prev?.currentStatus!=='called')
-    await remember(getFirestore(),next.customerUid,event.data.after.ref.path+'/called',
-      '학생회 부스','부스에서 호출했습니다. 수령하러 와 주세요.','reservations.html');
+    await notifyPersonal(getFirestore(),event.data.after.ref,next.customerUid,'called',
+      '학생회 부스','부스에서 호출했습니다. 수령하러 와 주세요.','reservations.html',{boothId});
   if (boothId !== 'council' && next?.uid && next.status !== prev?.status &&
       ['preparing','ready','picked_up'].includes(next.status)) {
     const db = getFirestore();
@@ -212,16 +212,44 @@ export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'ba
   if (!boothId || (await request.ref.get()).get('status')!=='awaiting_consent') return;
   const db=getFirestore();
   const booth=await db.doc('info/booths/items/'+boothId).get();
-  for (const uid of booth.get('managerUids') || []) {
-    const [user,settings,devices]=await Promise.all([readProfile(db,uid),
-      db.doc('reservation/_alerts/waitAlertSettings/'+uid).get(),
-      db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get()]);
-    if (user.get('status')!=='active' || normalizeRole(user.get('role'))!=='booth_rep') continue;
-    await remember(db,uid,request.ref.path,booth.get('name') || '부스 관리','새 환불 요청이 있습니다.','booth-management.html');
-    if (!preference(settings.data() || {},boothId).enabled || devices.empty) continue;
-    await sendToDevices(db,request.ref,devices,uid,{booth:booth.get('name'),refund:true},'refund-'+request.id);
+  const link='booth-management.html?booth='+encodeURIComponent(boothId)+'#refunds';
+  const name=boothId==='council'?'학생회 부스':booth.get('name') || '부스 관리';
+  let sent=false;
+  for (const uid of boothId==='council'?[]:booth.get('managerUids') || []) {
+    const user=await readProfile(db,uid);
+    if (user.get('status')!=='active' || user.get('withdrawalId') ||
+        normalizeRole(user.get('role'))!=='booth_rep' || uid===request.get('payerUid')) continue;
+    sent=true;
+    await notifyPersonal(db,request.ref,uid,'refund-request',name,'새 환불 요청이 있습니다.',link,{boothId,refund:true});
+  }
+  if(!sent) {
+    const admins=await db.collection('users').where('role','in',['admin1','admin']).get();
+    for(const admin of admins.docs) {
+      const uid=admin.get('uid') || admin.id;
+      if(uid!==request.get('payerUid') && admin.get('status')==='active')
+        await notifyPersonal(db,request.ref,uid,'refund-request',name,'새 환불 요청이 있습니다.',link,{boothId,refund:true,adminOnly:true});
+    }
   }
 });
+
+export const notifyRefundDeclined=onDocumentWritten({region,retry:true,document:'bank/ledger/cancellationRequests/{id}'},async event=>{
+  const {before,after}=event.data;
+  if(after.get('status')!=='declined' || before.get('status')==='declined' ||
+     (await after.ref.get()).get('status')!=='declined') return;
+  const title=after.get('kind')==='cancellation'?'결제 취소 거절':'환불 거절';
+  await notifyPersonal(getFirestore(),after.ref,after.get('payerUid'),'declined',title,
+    '요청이 거절되었습니다. 거래 내역을 확인해 주세요.','history.html');
+});
+
+export async function notifyPersonal(db,ref,uid,kind,title,body,page,options={}) {
+  const item=await remember(db,uid,ref.path+'/'+kind,title,body,page);
+  if(!item) return;
+  const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
+  if(devices.empty) return;
+  // Keep transaction amounts out of the lock screen.
+  await sendToDevices(db,ref,devices,uid,{...options,personal:true,title,page,
+    body:kind==='ledger'?'거래 내역에서 확인하세요.':body},'notice-'+item.id.slice(0,32));
+}
 
 export async function notifyTopupExpiry(db,ref) {
   const order=await ref.get();
@@ -258,21 +286,34 @@ export async function topupNotice(db,ref,kind,until=0) {
     review:['입금 확인 중','운영 본부에서 확인 중입니다. 다시 송금하지 마세요.']
   }[kind];
   const item=await remember(db,uid,ref.path+'/'+kind+'/'+until,title,body,'topup.html',until);
-  if(!item || !['offer','warning'].includes(kind)) return;
+  if(!item) return;
   const prefs=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
   if(!prefs.exists || prefs.get('enabled')===false) return;
   const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
-  if(!devices.empty) await sendToDevices(db,ref,devices,uid,{topupNotice:true,title,body,deadline:until},'charge-'+item.id.slice(0,24));
+  if(!devices.empty) await sendToDevices(db,ref,devices,uid,{topupNotice:true,review:kind==='review',title,body,deadline:until},'charge-'+item.id.slice(0,24));
 }
 
 async function sendToDevices(db,ref,devices,uid,message,tag) {
   const pair=await keys();
   async function deliver(device) {
-    const done=ref.collection('devices').doc(message.topupNotice || message.operations ? tag+'-'+device.id : device.id);
+    const done=ref.collection('devices').doc(message.personal || message.topupNotice || message.operations ? tag+'-'+device.id : device.id);
     const owner=randomUUID();
     const claimed = await db.runTransaction(async tx => {
       const [receipt,latest] = await tx.getAll(done,device.ref);
       if (latest.get('uid') !== uid || !latest.updateTime?.isEqual(device.updateTime)) return false;
+      if(message.personal) {
+        const user=await readProfile(db,uid,tx);
+        const prefs=await tx.get(db.doc('reservation/_alerts/waitAlertSettings/'+uid));
+        if(user.get('status')!=='active' || user.get('withdrawalId') || !prefs.exists ||
+           !preference(prefs.data(),message.boothId).enabled) return false;
+        if(message.refund) {
+          if((await tx.get(ref)).get('status')!=='awaiting_consent') return false;
+          if(message.adminOnly) {
+            if(normalizeRole(user.get('role'))!=='admin1') return false;
+          } else if(normalizeRole(user.get('role'))!=='booth_rep' ||
+              !(await tx.get(db.doc('info/booths/items/'+message.boothId))).get('managerUids')?.includes(uid)) return false;
+        }
+      }
       if(message.operations) {
         const admin=await readProfile(db,uid,tx);
         const prefs=await tx.get(db.doc('reservation/_alerts/waitAlertSettings/'+uid));
@@ -282,8 +323,9 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
       if(message.topupNotice) {
         const [order,settings]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+uid));
         if(order.get('uid')!==uid || !['waiting','pending'].includes(order.get('status')) ||
-            order.get('collectorReviewId') || order.get('expiresAt')?.toMillis()!==message.deadline ||
-            Date.now()>=message.deadline || !settings.exists || settings.get('enabled')===false) return false;
+            (message.review ? !order.get('collectorReviewId') :
+              order.get('collectorReviewId') || order.get('expiresAt')?.toMillis()!==message.deadline || Date.now()>=message.deadline) ||
+            !settings.exists || settings.get('enabled')===false) return false;
       }
       if(message.topupExpired) {
         const [order,settings]=await tx.getAll(ref,db.doc('reservation/_alerts/waitAlertSettings/'+uid));
@@ -331,6 +373,7 @@ export async function alertAdministrators(db,tag,previous) {
   const deliveries=await Promise.allSettled(admins.docs.map(async user=>{
     const uid=user.get('uid') || user.id;
     if (user.get('status')!=='active' || user.get('systemMerchant')) return;
+    if (!await remember(db,uid,tag,'거래 점검 알림','관리자 화면에서 거래 점검 항목을 확인하세요.','admin.html#recovery')) return;
     const settings=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
     if (!settings.exists || settings.get('enabled')===false) return;
     const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();

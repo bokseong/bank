@@ -8,7 +8,7 @@ import { checkLoginStatus, checkSession } from './operator-auth.js';
 import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
 import {heartbeat,legacyNotification,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
-import {notifyTopupExpiry,topupNotice,notifyOperations} from './wait-alerts.js';
+import {notifyPersonal,notifyTopupExpiry,topupNotice,notifyOperations} from './wait-alerts.js';
 import {inOrder} from './admission.js';
 import { collectorAccounts, registerDevice } from "./collector-registration.js";
 import net from "node:net";
@@ -20,7 +20,7 @@ import { readProfile, profileRef, routeRef, profileId, relocateProfile } from '.
 import { onInit } from 'firebase-functions/v2';
 import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
-import { ROOT_ADMIN_EMAIL, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
+import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
 import { getApp, initializeApp } from "firebase-admin/app";
 import { assessPassword } from './password-defense.js';
@@ -30,7 +30,7 @@ import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
 import { BINGO_CHARACTERS, boardSummary, ticketsFor, refreshCharacterCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
 
@@ -98,7 +98,7 @@ export const logPaymentTransaction = onDocumentCreated({
   region: REGION, document: "bank/ledger/transactions/{transactionId}", retry: true,
 }, async event => {
   await recordPaymentAudit(event.data, db, rtdb);
-  await ledgerNotice(db,event.data);
+  await ledgerNotice(db,event.data,notifyPersonal);
 });
 const ORDER_TTL_MS = 3 * 60 * 1000;
 const TOPUP_EXTENSION_MS = 2 * 60 * 1000;
@@ -277,7 +277,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
   requireSignedIn(request);
   if (request.data?.bootstrapRoot === true) {
     const {uid, token} = request.auth;
-    if (token.email !== ROOT_ADMIN_EMAIL || token.email_verified !== true)
+    if (!(await isRootUid(uid)) || token.email_verified !== true)
       throw new HttpsError('permission-denied', '관리자 계정이 아닙니다.');
     return db.runTransaction(async tx => {
       const current = await profileRef(db, uid, tx);
@@ -290,6 +290,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
       return {state:'created'};
     });
   }
+  if (await isRootUid(request.auth.uid)) throw new HttpsError('permission-denied','최상위 관리자 전용 로그인으로 접속하세요.');
   const name = profileName(request.data?.name);
   const isTeacher = request.data?.isTeacher === true;
   const studentId = isTeacher ? "" : profileStudentId(request.data?.studentId);
@@ -376,7 +377,7 @@ async function withdrawAccount(request) {
     const user = (await tx.get(userRef)).data();
     if (!user) return null;
     if (user.systemMerchant || normalizeRole(user.role) === 'shop') throw new HttpsError('permission-denied','정산 계정은 탈퇴할 수 없습니다.');
-    if (isProtectedAccount('',uid,user) || user.status !== 'active') throw new HttpsError('failed-precondition','이 계정은 탈퇴할 수 없습니다.',{withdrawalReason:'protected_or_inactive'});
+    if (await isRootUid(uid) || isProtectedAccount('',uid,user) || user.status !== 'active') throw new HttpsError('failed-precondition','이 계정은 탈퇴할 수 없습니다.',{withdrawalReason:'protected_or_inactive'});
     if (!user.withdrawalId) checkSession(user,request.auth);
     await requireSettledDeposits(tx, uid);
     const id = user.withdrawalId || crypto.randomUUID();
@@ -472,6 +473,7 @@ async function withdrawAccount(request) {
 export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
+  if (await isRootUid(request.auth.uid)) throw new HttpsError("permission-denied","최상위 관리자 프로필은 변경할 수 없습니다.");
   const requestedName = profileName(request.data?.name);
 
   const requestRef = db.doc(`users/_directory/profileChangeRequests/${request.auth.uid}`);
@@ -529,6 +531,7 @@ export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppChe
   const uid = String(request.data?.uid || "").trim();
   const approve = request.data?.approve === true;
   if (!uid || uid.length > 160) throw new HttpsError("invalid-argument", "정보 수정 요청을 찾을 수 없습니다.");
+  if (await isRootUid(uid)) throw new HttpsError("permission-denied","최상위 관리자 프로필은 변경할 수 없습니다.");
   const requestRef = db.doc(`users/_directory/profileChangeRequests/${uid}`);
 
   const result = await db.runTransaction(async (tx) => {
@@ -591,7 +594,7 @@ export const releaseStudentId = onCall({ region: REGION, enforceAppCheck: true, 
     const target = await readProfile(db, uid, tx);
     const registry = db.doc(`users/_directory/studentIds/${studentId}`);
     const registered = await tx.get(registry);
-    if (!target.exists || isProtectedAccount(request.auth.uid, uid, target.data())) {
+    if (!target.exists || await isRootUid(uid) || isProtectedAccount(request.auth.uid, uid, target.data())) {
       throw new HttpsError("permission-denied", "이 계정의 학번은 해제할 수 없습니다.");
     }
     if (!["member", "booth_rep"].includes(normalizeRole(target.get("role"))) || target.get("studentId") !== studentId ||
@@ -643,7 +646,7 @@ export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, 
     await requireActiveRole(request, ["admin1"], tx);
     const userRef = await profileRef(db, uid, tx);
     const target = await tx.get(userRef);
-    if (!target.exists || isProtectedAccount(request.auth.uid, uid, target.data())) {
+    if (!target.exists || await isRootUid(uid) || isProtectedAccount(request.auth.uid, uid, target.data())) {
       throw new HttpsError("permission-denied", "이 계정의 권한은 변경할 수 없습니다.");
     }
     const before = { role: normalizeRole(target.data().role || "member"), status: String(target.data().status || "active") };
@@ -806,7 +809,7 @@ export const getReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
   let refundStatus = null;
   if (item.status === "paid" && item.transactionId) {
     const job = await db.collection("bank/ledger/cancellationRequests").doc(item.transactionId).get();
-    if (job.get("payerUid") === request.auth.uid && ["processing","approved"].includes(job.get("status"))) {
+    if (job.get("payerUid") === request.auth.uid && ["processing","approved","awaiting_consent","declined"].includes(job.get("status"))) {
       refundStatus = job.get("status");
     }
   }
@@ -1059,27 +1062,13 @@ export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck
     if (config.data()?.refundEnabled === false) throw new HttpsError("failed-precondition", "환불이 중지되어 있습니다.");
     const amount = positiveInteger(payment.amount, "예약 결제 금액");
     if (!Number.isSafeInteger(shop.data()?.balance) || shop.data().balance < amount) throw new HttpsError("failed-precondition", "예약 부스의 환불 가능 잔액이 부족합니다.");
-    // Pickup is final and its live ticket may already be archived. Refund the
-    // original sale atomically, leaving the pickup receipt and queue intact.
-    if (pickedUp) {
-      const refund=db.collection('bank/ledger/transactions').doc();
-      const parties={payerUid:payment.payerUid,amount,participantUids:[payment.payerUid,merchant.id]};
-      const stamp=FieldValue.serverTimestamp();
-      tx.update(merchant,{balance:FieldValue.increment(-amount),updatedAt:stamp,lastTransactionId:refund.id});
-      tx.update(payer.ref,{balance:FieldValue.increment(amount),updatedAt:stamp,lastTransactionId:refund.id});
-      tx.create(refund,{...parties,type:'refund',originalTransactionId:id,cancellationRequestId:id,
-        boothUid:merchant.id,boothName:payment.boothName || '학생회',createdAt:stamp});
-      tx.create(job,{...parties,transactionId:id,channel:'reservation',kind:'refund',status:'approved',
-        requesterUid:payment.payerUid,shopUid:merchant.id,shopName:payment.boothName || '학생회',
-        reservationId:payment.reservationId,reversalTransactionId:refund.id,createdAt:stamp,resolvedAt:stamp});
-      return {status:'approved'};
-    }
-    // Hold once, then release to either the payer or the booth after the kitchen decides.
-    tx.update(merchant, { balance: FieldValue.increment(-amount) });
-    tx.create(job, { transactionId: id, channel: "reservation", kind: "refund", status: "processing",
-      requesterUid: payment.payerUid, payerUid: payment.payerUid, shopUid: merchant.id, shopName: payment.boothName,
-      reservationId: payment.reservationId, amount, participantUids: payment.participantUids, createdAt: FieldValue.serverTimestamp() });
-    return { status: "processing" };
+    tx.create(job,{transactionId:id,channel:'reservation',boothId:'council',kind:'refund',
+      status:'awaiting_consent',requesterUid:payment.payerUid,payerUid:payment.payerUid,
+      shopUid:merchant.id,shopName:payment.boothName || '학생회',amount,
+      payerConsent:true,shopConsent:false,reservationId:payment.reservationId,
+      participantUids:[payment.payerUid,merchant.id],createdAt:Timestamp.fromMillis(requestedAt)});
+    tx.set(db.doc('info/booths/items/council/staff/refunds'),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+    return {status:'awaiting_consent'};
   });
   if (result.retry && result.status === "processing") {
     await finishReservationRefund(job);
@@ -1092,9 +1081,19 @@ export const settleReservationRefund = onDocumentCreated({
   region: REGION, document: "bank/ledger/cancellationRequests/{id}", retry: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret],
 }, event => finishReservationRefund(event.data.ref));
 
+// Legacy jobs are created in processing. New jobs enter processing only on approval.
+export const completeCouncilRefund = onDocumentUpdated({
+  region: REGION, document: "bank/ledger/cancellationRequests/{id}", retry: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret],
+}, event => {
+  const {before,after}=event.data;
+  if(before.get('status')==='awaiting_consent' && after.get('channel')==='reservation' &&
+     after.get('status')==='processing' && after.get('shopConsent')===true)
+    return finishReservationRefund(after.ref);
+});
+
 async function finishReservationRefund(job) {
   const item = (await job.get()).data();
-  if (item?.channel !== "reservation" || item.status !== "processing") return;
+  if (item?.channel !== "reservation" || item.status !== "processing" || item.shopConsent===false) return;
   const body = JSON.stringify({ purpose: "refund", reservationId: item.reservationId, originalPaymentId: job.id, amount: item.amount });
   const timestamp = String(Date.now());
   const response = await fetch("https://asia-northeast3-hs-bokseong.cloudfunctions.net/authorizeBankRefund", {
@@ -1166,6 +1165,7 @@ export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: 
     if (!requestSnap.exists) throw new HttpsError("not-found", "환불·취소 요청을 찾을 수 없습니다.");
     const reversal = requestSnap.data();
     if (reversal.status !== "awaiting_consent") throw new HttpsError("failed-precondition", "이미 처리된 환불·취소 요청입니다.");
+    if (reversal.channel==='reservation') throw new HttpsError('permission-denied','학생회 부스에서 처리하세요.');
     if (reversal.requesterUid === request.auth.uid || ![reversal.payerUid, reversal.shopUid].includes(request.auth.uid)) throw new HttpsError("permission-denied", "결제 상대방만 동의 또는 거절할 수 있습니다.");
     if (!approve) {
       tx.update(requestRef, { status: "declined", declinedBy: request.auth.uid, declinedAt: FieldValue.serverTimestamp() });
@@ -2564,7 +2564,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
 export { archiveFinishedTickets } from './ticket-archive.js';
 export { festivalDesk } from './festival-desk.js';
 
-export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyBoothRefund, notifyBoothDeparture } from './wait-alerts.js';
+export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyRefundDeclined, notifyBoothRefund, notifyBoothDeparture } from './wait-alerts.js';
 
 export {festivalBanners,bannerPublication} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';

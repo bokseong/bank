@@ -299,11 +299,11 @@ function renderReservation(reservation, recovered) {
 
 qs('#refund-ticket').addEventListener('click', async ({ currentTarget: button }) => {
   const transactionId = button.dataset.transactionId;
-  if (!transactionId || button.disabled || !window.confirm(`${qs('#reservation-no').textContent} 예약을 취소하고 결제한 포인트를 환불받을까요?`)) return;
+  if (!transactionId || button.disabled || !window.confirm(`${qs('#reservation-no').textContent} 예약의 환불을 요청할까요? 학생회 승인 후 환불됩니다.`)) return;
   button.disabled = true;
   try {
     const { data } = await withProgress('환불을 처리하고 있어요', () => refundReservation({ transactionId }));
-    showToast(({ processing: '환불을 접수했습니다. 결제 내역에서 결과를 확인하세요.',
+    showToast(({ awaiting_consent: '학생회 부스의 환불 승인을 기다리고 있습니다.', processing: '환불을 접수했습니다. 결제 내역에서 결과를 확인하세요.',
       approved: '환불이 완료되었습니다.', declined: '기한이 지났거나 환불할 수 없는 예약입니다.' })[data.status], 5000);
   } catch (error) { showToast(friendlyError(error), 5000); }
   finally { button.disabled = false; }

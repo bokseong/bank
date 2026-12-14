@@ -1,4 +1,4 @@
-import { Banknote, Building2, ClipboardCheck, History, QrCode, Settings, ShieldCheck, Utensils } from "lucide-react";
+import { Banknote, Building2, ClipboardCheck, History, QrCode, MessageCircle, Settings, ShieldCheck, Utensils } from "lucide-react";
 import { base } from "../app/shared";
 import { accountLinks } from "../../public/account-shortcuts.js";
 
@@ -10,7 +10,7 @@ const defaultShortcuts = [
     ["settings.html", Settings, "설정"],
   ];
 
-const icons = { Banknote, Building2, ClipboardCheck, History, Settings, ShieldCheck, Utensils };
+const icons = { Banknote, Building2, ClipboardCheck, History, MessageCircle, Settings, ShieldCheck, Utensils };
 export function accountShortcuts(profile, config) {
   return accountLinks(profile, config).map(([file, icon, label]) => [file, icons[icon], label]);
 }

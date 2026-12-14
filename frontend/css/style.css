@@ -597,6 +597,9 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .bm-head>p{margin:4px 0 12px;color:var(--staff-panel-muted);font-size:14px}
 .bm-head__row,.bm-head__rest{display:flex;flex-wrap:wrap;gap:8px}
 .bm-head__rest{margin-top:10px}
+.bm-head__rest form,.bm-head__rest label{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0}
+.bm-head__rest form{width:100%}
+.bm-head__rest input{width:5rem;padding:8px}
 .bm-head__msg{margin:10px 0 0;color:var(--staff-panel-text);font-weight:700}
 .bm-status{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;font-weight:800;font-size:15px}
 .bm-status.open{background:var(--bm-open-bg);color:var(--bm-open-text)}

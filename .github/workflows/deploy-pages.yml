@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: '3-58/5 * * * *'
 
 permissions:
   contents: read
@@ -17,27 +15,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    outputs:
-      dirty: ${{ steps.manifest.outputs.dirty }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts
-      - id: manifest
-        run: node scripts/sync-banners.mjs check
-
   build:
-    needs: check
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || needs.check.outputs.dirty == 'true') }}
-    outputs:
-      version: ${{ steps.images.outputs.version }}
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -51,8 +30,6 @@ jobs:
       - run: npm run build
       # 로그인 없이 가짜 데이터로 보는 미리보기(/bank/preview/)를 함께 올린다.
       - run: npm run build:preview
-      - id: images
-        run: node scripts/sync-banners.mjs build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -69,11 +46,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts
-      - name: Confirm published images
-        run: node scripts/sync-banners.mjs publish
-        env:
-          BANNER_VERSION: ${{ needs.build.outputs.version }}

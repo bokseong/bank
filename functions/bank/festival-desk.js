@@ -1,5 +1,5 @@
 import {catalogProducts,legacyMatch} from './booth-products.js';
-import {pickupRefundUntil} from './no-show.js';
+import {pickupRefundUntil,rejectMissedRefund} from './no-show.js';
 import {pickupPolicy} from './pickup-policy.js';
 import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
@@ -147,6 +147,11 @@ export const festivalDesk = onCall(options, async request => {
     }
     const policyRef=db.doc('reservation/council/settings/event');
     if (boothId === 'council') {
+      if (['refundInbox','refund','declineRefund'].includes(action)) {
+        if(role!=='admin1' || user.withdrawalId) deny();
+        return handleSales(tx,db,auth,input,db.doc('info/booths/items/council'),
+          {name:'학생회 부스',merchantUid:'reservation-system'},true);
+      }
       if (action !== 'queue' || !boothStaffScope(user, auth, null, boothId)) deny();
       const tickets = getFirestore().collection('reservation/council/tickets');
       // 미수령 팀은 늦게 와도 수령할 수 있게 최근 것만 함께 돌려준다.
@@ -334,78 +339,97 @@ export const festivalDesk = onCall(options, async request => {
       tx.create(order,{...(booking ? {source:'boothReservation',bookingUid:auth.uid,bookingResult:result} : {}),shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(until)});
       return result;
     }
-    const accounts = [...new Set([booth.merchantUid,...(booth.legacyMerchantUids || [])].filter(Boolean))];
-    const ledger = db.collection('bank/ledger/transactions');
-    const requests = db.collection('bank/ledger/cancellationRequests');
-    const inbox = ref.collection('staff').doc('refunds');
-    async function studentNumber(sale) {
-      if (typeof sale.buyerStudentId === 'string') return sale.buyerStudentId;
-      if (!sale.payerUid) return '';
-      return String((await readProfile(db,sale.payerUid,tx)).get('studentId') || '');
-    }
-    if (action === 'refundInbox') {
-      const pending = await Promise.all(accounts.map(uid => tx.get(requests.where('shopUid','==',uid)
-        .where('status','==','awaiting_consent').limit(15))));
-      const documents = pending.flatMap(result => result.docs).slice(0,15);
-      const rows = await Promise.all(documents.map(async document => {
-        const sale = await tx.get(ledger.doc(document.id));
-        return {id:document.id,amount:document.get('amount'),studentId:await studentNumber(sale.data() || {}),
-          kind:document.get('kind'),memo:sale.get('memo') || ''};
-      }));
-      return {rows};
-    }
-    if (action === 'sales') {
-      const cursor = input.after ? await tx.get(ledger.doc(id(input.after))) : null;
-      if (cursor && (!cursor.exists || !accounts.includes(cursor.get('boothUid')))) deny();
-      const groups = await Promise.all(accounts.map(async uid => {
-        const merchant = await readProfile(db,uid,tx);
-        let query = ledger.where('boothUid','==',uid).orderBy('createdAt','desc');
-        if (cursor) query = query.startAfter(cursor);
-        const [sales,count,products] = await Promise.all([tx.get(query.limit(16)),
-          ledger.where('boothUid','==',uid).where('type','==','payment').count().get(),
-          db.collection('bank/checkout/orders').where('shopUid','==',uid).where('status','==','paid')
-            .aggregate({units:AggregateField.sum('quantity')}).get()]);
-        return {balance:merchant.get('balance') || 0,count:count.data().count,units:products.data().units || 0,docs:sales.docs};
-      }));
-      const sorted = groups.flatMap(group=>group.docs).sort((a,b)=>{
-        const x=a.get('createdAt'), y=b.get('createdAt');
-        return y.seconds-x.seconds || y.nanoseconds-x.nanoseconds || (a.id<b.id ? 1 : -1);
-      });
-      const rows = await Promise.all(sorted.slice(0,15).map(async doc=>{
-        const sale = doc.data();
-        const reversal = sale.type==='payment' ? await tx.get(requests.doc(doc.id)) : null;
-        return {id:doc.id,amount:sale.amount,type:sale.type,memo:sale.memo || '',studentId:await studentNumber(sale),
-          refundStatus:reversal?.get('status') || null,
-          refundUntil:pickupRefundUntil(sale),
-          pickupDeclined:sale.reservationStatus==='picked_up' || reversal?.get('declineReason')==='picked_up',
-          missed:sale.reservationStatus==='no_show' || reversal?.get('declineReason')==='no_show'};
-      }));
-      return {balance:groups.reduce((n,g)=>n+g.balance,0),count:groups.reduce((n,g)=>n+g.count,0),
-        units:groups.reduce((n,g)=>n+g.units,0),rows,next:sorted.length>15 ? rows.at(-1).id : null};
-    }
-    if (action === 'refund' || action === 'declineRefund') {
-      const saleRef = db.collection('bank/ledger/transactions').doc(id(input.saleId)), sale = (await tx.get(saleRef)).data();
-      if (sale?.type !== 'payment' || !accounts.includes(sale.boothUid)) deny();
-      const job = db.collection('bank/ledger/cancellationRequests').doc(saleRef.id), existing = (await tx.get(job)).data();
-      if (existing?.status === 'approved') return {status:'already_refunded'};
-      if (action === 'declineRefund') {
-        if (existing?.status !== 'awaiting_consent') throw new HttpsError('failed-precondition','처리할 요청이 없습니다.');
-        tx.update(job,{status:'declined',consentedBy:auth.uid,consentedAt:FieldValue.serverTimestamp()});
-        tx.set(inbox,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
-        return {status:'declined'};
-      }
-      const merchant = await profileRef(db, sale.boothUid, tx), payer = await profileRef(db, sale.payerUid, tx);
-      const [m,p,config] = await tx.getAll(merchant,payer,db.doc('info/site'));
-      if (!p.exists || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
-      await reconcileBoothRefund(tx, db, saleRef.id, sale, existing);
-      const refund = db.collection('bank/ledger/transactions').doc();
-      tx.update(merchant,{balance:FieldValue.increment(-sale.amount),lastTransactionId:refund.id});
-      tx.update(payer,{balance:FieldValue.increment(sale.amount),lastTransactionId:refund.id});
-      tx.set(job,{transactionId:saleRef.id,kind:existing?.kind || 'refund',shopUid:sale.boothUid,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],status:'approved',reversalTransactionId:refund.id,consentedBy:auth.uid,createdAt:FieldValue.serverTimestamp()},{merge:true});
-      tx.set(inbox,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
-      tx.create(refund,{type:existing?.kind === 'cancellation' ? 'cancellation' : 'refund',buyerStudentId:sale.buyerStudentId ?? p.get('studentId') ?? '',originalTransactionId:saleRef.id,boothUid:sale.boothUid,boothName:booth.name,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],processedBy:auth.uid,createdAt:FieldValue.serverTimestamp()});
-      return {status:'refunded'};
-    }
-    throw new HttpsError('invalid-argument','알 수 없는 작업입니다.');
+    return handleSales(tx,db,auth,input,ref,booth,false);
   });
 });
+
+async function handleSales(tx,db,auth,input,ref,booth,council) {
+  const action=input.action;
+  const accounts = [...new Set([booth.merchantUid,...(booth.legacyMerchantUids || [])].filter(Boolean))];
+  const ledger = db.collection('bank/ledger/transactions');
+  const requests = db.collection('bank/ledger/cancellationRequests');
+  const inbox = ref.collection('staff').doc('refunds');
+  async function studentNumber(sale) {
+    if (typeof sale.buyerStudentId === 'string') return sale.buyerStudentId;
+    if (!sale.payerUid) return '';
+    return String((await readProfile(db,sale.payerUid,tx)).get('studentId') || '');
+  }
+  if (action === 'refundInbox') {
+    const pending = await Promise.all(accounts.map(uid => tx.get(requests.where('shopUid','==',uid)
+      .where('status','==','awaiting_consent').limit(15))));
+    const documents = pending.flatMap(result => result.docs).slice(0,15);
+    const rows = await Promise.all(documents.map(async document => {
+      const sale = await tx.get(ledger.doc(document.id));
+      return {id:document.id,amount:document.get('amount'),studentId:await studentNumber(sale.data() || {}),
+        kind:document.get('kind'),memo:sale.get('memo') || ''};
+    }));
+    return {rows};
+  }
+  if (action === 'sales') {
+    const cursor = input.after ? await tx.get(ledger.doc(id(input.after))) : null;
+    if (cursor && (!cursor.exists || !accounts.includes(cursor.get('boothUid')))) deny();
+    const groups = await Promise.all(accounts.map(async uid => {
+      const merchant = await readProfile(db,uid,tx);
+      let query = ledger.where('boothUid','==',uid).orderBy('createdAt','desc');
+      if (cursor) query = query.startAfter(cursor);
+      const [sales,count,products] = await Promise.all([tx.get(query.limit(16)),
+        ledger.where('boothUid','==',uid).where('type','==','payment').count().get(),
+        db.collection('bank/checkout/orders').where('shopUid','==',uid).where('status','==','paid')
+          .aggregate({units:AggregateField.sum('quantity')}).get()]);
+      return {balance:merchant.get('balance') || 0,count:count.data().count,units:products.data().units || 0,docs:sales.docs};
+    }));
+    const sorted = groups.flatMap(group=>group.docs).sort((a,b)=>{
+      const x=a.get('createdAt'), y=b.get('createdAt');
+      return y.seconds-x.seconds || y.nanoseconds-x.nanoseconds || (a.id<b.id ? 1 : -1);
+    });
+    const rows = await Promise.all(sorted.slice(0,15).map(async doc=>{
+      const sale = doc.data();
+      const reversal = sale.type==='payment' ? await tx.get(requests.doc(doc.id)) : null;
+      return {id:doc.id,amount:sale.amount,type:sale.type,memo:sale.memo || '',studentId:await studentNumber(sale),
+        refundStatus:reversal?.get('status') || null,
+        refundUntil:pickupRefundUntil(sale),
+        pickupDeclined:sale.reservationStatus==='picked_up' || reversal?.get('declineReason')==='picked_up',
+        missed:sale.reservationStatus==='no_show' || reversal?.get('declineReason')==='no_show'};
+    }));
+    return {balance:groups.reduce((n,g)=>n+g.balance,0),count:groups.reduce((n,g)=>n+g.count,0),
+      units:groups.reduce((n,g)=>n+g.units,0),rows,next:sorted.length>15 ? rows.at(-1).id : null};
+  }
+  if (action === 'refund' || action === 'declineRefund') {
+    const saleRef = db.collection('bank/ledger/transactions').doc(id(input.saleId)), sale = (await tx.get(saleRef)).data();
+    if (sale?.type !== (council?'reservation_payment':'payment') || !accounts.includes(sale.boothUid)) deny();
+    const job = db.collection('bank/ledger/cancellationRequests').doc(saleRef.id), existing = (await tx.get(job)).data();
+    if (existing?.status === 'approved') return {status:'already_refunded'};
+    if (existing?.status==='processing') return {status:'processing'};
+    if (existing && existing.status!=='awaiting_consent') throw new HttpsError('failed-precondition','이미 처리된 요청입니다.');
+    if (sale.payerUid===auth.uid || (existing && (existing.shopUid!==sale.boothUid ||
+        existing.payerUid!==sale.payerUid || existing.amount!==sale.amount))) deny();
+    if (council && (existing?.channel!=='reservation' || existing.reservationId!==sale.reservationId)) deny();
+    if (action === 'declineRefund') {
+      if (existing?.status !== 'awaiting_consent') throw new HttpsError('failed-precondition','처리할 요청이 없습니다.');
+      tx.update(job,{status:'declined',shopConsent:false,declinedBy:auth.uid,declinedAt:FieldValue.serverTimestamp()});
+      tx.set(inbox,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+      return {status:'declined'};
+    }
+    const merchant = await profileRef(db, sale.boothUid, tx), payer = await profileRef(db, sale.payerUid, tx);
+    const [m,p,config] = await tx.getAll(merchant,payer,db.doc('info/site'));
+    if (p.get('status')!=='active' || p.get('withdrawalId') || !Number.isSafeInteger(m.get('balance')) || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
+    if (council) {
+      const pickedUp=await rejectMissedRefund(tx,db,sale,undefined,existing);
+      if (!pickedUp) {
+        // Hold once. The signed kitchen callback either cancels and credits or restores the hold.
+        tx.update(merchant,{balance:FieldValue.increment(-sale.amount)});
+        tx.update(job,{status:'processing',shopConsent:true,consentedBy:auth.uid,consentedAt:FieldValue.serverTimestamp()});
+        tx.set(inbox,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+        return {status:'processing'};
+      }
+    } else await reconcileBoothRefund(tx, db, saleRef.id, sale, existing);
+    const refund = db.collection('bank/ledger/transactions').doc();
+    tx.update(merchant,{balance:FieldValue.increment(-sale.amount),lastTransactionId:refund.id});
+    tx.update(payer,{balance:FieldValue.increment(sale.amount),lastTransactionId:refund.id});
+    tx.set(job,{transactionId:saleRef.id,kind:existing?.kind || 'refund',shopUid:sale.boothUid,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],status:'approved',reversalTransactionId:refund.id,shopConsent:true,consentedBy:auth.uid,resolvedAt:FieldValue.serverTimestamp(),createdAt:existing?.createdAt || FieldValue.serverTimestamp()},{merge:true});
+    tx.set(inbox,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+    tx.create(refund,{type:existing?.kind === 'cancellation' ? 'cancellation' : 'refund',cancellationRequestId:saleRef.id,buyerStudentId:sale.buyerStudentId ?? p.get('studentId') ?? '',originalTransactionId:saleRef.id,boothUid:sale.boothUid,boothName:booth.name,payerUid:sale.payerUid,amount:sale.amount,participantUids:[sale.boothUid,sale.payerUid],processedBy:auth.uid,createdAt:FieldValue.serverTimestamp()});
+    return {status:'refunded'};
+  }
+  throw new HttpsError('invalid-argument','알 수 없는 작업입니다.');
+}
