@@ -1,3 +1,5 @@
+import { withProgress } from "../../public/action-progress.js";
+import { useActionProgress } from "../app/useActionProgress";
 import {refundWindow} from "../app/refund-window";
 import {serverTime,useServerTimer} from "../app/serverTime";
 // 부스 관리: 부스 선택 → 부스 카드(상태·휴식) → 탭(판매·예약·부스 정보·매출).
@@ -71,6 +73,7 @@ export function BoothManager({ profile }) {
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState('');
   const [revision, setRevision] = useState(0);
+  useActionProgress(!data && !message, "부스 정보를 불러오고 있어요");
   useEffect(() => {
     let current = true;
     loadBooths(profile).then((result) => {
@@ -309,6 +312,7 @@ function SellTab({ boothId, council, canStock }) {
   const [revision, setRevision] = useState(0);
   const [settingsError, setSettingsError] = useState('');
   const [productsError, setProductsError] = useState('');
+  useActionProgress(busy || (!products && !productsError), busy ? "현장 결제 요청을 처리하고 있어요" : "상품을 불러오고 있어요");
   function refresh() {
     setProducts(null);
     setEnabled(null);
@@ -441,6 +445,7 @@ function QueueTab({ boothId, council, scope }) {
   const [history, setHistory] = useState(null);
   const [timing,setTiming]=useState(null);
   const [, tick] = useState(0);
+  useActionProgress(Object.keys(busy).length > 0 || (rows === null && !message), rows === null ? "예약 목록을 불러오고 있어요" : "예약 상태를 변경하고 있어요");
   const canDecide = scope !== 'worker';
   // 학생회 기록은 학생회 예약 서버의 운영 기록을 쓰고, 1관리자만 볼 수 있다.
   const showHistory = !council || scope === 'admin';
@@ -501,8 +506,8 @@ function QueueTab({ boothId, council, scope }) {
     setBusy((prev) => ({ ...prev, [id]: true }));
     setMessage('');
     try { await work(); setMessage(done); } catch (error) { setMessage(friendlyError(error)); }
+    await load().catch((error) => setMessage(friendlyError(error)));
     setBusy((prev) => { const copy = { ...prev }; delete copy[id]; return copy; });
-    load().catch((error) => setMessage(friendlyError(error)));
     if (view === 'history') loadHistory().catch(() => {});
   }
   function act(r, next) {
@@ -712,6 +717,7 @@ function SalesTab({ boothId, requests, revision }) {
   const now=useServerTimer(!!sales?.rows.some(r=>r.refundUntil));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  useActionProgress(busy, "환불 요청을 처리하고 있어요");
   const [pages,setPages] = useState([null]);
   const after = pages.at(-1);
   const sequence = useRef(0);
@@ -739,7 +745,7 @@ function SalesTab({ boothId, requests, revision }) {
       <div className="bm-card bm-total">
         <small>순매출 (부스 계좌 잔액)</small>
         <strong>{sales ? won(sales.balance) : '…'}</strong>
-        <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => load().catch((error) => setMessage(friendlyError(error)))}>새로고침</button>
+        <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => withProgress("판매 내역을 불러오고 있어요", load).catch((error) => setMessage(friendlyError(error)))}>새로고침</button>
       </div>
       <div className="bm-card">
         {requests.length>0 && <section><h3>환불 요청</h3><ul className="bm-sales">{requests.map(r=><li key={r.id}>

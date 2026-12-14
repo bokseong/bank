@@ -1,3 +1,4 @@
+import { useActionProgress } from "./useActionProgress";
 import { ReservationLookup } from '../pages/ReservationLookup';
 import { BoothManager } from '../pages/BoothManager';
 import { signOut } from "firebase/auth";
@@ -69,6 +70,7 @@ function WithTopBar({ page, children }) {
 export function AuthenticatedApp() {
   const { loading, user, profile, config, error } = useSession();
   const page = location.pathname.split("/").pop() || "index.html";
+  useActionProgress(loading && page === "index.html", "홈을 불러오고 있어요");
   useEffect(() => {
     if (!loading && user && profile && page === "index.html") {
       window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));

@@ -1,3 +1,4 @@
+import { useActionProgress } from "../app/useActionProgress";
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -24,6 +25,7 @@ export function DepositReview({fullAccess=false}) {
   const filter=new URLSearchParams(window.location.search).get("review");
   const filtered=["new","held"].includes(filter);
   const [cursors,setCursors] = useState(firstPage), [info,setInfo] = useState({});
+  useActionProgress(busy, "입금 내역을 확인하고 있어요");
   const load = async (page=firstPage) => {
     setBusy(true);
     try {

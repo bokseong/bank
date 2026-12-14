@@ -1,3 +1,4 @@
+import { withProgress } from '../../action-progress.js';
 import { auth as bankAuth } from './firebase-staff.js?v=20261213-session';
 await bankAuth.authStateReady();
 import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
@@ -202,7 +203,7 @@ function startPolling(recovered=false) {
     }
   };
   refreshTicket=refresh;
-  void refresh();
+  void withProgress('예약 내역을 불러오고 있어요', refresh);
 }
 function resumeTicket() {
   clearTimeout(recoveredTimer);
@@ -301,7 +302,7 @@ qs('#refund-ticket').addEventListener('click', async ({ currentTarget: button })
   if (!transactionId || button.disabled || !window.confirm(`${qs('#reservation-no').textContent} 예약을 취소하고 결제한 포인트를 환불받을까요?`)) return;
   button.disabled = true;
   try {
-    const { data } = await refundReservation({ transactionId });
+    const { data } = await withProgress('환불을 처리하고 있어요', () => refundReservation({ transactionId }));
     showToast(({ processing: '환불을 접수했습니다. 결제 내역에서 결과를 확인하세요.',
       approved: '환불이 완료되었습니다.', declined: '기한이 지났거나 환불할 수 없는 예약입니다.' })[data.status], 5000);
   } catch (error) { showToast(friendlyError(error), 5000); }
@@ -312,7 +313,7 @@ qs('#cancel-button').addEventListener('click', () => qs('#cancel-dialog').showMo
 qs('#pay-button').addEventListener('click', async () => {
   try {
     setBusy(qs('#pay-button'), true, '결제 페이지 준비 중…');
-    const result = await startReservationPayment({ reservationId: session.reservationId, customerToken: session.token });
+    const result = await withProgress('결제를 준비하고 있어요', () => startReservationPayment({ reservationId: session.reservationId, customerToken: session.token }));
     location.assign(result.data.paymentUrl);
   } catch (error) { showToast(friendlyError(error), 5000); }
   finally { setBusy(qs('#pay-button'), false); }
@@ -322,7 +323,7 @@ qs('#cancel-dialog').addEventListener('close', async () => {
   if (qs('#cancel-dialog').returnValue !== 'confirm') return;
   try {
     setBusy(qs('#cancel-button'), true);
-    await cancelReservation({ reservationId: session.reservationId, customerToken: session.token, operationId: operationId() });
+    await withProgress('예약을 취소하고 있어요', () => cancelReservation({ reservationId: session.reservationId, customerToken: session.token, operationId: operationId() }));
     stopPolling();
     saveSession(null);
     if(session?.token) startPolling(); else showLanding();
@@ -346,4 +347,4 @@ qs('.top-bar-back')?.addEventListener('click', (event) => {
   else location.assign('../index.html');
 });
 
-initialize();
+void withProgress('예약 정보를 확인하고 있어요', initialize);

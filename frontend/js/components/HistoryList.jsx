@@ -1,3 +1,4 @@
+import { withProgress } from "../../public/action-progress.js";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { Banknote, QrCode } from "lucide-react";
@@ -69,7 +70,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
     if (!window.confirm(`${label}를 요청합니까? 결제 상대방이 동의하면 포인트가 즉시 되돌아갑니다.`)) return;
     try {
       const call = httpsCallable(functions, "createPaymentReversalRequest", { limitedUseAppCheckTokens: true });
-      await call({ transactionId, kind });
+      await withProgress(`${label} 요청을 보내고 있어요`, () => call({ transactionId, kind }));
       window.alert(`${label} 요청이 접수되었습니다. 상대방의 동의가 필요합니다.`);
     } catch (e) { window.alert(friendlyError(e)); }
   }
@@ -77,7 +78,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
     if (!window.confirm("이 학생회 결제를 포인트로 환불받을까요? 수령 전 예약은 취소됩니다.")) return;
     try {
       const call = httpsCallable(functions, "requestReservationRefund", { limitedUseAppCheckTokens: true });
-      const { data } = await call({ transactionId });
+      const { data } = await withProgress("예약 환불을 처리하고 있어요", () => call({ transactionId }));
       window.alert(({ processing: "환불을 접수했습니다. 결제 내역에서 처리 결과를 확인하세요.", approved: "환불이 완료되었습니다.", declined: "기한이 지났거나 환불할 수 없는 예약입니다." })[data.status]);
     } catch (e) { window.alert(friendlyError(e)); }
   }
@@ -86,7 +87,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
     if (!window.confirm(approved ? `${label} 요청에 동의합니까? 동의하면 포인트가 즉시 되돌아갑니다.` : `${label} 요청을 거절합니까?`)) return;
     try {
       const call = httpsCallable(functions, "respondPaymentReversal", { limitedUseAppCheckTokens: true });
-      await call({ transactionId: request.transactionId, approve: approved });
+      await withProgress("요청을 처리하고 있어요", () => call({ transactionId: request.transactionId, approve: approved }));
       window.alert(approved ? "동의가 완료되어 포인트를 되돌렸습니다." : "요청을 거절했습니다.");
     } catch (e) { window.alert(friendlyError(e)); }
   }

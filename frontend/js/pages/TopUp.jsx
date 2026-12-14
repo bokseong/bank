@@ -1,3 +1,5 @@
+import { useActionProgress } from "../app/useActionProgress";
+import { withProgress } from "../../public/action-progress.js";
 import { useServerTimer } from "../app/serverTime";
 import { Timestamp, collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -10,6 +12,7 @@ export function AutoTopUp({ profile, config }) {
   const [amount, setAmount] = useState(0), [followId, setFollowId] = useState(null), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const checking = useRef(false);
+  useActionProgress(busy, "충전 요청을 처리하고 있어요");
   const [claiming,setClaiming]=useState(false);
   const enabled = !config.collectorPaused && config.newTopupsEnabled !== false && config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
   const topupMax = Math.max(0, Math.floor(Math.min(TOPUP_MAX, Number(config.maxTopupAmount) || TOPUP_MAX) / TOPUP_STEP) * TOPUP_STEP);
@@ -163,7 +166,7 @@ export function AutoTopUp({ profile, config }) {
         <p><b>대기 순번 {queue.position || 1}번</b></p>
         {offerSeconds != null ? <p role="timer">확인까지 {offerSeconds}초 남았어요. 시간이 지나면 다음 사람에게 차례가 넘어갑니다.</p> :
           <p className="hint">화면을 떠나면 차례가 왔을 때 30초 안에 확인해 주세요.</p>}
-        <button type="button" className="secondary" disabled={busy || claiming || offerSeconds===0} onClick={()=>claimQueue(true)}>{offerSeconds != null ? "입금 금액 받기" : "지금 다시 확인"}</button>
+        <button type="button" className="secondary" disabled={busy || claiming || offerSeconds===0} onClick={()=>withProgress("입금 금액을 확인하고 있어요", () => claimQueue(true))}>{offerSeconds != null ? "입금 금액 받기" : "지금 다시 확인"}</button>
         <button type="button" className="plain topup-cancel" disabled={busy || claiming} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "transfer" && <div className="topup-order">

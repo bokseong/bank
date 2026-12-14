@@ -1,3 +1,5 @@
+import { useActionProgress } from "../app/useActionProgress";
+import { withProgress } from "../../public/action-progress.js";
 import { BannerManager } from "../components/BannerManager";
 import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -178,6 +180,7 @@ function AddBoothRep({ changeRole, onAdded }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const found = useUserQuery(() => setError("계정을 찾을 수 없습니다."));
+  useActionProgress(found.loading, "회원 정보를 찾고 있어요");
   async function search(e) {
     e.preventDefault();
     const constraints = userSearchConstraints(text);
@@ -608,6 +611,7 @@ export function Admin({ config, profile }) {
   const [filter, setFilter] = useState("");
   const accounts = useUserQuery(onError);
   const reps = useUserQuery(onError);
+  useActionProgress(accounts.loading || reps.loading, "회원 목록을 불러오고 있어요");
   // 담당자 지정은 부스 대표·정산 대기 계정만 읽는다.
   useEffect(() => { if (canManage && view === "booths") void reps.run([where("role", "in", BOOTH_ROLES)]); }, [canManage, view]);
   const refreshUser = uid => Promise.all([accounts.refreshUser(uid), reps.refreshUser(uid)]);
@@ -657,7 +661,7 @@ export function Admin({ config, profile }) {
   if (!canManage) return <>
     <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.autoTopupEnabled ? "허용" : "중지"}</dd></div></dl></section>
     <section className="panel"><h3>회원 조회</h3>
-      <button type="button" className="secondary" onClick={showDirectory}>회원 목록 조회</button>
+      <button type="button" className="secondary" onClick={() => withProgress("회원 목록을 불러오고 있어요", showDirectory)}>회원 목록 조회</button>
       {directory && <ul>{directory.map((u,i)=><li key={i}>{u.studentId} {u.name} · {roles[displayRole(u)] || u.role}</li>)}</ul>}
     </section>
     {msg && <p className="notice">{msg}</p>}

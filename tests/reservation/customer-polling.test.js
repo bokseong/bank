@@ -15,6 +15,7 @@ async function page(load) {
   const storage=new Map([[key,JSON.stringify([{reservationId:'test-order',token:'mock'}])]]);
   const listen=(type,handler)=>{listeners[type]=handler;};
   const ctx={
+    withProgress:async (_label,work)=>work(),
     bankAuth:{currentUser:{uid:'demo'}},functions:{},ensureAppCheck:async()=>{},
     localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     httpsCallable:(_,name)=>async()=>{

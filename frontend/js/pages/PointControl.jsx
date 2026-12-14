@@ -1,3 +1,4 @@
+import { useActionProgress } from "../app/useActionProgress";
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -12,6 +13,7 @@ function TopUpCorrection({user,refreshUser}) {
   const [amount,setAmount]=useState(""), [reason,setReason]=useState("");
   const [busy,setBusy]=useState(false), [message,setMessage]=useState("");
   const credit=rows?.find(row=>row.id===selected);
+  useActionProgress(busy, "충전 내역을 처리하고 있어요");
   async function load() {
     setBusy(true); setMessage(""); setSelected(""); setAmount(""); setReason("");
     try {
@@ -106,6 +108,7 @@ export function PointControl({ profile, config }) {
   const eligible = fullAccess ? users.filter(u => u.status === "active" && !u.systemMerchant && canCreditRole(profile.role, u.role)) : matches;
   const visibleUsers = eligible.filter(u => `${u.name || ""} ${u.studentId || ""}`.toLowerCase().includes(search.trim().toLowerCase()));
   const listLoading = fullAccess ? loading : lookingUp;
+  useActionProgress(listLoading || submitting, submitting ? "포인트를 충전하고 있어요" : "회원 목록을 불러오고 있어요");
   return <><section className="panel point-control"><h2>포인트 충전</h2><p>{fullAccess ? "1급 관리자는 일반회원·교사·부스 대표·관리자 계정에 충전할 수 있습니다." : "2·3급 관리자는 활성 상태인 일반회원·교사·부스 대표에게 충전할 수 있습니다."} 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
     <button type="button" className="secondary" onClick={() => {
       setMsg("");

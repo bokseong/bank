@@ -142,7 +142,19 @@ test('admin review, outage and recovery notify only level one, once per change',
     await db.doc('bank/topup/collectorHealth/alert-demo').set({offline:state==='offline'});
     await publish(db.collection('bank/topup/collectorWarnings').doc(),'collectorWarnings',{state,deviceId:'alert-demo'});
   }
-  assert.deepEqual(sent.filter(p=>p.uid===admin).map(p=>p.kind),['review','late','offline','online']);
+  const kinds=()=>sent.filter(p=>p.uid===admin).map(p=>p.kind);
+  assert.deepEqual(kinds(),['review','late']);
+  const site=db.doc('info/site');
+  const transition=state=>publish(db.collection('bank/topup/collectorWarnings').doc(),'collectorWarnings',{pool:true,state,incident:'active'});
+  await site.set({collectorIncident:'active',collectorPaused:true,collectorRecovered:false,autoTopupEnabled:false},{merge:true});
+  await transition('stopped');
+  assert.deepEqual(kinds(),['review','late']);
+  await site.update({autoTopupEnabled:true});
+  await transition('stopped');
+  await site.update({collectorRecovered:true});
+  await transition('recovered');
+  await site.update({collectorPaused:false,collectorRecovered:false});
+  assert.deepEqual(kinds(),['review','late','offline','online']);
   assert.ok(!sent.some(p=>p.uid===member));
 });
 
@@ -214,6 +226,15 @@ test('first connection, signed package sync, all down stop and explicit recovery
   await ping('bank.test');
   await checkCollectorHealth(db);
   assert.equal((await site.get()).get('collectorRecovered'),true);
+  const incident=(await site.get()).get('collectorIncident');
+  assert.ok(incident);
+  const health=db.doc('bank/topup/collectorHealth/'+deviceId);
+  await health.update({lastHeartbeatAt:new Date(Date.now()-200000)});
+  await checkCollectorHealth(db);
+  await ping('bank.test');
+  await checkCollectorHealth(db);
+  const notices=await db.collection('bank/topup/collectorWarnings').where('incident','==',incident).get();
+  assert.deepEqual(notices.docs.map(d=>d.get('state')).sort(),['recovered','stopped']);
   await assert.rejects(issue('offline-client'),{code:'failed-precondition'});
   await assert.rejects(resume(uid),{code:'permission-denied'});
   await site.update({newTopupsEnabled:false});

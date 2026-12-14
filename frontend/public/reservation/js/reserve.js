@@ -1,3 +1,4 @@
+import { withProgress } from '../../action-progress.js';
 import { auth as bankAuth } from './firebase-staff.js?v=20261213-session';
 await bankAuth.authStateReady();
 import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
@@ -295,7 +296,7 @@ function confirmOrder() {
   qs('#order-dialog').showModal();
 }
 qs('#order-dialog').addEventListener('close', () => {
-  if (qs('#order-dialog').returnValue === 'confirm') submitReservation();
+  if (qs('#order-dialog').returnValue === 'confirm') void withProgress('예약과 결제를 준비하고 있어요', submitReservation);
 });
 
-initialize();
+void withProgress('예약 메뉴를 불러오고 있어요', initialize);
