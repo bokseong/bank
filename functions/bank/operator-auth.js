@@ -25,10 +25,19 @@ export function verified(proof,policy,profile,auth) {
     proof.until?.toMillis() > Date.now();
 }
 
+export function passkeySession(profile,auth) {
+  const token=auth?.token;
+  return !!token?.passkeyLogin && token.firebase?.sign_in_provider==='custom' &&
+    !profile?.passkeyLockedAt && profile?.passkeyId===token.passkeyLogin && token.passkeyRole===profile.role;
+}
+
 export async function requireOperatorProof(db,profile,auth,tx) {
+  if (auth?.token?.passkeyLogin && !passkeySession(profile,auth))
+    throw new HttpsError('permission-denied','패스키를 사용할 수 없습니다. 비밀번호 변경 뒤 다시 로그인하세요.');
   if (!isOperator(profile)) return;
   const deny = () => { throw new HttpsError('permission-denied','복성페이 홈에서 운영 계정 추가 인증을 완료하세요.'); };
   if (!activeOperator(profile)) deny();
+  if (passkeySession(profile,auth)) return;
   const read = ref => tx ? tx.get(ref) : ref.get();
   const policy = (await read(db.doc('info/site'))).get('operatorAuth');
   if (!policy?.enabled) return;

@@ -48,6 +48,8 @@ kotlin {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-auth")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     implementation("com.google.firebase:firebase-functions")
     implementation("com.google.cloud:recaptcha-password-check-helpers:1.0.10") {
         exclude(group = "com.google.guava", module = "guava")

@@ -34,7 +34,35 @@ export async function checkPassword(functions, httpsCallable, email, password) {
     clearTimeout(timer);
     worker?.terminate();
   }
+  if (leaked && functions?.app) {
+    try { await reportExposure(functions.app.options,email,password); }
+    catch {
+      throw new Error('유출된 이메일과 비밀번호 조합입니다. 패스키 차단 여부는 확인되지 않았습니다. 기존 계정이라면 비밀번호를 재설정하세요.');
+    }
+  }
   if (leaked) throw new Error('유출된 이메일과 비밀번호 조합입니다. 가입과 로그인을 차단했습니다. 다른 비밀번호를 사용하거나 복성페이 홈에서 비밀번호를 재설정해 주세요.');
+}
+
+// A separate memory-only Firebase session confirms the current password.
+// It never signs the bank UI in or sends plaintext to our functions.
+async function reportExposure(options,email,password) {
+  const [app,check,auth,https] = await Promise.all([
+    import('https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js'),
+    import('https://www.gstatic.com/firebasejs/13.2.0/firebase-app-check.js'),
+    import('https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js'),
+    import('https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js')
+  ]);
+  const isolated=app.initializeApp(options,'exposure-'+crypto.randomUUID());
+  let session;
+  try {
+    check.initializeAppCheck(isolated,{provider:new check.ReCaptchaEnterpriseProvider('6LeTORYuAAAAAMvEjJ8cbklms8rWzp9TTzJXnS1d')});
+    session=auth.initializeAuth(isolated,{persistence:auth.inMemoryPersistence});
+    await auth.signInWithEmailAndPassword(session,email,password);
+    const fn=https.getFunctions(isolated,'asia-northeast3');
+    await https.httpsCallable(fn,'accountPasskey',{limitedUseAppCheckTokens:true})({action:'exposure'});
+  } finally {
+    try { if (session) await auth.signOut(session); } finally { await app.deleteApp(isolated); }
+  }
 }
 
 export async function staffPasswordLogin(auth, functions, httpsCallable, signIn, emailField, passwordField) {

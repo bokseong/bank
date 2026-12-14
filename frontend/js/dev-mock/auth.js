@@ -8,6 +8,7 @@ export const signOut = async () => { alert("미리보기 모드에서는 로그�
 export const signInWithEmailAndPassword = noop, createUserWithEmailAndPassword = noop, sendPasswordResetEmail = noop,
   signInWithPopup = noop, deleteUser = noop, reauthenticateWithCredential = noop, reauthenticateWithPopup = noop;
 export const sendEmailVerification = noop;
+export const signInWithCustomToken = noop;
 export class GoogleAuthProvider {}
 export class GithubAuthProvider {}
 export const EmailAuthProvider = { credential: () => ({}) };

@@ -6,6 +6,8 @@ import { TEXT_SCALES, applyTextScale, displayRole, githubProvider, googleProvide
 import { friendlyError, won } from "../domain";
 import { auth, functions } from "../firebase";
 
+import { PaymentSecurity } from '../components/PaymentSecurity';
+
 export function ProfileChangeRequestForm({ profile }) {
   const [open, setOpen] = useState(false),
     [form, setForm] = useState({ name: profile.name || "", studentId: profile.studentId || "" }),
@@ -144,6 +146,7 @@ export function UserSettings({ profile }) {
         <p>이 기기에서 웹사이트와 설치형 웹 앱(PWA)의 글자 크기를 조절합니다.</p>
         <label>화면 글자 크기<select value={textScale} onChange={(e) => changeTextScale(e.target.value)}>{TEXT_SCALES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </section>
+      <PaymentSecurity key={profile.id + (profile.paymentSecurity?.version || '')} profile={profile} />
       <ProfileChangeRequestForm profile={profile} />
       <section className="password-reset-section">
         <h3>비밀번호</h3>

@@ -2,21 +2,21 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { Secret, TOTP } from 'otpauth';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
-import { activeOperator, sessionRef, verified } from './operator-auth.js';
+import { activeOperator, sessionRef, verified, passkeySession } from './operator-auth.js';
 import { normalizeRole } from './bank-roles.js';
 import { readProfile } from './profile-path.js';
 
 const id = () => randomBytes(16).toString('hex');
 const minute = 60000;
 const error = (message,code='permission-denied') => new HttpsError(code,message);
-function seal(key,uid,secret) {
+export function seal(key,uid,secret) {
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm',key,nonce);
   cipher.setAAD(Buffer.from(uid));
   const data = Buffer.concat([cipher.update(secret,'utf8'),cipher.final()]);
   return Buffer.concat([nonce,cipher.getAuthTag(),data]).toString('base64');
 }
-function open(key,uid,sealed) {
+export function open(key,uid,sealed) {
   const data = Buffer.from(sealed,'base64');
   const decipher = createDecipheriv('aes-256-gcm',key,data.subarray(0,12));
   decipher.setAAD(Buffer.from(uid));
@@ -45,13 +45,13 @@ export async function operatorAction(db,request,readKey) {
     const [factorDoc, proofDoc] = await tx.getAll(factorRef,session);
     const factor = factorDoc.data() || {};
     const proof = proofDoc.data();
-    const confirmed = verified(proof,policy,profile,auth);
+    const confirmed = verified(proof,policy,profile,auth) || passkeySession(profile,auth);
     const emailOK = token.email_verified === true && !!token.email;
     if (action === 'status') return {
       required: !confirmed, registered: !!factor.secret, verifyEmail: !emailOK,
       enabled:policy.enabled, version:policy.version
     };
-    if (!emailOK) throw error('먼저 계정의 이메일 주소를 확인하세요.');
+    if (!emailOK && !(action==='policy' && confirmed)) throw error('먼저 계정의 이메일 주소를 확인하세요.');
     if (action === 'policy') {
       if (!admin || !confirmed || typeof data.enabled !== 'boolean' ||
           data.enabled === policy.enabled || data.version !== policy.version)

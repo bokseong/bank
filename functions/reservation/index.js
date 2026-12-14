@@ -106,8 +106,12 @@ async function bankIdentity(request, tx) {
   const data = (snap.get('uid') || snap.id) === user.uid ? snap.data() : null;
   if (data?.status !== 'active' || data.withdrawalId || data.systemMerchant)
     throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
+  const passkey = user.token?.passkeyLogin;
+  if (passkey && (user.token.firebase?.sign_in_provider!=='custom' || passkey!==data.passkeyId ||
+      user.token.passkeyRole!==data.role || data.passkeyLockedAt))
+    throw new HttpsError('permission-denied','계정 보안 설정을 확인하고 다시 로그인하세요.');
   // This codebase deploys separately. Match bank/operator-auth.js and Firestore rules.
-  if (['admin1','admin','admin2','field_admin','admin3','deposit_checker'].includes(data.role)) {
+  if (!passkey && ['admin1','admin','admin2','field_admin','admin3','deposit_checker'].includes(data.role)) {
     const policy = (await read(db.doc('info/site'))).get('operatorAuth');
     if (policy?.enabled) {
       const id = user.token?.operatorSession;

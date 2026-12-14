@@ -1,5 +1,7 @@
 import './runtime.js';
 import { beforeUserSignedIn } from 'firebase-functions/v2/identity';
+import { lockExposed, registerKey, startKey, verifyKey } from './passkeys.js';
+import { grantRef, paymentSecurity, requireApproval } from './payment-security.js';
 import { operatorAction } from './operator-otp.js';
 import { checkLoginStatus, requireOperatorProof, activeOperator } from './operator-auth.js';
 import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
@@ -63,6 +65,28 @@ export const operatorVerification = onCall({
 }, request => {
   rejectReplayedAppCheck(request);
   return operatorAction(db,request,()=>otpKey.value());
+});
+
+export const accountPasskey = onCall({
+  region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,maxInstances:6
+}, async request=>{
+  rejectReplayedAppCheck(request);
+  const {auth,data}=request;
+  if (data?.action==='startLogin') return startKey(db,null,'login');
+  if (data?.action==='login') return verifyKey(db,null,data,'login');
+  requireSignedIn(request);
+  if (data?.action==='exposure') return lockExposed(db,auth);
+  if (data?.action==='startRegistration') return startKey(db,auth,'register');
+  if (data?.action==='register') return registerKey(db,auth,data);
+  throw new HttpsError('invalid-argument','지원하지 않는 인증 요청입니다.');
+});
+
+export const paymentVerification = onCall({
+  region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,secrets:[otpKey]
+}, async request=>{
+  rejectReplayedAppCheck(request);
+  requireSignedIn(request);
+  return paymentSecurity(db,request.auth,request.data,Buffer.from(otpKey.value(),'base64'));
 });
 
 // Before sign-in there is no Firebase user yet. Require a one-use App Check token.
@@ -415,6 +439,8 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
       if (registry?.get('uid') === uid) tx.delete(registry.ref);
       for (const device of devices.docs) tx.delete(device.ref);
       tx.delete(inboxRef(db,uid));
+      if (profile.get('passkeyId')) tx.delete(db.collection('passkeys').doc(profile.get('passkeyId')));
+      for (const name of ['paymentSecrets','paymentEnrollments','operatorFactors']) tx.delete(db.collection(name).doc(uid));
       tx.delete(db.doc('reservation/_alerts/waitAlertSettings/'+uid));
       tx.delete(routeRef(db, uid));
       tx.delete(userRef);
@@ -866,6 +892,8 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     const counters = db.collection('reservation/council/counters');
     const [queue, events] = await tx.getAll(counters.doc('queue'), counters.doc('reservationEvent'));
     const active = await tx.get(ticketRef.parent.where('currentStatus','in',['waiting','called','preparing','ready']).orderBy('queueOrder').select('queueOrder'));
+    const proofRef=grantRef(db,request.data?.approval);
+    requireApproval(tx,proofRef ? await tx.get(proofRef) : null,payerSnap.data(),request.auth.uid,checkoutRef.path,checkout.amount);
     const queueOrder = Number(queue.get('value') || 0) + 1;
     const serial = Number(events.get('value') || 0) + 1;
     tx.set(queue.ref,{value:queueOrder},{merge:true});
@@ -2049,6 +2077,10 @@ async function payGroup(jobs) {
     const {shopUid,boothId,source}=jobs[0];
     const boothRef=boothId ? db.collection('info/booths/items').doc(boothId) : null;
     const refs=jobs.map(job=>job.orderRef);
+    for (const {request} of jobs) {
+      const proofRef=grantRef(db,request.data?.approval);
+      if (proofRef) refs.push(proofRef);
+    }
     if(boothRef) {
       refs.push(boothRef);
       for(const {uid,orderId} of jobs) {
@@ -2101,6 +2133,8 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     if (config.systemOpen === false || config.paymentsEnabled === false || (order.source === "boothReservation" && config.reservationsEnabled === false) || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!shopSnap.exists || shopSnap.data().status !== "active" || !shopSnap.get("systemMerchant") || !["settlement","shop","booth"].includes(shopSnap.get("role"))) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
+    const proofRef=grantRef(db,request.data?.approval);
+    requireApproval(tx,proofRef ? ctx.lookup(proofRef) : null,payerSnap.data(),request.auth.uid,orderRef.path,amount);
     let waitRowId;
     if (order.source === "councilOnsite") {
       const root = "reservation/council";

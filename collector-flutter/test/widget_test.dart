@@ -33,11 +33,15 @@ void main() {
     expect(find.text('연결 확인 필요'), findsOneWidget);
   });
 
-  testWidgets('유출된 비밀번호와 검사 실패를 구분하고 Firebase 인증 전에 멈춘다', (tester) async {
+  testWidgets('유출된 조합만 별도 확인하고 기본 세션으로 진입하지 않는다', (tester) async {
     const channel = MethodChannel('kr.hsbokseong.bankcollector/notifications');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    await tester.pumpWidget(MaterialApp(theme: collectorTheme(), home: const LoginPage()));
+    var reports = 0;
+    await tester.pumpWidget(MaterialApp(theme: collectorTheme(), home: LoginPage(reportExposure:(email,password) async {
+      expect(email,'test@example.invalid');
+      reports++;
+    })));
     for (final leaked in [true, null]) {
       var calls = 0;
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -51,6 +55,7 @@ void main() {
       await tester.tap(find.text('로그인'));
       await tester.pumpAndSettle();
       expect(calls, 1);
+      expect(reports, 1);
       expect(find.textContaining(leaked == true ? '유출된 이메일' : '확인할 수 없어'), findsOneWidget);
       if (leaked == true) expect(find.text('test-password'), findsNothing);
     }

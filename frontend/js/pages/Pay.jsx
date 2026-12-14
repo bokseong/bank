@@ -2,6 +2,8 @@ import { useActionProgress } from "../app/useActionProgress";
 import { serverTime, syncClock, useServerTimer } from "../app/serverTime";
 import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
+import { PaymentCode } from '../components/PaymentSecurity';
+import { authorize } from '../app/accountSecurity';
 import { Camera, QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { base } from "../app/shared";
@@ -21,6 +23,9 @@ export function Pay({ profile, config }) {
   const [checking,setChecking] = useState(Boolean(councilId));
   const [uncertain,setUncertain] = useState(false);
   const pending = useRef(false);
+  const [code,setCode] = useState('');
+  const method = profile.paymentSecurity?.method || 'none';
+  useEffect(()=>setCode(''),[invoice?.id,reservationCheckout?.id,method]);
   useActionProgress(busy || checking, checking || (!invoice && !reservationCheckout) ? "결제 정보를 확인하고 있어요" : "결제 요청을 처리하고 있어요");
 
   async function checkCheckout(afterPayment=false) {
@@ -143,9 +148,12 @@ export function Pay({ profile, config }) {
     setBusy(true);
     setMsg("");
     try {
+      const target = 'bank/checkout/'+(reservationCheckout?'reservationCheckouts/':'orders/')+payable.id;
+      setCode('');
+      const grant=await authorize(method,target,payable.amount,code);
       if (reservationCheckout) {
         try {
-          const result = await httpsCallable(functions, "payReservationCheckout", { limitedUseAppCheckTokens: true })({ checkoutId: reservationCheckout.id });
+          const result = await httpsCallable(functions, "payReservationCheckout", { limitedUseAppCheckTokens: true })({ checkoutId: reservationCheckout.id, ...grant });
           setReservationCheckout(current=>({...current,status:"paid"}));
           location.assign(result.data.returnUrl);
         } catch (error) {
@@ -159,7 +167,7 @@ export function Pay({ profile, config }) {
       const charge = httpsCallable(functions, "processOrderPayment", {limitedUseAppCheckTokens:true, timeout:125000});
       const orderRef = doc(db, "bank/checkout/orders", invoice.id);
       await settleQrOrder({
-        charge: () => charge({orderId:invoice.id}),
+        charge: () => charge({orderId:invoice.id,...grant}),
         read: async () => {
           setMsg("결제 결과를 확인하고 있습니다.");
           return (await getDocFromServer(orderRef)).data();
@@ -232,6 +240,8 @@ export function Pay({ profile, config }) {
                 <span>{booking ? '결제' : 'QR'} 남은 시간</span>
                 <strong>{remaining ? `${Math.floor(remaining / 60)}분 ${String(remaining % 60).padStart(2, "0")}초 남음` : "만료됨"}</strong>
               </div>}
+              <PaymentCode method={method} code={code} onCode={setCode} />
+              {method==='passkey' && <p>결제 버튼을 누르면 기기에서 패스키를 확인합니다.</p>}
               <button disabled={busy || remaining === 0}>
                 {busy ? "결제 처리 중…" : invoice?.amount === 0 ? "0원 확인하고 접수" : `${won((reservationCheckout || invoice).amount)} 결제`}
               </button>
