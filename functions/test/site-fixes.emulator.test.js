@@ -82,7 +82,7 @@ test('signed deposits after suspension or a role change are retained for review 
 });
 
 test('withdrawal removes only the departing representative, hands off the queue and alerts admins once',async t=>{
-  const rep='fix-rep',other='fix-other',admin='fix-admin',second='fix-admin2', muted='fix-muted';
+  const rep='fix-rep',other='fix-other',admin='departure-admin',second='departure-admin2', muted='departure-muted';
   await Promise.all([site(),seed(rep,'booth_rep',10),seed(other,'booth_rep'),seed(admin,'admin1'),seed(second,'admin2'),seed(muted,'admin1')]);
   const booth=doc('info/booths/items/fix-managed');
   await booth.set({name:'Test booth',managerUids:[rep,other],merchantUid:'unchanged'});
