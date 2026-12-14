@@ -1,4 +1,4 @@
-import {FieldValue} from 'firebase-admin/firestore';
+import {FieldValue,Timestamp} from 'firebase-admin/firestore';
 import {HttpsError} from 'firebase-functions/v2/https';
 
 const threshold=180_000, firstDeadline=300_000;
@@ -7,13 +7,17 @@ const stamp=()=>FieldValue.serverTimestamp();
 const packages=d=>[...(d.get('allowedPackages')||[])].sort();
 
 export async function heartbeat(db,request,authorize,verify) {
-  const {deviceId,at,signature,applied}=request.data.heartbeat || {};
+  const {deviceId,at,signature,applied,lastNotificationAt}=request.data.heartbeat || {};
   const uid=request.auth.uid;
   if(typeof deviceId!=='string' || !/^[\w.-]{1,160}$/.test(deviceId) || /^\.{1,2}$/.test(deviceId) ||
     (applied!==undefined && (typeof applied!=='string' || applied.length>5200)) ||
     !Number.isSafeInteger(at) || Math.abs(Date.now()-at)>90000 || typeof signature!=='string')
     throw new HttpsError('invalid-argument','기기와 시간을 확인하세요.');
-  const message=applied===undefined?['heartbeat',deviceId,uid,at]:['heartbeat-v2',deviceId,uid,at,applied];
+  if(lastNotificationAt!==undefined && (applied===undefined || !Number.isSafeInteger(lastNotificationAt) ||
+      lastNotificationAt<0 || lastNotificationAt>at))
+    throw new HttpsError('invalid-argument','마지막 알림 시각을 확인하세요.');
+  const message=lastNotificationAt!==undefined ? ['heartbeat-v3',deviceId,uid,at,applied,lastNotificationAt] :
+    applied===undefined?['heartbeat',deviceId,uid,at]:['heartbeat-v2',deviceId,uid,at,applied];
   return db.runTransaction(async tx=>{
     await authorize(request,['admin1','deposit_checker'],tx);
     const [device,health]=await tx.getAll(db.collection('bank/topup/collectorDevices').doc(deviceId),heartbeatRef(db,deviceId));
@@ -23,9 +27,26 @@ export async function heartbeat(db,request,authorize,verify) {
     if((health.get('signedAt')||0)>=at) throw new HttpsError('failed-precondition','이미 처리된 신호입니다.');
     const allowedPackages=packages(device);
     if(health.get('offline')) warn(tx,db,{state:'online',deviceId});
+    // This device time is display-only. Payment deadlines use the deposit record.
+    const previous=health.get('uid')===uid ? health.get('lastNotificationAt')?.toMillis()||0 : 0;
+    const latest=Math.max(previous,lastNotificationAt||0);
     tx.set(health.ref,{uid,signedAt:at,lastHeartbeatAt:stamp(),offline:false,
+      reportsNotificationTime:lastNotificationAt!==undefined,
+      lastNotificationAt:latest ? Timestamp.fromMillis(latest) : null,
       applied:applied??null,unsyncedSince:applied!=null && (!allowedPackages.length || applied!==allowedPackages.join(',')) ? (health.get('unsyncedSince') || stamp()) : null},{merge:true});
     return {connected:true,allowedPackages};
+  });
+}
+
+// Pre-v3 apps do not include receipt times in their heartbeat. Update their
+// display after the ledger commit, never in the transaction that credits points.
+export async function legacyNotification(db,deviceId,receivedAt) {
+  const ref=heartbeatRef(db,deviceId);
+  await db.runTransaction(async tx=>{
+    const health=await tx.get(ref);
+    if(!health.exists || health.get('reportsNotificationTime') ||
+        (health.get('lastNotificationAt')?.toMillis()||0)>=receivedAt) return;
+    tx.update(ref,{lastNotificationAt:Timestamp.fromMillis(receivedAt)});
   });
 }
 
@@ -43,7 +64,7 @@ function describe(device,h,now) {
   const applied=assigned?h.get('applied'):null;
   const sync=applied==null?'unknown':banks.length && banks.join(',')===applied?'synced':'pending';
   return {id:device.id,email:device.get('email')||'',packages:banks,status,sync,
-    lastHeartbeatAt:last || null,lastNotificationAt:h.get('lastNotificationAt')?.toMillis() || null};
+    lastHeartbeatAt:last || null,lastNotificationAt:assigned ? h.get('lastNotificationAt')?.toMillis() || null : null};
 }
 
 async function readDevices(db,tx) {

@@ -13,7 +13,7 @@ on:
       - 'scripts/verify-deployment.mjs'
       - '.github/workflows/deploy-functions.yml'
   push:
-    branches: [main]
+    branches: [main, modify-all]
     paths:
       - 'functions/**'
       - 'firebase.json'
@@ -47,10 +47,13 @@ jobs:
           RESERVATION_PAYMENT_SHARED_SECRET: emulator-test-only
         run: |
           node --check scripts/verify-deployment.mjs
+          node scripts/verify-deployment.mjs --offline
           node --check functions/bank/index.js
           node --check functions/reservation/index.js
           npm test
+          node --test tests/bank/*.mjs
           npm run test:reservation
+          npm run build
           ./node_modules/.bin/firebase emulators:exec --only auth,firestore,database --project demo-festival-bank 'node --test --test-force-exit --test-concurrency=1 functions/test/*.emulator.test.js functions/reservation/test/*.emulator.test.js'
 
   deploy:

@@ -8,7 +8,7 @@ import { friendlyError } from "../domain";
 import { auth, db, functions } from "../firebase";
 import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 
-export function useSession({ publicPage = false } = {}) {
+export function useSession({ publicPage = false, withdrawalBusy = false } = {}) {
   const [s, setS] = useState({
     loading: true,
     user: null,
@@ -113,19 +113,23 @@ export function useSession({ publicPage = false } = {}) {
     );
     return a;
   }, [s.user, signupPage]);
-  const canReadSite=s.profile?.status==="active" && !s.profile.systemMerchant && !s.profile.withdrawalId;
+  // During withdrawal the server temporarily locks member-only reads. Detach
+  // before that write so a permission error cannot unmount the consent dialog.
+  const canReadSite=!withdrawalBusy && s.profile?.status==="active" && !s.profile.systemMerchant && !s.profile.withdrawalId;
   useEffect(() => {
     if(!canReadSite || !s.user || signupPage) return;
-    return onSnapshot(doc(db, "info", "site"), {includeMetadataChanges:true}, (c) => {
+    let active = true;
+    const stop = onSnapshot(doc(db, "info", "site"), {includeMetadataChanges:true}, (c) => {
       // 초기 캐시 스냅샷이 서버에서 읽은 설정을 이전 값으로 덮어쓰지 않게 한다.
-      if (c.metadata.fromCache || auth.currentUser?.uid !== s.user.uid) return;
+      if (!active || c.metadata.fromCache || auth.currentUser?.uid !== s.user.uid) return;
       setS((x) => ({
         ...x,
         config: c.exists() ? { ...defaultConfig, ...c.data() } : defaultConfig,
       }));
     }, () => {
-      if(auth.currentUser?.uid===s.user.uid) setS(x=>({...x,config:{...defaultConfig,systemOpen:false}}));
+      if(active && auth.currentUser?.uid===s.user.uid) setS(x=>({...x,config:{...defaultConfig,systemOpen:false}}));
     });
+    return () => { active=false; stop(); };
   }, [s.user, signupPage,canReadSite]);
   if (s.profile?.boothSession && s.profile.boothSession.authTime !== s.authTime) {
     return { ...s, profile: { ...s.profile, boothSession: null } };

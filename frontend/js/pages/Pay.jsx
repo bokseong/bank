@@ -3,6 +3,7 @@ import { serverTime, syncClock, useServerTimer } from "../app/serverTime";
 import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { PaymentCode } from '../components/PaymentSecurity';
+import { PasskeyHelp } from '../components/PasskeyHelp';
 import { authorize } from '../app/accountSecurity';
 import { Camera, QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -242,6 +243,8 @@ export function Pay({ profile, config }) {
               </div>}
               <PaymentCode method={method} code={code} onCode={setCode} />
               {method==='passkey' && <p>결제 버튼을 누르면 기기에서 패스키를 확인합니다.</p>}
+              {method==='passkey' && <PasskeyHelp busy={busy} failed={msg.includes('패스키')}
+                order={reservationCheckout ? {checkout:reservationCheckout.id} : {orderId:invoice.id,shopId:invoice.shopUid}} />}
               <button disabled={busy || remaining === 0 || !['none','pin','passkey'].includes(method)}>
                 {busy ? "결제 처리 중…" : invoice?.amount === 0 ? "0원 확인하고 접수" : `${won((reservationCheckout || invoice).amount)} 결제`}
               </button>

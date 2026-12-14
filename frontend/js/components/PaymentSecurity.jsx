@@ -3,6 +3,7 @@ import { signOut } from 'firebase/auth';
 import { auth } from '../firebase';
 import { friendlyError } from '../domain';
 import { authorize, paymentAction, registerKey } from '../app/accountSecurity';
+import { PasskeyHelp } from './PasskeyHelp';
 
 const methods={none:'추가 인증 없이 결제',pin:'결제 PIN',passkey:'패스키'};
 
@@ -22,12 +23,13 @@ export function PaymentSecurity({profile}) {
   const [next,setNext]=useState(supported ? method : ''), [busy,setBusy]=useState(false), [msg,setMsg]=useState('');
   const [code,setCode]=useState(''), [newCode,setNewCode]=useState(''), [repeat,setRepeat]=useState('');
   const locked=!!profile.passkeyLockedAt, registered=!!profile.passkeyId && !locked;
+  const [keyFailed,setKeyFailed]=useState(false);
   function clear() {setNewCode('');setRepeat('');setCode('');}
   async function run(action) {
     if (busy) return;
-    setBusy(true);setMsg('');
+    setBusy(true);setMsg('');setKeyFailed(false);
     try { await action(); }
-    catch (error) {setMsg(friendlyError(error));setCode('');setNewCode('');setRepeat('');}
+    catch (error) {setKeyFailed(action===key || method==='passkey');setMsg(friendlyError(error));setCode('');setNewCode('');setRepeat('');}
     finally {setBusy(false);}
   }
   async function key() {
@@ -51,6 +53,7 @@ export function PaymentSecurity({profile}) {
   return <>
     <section className="password-reset-section">
       <h3>패스키 로그인</h3>
+      <PasskeyHelp busy={busy} failed={keyFailed} />
       <p>{locked?'유출된 비밀번호가 확인되어 패스키가 차단됐습니다. 비밀번호를 변경한 뒤 다시 로그인하여 패스키를 새로 등록하세요.':
         registered?'등록한 패스키로 기기 잠금을 해제해 로그인할 수 있습니다.':
         '가입 완료 후 기존 계정으로 다시 로그인하고, 10분 안에 개인 기기에서 등록하세요.'}</p>

@@ -1,7 +1,7 @@
 // Input is the public SHA-256 signing certificate fingerprint of the APK
 // (apksigner verify --print-certs). Never provide a keystore or signing key.
 // Save stdout at https://bokseong.github.io/.well-known/assetlinks.json,
-// merging with existing statements. Set the Functions env value from stderr.
+// merging with existing statements. Compare the derived origin with functions/bank/passkeys.js.
 import {pathToFileURL} from 'node:url';
 
 export function association(fingerprint) {
@@ -19,5 +19,5 @@ export function association(fingerprint) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config=association(process.argv[2] || '');
   console.log(JSON.stringify(config.statements,null,2));
-  console.error('PASSKEY_ANDROID_ORIGIN='+config.origin);
+  console.error('Expected Android origin: '+config.origin);
 }

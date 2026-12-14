@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getFirestore, Timestamp} from 'firebase-admin/firestore';
 import {createTopUpOrderV2, claimQueuedTopUpOrderV2, adjustUserBalance, extendTopUpOrderV2,
-  expireStaleTopUpRequests, cancelTopUpRequestV2} from '../bank/index.js';
+  expireStaleTopUpRequests, expireTopupOffer, cancelTopUpRequestV2} from '../bank/index.js';
 import {createReservation, getPublicSettings} from '../reservation/index.js';
 
 assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
@@ -21,6 +21,50 @@ const fixture=async(ids)=>{
   await config.set({systemOpen:true,autoTopupEnabled:true,topupEnabled:true,paymentsEnabled:true});
   for(const uid of ids) await user(uid).set({uid,name:'Test',studentId:'3211',role:'member',status:'active',balance:0});
 };
+
+test('31 distinct amounts include both endpoints and the next applicant waits',async t=>{
+  const ids=Array.from({length:33},(_,i)=>'pool31-'+i);
+  await fixture(ids);
+  // All suites share the emulator. Release only this test's own 18,000P slots.
+  t.after(async()=>{
+    const batch=db.batch();
+    const owners=new Set(ids);
+    const records=await db.collection('bank/topup/topUpOrders').where('requestedPoints','==',18000).get();
+    for(const order of records.docs){
+      if(!owners.has(order.get('uid'))) continue;
+      const slot=amountSlot(order.get('transferAmount'));
+      if((await slot.get()).get('orderId')===order.id) batch.delete(slot);
+      batch.delete(order.ref);
+    }
+    const queue=await db.collection('bank/topup/topUpOrderQueues').where('requestedPoints','==',18000).get();
+    for(const q of queue.docs) if(owners.has(q.get('uid'))) batch.delete(q.ref);
+    for(const id of ids){batch.delete(lock(id));batch.delete(user(id));}
+    await batch.commit();
+  });
+  const issue=uid=>run(createTopUpOrderV2,uid,{packageQuantities:{1000:18}});
+  const rows=await Promise.all(ids.map(issue));
+  const issued=rows.filter(r=>!r.queued);
+  assert.deepEqual(issued.map(r=>r.transferAmount).sort((a,b)=>a-b),Array.from({length:31},(_,i)=>17970+i));
+  for (const r of issued) assert.equal(r.subsidyAmount,18000-r.transferAmount);
+  const waiting=rows.filter(r=>r.queued).sort((a,b)=>a.position-b.position);
+  assert.deepEqual(waiting.map(r=>r.ahead),[0,1]);
+  const q=db.doc('bank/topup/topUpOrderQueues/'+waiting[0].queueId);
+  const until=Date.now()-1000;
+  const fire=deadline=>expireTopupOffer.run({data:{queueId:q.id,until:deadline}});
+  await q.update({offeredAt:new Date(until-30000),expiresAt:new Date(until)});
+  await fire(until-1);
+  assert.equal((await q.get()).get('status'),'waiting');
+  await fire(until);
+  await fire(until);
+  assert.equal((await q.get()).get('status'),'expired');
+  const tail=db.doc('bank/topup/topUpOrderQueues/'+waiting[1].queueId);
+  const uid=(await tail.get()).get('uid');
+  assert.equal((await claim(uid)).ahead,0);
+  await amountSlot(18000).update({state:'paid'});
+  assert.equal((await claim(uid)).transferAmount,18000);
+  await expireTopupOffer.run({data:{queueId:tail.id,until}});
+  assert.equal((await tail.get()).get('status'),'assigned');
+});
 
 test('legacy reservations stay locked at expiry without affecting a new order',async()=>{
   const uid='critical-expiry';
@@ -49,11 +93,14 @@ test('waiting users precede new requests, resume by UID and get complete replay 
   const [a,b,c]=['critical-first','critical-second','critical-third'];
   await fixture([a,b,c]);
   const batch=db.batch();
-  for(let n=14970;n<15000;n++) batch.set(amountSlot(n),{state:'reserved',reuseAfter:new Date(Date.now()+600000)});
+  for(let n=14970;n<=15000;n++) batch.set(amountSlot(n),{state:'reserved',reuseAfter:new Date(Date.now()+600000)});
   await batch.commit();
   const first=await create(a),second=await create(b);
   assert.equal(first.position,1);
   assert.equal(second.position,2);
+  assert.equal(first.ahead,0);
+  assert.equal(second.ahead,1);
+  assert.equal((await claim(b)).ahead,1);
   assert.equal((await claim(b)).queueId,second.queueId);
   await assert.rejects(claim(c,first.queueId),{code:'permission-denied'});
   await amountSlot(14999).update({state:'paid'});
@@ -68,6 +115,7 @@ test('waiting users precede new requests, resume by UID and get complete replay 
   await run(cancelTopUpRequestV2,b,{queueId:second.queueId});
   assert.equal((await claim(b)).queued,false);
   assert.equal((await claim(c)).position,1);
+  assert.equal((await claim(c)).ahead,0);
   await run(cancelTopUpRequestV2,c,{queueId:last.queueId});
 });
 

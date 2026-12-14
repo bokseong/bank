@@ -24,9 +24,11 @@ class BankNotificationListener : NotificationListenerService() {
                     val device = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: return@runCatching
                     val at = System.currentTimeMillis()
                     val applied = CollectorStore.packageText(applicationContext)
-                    val signature = CollectorKeys.sign("heartbeat-v2|$device|$uid|$at|$applied")
+                    // Display-only timestamp. Each deposit is still sent immediately.
+                    val latest = CollectorStore.lastBankNotification(applicationContext, uid).coerceIn(0L, at)
+                    val signature = CollectorKeys.sign("heartbeat-v3|$device|$uid|$at|$applied|$latest")
                     if (!connected || CollectorStore.owner(applicationContext) != uid) return@runCatching
-                    val data = mapOf("deviceId" to device, "at" to at, "applied" to applied, "signature" to signature)
+                    val data = mapOf("deviceId" to device, "at" to at, "applied" to applied, "lastNotificationAt" to latest, "signature" to signature)
                     FirebaseFunctions.getInstance("asia-northeast3")
                         .getHttpsCallable("ingestDepositNotificationV2")
                         .call(mapOf("collectorUid" to uid, "heartbeat" to data))

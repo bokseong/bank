@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
 import {generateKeyPairSync,sign} from 'node:crypto';
-import {createTopUpOrderV2,extendTopUpOrderV2,ingestDepositNotificationV2,confirmTopUpOrderV2,resolveTopUpReviewV2} from '../bank/index.js';
+import {topupQueueChanged,createTopUpOrderV2,extendTopUpOrderV2,ingestDepositNotificationV2,confirmTopUpOrderV2,resolveTopUpReviewV2} from '../bank/index.js';
 
 test('three minutes to deposit, one two-minute owner extension, signed notification credits once',async()=>{
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
@@ -38,8 +38,25 @@ test('three minutes to deposit, one two-minute owner extension, signed notificat
   await profile.update({status:'active'});
   await assert.rejects(ingestDepositNotificationV2.run({auth:{uid:checker,token:{}},data:{event}}),{code:'permission-denied'});
   assert.equal((await db.doc('users/'+member).get()).get('balance'),0);
-  assert.equal((await call(ingestDepositNotificationV2,checker,{event})).state,'paid');
+  const paid=await call(ingestDepositNotificationV2,checker,{event});
+  assert.equal(paid.state,'paid');
   assert.equal((await call(ingestDepositNotificationV2,checker,{event})).state,'duplicate');
+  assert.equal((await db.doc('users/'+member).get()).get('balance'),1000);
+  const health=db.doc('bank/topup/collectorHealth/'+event.deviceId);
+  assert.equal((await health.get()).exists,false);
+  const legacy={deviceId:event.deviceId,at:Date.now()-5,applied:event.sourcePackage};
+  legacy.signature=sign('sha256',Buffer.from(['heartbeat-v2',legacy.deviceId,checker,legacy.at,legacy.applied].join('|')),privateKey).toString('base64');
+  await call(ingestDepositNotificationV2,checker,{heartbeat:legacy});
+  const after=await db.doc('bank/topup/depositEvents/'+paid.eventId).get();
+  const trigger=()=>topupQueueChanged.run({params:{kind:'depositEvents'},data:{before:{exists:false},after}});
+  await trigger();
+  assert.equal((await health.get()).get('lastNotificationAt').toMillis(),event.receivedAt);
+  const signal={deviceId:event.deviceId,at:Date.now(),applied:event.sourcePackage,lastNotificationAt:event.receivedAt+1};
+  signal.signature=sign('sha256',Buffer.from(['heartbeat-v3',signal.deviceId,checker,signal.at,signal.applied,signal.lastNotificationAt].join('|')),privateKey).toString('base64');
+  await assert.rejects(call(ingestDepositNotificationV2,checker,{heartbeat:{...signal,lastNotificationAt:0}}),{code:'permission-denied'});
+  assert.equal((await call(ingestDepositNotificationV2,checker,{heartbeat:signal})).connected,true);
+  await trigger();
+  assert.equal((await health.get()).get('lastNotificationAt').toMillis(),signal.lastNotificationAt);
   assert.equal((await db.doc('users/'+member).get()).get('balance'),1000);
 });
 
@@ -69,7 +86,7 @@ test('a credited amount can be reissued immediately without attributing old noti
   const lock = locks.doc(String(order.transferAmount));
   assert.equal((await lock.get()).get('state'),'paid');
   const batch = db.batch();
-  for (let amount=4970;amount<5000;amount++) {
+  for (let amount=4970;amount<=5000;amount++) {
     if (amount !== order.transferAmount) batch.set(locks.doc(String(amount)),{
       state:'reserved',reuseAfter:new Date(Date.now()+600000)
     });
@@ -131,7 +148,7 @@ test('registered phones share one credit, reused amounts require independent rev
   const order = await issue(member);
   // Force a single remaining slot so reuse is deterministic under random assignment.
   const busy=db.batch();
-  for(let n=9970;n<10000;n++) if(n!==order.transferAmount)
+  for(let n=9970;n<=10000;n++) if(n!==order.transferAmount)
     busy.set(db.doc('bank/topup/topupAmountLocks/'+n),{state:'reserved',expiresAt:new Date(Date.now()+600000)});
   await busy.commit();
   const phones = [];

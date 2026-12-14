@@ -4,7 +4,7 @@ import { useServerTimer } from "../app/serverTime";
 import { Timestamp, collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { useEffect, useRef, useState } from "react";
-import { TOPUP_MAX, TOPUP_QUICK_ADDS, TOPUP_STEP, topUpPackages } from "../app/topup";
+import { TOPUP_MAX, TOPUP_QUICK_ADDS, TOPUP_STEP, topUpPackages, topUpQueueView } from "../app/topup";
 import { friendlyError, won } from "../domain";
 import { db, functions } from "../firebase";
 
@@ -37,10 +37,34 @@ export function AutoTopUp({ profile, config }) {
     setBusy(true); setMsg("");
     try {
       const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
-      const result = await call(test ? { test: true } : { packageQuantities: topUpPackages(amount) });
+      let result;
+      try {
+        result = await call(test ? { test: true } : { packageQuantities: topUpPackages(amount) });
+      } catch (error) {
+        const uncertain=['functions/aborted','functions/deadline-exceeded','functions/unavailable','functions/internal'];
+        if (!uncertain.includes(error.code)) throw error;
+        const resume=httpsCallable(functions,'claimQueuedTopUpOrderV2',{limitedUseAppCheckTokens:true});
+        for (const delay of [500,1500,3000]) {
+          await new Promise(resolve=>setTimeout(resolve,delay));
+          let data;
+          try { ({data}=await resume({resume:true,accept:false})); }
+          catch (lookupError) {
+            if (uncertain.includes(lookupError.code)) continue;
+            throw lookupError;
+          }
+          if (data.queued || data.orderId) {
+            applyClaim(data);
+            setAmount(0);
+            setMsg('기존 충전 신청을 확인했습니다. 중복 신청하지 마세요.');
+            return;
+          }
+        }
+        setMsg('충전 신청 결과를 확인하지 못했습니다. 입금하지 말고 잠시 후 이 페이지를 다시 열어 주세요.');
+        return;
+      }
       if (result.data?.queued) {
         autoClaim.current=!document.hidden;
-        setQueue({ id: result.data.queueId, position: result.data.position || 1 });
+        setQueue(topUpQueueView(result.data));
         setAmount(0);
         return;
       }
@@ -51,7 +75,7 @@ export function AutoTopUp({ profile, config }) {
   }
   function applyClaim(data) {
     if (data.queued) {
-      setQueue({id:data.queueId,position:data.position || 1,offerUntil:data.offerUntil});
+      setQueue(topUpQueueView(data));
       if(!data.offerUntil && !document.hidden) autoClaim.current=true;
       return;
     }
@@ -163,7 +187,11 @@ export function AutoTopUp({ profile, config }) {
       {view === "queue" && <div className="topup-order">
         <h2>입금 금액을 준비하고 있어요</h2>
         <p>지금 충전하는 사람이 많아요. 순서가 되면 이 화면이 송금 안내로 바뀌어요.</p>
-        <p><b>대기 순번 {queue.position || 1}번</b></p>
+        <p role="status" aria-live="polite"><b>{offerSeconds === 0 ? "대기 상태를 다시 확인하고 있어요" :
+          offerSeconds != null ? "지금 입금 금액을 받을 수 있어요" :
+          queue.ahead == null ? "대기 인원을 확인하고 있어요" :
+          queue.ahead === 0 ? "내 앞에 0명 · 다음 차례예요" : `내 앞에 ${queue.ahead}명 · 대기 ${queue.position}번`}</b></p>
+        <p className="hint">{queue.requestedPoints ? queue.requestedPoints.toLocaleString("ko-KR")+"P" : "같은 금액"} 충전 대기자 기준이에요.</p>
         {offerSeconds != null ? <p role="timer">확인까지 {offerSeconds}초 남았어요. 시간이 지나면 다음 사람에게 차례가 넘어갑니다.</p> :
           <p className="hint">화면을 떠나면 차례가 왔을 때 30초 안에 확인해 주세요.</p>}
         <button type="button" className="secondary" disabled={busy || claiming || offerSeconds===0} onClick={()=>withProgress("입금 금액을 확인하고 있어요", () => claimQueue(true))}>{offerSeconds != null ? "입금 금액 받기" : "지금 다시 확인"}</button>
@@ -178,7 +206,7 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>남은 시간</dt><dd role="timer">{Math.floor(left/60)}분 {String(left%60).padStart(2,"0")}초</dd></div>
         </dl>
         <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>2분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
-        <p className="hint">{order.test ? "테스트 충전이에요. 이 금액을 보내면 보낸 만큼 포인트로 충전돼요." : "누가 보냈는지 확인하려고 충전 금액보다 몇 원 적게 안내돼요. 이 금액 그대로, 기한 안에 보내 주세요. 다시 배정된 금액 등 확인이 어려운 입금은 담당자가 대조해요."}</p>
+        <p className="hint">{order.test ? "테스트 충전이에요. 이 금액을 보내면 보낸 만큼 포인트로 충전돼요." : "입금 확인을 위해 신청 금액과 같거나 최대 30원 적은 금액이 배정돼요. 이 금액 그대로, 기한 안에 보내 주세요. 다시 배정된 금액 등 확인이 어려운 입금은 담당자가 대조해요."}</p>
         <p className="hint">기기 알림을 켜면 입금 마감 30초 전과 만료 시점에 알려 드려요. 알림이 늦어질 수 있으니 남은 시간을 확인하세요.</p>
         <button type="button" className="plain topup-cancel" disabled={busy || claiming} onClick={cancelRequest}>신청 취소</button>
       </div>}

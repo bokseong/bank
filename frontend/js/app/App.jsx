@@ -68,7 +68,8 @@ function WithTopBar({ page, children }) {
 }
 
 export function AuthenticatedApp() {
-  const { loading, user, profile, config, error } = useSession();
+  const [withdrawalBusy, setWithdrawalBusy] = React.useState(false);
+  const { loading, user, profile, config, error } = useSession({withdrawalBusy});
   const page = location.pathname.split("/").pop() || "index.html";
   useActionProgress(loading && page === "index.html", "홈을 불러오고 있어요");
   useEffect(() => {
@@ -133,7 +134,7 @@ export function AuthenticatedApp() {
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")
     content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={paymentRoles.includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
-  else if (page === "settings.html") content = <UserSettings profile={profile} />;
+  else if (page === "settings.html") content = <UserSettings key={user.uid} profile={profile} onWithdrawalBusy={setWithdrawalBusy} />;
   else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin key={profile.id + profile.role} config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp key={profile.id} profile={profile} config={config} /> : <AccessDenied />;

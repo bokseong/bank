@@ -112,8 +112,8 @@ async function bankIdentity(request, tx) {
     throw new HttpsError('permission-denied','계정 보안 설정을 확인하고 다시 로그인하세요.');
   return { ...data, role: data.role === 'class_rep' ? 'booth_rep' : data.role, uid: user.uid };
 }
-async function customerIdentity(request) {
-  const bank = await bankIdentity(request);
+async function customerIdentity(request, tx) {
+  const bank = await bankIdentity(request, tx);
   if (!['member','teacher','student','booth_rep','admin1','admin','admin2','admin3','field_admin'].includes(bank.role) ||
       (bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time)) {
     throw new HttpsError('permission-denied', '고객 예약을 이용할 수 없는 계정 또는 모드입니다.');
@@ -242,6 +242,70 @@ async function allocateNumber(counterName, prefix) {
     transaction.set(ref, { value }, { merge: true });
     return `${prefix}-${String(value).padStart(4, '0')}`;
   });
+}
+
+// Reserve both serials together. Never reuse an allocated range, even if an
+// individual reservation subsequently fails its own transaction.
+const pendingSerials = [];
+let allocatingSerials = false;
+function reservationNumbers() {
+  return new Promise((resolve, reject) => {
+    pendingSerials.push({resolve, reject});
+    if (!allocatingSerials) {
+      allocatingSerials = true;
+      setTimeout(allocatePendingSerials, 12);
+    }
+  });
+}
+
+async function allocatePendingSerials() {
+  const group = pendingSerials.splice(0, 50);
+  try {
+    const start = await db.runTransaction(async tx => {
+      const docs = await tx.getAll(db.doc('reservation/council/counters/reservation'),
+        db.doc('reservation/council/counters/reservationEvent'));
+      return docs.map(doc => {
+        const value = Number(doc.get('value') ?? 0);
+        if (!Number.isSafeInteger(value + group.length) || value < 0) throw new HttpsError('failed-precondition','예약 번호 설정을 확인하세요.');
+        tx.set(doc.ref, {value: value + group.length}, {merge: true});
+        return value;
+      });
+    }, {maxAttempts: 9});
+    group.forEach(({resolve}, i) => resolve(start.map((value, index) =>
+      (index ? 'H-' : 'R-') + String(value + i + 1).padStart(4, '0'))));
+  } catch (error) {
+    group.forEach(({reject}) => reject(error));
+  } finally {
+    if (pendingSerials.length) setImmediate(allocatePendingSerials);
+    else allocatingSerials = false;
+  }
+}
+
+// Let each short burst finish its range reads and writes before returning
+// tickets for checkout. Never share transactions or results between users.
+const creationQueue = [];
+let creating = false;
+function createInOrder(work) {
+  return new Promise((resolve,reject) => {
+    creationQueue.push({work,resolve,reject});
+    if (!creating) {
+      creating = true;
+      setImmediate(drainCreations);
+    }
+  });
+}
+async function drainCreations() {
+  const done = [];
+  while (creationQueue.length && done.length < 12) {
+    const {work,resolve,reject} = creationQueue.shift();
+    try {
+      const result = await db.runTransaction(work);
+      done.push(() => resolve(result));
+    } catch (error) { reject(error); }
+  }
+  done.forEach(finish => finish());
+  if (creationQueue.length) setImmediate(drainCreations);
+  else creating = false;
 }
 
 // Keep only the current undo checkpoint with the reservation. Historical rows
@@ -414,10 +478,9 @@ export const createReservation = checkedCall(async (request) => {
   if (!/^[0-9a-f]{64}$/i.test(token)) throw new HttpsError('invalid-argument', '고객 token 형식이 올바르지 않습니다.');
   const operationId = parseOperationId(request.data?.operationId);
   const recoveryCode = recoveryCodeForToken(token);
-  const reservationNo = await allocateNumber('reservation', 'R');
-  const eventNo = await allocateNumber('reservationEvent', 'H');
+  const [reservationNo, eventNo] = await reservationNumbers();
   const queueNo = paymentMethod === 'onsite' ? await allocateNumber('queue', 'Q') : null;
-  const result = await db.runTransaction(async (transaction) => {
+  const result = await createInOrder(async (transaction) => {
     const operationRef = db.doc(`reservation/council/operations/${operationId}`);
     const operationSnapshot = await transaction.get(operationRef);
     if (operationSnapshot.exists) {
@@ -425,7 +488,9 @@ export const createReservation = checkedCall(async (request) => {
       return operationSnapshot.data().result;
     }
     await transaction.get(db.doc('reservation/council/bankAccess/'+user.uid));
-    const latest = await customerIdentity(request);
+    const latest = await customerIdentity(request, transaction);
+    if (String(latest.studentId || '') !== studentId || latest.name !== studentName)
+      throw new HttpsError('aborted','회원 정보가 변경되었습니다. 다시 예약해 주세요.');
     if (latest.withdrawalId) throw new HttpsError('failed-precondition','탈퇴 처리 중에는 예약할 수 없습니다.');
     const [settingsSnapshot, site] = await transaction.getAll(SETTINGS_REF, db.doc('info/site'));
     if (site.get('systemOpen') === false || site.get('reservationsEnabled') === false || site.get('paymentStops.council') === true || site.get('paymentsEnabled') === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
@@ -440,7 +505,7 @@ export const createReservation = checkedCall(async (request) => {
     const pausedItem = order.items.find((item) => pauses[item.menuId]);
     if (pausedItem) throw new HttpsError('failed-precondition', `${pausedItem.name}은(는) 지금 주문할 수 없어요 (${pauseLabel(pauses[pausedItem.menuId])}).`);
     const tickets = db.collection('reservation/council/tickets');
-    const sameStudent = await transaction.get(studentId ? tickets.where('studentIdNormalized', '==', studentId) : tickets.where('customerUid', '==', user.uid));
+    const sameStudent = await transaction.get((studentId ? tickets.where('studentIdNormalized', '==', studentId) : tickets.where('customerUid', '==', user.uid)).select('currentStatus','createdAt'));
     const unpaid = sameStudent.docs.filter(item => item.get('currentStatus') === 'payment_pending');
     const checkouts = unpaid.length ? await transaction.getAll(...unpaid.map(item => db.doc(`bank/checkout/reservationCheckouts/${item.id}`))) : [];
     const pending = unpaid.filter((item,index) => {
