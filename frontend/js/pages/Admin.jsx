@@ -539,7 +539,7 @@ const accountFilters = [
   ["pending", "정산 대기", [where("role", "in", ["shop", "booth"])]],
 ];
 
-// 계정 전체(축제 당일 200명 이상)를 한꺼번에 읽지 않는다. 검색이나 구분 하나를 눌렀을 때 그 계정만 읽는다.
+// 계정 전체(축제 당일 200명 이상)를 한꺼번에 읽지 않는다. 검색하거나 등급을 골랐을 때 그 계정만 읽는다.
 function AccountList({ profile, accounts, filter, setFilter, changeRole, changeStatus, releaseStudentId }) {
   const [text, setText] = useState(""), [error, setError] = useState("");
   const { users, loading, loaded, run, reload, hasMore, loadMore } = accounts;
@@ -565,11 +565,13 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
       <input type="search" aria-label="학번이나 이름" value={text} onChange={e => setText(e.target.value)} placeholder="학번이나 이름" />
       <button type="submit" disabled={loading}>{loading ? "찾는 중…" : "찾기"}</button>
     </form>
-    <div className="adm-chips" role="group" aria-label="구분으로 보기">
-      {accountFilters.map(item => <button key={item[0]} type="button" className={`plain adm-chip ${filter === item[0] ? "is-on" : ""}`} aria-pressed={filter === item[0]} disabled={loading} onClick={() => pick(item)}>{item[1]}</button>)}
-    </div>
+    <select className="adm-filter" aria-label="등급으로 보기" value={filter} disabled={loading}
+      onChange={e => { const item = accountFilters.find(f => f[0] === e.target.value); if (item) void pick(item); }}>
+      <option value="" disabled>등급으로 보기</option>
+      {accountFilters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </select>
     {error && <p className="error">{error}</p>}
-    {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 구분을 눌러 필요한 계정만 불러오세요.</p>}
+    {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 등급을 골라 필요한 계정만 불러오세요.</p>}
     {loaded && <div className="adm-acc-meta"><span>{visibleUsers.length}명{hasMore ? " 이상" : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
     {loaded && !visibleUsers.length && !hasMore && <p className="empty">찾는 계정이 없어요.</p>}
     <ul className="adm-acc-list">
