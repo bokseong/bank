@@ -1,6 +1,7 @@
 // 상단 '도움말' 버튼이 여는 사용 설명서 주소(frontend/public/guide/).
 // 화면마다 그 화면을 설명하는 절(#id)로 바로 연다.
-export const GUIDE_STAFF_ROLES = Object.freeze(["booth_rep", "admin1", "admin2", "admin3", "deposit_checker"]);
+// 부스 대표는 부스 모드를 포함해 일반 회원용 설명서를 연다.
+export const GUIDE_STAFF_ROLES = Object.freeze(["admin1", "admin2", "admin3", "deposit_checker"]);
 
 // member: 일반 회원용(guide/index.html)의 절, staff: 운영 설명서(guide/staff.html)의 절
 const sections = {
@@ -22,12 +23,11 @@ const sections = {
 };
 
 export function guideHref(page, role, { shopMode = false } = {}) {
-  if (shopMode) return `guide/staff.html#${page === "reservations.html" ? "resv" : "qr"}`;
+  // 부스 모드(상점 화면)도 일반 회원용 설명서 처음으로 연다.
+  if (shopMode) return "guide/";
   const entry = sections[page] || {};
   const staff = GUIDE_STAFF_ROLES.includes(role);
-  // 부스 대표는 일반 모드의 부스 관리 화면에서 부스 모드로 들어가는 방법부터 본다.
-  const staffSection = role === "booth_rep" && ["booth-management.html", "booth.html"].includes(page) ? "boothmode" : entry.staff;
-  if (staffSection && (staff || !entry.member)) return `guide/staff.html#${staffSection}`;
+  if (staff && entry.staff) return `guide/staff.html#${entry.staff}`;
   if (entry.member) return `guide/#${entry.member}`;
   return staff ? "guide/staff.html" : "guide/";
 }
