@@ -29,6 +29,7 @@ import { AutoTopUp } from "../pages/TopUp";
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
 import { useSession } from "./useSession";
+import { guideHref } from "./guide";
 
 export function App() {
   useEffect(() => {
@@ -139,6 +140,7 @@ export function AuthenticatedApp() {
     content = <Pay profile={profile} config={config} />;
   else content = <AccessDenied />;
   const tabs = accountShortcuts(profile, config);
+  const helpHref = `${base}${guideHref(page, profile.role, { shopMode })}`;
   return (
     <div className={`shell${page === "index.html" ? " home-shell" : ""}`}>
       {page === "index.html" ? (
@@ -152,11 +154,7 @@ export function AuthenticatedApp() {
           </a>
           <div>
             <span className="header-user">{profile.name || "사용자"}님{displayRole(profile) === "teacher" && " · 교사"}</span>
-            {/* 사용 설명서: 운영 계정은 운영 설명서로, 나머지는 일반 회원용으로 연다. */}
-            <a className="header-help" href={`${base}guide/${["booth_rep", "admin1", "admin2", "admin3", "deposit_checker"].includes(profile.role) ? "staff.html" : ""}`} aria-label="도움말 · 사용 설명서">
-              <CircleHelp size={18} aria-hidden="true" />
-              <small aria-hidden="true">도움말</small>
-            </a>
+            <HelpLink href={helpHref} />
             <Inbox key={user.uid} uid={user.uid} announcement={config.announcement} />
             <button className="logout" onClick={() => signOut(auth)}>
               <LogOut />
@@ -165,7 +163,7 @@ export function AuthenticatedApp() {
           </div>
         </header>
       ) : <TopBar
-        side={<Inbox key={user.uid} uid={user.uid} announcement={config.announcement} />}
+        side={<><HelpLink href={helpHref} /><Inbox key={user.uid} uid={user.uid} announcement={config.announcement} /></>}
         title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
         onBack={page === "admin.html" && isAdmin1(profile) ? navigateBackFromAdmin : undefined}
       />}
@@ -199,6 +197,16 @@ export function AuthenticatedApp() {
         {content}
       </main>
     </div>
+  );
+}
+
+// 상단 도움말 버튼: 지금 화면을 설명하는 사용 설명서 위치로 연다.
+function HelpLink({ href }) {
+  return (
+    <a className="header-help" href={href} aria-label="도움말 · 이 화면 사용 설명서">
+      <CircleHelp size={18} aria-hidden="true" />
+      <small aria-hidden="true">도움말</small>
+    </a>
   );
 }
 

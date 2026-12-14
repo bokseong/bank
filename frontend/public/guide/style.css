@@ -53,3 +53,5 @@ body.staff header{background:var(--staff-head)}
 .back{display:flex;width:max-content;align-items:center;gap:4px;min-height:44px;margin:-8px 0 8px -6px;padding:0 6px;color:var(--on-dark-sub);font-weight:700;text-decoration:none}
 .back svg{width:22px;height:22px}
 .cross{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:24px 0 0;font-weight:700;text-decoration:none;min-height:44px}
+/* 앱의 도움말 버튼으로 들어온 절을 잠깐 강조한다. */
+section.step:target,.part:target{outline:3px solid var(--yel);outline-offset:3px}
