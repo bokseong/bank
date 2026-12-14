@@ -41,7 +41,7 @@ export function Inbox({uid,announcement}) {
   return <>
     <button type="button" className="secondary inbox-bell" aria-label={"알림함 · 읽지 않은 알림 "+unread.length+"개"}
       onClick={()=>{dialog.current.showModal();void refresh();}}>
-      <Bell size={20}/>{unread.length>0 && <b>{unread.length}</b>}
+      <Bell size={18} aria-hidden="true"/><small aria-hidden="true">알림</small>{unread.length>0 && <b>{unread.length}</b>}
     </button>
     <dialog className="pay-inbox" ref={dialog} aria-label="내 알림함" onClick={e=>{if(e.target===dialog.current) dialog.current.close();}}>
       <section>

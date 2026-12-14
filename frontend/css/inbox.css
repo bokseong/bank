@@ -1,4 +1,10 @@
-.shell header .inbox-bell { position:relative; padding:8px; display:grid; place-items:center; }
+.shell header .inbox-bell { position:relative; }
+/* 상단 아이콘 버튼(도움말·알림): 아이콘 아래 작은 글자를 같은 크기로 둔다. */
+.shell header .header-help, .shell header .inbox-bell { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; height:36px; min-width:36px; padding:0 5px; border-radius:10px; background:var(--color-primary-soft); color:var(--color-text); text-decoration:none; }
+/* 하위 화면 상단 막대: 오른쪽에 도움말·알림 두 버튼이 들어가도록 양쪽 칸을 같이 넓혀 제목을 가운데에 둔다. */
+.shell header.top-bar:has(.header-help) { grid-template-columns:84px 1fr 84px; }
+.shell header.top-bar .top-bar-side { display:flex; justify-content:flex-end; gap:6px; }
+.shell header .header-help small, .shell header .inbox-bell small { font-size:9px; font-weight:700; line-height:1; letter-spacing:-0.2px; }
 .inbox-bell b { position:absolute; top:-4px; right:-5px; font-size:11px; min-width:17px; padding:1px 4px; border-radius:12px; background:var(--color-danger); color:white; }
 .pay-inbox { margin:auto; padding:0; border:none; width:min(92vw,430px); max-height:78dvh; color:inherit; border-radius:18px; overflow:auto; }
 .pay-inbox::backdrop { background:#101c3966; }
