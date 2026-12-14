@@ -95,6 +95,11 @@ test('registered phones share one credit, reused amounts require independent rev
   const call = (fn,uid,data) => fn.run({auth:{uid,token:{collector:true}},data});
   const issue = uid => call(createTopUpOrderV2,uid,{packageQuantities:{10000:1}});
   const order = await issue(member);
+  // Force a single remaining slot so reuse is deterministic under random assignment.
+  const busy=db.batch();
+  for(let n=9970;n<10000;n++) if(n!==order.transferAmount)
+    busy.set(db.doc('bank/topup/topupAmountLocks/'+n),{state:'reserved',expiresAt:new Date(Date.now()+600000)});
+  await busy.commit();
   const phones = [];
   for (const uid of [admin,checker,admin]) {
     const {publicKey,privateKey} = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
@@ -139,7 +144,9 @@ test('registered phones share one credit, reused amounts require independent rev
   assert.equal((await db.doc('users/'+next).get()).get('balance'),10000);
   const third = await issue(member);
   assert.equal((await call(confirmTopUpOrderV2,admin,{orderId:third.orderId,confirmedAmount:third.transferAmount})).state,'paid');
-  assert.equal((await phones[1]('late-manual')).state,'duplicate');
+  const uncertain=await phones[1]('late-manual');
+  assert.equal(uncertain.reason,'additional_deposit');
+  await call(resolveTopUpReviewV2,admin,{decision:'close',reviewEventId:uncertain.eventId,reason:'matched manual payment'});
   const fourth = await issue(next);
   assert.equal(fourth.transferAmount,order.transferAmount);
   assert.equal((await phones[0]('new-after-manual')).reason,'possible_duplicate');

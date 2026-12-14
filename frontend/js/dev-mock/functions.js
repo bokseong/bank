@@ -5,13 +5,16 @@ import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
-  listPendingTopUpOrdersV2: ({reviewFilter})=>{
+  listPendingTopUpOrdersV2: ({reviewFilter,countsOnly,exportPage,total})=>{
+    if(exportPage)return {rows:[{eventId:'demo',amount:4981,credited:0,corrected:0,state:'review_required'}],next:null};
+    if(countsOnly)return {total,available:total===5000?28:30,capacity:30,pending:2,waiting:0,expired:1,ambiguous:0,unresolved:4981,
+      newCount:1,heldCount:0,online:1,active:1};
     const data=CALLS.listPendingTopUpOrdersV2;
     const reviews=reviewFilter==='held'?[]:data.reviews;
     return {...data,reviews,reviewCount:reviews.length,newCount:data.reviews.length,heldCount:0};
   },
   listCollectorAccounts: ({devicesOnly}) => devicesOnly ? {devices:[
-    {id:"demo-device",status:"online",lastHeartbeatAt:Date.now(),packages:["com.kakaobank.channel"]},
+    {id:"demo-device",status:"online",sync:"synced",lastHeartbeatAt:Date.now(),packages:["com.kakaobank.channel"]},
   ]} : ({
     accounts: Object.entries(DB)
       .filter(([path, user]) => path.startsWith("users/") && user.status === "active" &&
@@ -58,9 +61,10 @@ const HANDLERS = {
   },
   ...BINGO_HANDLERS,
   ...BOOTH_HANDLERS,
-  saveOperationalConfig: ({ config,boothPayments }) => {
+  saveOperationalConfig: ({ config,boothPayments,resumeCollectors }) => {
     const site=DB["info/site"];
-    if(boothPayments) site.paymentStops={...site.paymentStops,[boothPayments.id]:boothPayments.paused};
+    if(resumeCollectors) site.collectorPaused=false;
+    else if(boothPayments) site.paymentStops={...site.paymentStops,[boothPayments.id]:boothPayments.paused};
     else Object.assign(site, config);
     return { ok: true };
   },

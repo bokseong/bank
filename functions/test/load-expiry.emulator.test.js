@@ -67,7 +67,9 @@ test('expiry quarantines the amount before the schedule, then reconciles one lat
   const results=await Promise.all([admin,'load-checker'].map(uid=>run(resolveTopUpReviewV2,uid,confirm)));
   assert.deepEqual(results.map(r=>r.state).sort(),['already_confirmed','paid']);
   assert.equal((await user(a).get()).get('balance'),12000);
-  assert.equal((await issue(a)).transferAmount,first.transferAmount);
+  assert.equal((await slot(first.transferAmount).get()).get('state'),'paid');
+  const nextIssue=await issue(a);
+  assert.ok(nextIssue.transferAmount>=11970 && nextIssue.transferAmount<=11999);
 });
 
 test('unpaid closure releases only after review, new-only stop permits extensions',async()=>{
@@ -90,7 +92,8 @@ test('unpaid closure releases only after review, new-only stop permits extension
   await run(resolveTopUpReviewV2,admin,close);
   assert.equal((await user(uid).get()).get('balance'),0);
   await db.doc('info/site').update({newTopupsEnabled:true});
-  assert.equal((await issue('blocked-new')).transferAmount,first.transferAmount);
+  assert.equal((await slot(first.transferAmount).get()).get('state'),'released');
+  assert.ok((await issue('blocked-new')).transferAmount);
 });
 
 test('signed heartbeat, single outage and recovery, admin only status',async()=>{
@@ -141,6 +144,79 @@ test('admin review, outage and recovery notify only level one, once per change',
   }
   assert.deepEqual(sent.filter(p=>p.uid===admin).map(p=>p.kind),['review','late','offline','online']);
   assert.ok(!sent.some(p=>p.uid===member));
+});
+
+test('separate notifications stay visible and locked, unregistered payments fail closed, admin export only',async()=>{
+  const uid='review-demo',admin='load-admin',checker='load-checker';
+  await seed([uid,checker]);
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const deviceId='split-demo';
+  await db.doc('bank/topup/collectorDevices/'+deviceId).set({uid:checker,status:'active',allowedPackages:['bank.test'],publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
+  const o=await issue(uid);
+  const send=async (senderName,sourcePackage='bank.test')=>{
+    const event={deviceId,notificationKey:randomUUID(),sourcePackage,receivedAt:Date.now(),amount:o.transferAmount,senderName,nonce:randomUUID()};
+    event.signature=sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
+    return run(ingestDepositNotificationV2,checker,{event});
+  };
+  const invalid=await send('unknown','test.other');
+  await assert.rejects(run(resolveTopUpReviewV2,admin,{eventId:invalid.eventId}),{code:'failed-precondition'});
+  assert.equal((await send('first')).state,'paid');
+  const second=await send('second'),third=await send('third');
+  assert.equal(second.reason,'additional_deposit');
+  assert.equal(third.reason,'additional_deposit');
+  assert.equal((await user(uid).get()).get('balance'),12000);
+  const close=id=>run(resolveTopUpReviewV2,admin,{reviewEventId:id,decision:'close',reason:'bank reconciled'});
+  await close(second.eventId);
+  assert.deepEqual((await slot(o.transferAmount).get()).get('extraReviews'),[third.eventId]);
+  await assert.rejects(run(listPendingTopUpOrdersV2,checker,{exportPage:true}),{code:'permission-denied'});
+  const summary=await run(listPendingTopUpOrdersV2,admin,{countsOnly:true,total:12000});
+  assert.ok(summary.available<30 && summary.ambiguous>=1 && summary.unresolved>=o.transferAmount);
+  const exported=await run(listPendingTopUpOrdersV2,admin,{exportPage:true});
+  assert.ok(exported.rows.length>0 && exported.rows.every(r=>!r.signature && !r.uid && !r.deviceId));
+  await close(third.eventId);
+  assert.deepEqual((await slot(o.transferAmount).get()).get('extraReviews'),[]);
+});
+
+test('first connection, signed package sync, all down stop and explicit recovery',async t=>{
+  const uid='load-checker',deviceId='monitor-example',admin='load-admin';
+  const devices=db.collection('bank/topup/collectorDevices'),site=db.doc('info/site');
+  const previous=await devices.where('status','==','active').get();
+  await Promise.all(previous.docs.map(d=>d.ref.update({status:'inactive'})));
+  const target=devices.doc(deviceId);
+  t.after(async()=>{
+    await target.delete();
+    await Promise.all(previous.docs.map(d=>d.ref.update({status:'active'})));
+    await site.set({autoTopupEnabled:true,systemOpen:true});
+  });
+  await seed([uid,'offline-client','extending-client']);
+  const pending=await issue('extending-client');
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  await target.set({uid,status:'active',allowedPackages:['bank.test'],updatedAt:new Date(Date.now()-310000),
+    publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
+  await checkCollectorHealth(db);
+  await checkCollectorHealth(db);
+  assert.equal((await db.collection('bank/topup/collectorWarnings').where('deviceId','==',deviceId).get()).size,1);
+  assert.equal((await site.get()).get('collectorPaused'),true);
+  await assert.rejects(issue('offline-client'),{code:'failed-precondition'});
+  await run(extendTopUpOrderV2,'extending-client',{orderId:pending.orderId});
+  const resume=actor=>run(saveOperationalConfig,actor,{resumeCollectors:true});
+  await assert.rejects(resume(admin),{code:'failed-precondition'});
+  const ping=applied=>{
+    const at=Date.now(),signature=sign('sha256',Buffer.from(['heartbeat-v2',deviceId,uid,at,applied].join('|')),privateKey).toString('base64');
+    return run(ingestDepositNotificationV2,uid,{heartbeat:{at,signature,applied,deviceId}});
+  };
+  assert.deepEqual((await ping('')).allowedPackages,['bank.test']);
+  await assert.rejects(resume(admin),{code:'failed-precondition'});
+  await ping('bank.test');
+  await checkCollectorHealth(db);
+  assert.equal((await site.get()).get('collectorRecovered'),true);
+  await assert.rejects(issue('offline-client'),{code:'failed-precondition'});
+  await assert.rejects(resume(uid),{code:'permission-denied'});
+  await site.update({newTopupsEnabled:false});
+  await resume(admin);
+  await assert.rejects(issue('offline-client'),{code:'failed-precondition'});
+  await site.update({newTopupsEnabled:true});
+  assert.ok((await issue('offline-client')).transferAmount);
 });
 
 test('a deadline extension survives resume and the old expiry task, disabled alerts stay silent',async t=>{

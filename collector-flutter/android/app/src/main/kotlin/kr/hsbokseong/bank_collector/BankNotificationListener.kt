@@ -14,7 +14,7 @@ class BankNotificationListener : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private val signer = Executors.newSingleThreadExecutor()
     @Volatile private var connected = false
-    private val pulse = object : Runnable {
+    private val pulse: Runnable = object : Runnable {
         override fun run() {
             if (!connected) return
             handler.postDelayed(this, 60_000L)
@@ -23,15 +23,23 @@ class BankNotificationListener : NotificationListenerService() {
                     val uid = CollectorStore.owner(applicationContext) ?: return@runCatching
                     val device = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: return@runCatching
                     val at = System.currentTimeMillis()
-                    val signature = CollectorKeys.sign("heartbeat|$device|$uid|$at")
+                    val applied = CollectorStore.packageText(applicationContext)
+                    val signature = CollectorKeys.sign("heartbeat-v2|$device|$uid|$at|$applied")
                     if (!connected || CollectorStore.owner(applicationContext) != uid) return@runCatching
-                    val data = mapOf("deviceId" to device, "at" to at, "signature" to signature)
+                    val data = mapOf("deviceId" to device, "at" to at, "applied" to applied, "signature" to signature)
                     FirebaseFunctions.getInstance("asia-northeast3")
                         .getHttpsCallable("ingestDepositNotificationV2")
                         .call(mapOf("collectorUid" to uid, "heartbeat" to data))
                         .addOnSuccessListener { response ->
-                            if (connected && (response.data as? Map<*, *>)?.get("connected") == true)
-                                CollectorStore.acknowledge(applicationContext, uid, at)
+                            val reply = response.data as? Map<*, *> ?: return@addOnSuccessListener
+                            if (!connected || reply["connected"] != true) return@addOnSuccessListener
+                            val packages = (reply["allowedPackages"] as? List<*>)
+                                ?.filterIsInstance<String>()?.sorted()?.joinToString(",") ?: return@addOnSuccessListener
+                            CollectorStore.acknowledge(applicationContext, uid, at, packages)
+                            if (packages != applied && connected) {
+                                handler.removeCallbacks(this)
+                                handler.postDelayed(this, 2500L)
+                            }
                         }
                 }
             }
@@ -61,7 +69,7 @@ class BankNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val uid = CollectorStore.owner(this, sbn.postTime) ?: return
         if (sbn.packageName == packageName) return
-        if (!CollectorStore.allowAllBanks(this) && sbn.packageName !in CollectorStore.allowedPackages(this)) return
+        if (sbn.packageName !in CollectorStore.allowedPackages(this)) return
         val extras = sbn.notification.extras
         val text = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT)
             .mapNotNull { extras.getCharSequence(it)?.toString() }.distinct().joinToString(" ")

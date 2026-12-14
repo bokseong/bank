@@ -6,8 +6,8 @@ import org.json.JSONObject
 
 object CollectorStore {
     private const val file = "collector_settings"
-    private const val packagesKey = "allowed_packages"
-    private const val allowAllBanksKey = "allow_all_banks"
+    // Never inherit a locally edited allowlist or the old all-apps preference.
+    private const val packagesKey = "server_bank_packages"
     private const val eventsKey = "deposit_events"
     private const val maxEvents = 30
 
@@ -17,7 +17,7 @@ object CollectorStore {
         val prefs = preferences(context)
         val owner = uid?.takeIf { it.isNotBlank() && it == signedInUid() }
         if (owner == prefs.getString("collectorUid", null)) return
-        prefs.edit().remove("signalAt").putString("collectorUid", owner)
+        prefs.edit().remove("signalAt").remove(packagesKey).putString("collectorUid", owner)
             .putLong("collectorSince", System.currentTimeMillis()).apply()
     }
 
@@ -28,18 +28,16 @@ object CollectorStore {
         return uid
     }
 
-    @Synchronized fun acknowledge(context: Context, uid: String, at: Long) {
+    @Synchronized fun acknowledge(context: Context, uid: String, at: Long, packages: String) {
         if (owner(context, at) == uid && at > signalAt(context))
-            preferences(context).edit().putLong("signalAt", at).apply()
+            preferences(context).edit().putLong("signalAt", at).putString(packagesKey, packages).apply()
     }
 
     fun signalAt(context: Context): Long = preferences(context).getLong("signalAt", 0L)
 
     fun allowedPackages(context: Context): Set<String> = preferences(context).getString(packagesKey, "").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     fun packageText(context: Context): String = preferences(context).getString(packagesKey, "").orEmpty()
-    fun savePackages(context: Context, value: String) { preferences(context).edit().putString(packagesKey, value).apply() }
-    fun allowAllBanks(context: Context): Boolean = preferences(context).getBoolean(allowAllBanksKey, true)
-    fun saveAllowAllBanks(context: Context, value: Boolean) { preferences(context).edit().putBoolean(allowAllBanksKey, value).apply() }
+
     @Synchronized fun addEvent(context: Context, uid: String, event: DepositEvent) {
         val existing = readJson(context, uid)
         val updated = JSONArray().put(event.toJson())
