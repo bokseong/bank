@@ -766,7 +766,9 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "결제 요청을 찾을 수 없습니다.");
   const checkoutRef = db.doc(`bank/checkout/reservationCheckouts/${checkoutId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
-  const result = await db.runTransaction(async (tx) => {
+  // Share the council merchant lane with in-person payments. Each checkout
+  // commits its own debit, credit, receipt and queue position together.
+  const commit = () => db.runTransaction(async (tx) => {
     const [checkoutSnap, payerSnap, merchantSnap, configSnap] = await Promise.all([tx.get(checkoutRef), readProfile(db, request.auth.uid, tx), tx.get(db.doc(`users/${RESERVATION_MERCHANT_UID}`)), tx.get(db.doc("info/site"))]);
     if (payerSnap.get('withdrawalId') || !paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
     if (!checkoutSnap.exists) throw new HttpsError("not-found", "결제 요청을 찾을 수 없습니다.");
@@ -775,7 +777,8 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
       if (checkout.payerUid !== request.auth.uid) throw new HttpsError("already-exists", "이미 다른 사용자가 결제한 주문입니다.");
       return { alreadyPaid: true, transactionId: checkout.transactionId, checkout: { id: checkoutSnap.id, ...checkout } };
     }
-    const ticket = (await tx.get(db.doc(`reservation/council/tickets/${checkoutId}`))).data();
+    const ticketRef = db.doc(`reservation/council/tickets/${checkoutId}`);
+    const ticket = (await tx.get(ticketRef)).data();
     const settings = (await tx.get(db.doc('reservation/council/settings/event'))).data();
     const menuIds = (ticket?.items || [{menuId:ticket?.menuId}]).map(item => item.menuId);
     councilBookingDeadline(settings);
@@ -792,19 +795,36 @@ export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: 
     if (config.systemOpen === false || config.paymentStops?.council === true || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("failed-precondition", "예약 결제 계정을 준비하지 못했습니다.");
+    if (ticket.paymentTransactionId || checkout.reservationId !== checkoutId)
+      throw new HttpsError('failed-precondition','예약 결제 연결을 확인하세요.');
+    const counters = db.collection('reservation/council/counters');
+    const [queue, events] = await tx.getAll(counters.doc('queue'), counters.doc('reservationEvent'));
+    const active = await tx.get(ticketRef.parent.where('currentStatus','in',['waiting','called','preparing','ready']).orderBy('queueOrder').select('queueOrder'));
+    const queueOrder = Number(queue.get('value') || 0) + 1;
+    const serial = Number(events.get('value') || 0) + 1;
+    tx.set(queue.ref,{value:queueOrder},{merge:true});
+    tx.set(events.ref,{value:serial},{merge:true});
+    tx.update(ticketRef,{
+      currentStatus:'waiting',queueOrder,teamsAhead:active.size,queueIndexAtCreation:active.size,
+      requiredCookUids:[],completedCookUids:[],cookingStartedAt:null,
+      currentAction:'payment_confirmed',handledBy:null,actionVersion:FieldValue.increment(1),undoState:null,
+      lastEventId:'H-'+String(serial).padStart(4,'0'),paymentStatus:'paid',paymentTransactionId:transactionRef.id,
+      paidAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()
+    });
     tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(merchantSnap.ref, { balance: Number(merchantSnap.data().balance || 0) + checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.update(checkoutRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp(), callbackState: "pending", callbackLastAttemptAt: FieldValue.serverTimestamp(), callbackNextRetryAt: FieldValue.serverTimestamp() });
+    tx.update(checkoutRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp(), callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp() });
     tx.create(transactionRef, { type: "reservation_payment", payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 학생회 부스", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
     return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
-  });
-  if (!result.alreadyPaid) await deliverReservationCallback(checkoutRef);
+  }, {maxAttempts:9});
+  // A distinct work function keeps each checkout in its own transaction.
+  const result = await inOrder(db,'payment:'+RESERVATION_MERCHANT_UID,async () => [await commit()],
+    {uid:request.auth.uid,orderId:checkoutId});
   return { ok: true, alreadyPaid: result.alreadyPaid, returnUrl: `https://bokseong.github.io/bank/reservation/?checkout=${encodeURIComponent(checkoutId)}` };
 });
 
-// A completed bank transfer must eventually create its reservation even if the
-// cross-project callback had a temporary outage while the customer was paying.
-export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: "every 5 minutes", timeZone: "Asia/Seoul", serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async () => {
+// Recover checkouts committed by earlier versions while delivery was interrupted.
+export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: "every 1 minutes", timeZone: "Asia/Seoul", serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async () => {
   const pending = await db.collection("bank/checkout/reservationCheckouts").where("status", "==", "paid").where("callbackState", "in", ["pending", "failed", "delivering"]).get();
   const due = pending.docs.filter((item) => {
     const data = item.data();
@@ -1181,19 +1201,18 @@ export const topupQueueChanged=onDocumentWritten({
   const {before,after}=e.data, row=after.data();
   if(!row) return;
   if(e.params.kind==='collectorWarnings' && !before.exists) {
-    if(row.pool) {
-      const stopped=row.state==='stopped';
-      const config=await db.doc('info/site').get();
-      if(!config.get('collectorPaused') || !!config.get('collectorRecovered')===stopped) return;
-      return notifyOperations(db,after,'offline','입금 수집기',
-        stopped?'수집기가 모두 끊겨 신규 자동 충전 접수를 중지했습니다.':'수집기가 복구되었습니다. 확인 후 신규 자동 충전 접수를 재개하세요.',
-        'admin.html#collector');
-    }
-    const offline=row.state==='offline';
-    const current=await db.doc('bank/topup/collectorHealth/'+row.deviceId).get();
-    if(current.get('offline')!==offline) return;
-    return notifyOperations(db,after,offline?'offline':'online',
-      '입금 수집기',offline?(row.first?'등록 후 5분 동안 연결되지 않은 수집기가 있습니다.':'3분 이상 연결 신호가 없습니다. 수집기를 확인하세요.'): '수집기 연결이 복구되었습니다.','admin.html#collector');
+    // Per-device transitions remain visible in the dashboard. Only an
+    // actionable outage of the whole service warrants a push and inbox item.
+    if(!row.pool) return;
+    const stopped=row.state==='stopped';
+    const config=await db.doc('info/site').get();
+    if(config.get('systemOpen')===false || config.get('topupEnabled')===false ||
+      config.get('autoTopupEnabled')!==true || config.get('newTopupsEnabled')===false ||
+      !config.get('collectorPaused') || !!config.get('collectorRecovered')===stopped ||
+      (row.incident && config.get('collectorIncident')!==row.incident)) return;
+    return notifyOperations(db,after,stopped?'offline':'online','입금 수집기',
+      stopped?'수집기가 모두 끊겨 신규 자동 충전 접수를 중지했습니다.':'수집기가 복구되었습니다. 확인 후 신규 자동 충전 접수를 재개하세요.',
+      'admin.html#collector');
   }
   if(e.params.kind==='depositEvents' && row.state==='review_required' &&
       (before.get('state')!=='review_required' || row.receiptId!==before.get('receiptId'))) {

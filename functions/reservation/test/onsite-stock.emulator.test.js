@@ -38,7 +38,7 @@ test('council stock exhaustion blocks issued and new QR until reopened',async()=
   assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);
 });
 
-test('council checkout verifies owner, deadline, amount and delivers one signed payment locally',async t=>{
+test('council checkout verifies owner, deadline, amount and commits the queue with exactly one debit without HTTP',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   for (const host of [process.env.FIRESTORE_EMULATOR_HOST, process.env.FIREBASE_DATABASE_EMULATOR_HOST]) {
     assert.match(host || '', /^(localhost|127\.0\.0\.1):/);
@@ -87,8 +87,18 @@ test('council checkout verifies owner, deadline, amount and delivers one signed 
   await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
   assert.equal((await merchant.get()).get('balance'),0);
   await config.update({maxPayment:1000000});
-  assert.equal((await call(payReservationCheckout,data)).alreadyPaid,false);
-  assert.equal((await call(payReservationCheckout,data)).alreadyPaid,true);
+  let remoteCalls=0;
+  globalThis.fetch=(url,options)=>{
+    if(String(url).endsWith('/confirmBankPayment')) {remoteCalls++; throw Error('callback unavailable');}
+    return realFetch(url,options);
+  };
+  const attempts=await Promise.all([call(payReservationCheckout,data),call(payReservationCheckout,data)]);
+  assert.deepEqual(attempts.map(a=>a.alreadyPaid).sort(),[false,true]);
+  assert.equal(remoteCalls,0);
+  const ticket=(await db.doc('reservation/council/tickets/'+id).get()).data();
+  assert.equal(ticket.currentStatus,'waiting');
+  assert.ok(ticket.queueOrder>0);
+  assert.equal(ticket.paymentTransactionId,(await order.get()).get('transactionId'));
   assert.equal((await order.get()).get('callbackState'),'delivered');
   assert.equal((await db.doc('reservation/council/tickets/'+id).get()).get('paymentStatus'),'paid');
   assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);

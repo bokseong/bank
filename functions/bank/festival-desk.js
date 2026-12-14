@@ -327,7 +327,7 @@ export const festivalDesk = onCall(options, async request => {
       const qrSeconds = Number(config.qrExpirySeconds);
       const until = now + (booking ? 300000 : (Number.isInteger(qrSeconds) && qrSeconds >= 60 && qrSeconds <= 300 ? qrSeconds : 180) * 1000);
       const result = {orderId:order.id,shopId:merchantUid,expiresAt:until};
-      if (booth.products.some(p=>!p.productId)) tx.update(ref,{products:catalog});
+      // catalogProducts derives the same legacy IDs on every read. Persist them only on a catalog edit.
       if (booking) tx.set(guard,{lastAt:now,pending:[...pending,{id:order.id,until}]});
       tx.create(order,{...(booking ? {source:'boothReservation',bookingUid:auth.uid,bookingResult:result} : {}),shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(until)});
       return result;

@@ -1,3 +1,4 @@
+import { useActionProgress } from "../app/useActionProgress";
 import { useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { WaitAlertPanel, alertSettings } from '../components/WaitAlerts';
@@ -114,6 +115,7 @@ export function ReservationLookup({ profile }) {
   }, [scope, revision]);
 
   const current = result?.scope === scope && result.revision === revision ? result : null;
+  useActionProgress(!current || updating, updating ? "예약 상태를 변경하고 있어요" : "대기 현황을 불러오고 있어요");
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
   const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
   const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;

@@ -1,3 +1,4 @@
+import { useActionProgress } from "../app/useActionProgress";
 import { serverTime, syncClock, useServerTimer } from "../app/serverTime";
 import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -20,6 +21,7 @@ export function Pay({ profile, config }) {
   const [checking,setChecking] = useState(Boolean(councilId));
   const [uncertain,setUncertain] = useState(false);
   const pending = useRef(false);
+  useActionProgress(busy || checking, checking || (!invoice && !reservationCheckout) ? "결제 정보를 확인하고 있어요" : "결제 요청을 처리하고 있어요");
 
   async function checkCheckout(afterPayment=false) {
     if (!councilId || pending.current) return;

@@ -77,12 +77,22 @@ export async function checkCollectorHealth(db) {
       (v.status==='online' && (!v.packages.length || (v.sync==='pending' && Date.now()-signal.get('unsyncedSince')?.toMillis()>=threshold)))) : !!rows.length || site.get('collectorMonitored')===true;
     const patch={};
     if(active.length && !site.get('collectorMonitored')) patch.collectorMonitored=true;
-    if(allDown && !site.get('collectorPaused')) {
-      Object.assign(patch,{collectorPaused:true,collectorRecovered:false});
-      warn(tx,db,{state:'stopped',pool:true});
-    } else if(site.get('collectorPaused') && usable!==!!site.get('collectorRecovered')) {
-      patch.collectorRecovered=usable;
-      if(usable) warn(tx,db,{state:'recovered',pool:true});
+    const paused=site.get('collectorPaused')===true;
+    if(allDown && !paused) Object.assign(patch,{collectorPaused:true,collectorRecovered:false});
+    if(paused && usable!==!!site.get('collectorRecovered')) patch.collectorRecovered=usable;
+    const enabled=site.get('systemOpen')!==false && site.get('topupEnabled')!==false &&
+      site.get('autoTopupEnabled')===true && site.get('newTopupsEnabled')!==false;
+    if(enabled && (paused || allDown)) {
+      const incident=site.get('collectorIncident') || db.collection('bank/topup/collectorWarnings').doc().id;
+      if(!site.get('collectorIncident')) patch.collectorIncident=incident;
+      if(!usable && !site.get('collectorStopNotified')) {
+        warn(tx,db,{state:'stopped',pool:true,incident});
+        patch.collectorStopNotified=true;
+      }
+      if(usable && !site.get('collectorRecoveryNotified')) {
+        warn(tx,db,{state:'recovered',pool:true,incident});
+        patch.collectorRecoveryNotified=true;
+      }
     }
     if(Object.keys(patch).length) tx.set(site.ref,patch,{merge:true});
   });
@@ -95,6 +105,7 @@ export async function resumeCollectors(db,request,authorize) {
     if(!rows.some(({view:v})=>v.status==='online' && v.sync!=='pending' && v.packages.length))
       throw new HttpsError('failed-precondition','연결된 수집기의 은행 앱 설정을 확인하세요.');
     tx.update(db.doc('info/site'),{collectorPaused:false,collectorRecovered:false,
+      collectorIncident:FieldValue.delete(),collectorStopNotified:FieldValue.delete(),collectorRecoveryNotified:FieldValue.delete(),
       updatedBy:request.auth.uid,updatedAt:stamp()});
   });
   return {ok:true};

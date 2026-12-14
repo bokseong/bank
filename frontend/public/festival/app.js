@@ -1,3 +1,4 @@
+import { withProgress } from '../action-progress.js';
 import { accountLinks } from '../account-shortcuts.js';
 import { profileAccess } from '../profile-access.js?v=20261213-session';
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261213-session';
@@ -88,7 +89,7 @@ function detail(b) {
     location.assign(target);
   };
   $('#detail').showModal();
-  void refreshAvailability();
+  void withProgress('예약 가능 여부를 확인하고 있어요', refreshAvailability);
 }
 const detailDialog = $('#detail');
 $('#close').onclick = () => detailDialog.close();
@@ -665,4 +666,10 @@ async function updateManageable(profile, revision) {
   if (revision === manageRevision) manageable = new Set((data.booths || []).map(b => b.id));
 }
 if (history.state?.festivalMode === 'list' || new URLSearchParams(location.search).get('view') === 'list') setMode('list'); else if (history.state?.festivalMode) history.replaceState(null, '');
-try { rooms = await (await fetch('./maps/rooms.json')).json(); await reload(); focusBoothFromUrl(); } catch(error) { showError(error); }
+try {
+  await withProgress('부스 지도를 불러오고 있어요', async () => {
+    rooms = await (await fetch('./maps/rooms.json')).json();
+    await reload();
+  });
+  focusBoothFromUrl();
+} catch(error) { showError(error); }

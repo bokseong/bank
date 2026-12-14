@@ -1,3 +1,4 @@
+import { withProgress } from '../../action-progress.js';
 import { watchStaffAccess } from './staff-access.js?v=20261213-session';
 import { functions } from './firebase.js?v=20261213-session';
 import { auth, db, signOutReservation } from './firebase-staff.js?v=20261213-session';
@@ -196,11 +197,11 @@ async function loadHistory() {
 
 qsa('[data-board]').forEach((button) => button.addEventListener('click', () => {
   boardView = button.dataset.board;
-  if (boardView === 'history') loadHistory();
+  if (boardView === 'history') void withProgress('처리 기록을 불러오고 있어요', loadHistory);
   else renderBoard();
 }));
 
-// 보내는 동안에는 그 줄 버튼을 잠가 두 번 눌리지 않게 한다.
+// 상태 변경이 끝날 때까지 다른 줄의 동작도 막는다.
 function queueAction(id, action) {
   const reservation = reservations.find((item) => item.id === id);
   if (!reservation || pending.has(id)) return;
@@ -208,7 +209,7 @@ function queueAction(id, action) {
   if (ask && !confirm(ask(reservation.reservationNo))) return;
   pending.set(id, { action });
   renderBoard();
-  staffAction({ reservationId: id, action, operationId: operationId() })
+  withProgress('예약 상태를 변경하고 있어요', () => staffAction({ reservationId: id, action, operationId: operationId() }))
     .then(() => showToast(`${reservation.reservationNo} ${ACTION_LABELS[action]} 처리했습니다.`))
     .catch((error) => showToast(`${reservation.reservationNo}: ${friendlyError(error)}`, 5000))
     .finally(() => { pending.delete(id); renderBoard(); });
@@ -373,12 +374,12 @@ qs('#admin-queue-list').addEventListener('click', async (event) => {
   try {
     if (undoButton) {
       if (!confirm('이 기록을 되돌릴까요? 원래 기록은 삭제되지 않습니다.')) return;
-      await undoReservationEvent({ eventId: undoButton.dataset.adminUndo, operationId: operationId() });
+      await withProgress('예약 상태를 되돌리고 있어요', () => undoReservationEvent({ eventId: undoButton.dataset.adminUndo, operationId: operationId() }));
       showToast('되돌리기 기록을 추가했습니다.');
     }
     if (pickupButton) {
       if (!confirm('늦은 수령으로 처리할까요?\n수령 처리는 되돌릴 수 없어요.')) return;
-      await staffAction({ reservationId: pickupButton.dataset.adminLatePickup, action: 'pickup', operationId: operationId() });
+      await withProgress('수령을 처리하고 있어요', () => staffAction({ reservationId: pickupButton.dataset.adminLatePickup, action: 'pickup', operationId: operationId() }));
       showToast('늦은 수령으로 처리했습니다.');
     }
     if(boardView==='history') loadHistory();

@@ -28,6 +28,8 @@ test('same-name products keep distinct stock through edits, checkout, merged tic
   const make=async product=>(await desk('order',{items:[line(product,product===a?0:1)]})).orderId;
   const pay=orderId=>call(bank.processOrderPayment,buyer,{orderId});
   const first=await make(a), second=await make(b);
+  assert.deepEqual((await booth.get()).get('products'),items);
+  assert.equal((await doc('bank/checkout/orders/'+first).get()).get('items')[0].productId,a.productId);
   const reservation=await call(bank.festivalDesk,buyer,{action:'reserve',boothId,operationId:'fix-book',items:[line(b,1)]});
   await desk('stock',{...line(b,1),soldOut:true});
   await call(bank.saveFestivalBooth,admin,{...info,description:'edit',products:[b,a]});
