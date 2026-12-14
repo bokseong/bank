@@ -174,7 +174,7 @@ export const festivalDesk = onCall(options, async request => {
       const paused = booth.breakActive || booth.breakUntil > Date.now();
       const site = action === 'catalog' ? await tx.get(db.doc('info/site')) : null;
       if (action === 'catalog') return {
-        boothName:booth.name, acceptingNow:!paused && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
+        boothName:booth.name, acceptingNow:!paused && site.get('paymentStops')?.[boothId]!==true && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
         menus:catalogProducts(booth.products).map((p,index)=>({id:String(index), productId:p.productId, name:p.name, price:p.price,
           description:p.description || '', paused:p.soldOut ? {label:'품절'} : null}))
       };
@@ -269,7 +269,7 @@ export const festivalDesk = onCall(options, async request => {
       // 연장 후에도 동일한 주문 ID와 현재 유효한 만료 시각을 돌려준다.
       if (prior) return {...prior.bookingResult, expiresAt:prior.expiresAt.toMillis()};
       const config = (await tx.get(db.doc('info/site'))).data() || {};
-      if (config.systemOpen === false || config.paymentsEnabled === false || (booking && config.reservationsEnabled === false)) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
+      if (config.systemOpen === false || config.paymentStops?.[boothId]===true || config.paymentsEnabled === false || (booking && config.reservationsEnabled === false)) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
       const guard = booking ? db.doc('reservation/'+boothId).collection('bookingLimits').doc(auth.uid) : null;
       const recent = guard ? (await tx.get(guard)).data() : null;
       const now = Date.now();

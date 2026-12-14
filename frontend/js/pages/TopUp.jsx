@@ -11,7 +11,7 @@ export function AutoTopUp({ profile, config }) {
   const [restoring, setRestoring] = useState(true);
   const checking = useRef(false);
   const [claiming,setClaiming]=useState(false);
-  const enabled = config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
+  const enabled = config.newTopupsEnabled !== false && config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
   const topupMax = Math.max(0, Math.floor(Math.min(TOPUP_MAX, Number(config.maxTopupAmount) || TOPUP_MAX) / TOPUP_STEP) * TOPUP_STEP);
   const deadline=order?.expiresAt?.toMillis?.();
   const now=useServerTimer(!!queue || order?.status==="pending" || restoring);
@@ -136,7 +136,7 @@ export function AutoTopUp({ profile, config }) {
       <ol className="topup-steps" aria-label="충전 순서">
         {["금액 고르기", "입금 금액 받기", "송금"].map((label, index) => <li key={label} className={index + 1 === step ? "on" : undefined} aria-current={index + 1 === step ? "step" : undefined}>{index + 1} {label}</li>)}
       </ol>
-      {!enabled && view === "pick" && <p className="error">충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요.</p>}
+      {!enabled && view === "pick" && <p className="error">{config.newTopupsEnabled === false ? "신규 자동 충전 접수가 일시 중지되었습니다. 기존 신청은 계속 처리됩니다." : "충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요."}</p>}
       {view === "pick" && <>
         <form onSubmit={createOrder}>
           <div className="topup-picker" role="group" aria-labelledby="topup-amount-title">

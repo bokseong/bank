@@ -5,7 +5,14 @@ import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
-  listCollectorAccounts: () => ({
+  listPendingTopUpOrdersV2: ({reviewFilter})=>{
+    const data=CALLS.listPendingTopUpOrdersV2;
+    const reviews=reviewFilter==='held'?[]:data.reviews;
+    return {...data,reviews,reviewCount:reviews.length,newCount:data.reviews.length,heldCount:0};
+  },
+  listCollectorAccounts: ({devicesOnly}) => devicesOnly ? {devices:[
+    {id:"demo-device",status:"online",lastHeartbeatAt:Date.now(),packages:["com.kakaobank.channel"]},
+  ]} : ({
     accounts: Object.entries(DB)
       .filter(([path, user]) => path.startsWith("users/") && user.status === "active" &&
         !user.systemMerchant && ["admin1", "deposit_checker"].includes(user.role))
@@ -51,7 +58,12 @@ const HANDLERS = {
   },
   ...BINGO_HANDLERS,
   ...BOOTH_HANDLERS,
-  saveOperationalConfig: ({ config }) => { Object.assign(DB["info/site"], config); return { ok: true }; },
+  saveOperationalConfig: ({ config,boothPayments }) => {
+    const site=DB["info/site"];
+    if(boothPayments) site.paymentStops={...site.paymentStops,[boothPayments.id]:boothPayments.paused};
+    else Object.assign(site, config);
+    return { ok: true };
+  },
 };
 export const getFunctions = () => ({});
 export const httpsCallable = (_f, name) => async (input = {}) => {

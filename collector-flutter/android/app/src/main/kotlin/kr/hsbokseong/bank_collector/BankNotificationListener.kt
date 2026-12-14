@@ -1,10 +1,63 @@
 package kr.hsbokseong.bank_collector
 
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import com.google.firebase.functions.FirebaseFunctions
+import java.util.concurrent.Executors
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
 class BankNotificationListener : NotificationListenerService() {
+    // Only an attached listener may advertise connectivity. No transaction data is sent.
+    private val handler = Handler(Looper.getMainLooper())
+    private val signer = Executors.newSingleThreadExecutor()
+    @Volatile private var connected = false
+    private val pulse = object : Runnable {
+        override fun run() {
+            if (!connected) return
+            handler.postDelayed(this, 60_000L)
+            signer.execute {
+                runCatching {
+                    val uid = CollectorStore.owner(applicationContext) ?: return@runCatching
+                    val device = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: return@runCatching
+                    val at = System.currentTimeMillis()
+                    val signature = CollectorKeys.sign("heartbeat|$device|$uid|$at")
+                    if (!connected || CollectorStore.owner(applicationContext) != uid) return@runCatching
+                    val data = mapOf("deviceId" to device, "at" to at, "signature" to signature)
+                    FirebaseFunctions.getInstance("asia-northeast3")
+                        .getHttpsCallable("ingestDepositNotificationV2")
+                        .call(mapOf("collectorUid" to uid, "heartbeat" to data))
+                        .addOnSuccessListener { response ->
+                            if (connected && (response.data as? Map<*, *>)?.get("connected") == true)
+                                CollectorStore.acknowledge(applicationContext, uid, at)
+                        }
+                }
+            }
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        connected = true
+        handler.removeCallbacks(pulse)
+        handler.post(pulse)
+    }
+
+    override fun onListenerDisconnected() {
+        connected = false
+        handler.removeCallbacks(pulse)
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        connected = false
+        handler.removeCallbacks(pulse)
+        signer.shutdown()
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val uid = CollectorStore.owner(this, sbn.postTime) ?: return
         if (sbn.packageName == packageName) return

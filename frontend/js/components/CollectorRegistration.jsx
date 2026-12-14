@@ -20,7 +20,47 @@ function collectorError(error) {
   return friendlyError(error);
 }
 
+function CollectorDevices({revision}) {
+  const [devices,setDevices]=useState();
+  const [error,setError]=useState("");
+  const [refresh,reload]=useState(0);
+  useEffect(()=>{
+    let active=true,loading=false;
+    async function update(){
+      if(document.hidden || loading)return;
+      loading=true;
+      try {
+        const {data}=await httpsCallable(functions,"listCollectorAccounts")({devicesOnly:true});
+        if(active){setDevices(data.devices);setError("");}
+      } catch(e){if(active)setError(collectorError(e));}
+      finally{loading=false;}
+    }
+    void update();
+    const timer=setInterval(update,30000);
+    document.addEventListener("visibilitychange",update);
+    return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",update);};
+  },[revision,refresh]);
+  const when=at=>at?new Date(at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"기록 없음";
+  const labels={online:"연결됨",waiting:"첫 신호 대기",offline:"연결 끊김",inactive:"비활성"};
+  return <section className="panel admin-settings">
+    <div className="deposit-review-heading"><h2>등록 기기 {devices?.length ?? "–"}대</h2>
+      <button className="secondary" type="button" onClick={()=>reload(v=>v+1)}>새로고침</button></div>
+    <p className="hint">앱 v1.3.3부터 1분마다 연결을 확인합니다. 첫 연결 후 3분 이상 신호가 없으면 1급 관리자에게 알립니다. 입금 알림 수신 여부는 별도로 확인하세요.</p>
+    {error?<p className="error">{error}</p>:!devices?<p>확인 중…</p>:!devices.length?<p>등록한 기기가 없습니다.</p>:
+      <div className="deposit-order-list">{devices.map(d=><article className="deposit-order" key={d.id}>
+        <div style={{overflowWrap:"anywhere"}}>
+          <strong className={d.status==="offline"?"error":""}>{labels[d.status]} · {d.id}</strong>
+          <span>{d.email}</span>
+          <small>{d.packages.map(name=>bankApps.find(([,id])=>id===name)?.[0] || name).join(", ")}</small>
+          <small>마지막 연결 · {when(d.lastHeartbeatAt)}</small>
+          <small>입금 알림 수신 · {when(d.lastNotificationAt)}</small>
+        </div>
+      </article>)}</div>}
+  </section>;
+}
+
 export function CollectorRegistration() {
+  const [revision,setRevision]=useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [accounts, setAccounts] = useState([]);
@@ -92,13 +132,14 @@ export function CollectorRegistration() {
       setSelectedPackages([]);
       setManualEntry(false);
       form.reset();
+      setRevision(v=>v+1);
     } catch (error) {
       setMessage(collectorError(error));
     } finally {
       setBusy(false);
     }
   }
-  return <form className="panel admin-settings collector-registration" onSubmit={submit} aria-busy={busy}>
+  return <><CollectorDevices revision={revision} /><form className="panel admin-settings collector-registration" onSubmit={submit} aria-busy={busy}>
     <label htmlFor="collector-account">담당 계정</label>
     <select id="collector-account" name="uid" required disabled={loading || busy || !accounts.length}
       value={selectedUid} onChange={event => setSelectedUid(event.target.value)}>
@@ -142,5 +183,5 @@ export function CollectorRegistration() {
     </details>
     <button type="submit" disabled={busy || loading || !selectedUid}>{busy ? "등록 중…" : "수집기 등록"}</button>
     {message && <p className="notice" role="status">{message}</p>}
-  </form>;
+  </form></>;
 }
