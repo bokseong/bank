@@ -1,5 +1,6 @@
 import { EmailAuthProvider, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
+import { checkPassword } from "../../public/password-defense.js";
 import { useEffect, useState } from "react";
 import { TEXT_SCALES, applyTextScale, displayRole, githubProvider, googleProvider, isRootAdmin, readTextScale, roles } from "../app/shared";
 import { friendlyError, won } from "../domain";
@@ -85,6 +86,8 @@ export function UserSettings({ profile }) {
       const providerId = user.providerData[0]?.providerId;
       if (providerId === "password") {
         if (!password) throw new Error("탈퇴하려면 비밀번호를 입력해 주세요.");
+        setPassword("");
+        await checkPassword(functions, httpsCallable, user.email, password);
         await reauthenticateWithCredential(
           user,
           EmailAuthProvider.credential(user.email, password),

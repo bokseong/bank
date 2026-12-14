@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { passwordWorker } from './password-defense/build.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -118,4 +119,4 @@ const devMock={
     });
   },
 };
-export default defineConfig(({mode})=>({root,base:mode==='preview'?previewBase:appBase,plugins:[publicFolderIndex,react(),pwaHead,devMock,previewStatic,...(mode==='preview'?[]:[securityHead])],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:mode==='preview'?'../dist/preview':'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}}));
+export default defineConfig(({mode})=>({root,base:mode==='preview'?previewBase:appBase,plugins:[passwordWorker,publicFolderIndex,react(),pwaHead,devMock,previewStatic,...(mode==='preview'?[]:[securityHead])],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:mode==='preview'?'../dist/preview':'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}}));

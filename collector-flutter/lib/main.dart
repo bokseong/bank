@@ -245,7 +245,10 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _login() async {
-    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+    if (_busy) return;
+    final email = _email.text.trim();
+    final password = _password.text;
+    if (email.isEmpty || password.isEmpty) {
       setState(() => _message = '이메일과 비밀번호를 입력하세요.');
       return;
     }
@@ -254,12 +257,24 @@ class _LoginPageState extends State<LoginPage> {
       _message = null;
     });
     try {
+      final leaked = await _channel.invokeMethod<bool>(
+        'checkPasswordExposure', {'email': email, 'password': password},
+      ).timeout(const Duration(seconds: 18));
+      if (!mounted) return;
+      if (leaked == true) {
+        _password.clear();
+        setState(() => _message = '유출된 이메일과 비밀번호 조합입니다. 로그인을 차단했습니다. 복성페이 웹에서 비밀번호를 재설정해 주세요.');
+        return;
+      }
+      if (leaked == null) throw StateError('check-unavailable');
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _email.text.trim(),
-        password: _password.text,
+        email: email,
+        password: password,
       );
     } on FirebaseAuthException catch (error) {
       if (mounted) setState(() => _message = error.message ?? '로그인에 실패했습니다.');
+    } catch (_) {
+      if (mounted) setState(() => _message = '비밀번호 유출 여부를 확인할 수 없어 로그인을 중단했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -1,5 +1,6 @@
 import 'package:bank_collector/main.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -30,6 +31,29 @@ void main() {
     expect(find.text('서버 연결됨'), findsOneWidget);
     await show(DateTime.now().millisecondsSinceEpoch - 181000);
     expect(find.text('연결 확인 필요'), findsOneWidget);
+  });
+
+  testWidgets('유출된 비밀번호와 검사 실패를 구분하고 Firebase 인증 전에 멈춘다', (tester) async {
+    const channel = MethodChannel('kr.hsbokseong.bankcollector/notifications');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(MaterialApp(theme: collectorTheme(), home: const LoginPage()));
+    for (final leaked in [true, null]) {
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'checkPasswordExposure');
+        calls++;
+        return leaked;
+      });
+      await tester.enterText(find.byType(TextField).first, 'test@example.invalid');
+      await tester.enterText(find.byType(TextField).last, 'test-password');
+      await tester.ensureVisible(find.text('로그인'));
+      await tester.tap(find.text('로그인'));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.textContaining(leaked == true ? '유출된 이메일' : '확인할 수 없어'), findsOneWidget);
+      if (leaked == true) expect(find.text('test-password'), findsNothing);
+    }
   });
 
   testWidgets('수집기 기본 화면을 표시한다', (WidgetTester tester) async {

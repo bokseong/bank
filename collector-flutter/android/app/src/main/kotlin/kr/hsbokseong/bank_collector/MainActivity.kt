@@ -58,6 +58,21 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
+            // This one check runs before sign-in. Collector operations below
+            // still require the registered owner and an authenticated session.
+            if (call.method == "checkPasswordExposure") {
+                val email = call.argument<String>("email").orEmpty().trim()
+                val password = call.argument<String>("password").orEmpty()
+                try {
+                    checkPassword(email, password, keyTasks).whenComplete { leaked, error ->
+                        if (error == null) result.success(leaked)
+                        else result.error("check-unavailable", null, null)
+                    }
+                } catch (_: Exception) {
+                    result.error("check-unavailable", null, null)
+                }
+                return@setMethodCallHandler
+            }
             if (call.method == "setCollectorSession") {
                 CollectorStore.bind(this, call.arguments as? String)
                 result.success(null)

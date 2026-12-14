@@ -16,7 +16,8 @@ import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-sho
 import { classStates, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
 import { ROOT_ADMIN_EMAIL, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
-import { initializeApp } from "firebase-admin/app";
+import { getApp, initializeApp } from "firebase-admin/app";
+import { assessPassword } from './password-defense.js';
 import { getFirestore, FieldPath, FieldValue, Timestamp, AggregateField } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
@@ -45,6 +46,18 @@ onInit(async () => {
 });
 const rtdb = getDatabase();
 const REGION = "asia-northeast3";
+// Before sign-in there is no Firebase user yet. Require a one-use App Check token.
+export const checkPasswordExposure = onCall({
+  region: REGION, enforceAppCheck: true, consumeAppCheckToken: true,
+  timeoutSeconds: 15, maxInstances: 4, concurrency: 40
+}, async request => {
+  rejectReplayedAppCheck(request);
+  if (!request.app?.appId) throw new HttpsError('unauthenticated','앱 확인이 필요합니다.');
+  if (demoProject || process.env.FUNCTIONS_EMULATOR)
+    throw new HttpsError('unavailable','로컬 시험에서는 외부 유출 검사를 호출하지 않습니다.');
+  return assessPassword(request.data, process.env.GCLOUD_PROJECT, getApp().options.credential);
+});
+
 export const logPaymentTransaction = onDocumentCreated({
   region: REGION, document: "bank/ledger/transactions/{transactionId}", retry: true,
 }, async event => {

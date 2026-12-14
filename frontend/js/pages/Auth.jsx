@@ -4,7 +4,9 @@ import { useState } from "react";
 import { InstallLink } from "../components/DownloadShortcut";
 import { ProviderButtons } from "../components/ProviderButtons";
 import { friendlyError } from "../domain";
-import { auth } from "../firebase";
+import { auth, functions } from "../firebase";
+import { httpsCallable } from "firebase/functions";
+import { checkPassword } from "../../public/password-defense.js";
 import SchoolLogo from "../logo";
 
 export function Auth() {
@@ -14,10 +16,20 @@ export function Auth() {
     [error, setError] = useState("");
   async function submit(e) {
     e.preventDefault();
+    if (busy) return;
+    const address = email.trim();
+    if (!address || !password) return setError("이메일과 비밀번호를 입력하세요.");
     setBusy(true);
     setError("");
     try {
-      await signInWithEmailAndPassword(auth, email, password);
+      try {
+        await checkPassword(functions, httpsCallable, address, password);
+      } catch (checkError) {
+        setPassword("");
+        setError(checkError.message);
+        return;
+      }
+      await signInWithEmailAndPassword(auth, address, password);
     } catch (e) {
       // 하나의 화면에서 기존 계정 로그인과 신규 계정 생성을 처리합니다.
       // 계정이 없을 때만 생성하며, 생성 직후 useSession이 이름·학번을 요청합니다.
@@ -25,7 +37,7 @@ export function Auth() {
       // auth/invalid-credential로 응답할 수 있으므로 두 경우를 함께 처리합니다.
       if (["auth/user-not-found", "auth/invalid-credential"].includes(e.code)) {
         try {
-          await createUserWithEmailAndPassword(auth, email, password);
+          await createUserWithEmailAndPassword(auth, address, password);
         } catch (createError) {
           setError(friendlyError(createError));
         }
@@ -92,7 +104,7 @@ export function Auth() {
       </section>
       <section className="auth-card">
         <h2>로그인 · 회원가입</h2>
-        <p>로그인 시 회원 가입이 자동으로 진행됩니다.</p>
+        <p>처음 로그인하면 자동으로 가입됩니다. 이메일 로그인 전에 Google 비밀번호 유출 검사를 진행합니다.</p>
         <form onSubmit={submit}>
           <label>
             이메일
@@ -114,7 +126,7 @@ export function Auth() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          {error && <div className="error">{error}</div>}
+          {error && <div role="alert" className="error">{error}</div>}
           <button disabled={busy}>
             {busy ? "확인 중…" : "이메일로 로그인 · 회원가입"}
           </button>
