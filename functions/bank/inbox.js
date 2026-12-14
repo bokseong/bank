@@ -14,21 +14,32 @@ export async function remember(db,uid,key,title,body,page,until=0) {
     if(['admin.html#booths','admin.html#collector','deposit.html?review=new'].includes(page) && !['admin1','admin'].includes(user.get('role'))) return;
     const ref=inboxRef(db,uid), snap=await tx.get(ref);
     const items=snap.get('items') || [];
+    if(snap.get('clearedIds')?.includes(id)) return;
     const seen=items.find(n=>n.id===id);
     if(seen) return seen;
     const item={id,title:String(title).slice(0,90),body:String(body).slice(0,320),page,until,at:Date.now(),read:false};
-    tx.set(ref,{items:[item,...items.slice(0,39)]});
+    tx.set(ref,{items:[item,...items.slice(0,39)]},{merge:true});
     return item;
   });
 }
 
-export async function inbox(db,uid,ids) {
+export async function inbox(db,uid,ids,clear) {
   const ref=inboxRef(db,uid);
-  if(!Array.isArray(ids)) return {items:(await ref.get()).get('items') || []};
-  const read=new Set(ids.slice(0,40));
+  if(!clear && !Array.isArray(ids)) return {items:(await ref.get()).get('items') || []};
+  const selected=new Set((clear || ids).slice(0,40));
   return db.runTransaction(async tx=>{
-    const items=(await tx.get(ref)).get('items') || [];
-    const updated=items.map(i=>read.has(i.id)?{...i,read:true}:i);
+    const snap=await tx.get(ref);
+    const items=snap.get('items') || [];
+    if(clear) {
+      const removed=items.filter(i=>selected.has(i.id)).map(i=>i.id);
+      if(!removed.length) return {items};
+      const kept=items.filter(i=>!selected.has(i.id));
+      // Retain only bounded event hashes so delivery retries cannot restore cleared content.
+      const clearedIds=[...removed,...(snap.get('clearedIds') || [])].slice(0,40);
+      tx.update(ref,{items:kept,clearedIds});
+      return {items:kept};
+    }
+    const updated=items.map(i=>selected.has(i.id)?{...i,read:true}:i);
     if(updated.some((i,n)=>i.read!==items[n].read)) tx.update(ref,{items:updated});
     return {items:updated};
   });
