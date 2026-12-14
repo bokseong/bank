@@ -36,6 +36,7 @@ export async function authorize(method,target,amount,code) {
     const response=await device(startAuthentication,options);
     return paymentAction('confirmPaymentKey',{...data,requestId,response});
   }
+  if (method!=='pin') throw new Error('내 정보에서 결제 보안을 다시 설정하세요.');
   if (!/^[0-9]{6}$/.test(code)) throw new Error('숫자 6자리를 입력하세요.');
   return paymentAction('approvePayment',{...data,code});
 }

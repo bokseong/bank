@@ -6,7 +6,7 @@ import { getApp } from 'firebase-admin/app';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { readProfile } from './profile-path.js';
-import { requireOperatorProof } from './operator-auth.js';
+import { checkSession } from './operator-auth.js';
 import { normalizeRole } from './bank-roles.js';
 
 const rpID = 'bokseong.github.io';
@@ -65,7 +65,7 @@ async function registrationAccount(db,auth,checkPasswordTime) {
   const profile=snapshot.data();
   checkAccount(profile);
   recent(auth,profile,true);
-  await requireOperatorProof(db,profile,auth);
+  checkSession(profile,auth);
   if (profile.passkeyLockedAt) {
     const changed=await checkPasswordTime(auth.uid);
     if (!(changed>profile.passkeyLockedAt.toMillis() && (auth.token.auth_time+1)*1000>changed) ||
@@ -124,7 +124,7 @@ export async function registerKey(db,auth,data,checkPasswordTime=passwordTime) {
   return db.runTransaction(async tx=>{
     const user=await readProfile(db,auth.uid,tx);
     checkAccount(user.data());
-    await requireOperatorProof(db,user.data(),auth,tx);
+    checkSession(user.data(),auth);
     if (!valid((await tx.get(ref)).data(),'register') || (user.get('passkeyId')||null)!==pending.previous ||
         (user.get('passkeyLockedAt')?.toMillis()??null)!==pending.lockedAt) throw failure('등록을 다시 시작하세요.');
     tx.create(key,{id:credential.id,uid:auth.uid,handle:pending.handle,publicKey:Buffer.from(credential.publicKey),
@@ -160,5 +160,5 @@ export async function verifyKey(db,auth,data,purpose,issue=async(uid,claims)=>ge
   if (purpose!=='login') return {...pending.binding,keyId:key.id};
   const account=await getAuth().getUser(record.uid);
   if (account.disabled) throw failure(generic);
-  return {token:await issue(record.uid,{passkeyLogin:key.id,passkeyRole:profile.role,operatorSession:randomId().slice(0,32)})};
+  return {token:await issue(record.uid,{passkeyLogin:key.id,passkeyRole:profile.role})};
 }

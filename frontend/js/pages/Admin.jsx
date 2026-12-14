@@ -1,4 +1,3 @@
-import { OperatorPolicy } from '../components/OperatorEnrollment';
 import { useActionProgress } from "../app/useActionProgress";
 import { withProgress } from "../../public/action-progress.js";
 import { BannerManager } from "../components/BannerManager";
@@ -699,7 +698,6 @@ export function Admin({ config, profile }) {
       {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} releaseStudentId={releaseStudentId} />}
       {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
       {view === "banners" && <BannerManager />}
-      {canManage && view === "settings" && <OperatorPolicy policy={config.operatorAuth} />}
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
         <div className="toggle-grid">
           {operationSwitches.map(([k, label]) => (

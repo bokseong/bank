@@ -2,11 +2,10 @@ import {test} from 'node:test';
 import {randomBytes, randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
-import {TOTP} from 'otpauth';
 import {festivalDesk, payReservationCheckout, processOrderPayment, saveFestivalBooth} from '../bank/index.js';
 import {paymentSecurity} from '../bank/payment-security.js';
 import {startKey,lockExposed} from '../bank/passkeys.js';
-import {requireOperatorProof} from '../bank/operator-auth.js';
+import {checkLoginStatus,checkSession} from '../bank/operator-auth.js';
 
 const key=randomBytes(32);
 function fixtures(){
@@ -35,22 +34,65 @@ test('registration needs existing membership, exposure requires fresh password p
   assert.equal(start.options.authenticatorSelection.userVerification,'required');
 });
 
-test('operator OTP exemption requires a matching custom login and an unblocked key',async()=>{
-  const {db,auth}=fixtures();
-  const profile={status:'active',role:'admin2',passkeyId:'key'};
-  const settings=db.doc('info/site'), old=await settings.get();
-  await settings.set({operatorAuth:{enabled:true,version:'test'}});
-  try {
-    auth.token.passkeyLogin='key';auth.token.passkeyRole='admin2';
-    await assert.rejects(requireOperatorProof(db,profile,auth),denied);
+test('first sign-in, normal operator sessions and passkey revocation checks',()=>{
+  checkLoginStatus(undefined);
+  for (const user of [{status:'suspended'},{withdrawalId:'pending'},{systemMerchant:true}])
+    assert.throws(()=>checkLoginStatus(user),denied);
+  for (const role of ['member','teacher','booth_rep','admin','admin1','admin2','field_admin','admin3','deposit_checker']){
+    const profile={status:'active',role,passkeyId:'key'};
+    const auth={token:{firebase:{sign_in_provider:'password'}}};
+    checkSession(profile,auth);
+    auth.token.passkeyLogin='key';auth.token.passkeyRole=role;
+    assert.throws(()=>checkSession(profile,auth),denied);
     auth.token.firebase.sign_in_provider='custom';
-    await requireOperatorProof(db,profile,auth);
-    await assert.rejects(requireOperatorProof(db,{...profile,passkeyLockedAt:new Date()},auth),denied);
-    await assert.rejects(requireOperatorProof(db,{...profile,role:'admin1'},auth),denied);
-  } finally { if(old.exists) await settings.set(old.data()); else await settings.delete(); }
+    checkSession(profile,auth);
+    assert.throws(()=>checkSession({...profile,passkeyLockedAt:new Date()},auth),denied);
+    assert.throws(()=>checkSession({...profile,role:'changed'},auth),denied);
+  }
 });
 
-test('PIN protects both payment endpoints, amount and order; paid retry is idempotent; OTP cannot be reused',async()=>{
+test('Firestore keeps administrator access and rejects mismatched or locked passkey sessions',async t=>{
+  const {db,user,uid}=fixtures();
+  const {initializeApp,deleteApp}=await import('firebase/app');
+  const {getFirestore:clientDb,connectFirestoreEmulator,doc,getDocFromServer,terminate}=await import('firebase/firestore');
+  const [host,port]=process.env.FIRESTORE_EMULATOR_HOST.split(':');
+  const path='reservation/council/settings/'+randomUUID();
+  await db.doc(path).set({value:'test'});
+  await user.set({role:'admin1',status:'active',passkeyId:'bound'});
+  t.after(async()=>{await user.delete();await db.doc(path).delete();});
+  function reader(claims) {
+    const app=initializeApp({projectId:process.env.GCLOUD_PROJECT,apiKey:'demo-only'},randomUUID());
+    const client=clientDb(app);
+    connectFirestoreEmulator(client,host,Number(port),{mockUserToken:{sub:uid,...claims}});
+    t.after(async()=>{await terminate(client);await deleteApp(app);});
+    return ()=>getDocFromServer(doc(client,path));
+  }
+  const normal=reader({firebase:{sign_in_provider:'password'}});
+  const claims={firebase:{sign_in_provider:'custom'},passkeyLogin:'bound',passkeyRole:'admin1'};
+  const passkey=reader(claims);
+  assert.equal((await normal()).get('value'),'test');
+  assert.equal((await passkey()).get('value'),'test');
+  await assert.rejects(reader({...claims,passkeyLogin:'wrong'})(),denied);
+  await user.update({passkeyLockedAt:new Date()});
+  await assert.rejects(passkey(),denied);
+  await user.update({role:'member'});
+  await assert.rejects(normal(),denied);
+});
+
+test('unsupported payment methods cannot pay or enroll; require fresh login to select another method',async()=>{
+  const {user,auth,action}=fixtures();
+  await user.set({role:'teacher',status:'active',paymentSecurity:{method:'otp',version:'old'}});
+  await assert.rejects(action('beginPaymentOtp'),{code:'failed-precondition'});
+  await assert.rejects(action('savePayment',{method:'otp'}),{code:'failed-precondition'});
+  await assert.rejects(action('approvePayment',{target:'change',code:'123456'}),{code:'failed-precondition'});
+  auth.token.auth_time=1;
+  await assert.rejects(action('savePayment',{method:'none'}),{code:'failed-precondition'});
+  auth.token.auth_time=Math.floor(Date.now()/1000);
+  await action('savePayment',{method:'pin',newCode:'123456'});
+  assert.equal((await user.get()).get('paymentSecurity.method'),'pin');
+});
+
+test('PIN protects both payment endpoints, amount and order; paid retry is idempotent; switching off requires the PIN',async()=>{
   const {db,user,auth,action}=fixtures();
   await user.set({role:'member',status:'active',name:'테스트',balance:5000});
   const id='proof-test',rep={uid:randomUUID(),token:{auth_time:1}};
@@ -85,9 +127,8 @@ test('PIN protects both payment endpoints, amount and order; paid retry is idemp
   assert.equal((await user.get()).get('balance'),4000);
   assert.equal((await db.doc('paymentApprovals/'+approval).get()).exists,false);
   const change=await action('approvePayment',{target:'change',code:pin});
-  const {secret}=await action('beginPaymentOtp');
-  const code=new TOTP({secret}).generate();
-  await action('savePayment',{method:'otp',newCode:code,...change});
-  await assert.rejects(approve(1000,code),{code:'invalid-argument'});
-  await assert.rejects(action('savePayment',{method:'none',...change}),denied);
+  await action('savePayment',{method:'none',...change});
+  assert.equal((await user.get()).get('paymentSecurity.method'),'none');
+  await pay(second);
+  assert.equal((await user.get()).get('balance'),3000);
 });

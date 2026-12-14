@@ -3,13 +3,8 @@
 // domains and registered Android package before requesting reCAPTCHA AUDIT.
 // Use --plan first. --apply updates the project, including blocking SMS.
 // Check for existing SMS-only users before applying. No changes to App Check.
-// The runtime secret OPERATOR_TOTP_KEY is a stable base64-encoded 32-byte key.
-// Keep it in Secret Manager. Changing it without re-encrypting the enrolled
-// factors prevents verification. Never commit it or print it in logs.
-// Deploy rules, both codebases (including the sign-in hook), web and APK.
-// Sign in again before enabling the switch under 관리 > 운영 설정.
-// operatorSessions.until limits a verified session to 24h. Configure retention
-// separately. Expiration blocks access even if a document is still present.
+// PAYMENT_PIN_KEY is a stable base64-encoded 32-byte secret for payment PIN hashes.
+// If migrating existing PINs, preserve the same secret value under this name.
 // Use a field mask so unrelated providers, SMTP configuration and API keys are untouched.
 import { GoogleAuth } from 'google-auth-library';
 import { pathToFileURL } from 'node:url';
@@ -33,7 +28,6 @@ export function operatorConfig(current) {
   if (!regions || regions.allowedRegions?.length)
     patch.smsRegionConfig = {allowlistOnly:{allowedRegions:[]}};
 
-  // App-managed TOTP is role-based and switchable. Leave native TOTP providers alone.
   return patch;
 }
 

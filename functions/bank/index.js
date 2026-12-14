@@ -2,8 +2,7 @@ import './runtime.js';
 import { beforeUserSignedIn } from 'firebase-functions/v2/identity';
 import { lockExposed, registerKey, startKey, verifyKey } from './passkeys.js';
 import { grantRef, paymentSecurity, requireApproval } from './payment-security.js';
-import { operatorAction } from './operator-otp.js';
-import { checkLoginStatus, requireOperatorProof, activeOperator } from './operator-auth.js';
+import { checkLoginStatus, checkSession } from './operator-auth.js';
 import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
 import {heartbeat,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
@@ -56,17 +55,9 @@ export const validateFestivalSignIn = beforeUserSignedIn({region: REGION}, async
   if (!uid) throw new HttpsError('permission-denied', '계정을 확인할 수 없습니다.');
   const profile = (await readProfile(db,uid)).data();
   checkLoginStatus(profile);
-  if (activeOperator(profile)) return {sessionClaims:{operatorSession:crypto.randomBytes(16).toString('hex')}};
 });
 
-const otpKey = defineSecret('OPERATOR_TOTP_KEY');
-export const operatorVerification = onCall({
-  region: REGION, enforceAppCheck:true, consumeAppCheckToken:true, secrets:[otpKey]
-}, request => {
-  rejectReplayedAppCheck(request);
-  return operatorAction(db,request,()=>otpKey.value());
-});
-
+const pinKey = defineSecret('PAYMENT_PIN_KEY');
 export const accountPasskey = onCall({
   region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,maxInstances:6
 }, async request=>{
@@ -82,11 +73,11 @@ export const accountPasskey = onCall({
 });
 
 export const paymentVerification = onCall({
-  region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,secrets:[otpKey]
+  region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,secrets:[pinKey]
 }, async request=>{
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
-  return paymentSecurity(db,request.auth,request.data,Buffer.from(otpKey.value(),'base64'));
+  return paymentSecurity(db,request.auth,request.data,Buffer.from(pinKey.value(),'base64'));
 });
 
 // Before sign-in there is no Firebase user yet. Require a one-use App Check token.
@@ -135,7 +126,7 @@ async function requireActiveRole(request, acceptedRoles, tx) {
     throw new HttpsError("permission-denied", "이 작업을 수행할 권한이 없습니다.");
   }
   const value = profile.data();
-  await requireOperatorProof(db,value,request.auth,tx);
+  checkSession(value,request.auth);
   if (normalizeRole(value.role) === 'booth_rep' && hasBoothSession(value, request.auth) && acceptedRoles !== boothManagementRoles) {
     throw new HttpsError("permission-denied", "일반 모드로 전환하세요.");
   }
@@ -370,7 +361,7 @@ export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, 
     if (!user) return null;
     if (user.systemMerchant || normalizeRole(user.role) === 'shop') throw new HttpsError('permission-denied','정산 계정은 탈퇴할 수 없습니다.');
     if (isProtectedAccount('',uid,user) || user.status !== 'active') throw new HttpsError('failed-precondition','이 계정은 탈퇴할 수 없습니다.');
-    if (!user.withdrawalId) await requireOperatorProof(db,user,request.auth,tx);
+    if (!user.withdrawalId) checkSession(user,request.auth);
     await requireSettledDeposits(tx, uid);
     const id = user.withdrawalId || crypto.randomUUID();
     if (!user.withdrawalId) {
@@ -466,7 +457,7 @@ export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: tr
     const userRef = await profileRef(db, request.auth.uid, tx);
     const [userSnap, changeSnap] = await Promise.all([tx.get(userRef), tx.get(requestRef)]);
     if (!userSnap.exists || userSnap.data().status !== "active") throw new HttpsError("permission-denied", "사용할 수 없는 계정입니다.");
-    await requireOperatorProof(db,userSnap.data(),request.auth,tx);
+    checkSession(userSnap.data(),request.auth);
     if (changeSnap.exists && changeSnap.data().status === "pending") {
       throw new HttpsError("already-exists", "이미 처리 대기 중인 정보 수정 요청이 있습니다.");
     }
@@ -2276,7 +2267,7 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     if (actor?.status !== "active" || !creditOperatorRoles.includes(normalizeRole(actor.role))) {
       throw new HttpsError("permission-denied", "충전 권한이 없습니다.");
     }
-    await requireOperatorProof(db,actor,request.auth,tx);
+    checkSession(actor,request.auth);
     const prior = await tx.get(transactionRef);
     if (prior.exists) {
       const saved = prior.data();

@@ -242,7 +242,7 @@ export function Pay({ profile, config }) {
               </div>}
               <PaymentCode method={method} code={code} onCode={setCode} />
               {method==='passkey' && <p>결제 버튼을 누르면 기기에서 패스키를 확인합니다.</p>}
-              <button disabled={busy || remaining === 0}>
+              <button disabled={busy || remaining === 0 || !['none','pin','passkey'].includes(method)}>
                 {busy ? "결제 처리 중…" : invoice?.amount === 0 ? "0원 확인하고 접수" : `${won((reservationCheckout || invoice).amount)} 결제`}
               </button>
               {timedBooking && <button type="button" className="secondary" disabled={busy || remaining === 0} onClick={extendPayment}>결제 기한 1분 연장</button>}
