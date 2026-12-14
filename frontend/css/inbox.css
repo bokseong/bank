@@ -1,4 +1,5 @@
 .shell header .inbox-bell { position:relative; padding:8px; display:grid; place-items:center; }
+.shell header .header-help { display:grid; place-items:center; padding:8px; border-radius:10px; background:var(--color-primary-soft); color:var(--color-text); }
 .inbox-bell b { position:absolute; top:-4px; right:-5px; font-size:11px; min-width:17px; padding:1px 4px; border-radius:12px; background:var(--color-danger); color:white; }
 .pay-inbox { margin:auto; padding:0; border:none; width:min(92vw,430px); max-height:78dvh; color:inherit; border-radius:18px; overflow:auto; }
 .pay-inbox::backdrop { background:#101c3966; }

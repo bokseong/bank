@@ -1,7 +1,7 @@
 import { ReservationLookup } from '../pages/ReservationLookup';
 import { BoothManager } from '../pages/BoothManager';
 import { signOut } from "firebase/auth";
-import { LogOut, ShieldCheck } from "lucide-react";
+import { CircleHelp, LogOut, ShieldCheck } from "lucide-react";
 import React, { useEffect } from "react";
 import { AccessDenied } from "../components/AccessDenied";
 import { Inbox } from "../components/Inbox";
@@ -152,6 +152,10 @@ export function AuthenticatedApp() {
           </a>
           <div>
             <span className="header-user">{profile.name || "사용자"}님{displayRole(profile) === "teacher" && " · 교사"}</span>
+            {/* 사용 설명서: 운영 계정은 운영 설명서로, 나머지는 일반 회원용으로 연다. */}
+            <a className="header-help" href={`${base}guide/${["booth_rep", "admin1", "admin2", "admin3", "deposit_checker"].includes(profile.role) ? "staff.html" : ""}`} aria-label="사용 설명서" title="사용 설명서">
+              <CircleHelp size={20} aria-hidden="true" />
+            </a>
             <Inbox key={user.uid} uid={user.uid} announcement={config.announcement} />
             <button className="logout" onClick={() => signOut(auth)}>
               <LogOut />
