@@ -30,7 +30,8 @@ onAuthStateChanged(auth, (user) => {
   let profile, authTime, config;
   const render = () => {
     if (version !== authRevision) return;
-    const current = nav?.classList.contains('reservation-shortcuts') && !new URLSearchParams(location.search).has('booth') ? 'reservation/' : null;
+    const current = nav?.dataset.current ??
+      (nav?.classList.contains('reservation-shortcuts') && !new URLSearchParams(location.search).has('booth') ? 'reservation/' : null);
     renderShortcuts(nav, config && authTime != null ? shortcutProfile(profile,authTime) : null, config, current);
   };
   render();

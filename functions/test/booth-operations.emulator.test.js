@@ -43,13 +43,12 @@ test('refund inbox, 15-sale pages, manager visibility and terminal archive',asyn
   assert.ok((await boothRef.get()).get('breakUntil')>=started+420000);
   await desk('rest',{minutes:0});
   assert.ok((await boothRef.get()).get('breakUntil')<=Date.now());
-  for (const [actor,expected] of [['admin1',4],['field_admin',3],['admin2',3],['admin3',1]]) {
-    const {members}=await call(listVisibleMembers,'ops-'+actor);
-    assert.ok(!members.some(x=>x.role==='field_admin'));
-    if (actor==='admin3') assert.ok(!members.some(x=>['admin1','admin2'].includes(x.role)));
-    assert.equal(members.filter(x=>x.name.startsWith('ops-')&&['admin1','admin2','admin3'].includes(x.role)).length,expected);
+  const {members}=await call(listVisibleMembers,'ops-admin1');
+  assert.ok(!members.some(x=>x.role==='field_admin'));
+  assert.equal(members.filter(x=>x.name.startsWith('ops-')&&['admin1','admin2','admin3'].includes(x.role)).length,4);
+  for (const actor of ['field_admin','admin2','admin3','member']) {
+    await assert.rejects(call(listVisibleMembers,'ops-'+actor),{code:'permission-denied'});
   }
-  await assert.rejects(call(listVisibleMembers,'ops-member'),{code:'permission-denied'});
   await assert.rejects(call(setFestivalBoothManager,'ops-field_admin',{boothId,uid:'ops-booth_rep',assigned:false}),{code:'permission-denied'});
   const page=await desk('sales');
   assert.equal(page.count,20);assert.equal(page.rows.length,15);

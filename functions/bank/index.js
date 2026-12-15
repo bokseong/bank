@@ -2341,13 +2341,8 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
 }
 
 export const listVisibleMembers = onCall({region:REGION,enforceAppCheck:true}, async request => {
-  const actor = await requireActiveRole(request, creditOperatorRoles);
-  const role = normalizeRole(actor.role);
-  const targets = ['member','student','teacher','booth_rep','class_rep','deposit_checker','admin3'];
-  if (role === 'admin2') targets.push('admin2','field_admin');
-  const members = db.collection('users');
-  const visible = role === 'admin1' ? members : members.where('role','in',targets);
-  const result = await visible.select('name','studentId','role','systemMerchant').get();
+  await requireActiveRole(request, ['admin1']);
+  const result = await db.collection('users').select('name','studentId','role','systemMerchant').get();
   return {members:result.docs.filter(doc => !doc.get('systemMerchant')).map(doc => ({
     name:doc.get('name') || '', studentId:doc.get('studentId') || '', role:normalizeRole(doc.get('role'))
   })).sort((a,b)=>a.studentId.localeCompare(b.studentId,'ko'))};
