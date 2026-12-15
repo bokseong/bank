@@ -72,3 +72,24 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   await run(deleteOwnProfile,user.id,{forfeitBalance:true,confirmedBalance:10});
   for(const ref of [user,device,prefs]) assert.equal((await ref.get()).exists,false);
 });
+
+test('manual top-ups use the current operator grade and the lower site ceiling',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), site=db.doc('info/site'), before=await site.get();
+  const actor=db.collection('users').doc(), member=db.collection('users').doc();
+  t.after(()=>before.exists?site.set(before.data()):site.delete());
+  await site.set({systemOpen:true,topupEnabled:true,maxTopupAmount:100000});
+  await member.set({status:'active',role:'member',balance:0});
+  const credit=amount=>run(adjustUserBalance,actor.id,{uid:member.id,amount,operationId:randomUUID()});
+  let total=0;
+  for(const [role,limit] of [['admin1',50000],['admin2',40000],['admin3',40000]]){
+    await actor.set({role,status:'active'});
+    await credit(limit);
+    await assert.rejects(credit(limit+1),{code:'failed-precondition',message:/수동 충전/});
+    total+=limit;
+    assert.equal((await member.get()).get('balance'),total);
+  }
+  await site.update({maxTopupAmount:30000});
+  await assert.rejects(credit(30001),{code:'failed-precondition'});
+});

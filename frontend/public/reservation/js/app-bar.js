@@ -11,7 +11,7 @@ import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasej
 
 const box = document.querySelector('.app-bar-user');
 const nameEl = document.querySelector('#app-user-name');
-const nav = document.querySelector('.reservation-shortcuts');
+const nav = document.querySelector('.reservation-shortcuts, .guide-shortcuts');
 let stopProfile, stopSite, authRevision = 0;
 function staffEntry(profile) {
   const entry = document.querySelector('#staff-entry');
@@ -29,17 +29,17 @@ onAuthStateChanged(auth, (user) => {
   let profile, authTime, config;
   const render = () => {
     if (version !== authRevision) return;
-    const current = new URLSearchParams(location.search).has('booth') ? null : 'reservation/';
+    const current = nav?.classList.contains('reservation-shortcuts') && !new URLSearchParams(location.search).has('booth') ? 'reservation/' : null;
     renderShortcuts(nav, config && authTime != null ? shortcutProfile(profile,authTime) : null, config, current);
   };
   render();
   stopProfile?.();
   stopProfile = null;
   staffEntry(null);
-  if (!box) return;
-  box.hidden = !user;
+  if (!box && !nav) return;
+  if (box) box.hidden = !user;
   if (!user) return;
-  nameEl.textContent = '사용자님';
+  if (nameEl) nameEl.textContent = '사용자님';
   if (nav) {
     user.getIdTokenResult().then(token => {authTime = token.claims.auth_time; render();}).catch(()=>{});
     stopSite = onSnapshot(doc(getFirestore(app),'info','site'), {includeMetadataChanges:true}, snapshot => {
@@ -52,11 +52,11 @@ onAuthStateChanged(auth, (user) => {
     if (snapshot.metadata?.fromCache || auth.currentUser?.uid !== user.uid) return;
     profile = snapshot.data();
     render();
-    nameEl.textContent = (profile?.name?.trim() || '사용자') + '님';
+    if (nameEl) nameEl.textContent = (profile?.name?.trim() || '사용자') + '님';
     staffEntry(profile);
   }, () => {
     if (auth.currentUser?.uid !== user.uid) return;
-    nameEl.textContent = '사용자님';
+    if (nameEl) nameEl.textContent = '사용자님';
     profile = null;
     render();
     staffEntry(null);
