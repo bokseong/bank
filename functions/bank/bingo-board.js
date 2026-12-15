@@ -104,6 +104,9 @@ function shuffle(items, random) {
   return copy;
 }
 
+// 칸 구성을 바꾸면 올린다. 이보다 낮은 판은 다음에 열 때 새 구성으로 다시 만든다.
+export const BINGO_BOARD_VERSION = 2;
+
 // 3×3 판을 만든다. 임원 4칸만으로 한 줄이 완성되지 않게 해서
 // 모든 줄에 장소 칸(결제·참여·기부·학생회 부스)이 하나 이상 들어가게 한다.
 export function createBoardCells(booths, random = Math.random) {

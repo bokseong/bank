@@ -37,7 +37,7 @@ import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
-import { BINGO_CHARACTERS, boardSummary, ticketsFor, refreshCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
+import { BINGO_BOARD_VERSION, BINGO_CHARACTERS, boardSummary, ticketsFor, refreshCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
@@ -2678,7 +2678,7 @@ async function bingoBoothsByMerchant() {
 }
 
 // 처음 열 때 판을 만들고, 그전에 이미 한 결제·수령도 반영한다.
-async function createBingoBoard(uid, profile) {
+async function createBingoBoard(uid, profile, previous) {
   const booths = await bingoBoothsByMerchant();
   const cells = createBoardCells([...booths.values()]);
   const [payments, tickets, archives] = await Promise.all([
@@ -2698,26 +2698,38 @@ async function createBingoBoard(uid, profile) {
   if (archives.exists || tickets.docs.some((doc) => doc.get("currentStatus") === "picked_up")) {
     done = applyBingoMarks({ cells, done }, ["council-booth"], "reservation").done;
   }
+  // 옛 구성 판을 새로 만들 때, 이미 만난 임원 칸은 그대로 옮긴다.
+  for (const old of previous?.cells || []) {
+    const mark = previous.done?.[old.id];
+    const cell = old.character && cells.find((item) => item.character === old.character);
+    if (mark && cell && String(mark.source || "").startsWith("officer:") && !done[cell.id]) done = { ...done, [cell.id]: mark };
+  }
   return {
-    uid, name: String(profile.name || "").slice(0, 40), studentId: String(profile.studentId || "").slice(0, 20),
+    uid, version: BINGO_BOARD_VERSION, name: String(profile.name || "").slice(0, 40), studentId: String(profile.studentId || "").slice(0, 20),
     cells, done, ...boardSummary(cells, done), createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
   };
+}
+
+const currentBingoBoard = (snap) => snap.exists && snap.get("version") === BINGO_BOARD_VERSION;
+
+// 판이 없거나 옛 구성이면 새 구성으로 만든다. 지난 결제·수령은 다시 반영한다.
+async function ensureBingoBoard(uid, profile) {
+  const ref = bingoBoardRef(uid);
+  const existing = await ref.get();
+  if (currentBingoBoard(existing)) return existing.data();
+  const created = await createBingoBoard(uid, profile, existing.data());
+  return db.runTransaction(async (tx) => {
+    const again = await tx.get(ref);
+    if (currentBingoBoard(again)) return again.data();
+    tx.set(ref, created);
+    return created;
+  });
 }
 
 export const getBingoBoard = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   const profile = await requireActiveRole(request, paymentRoles);
   await requireBingoOpen();
-  const ref = bingoBoardRef(request.auth.uid);
-  const existing = await ref.get();
-  if (existing.exists) return { board: bingoView(existing.data()) };
-  const created = await createBingoBoard(request.auth.uid, profile);
-  const board = await db.runTransaction(async (tx) => {
-    const again = await tx.get(ref);
-    if (again.exists) return again.data();
-    tx.create(ref, created);
-    return created;
-  });
-  return { board: bingoView(board) };
+  return { board: bingoView(await ensureBingoBoard(request.auth.uid, profile)) };
 });
 
 // 판이 있는 학생만 갱신한다. 판이 없으면 처음 열 때 기록을 모아 반영한다.
@@ -2824,13 +2836,9 @@ export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true 
   if (!verifyBingoToken(officer.seed, parsed)) throw new HttpsError("deadline-exceeded", "QR이 만료되었어요. 임원에게 새 QR을 보여 달라고 해 주세요.");
   const character = BINGO_CHARACTERS[officer.character];
   if (!character) throw new HttpsError("failed-precondition", "임원 캐릭터를 확인할 수 없어요.");
-  // 판이 아직 없으면 먼저 만든다.
+  // 판이 아직 없거나 옛 구성이면 먼저 만든다.
   const ref = bingoBoardRef(request.auth.uid);
-  if (!(await ref.get()).exists) {
-    const profile = (await readProfile(db, request.auth.uid)).data() || {};
-    const created = await createBingoBoard(request.auth.uid, profile);
-    await db.runTransaction(async (tx) => { if (!(await tx.get(ref)).exists) tx.create(ref, created); });
-  }
+  if (!currentBingoBoard(await ref.get())) await ensureBingoBoard(request.auth.uid, (await readProfile(db, request.auth.uid)).data() || {});
   const meetRef = bingoOfficerRef(parsed.uid).collection("meets").doc(request.auth.uid);
   const result = await db.runTransaction(async (tx) => {
     const [boardSnap, meetSnap] = await Promise.all([tx.get(ref), tx.get(meetRef)]);
@@ -2848,7 +2856,8 @@ export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true 
 export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["admin1"]);
   const snapshot = await db.collection("bingo/state/boards").where("tickets", ">", 0).limit(2000).get();
-  const rows = snapshot.docs.map((doc) => {
+  // 옛 구성 판은 다시 열어 새 판이 만들어져야 명단에 들어간다.
+  const rows = snapshot.docs.filter(currentBingoBoard).map((doc) => {
     const board = doc.data();
     return { uid: doc.id, name: board.name || "", studentId: board.studentId || "", lines: board.lines || 0, tickets: ticketsFor(board.lines || 0, board.complete === true), complete: board.complete === true };
   }).sort((a, b) => b.tickets - a.tickets || String(a.studentId).localeCompare(String(b.studentId)));

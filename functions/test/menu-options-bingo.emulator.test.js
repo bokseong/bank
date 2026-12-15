@@ -78,3 +78,27 @@ test('bingo cells: one receipt fills every matching cell, refunds clear them, 0-
   await markBingoFromTransaction.run({data:{data:()=>({type:'payment',payerUid:uid,boothUid:'m-donate',amount:1000})},params:{transactionId:'tx-donate'}});
   assert.equal((await ref.get()).get('done').donation,undefined);
 });
+
+test('boards made before the redesign are rebuilt and keep officer cells', async () => {
+  await db().doc('info/site').set({bingoEnabled:true},{merge:true});
+  const uid = 'bingo-old-board';
+  await db().doc('users/'+uid).set({name:'옛판',role:'member',status:'active',balance:0});
+  const ref = db().doc('bingo/state/boards/'+uid);
+  await ref.set({uid,tickets:1,lines:1,cells:[
+    {id:'meet-santa',kind:'council',character:'santa',label:'모자 쓴 임원'},
+    {id:'cat-먹거리',kind:'booth',category:'먹거리',label:'먹거리 부스에서 결제'},
+  ],done:{'meet-santa':{at:1,source:'officer:o1'},'cat-먹거리':{at:2,source:'transaction:x'}}});
+  const {listBingoEntrants} = await import('../bank/index.js');
+  const admin = {uid:'bingo-reset-admin',token:{email_verified:true}};
+  await db().doc('users/'+admin.uid).set({role:'admin1',status:'active'});
+  assert.ok(!(await listBingoEntrants.run({auth:admin,data:{}})).rows.some(row => row.uid===uid));
+  const {board} = await getBingoBoard.run({auth:{uid,token:{email_verified:true}},data:{}});
+  const saved = (await ref.get()).data();
+  assert.equal(saved.version,2);
+  assert.ok(board.cells.some(cell => cell.id==='donation'));
+  assert.ok(!board.cells.some(cell => cell.id==='cat-먹거리'));
+  assert.equal(board.cells.find(cell => cell.character==='santa').done,true);
+  assert.deepEqual(Object.keys(saved.done),[board.cells.find(cell => cell.character==='santa').id]);
+  // 다시 열어도 같은 판이다.
+  assert.deepEqual((await getBingoBoard.run({auth:{uid,token:{email_verified:true}},data:{}})).board.cells,board.cells);
+});
