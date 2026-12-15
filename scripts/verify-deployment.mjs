@@ -12,6 +12,12 @@ export function verifyManifest() {
   if (!bank.releaseStudentId?.__endpoint?.callableTrigger) throw Error('Missing releaseStudentId callable');
   const timer=bank.expireTopupOffer?.__endpoint;
   const runtime=bank.topupQueueChanged?.__endpoint?.serviceAccountEmail;
+  // A Firebase RESET_VALUE is truthy but silently selects the default compute account.
+  const unset=endpoints.filter(([,handler])=>{
+    const account=handler.__endpoint?.serviceAccountEmail;
+    return typeof account!=='string' || !account.endsWith('@hs-bokseong.iam.gserviceaccount.com');
+  }).map(([name])=>name);
+  if (unset.length) throw Error('Missing explicit runtime identity: '+unset.join(', '));
   if (!runtime || timer?.serviceAccountEmail!==runtime ||
       !timer.taskQueueTrigger?.invoker?.includes(runtime)) throw Error('Inconsistent expiry task identity');
 }
