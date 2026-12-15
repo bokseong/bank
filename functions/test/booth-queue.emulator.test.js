@@ -20,7 +20,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   const call = (uid, action, data = {}) => festivalDesk.run({
     auth:{uid,token:{email_verified:true,auth_time:1}}, data:{boothId:booth.id,action,...data},
   });
-  const items = [{index:0,name:'체험',price:0,quantity:3}];
+  const items = [{index:0,name:'체험',price:0,quantity:1}];
   const reserve = () => call(member.id,'reserve',{operationId:'first',items});
   await assert.rejects(reserve, {code:'failed-precondition'});
   await call(rep.id,'rest',{minutes:0});
@@ -58,7 +58,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   await assert.rejects(call(rep.id,'refund',{saleId:transactionId}),{code:'failed-precondition'});
   assert.equal((await db.doc('bank/ledger/cancellationRequests/'+transactionId).get()).exists,false);
   const tickets = db.collection('reservation/'+booth.id+'/tickets');
-  assert.equal((await tickets.doc(attempts[0].reservationId).get()).get('items')[0].quantity,3);
+  assert.equal((await tickets.doc(attempts[0].reservationId).get()).get('items')[0].quantity,1);
   const batch = db.batch();
   for (let number = 2; number <= 11; number++) {
     batch.set(db.doc('reservation/'+booth.id).collection('tickets').doc(String(number)),{name:'Test',number,status:'preparing',source:'onsite'});
@@ -122,13 +122,13 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   assert.equal((await confirm(member.id,onsite.orderId)).reservationId,freeTicket.reservationId);
   assert.equal((await tickets.get()).size,before+1);
   const qrTicket = tickets.doc(freeTicket.reservationId);
-  assert.equal((await qrTicket.get()).get('menu'),'체험 ×3');
+  assert.equal((await qrTicket.get()).get('menu'),'체험 ×1');
   await booth.update({products:[{name:'체험',price:0},{name:'티켓',price:50}]});
   await member.update({balance:100});
   const mixed = await call(rep.id,'order',{items:[...items,{index:1,name:'티켓',price:50,quantity:2}]});
   assert.equal((await confirm(member.id,mixed.orderId)).reservationId,qrTicket.id);
   assert.equal((await member.get()).get('balance'),0);
-  assert.equal((await qrTicket.get()).get('menu'),'체험 ×6, 티켓 ×2');
+  assert.equal((await qrTicket.get()).get('menu'),'체험 ×2, 티켓 ×2');
   const history=await ledger.where('participantUids','array-contains',member.id).get();
   assert.deepEqual(history.docs.map(doc=>doc.get('amount')).sort((a,b)=>a-b),[0,0,100]);
   assert.equal((await ledger.doc(freeTicket.transactionId).get()).get('reservationId'),qrTicket.id);
