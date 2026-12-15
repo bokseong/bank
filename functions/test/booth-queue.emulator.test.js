@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { processOrderPayment } from '../bank/index.js';
+import {recordPaymentAudit} from '../bank/payment-audit.js';
+import { processOrderPayment, createPaymentReversalRequest } from '../bank/index.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { festivalDesk } from '../bank/festival-desk.js';
 
@@ -30,8 +31,29 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   await assert.rejects(confirm(rep.id,booking.orderId),{code:'permission-denied'});
   const attempts = await Promise.all([confirm(member.id,booking.orderId),confirm(member.id,booking.orderId)]);
   assert.equal(attempts.filter(result=>!result.alreadyPaid).length,1);
+  const ledger = db.collection('bank/ledger/transactions');
+  const {transactionId,reservationId}=attempts[0];
+  assert.ok(transactionId);
+  assert.equal(attempts[1].transactionId,transactionId);
+  const receipt=await ledger.doc(transactionId).get();
+  assert.equal(receipt.get('type'),'payment');
+  assert.equal(receipt.get('amount'),0);
+  assert.equal(receipt.get('free'),true);
+  assert.equal(receipt.get('reservationId'),reservationId);
+  assert.ok(receipt.get('participantUids').includes(member.id));
+  assert.equal((await member.get()).get('balance'),undefined);
+  let audit;
+  await recordPaymentAudit(receipt,db,{ref:()=>({set:async value=>{audit=value;}})});
+  assert.equal(audit.amount,0);
+  assert.equal(audit.transactionId,transactionId);
+  for (const kind of ['refund','cancellation']) {
+    await assert.rejects(createPaymentReversalRequest.run({auth:{uid:member.id,token:{auth_time:1}},data:{transactionId,kind}}),
+      {code:'failed-precondition',message:/0원/});
+  }
+  await assert.rejects(call(rep.id,'refund',{saleId:transactionId}),{code:'failed-precondition'});
+  assert.equal((await db.doc('bank/ledger/cancellationRequests/'+transactionId).get()).exists,false);
   const tickets = db.collection('reservation/'+booth.id+'/tickets');
-  assert.equal((await tickets.doc(booking.orderId).get()).get('items')[0].quantity,3);
+  assert.equal((await tickets.doc(attempts[0].reservationId).get()).get('items')[0].quantity,3);
   const batch = db.batch();
   for (let number = 2; number <= 11; number++) {
     batch.set(db.doc('reservation/'+booth.id).collection('tickets').doc(String(number)),{name:'Test',number,status:'preparing',source:'onsite'});
@@ -91,16 +113,18 @@ test('reopen a booth and process any of its first ten active teams', async () =>
 
   const onsite = await call(rep.id,'order',{items});
   const before = (await tickets.get()).size;
-  await confirm(member.id,onsite.orderId);
-  await confirm(member.id,onsite.orderId);
+  const freeTicket=await confirm(member.id,onsite.orderId);
+  assert.equal((await confirm(member.id,onsite.orderId)).reservationId,freeTicket.reservationId);
   assert.equal((await tickets.get()).size,before+1);
-  const qrTicket = tickets.doc('payment-'+onsite.orderId);
+  const qrTicket = tickets.doc(freeTicket.reservationId);
   assert.equal((await qrTicket.get()).get('menu'),'체험 ×3');
   await booth.update({products:[{name:'체험',price:0},{name:'티켓',price:50}]});
   await member.update({balance:100});
   const mixed = await call(rep.id,'order',{items:[...items,{index:1,name:'티켓',price:50,quantity:2}]});
-  await confirm(member.id,mixed.orderId);
+  assert.equal((await confirm(member.id,mixed.orderId)).reservationId,qrTicket.id);
   assert.equal((await member.get()).get('balance'),0);
   assert.equal((await qrTicket.get()).get('menu'),'체험 ×6, 티켓 ×2');
-  assert.equal((await db.collection('bank/ledger/transactions').where('payerUid','==',member.id).get()).size,1);
+  const history=await ledger.where('participantUids','array-contains',member.id).get();
+  assert.deepEqual(history.docs.map(doc=>doc.get('amount')).sort((a,b)=>a-b),[0,0,100]);
+  assert.equal((await ledger.doc(freeTicket.transactionId).get()).get('reservationId'),qrTicket.id);
 });

@@ -40,7 +40,7 @@ test('same-name products keep distinct stock through edits, checkout, merged tic
   const sale=await pay(first);
   await desk('stock',{...line(b,0),soldOut:false});
   await pay(second);
-  const ticket=doc('reservation/'+boothId+'/tickets/payment-'+first);
+  const ticket=doc('reservation/'+boothId+'/tickets/'+sale.reservationId);
   assert.deepEqual((await ticket.get()).get('items').map(p=>p.productId),[a.productId,b.productId]);
   await desk('refund',{saleId:sale.transactionId});
   assert.deepEqual((await ticket.get()).get('items').map(p=>p.productId),[b.productId]);

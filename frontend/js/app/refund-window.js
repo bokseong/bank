@@ -1,4 +1,5 @@
 export function refundWindow(sale,status,now) {
+  if (sale.amount===0 && ['payment','reservation_payment'].includes(sale.type)) return {blocked:'0원 결제 · 환불 불가'};
   if (status==='declined' || status==='approved' || status==='processing') return {};
   if (sale.missed || sale.reservationStatus==='no_show') return {blocked:'미수령 · 일반 환불 불가'};
   if (status==='awaiting_consent' || (!sale.pickupDeclined && sale.reservationStatus!=='picked_up')) return {};

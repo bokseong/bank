@@ -23,6 +23,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   const reserve = operationId => run(festivalDesk,payer.id,{action:'reserve',boothId:booth.id,operationId,items:[{index:0,name:'free',price:0,quantity:1}]});
   const refund = saleId => run(festivalDesk,rep.id,{action:'refund',boothId:booth.id,saleId});
   const line = () => activeLine(db,booth.id);
+  const ticketId=async id=>(await db.doc('bank/checkout/orders/'+id).get()).get('waitRowId');
   async function pay(orderId) {
     const ref = db.collection('bank/checkout/orders').doc(orderId);
     await ref.set({festivalBoothId:booth.id, shopUid:shop.id, amount:100, status:'pending',
@@ -32,7 +33,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   for (const legacy of [false,true]) {
     const first = 'first-order-'+legacy, second = 'second-order-'+legacy;
     const a = await pay(first), b = await pay(second);
-    const row = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-'+first);
+    const row = db.doc('reservation/'+booth.id).collection('tickets').doc(await ticketId(first));
     if (legacy) {
       await row.update({paymentCount:FieldValue.delete()});
       await Promise.all([first,second].map(id=>db.doc('bank/checkout/orders/'+id).update({waitRowId:FieldValue.delete()})));
@@ -54,7 +55,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   const [free] = await line();
   await db.doc('reservation/'+booth.id).collection('tickets').doc(free.id).update({status:'picked_up'});
   const collected = await pay('collected-order');
-  const collectedRow = db.doc('reservation/'+booth.id).collection('tickets').doc('payment-collected-order');
+  const collectedRow = db.doc('reservation/'+booth.id).collection('tickets').doc(await ticketId('collected-order'));
   await collectedRow.update({status:'picked_up'});
   const afterPickup = (await payer.get()).get('balance');
   for (const archived of [false,true]) {
@@ -65,7 +66,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
     assert.equal((await payer.get()).get('balance'),afterPickup);
   }
   const timely=await pay('timely-qr-order');
-  const moveTimely=next=>run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId:'payment-timely-qr-order',next});
+  const moveTimely=async next=>run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId:await ticketId('timely-qr-order'),next});
   await moveTimely('ready');
   await moveTimely('picked_up');
   const timelySale=db.doc('bank/ledger/transactions/'+timely);
@@ -80,7 +81,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   assert.equal((await timelyJob.get()).get('status'),'approved');
   assert.equal((await payer.get()).get('balance'),afterPickup);
   const deadlineSale=await pay('deadline-qr-order');
-  const moveDeadline=next=>run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId:'payment-deadline-qr-order',next});
+  const moveDeadline=async next=>run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId:await ticketId('deadline-qr-order'),next});
   await moveDeadline('ready');
   await moveDeadline('picked_up');
   const original=db.doc('bank/ledger/transactions/'+deadlineSale);
@@ -92,7 +93,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
     const orderId = 'onsite-' + next;
     const before = (await payer.get()).get('balance');
     const saleId = await pay(orderId);
-    const rowId = 'payment-' + orderId;
+    const rowId = await ticketId(orderId);
     const move = status => run(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId,next:status});
     await move(next);
     assert.equal((await payer.get()).get('balance'),before - 100);

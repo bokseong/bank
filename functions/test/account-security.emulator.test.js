@@ -113,14 +113,14 @@ test('PIN protects both payment endpoints, amount and order; paid retry is idemp
   await assert.rejects(pay(first,(await approve(999)).approval),denied);
   const {approval}=await approve(1000);
   await assert.rejects(pay(second,approval),denied);
-  const checkoutId=randomUUID();
+  const checkoutId='council-9000000000001';
   await db.doc('reservation/council/settings/event').set({acceptingReservations:true,
     reservationStartAt:new Date(Date.now()-60000),reservationEndAt:new Date(Date.now()+600000)});
   await db.doc('users/reservation-system').set({systemMerchant:true,role:'settlement',status:'active',balance:0});
   await db.doc('reservation/council/tickets/'+checkoutId).set({customerUid:auth.uid,menuId:'odeng',menuPrice:1000,
-    currentStatus:'payment_pending',paymentCheckoutId:checkoutId});
+    currentStatus:'payment_pending',reservationId:checkoutId,reservationNo:checkoutId,paymentCheckoutId:checkoutId});
   await db.doc('bank/checkout/reservationCheckouts/'+checkoutId).set({status:'pending',amount:1000,
-    reservationId:checkoutId,expiresAt:new Date(Date.now()+60000)});
+    reservationId:checkoutId,reservationNo:checkoutId,expiresAt:new Date(Date.now()+60000)});
   await assert.rejects(payReservationCheckout.run({auth,data:{checkoutId,approval}}),denied);
   const receipt=await pay(first,approval);
   assert.equal((await pay(first,approval)).transactionId,receipt.transactionId);

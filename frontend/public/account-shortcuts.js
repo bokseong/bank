@@ -19,3 +19,12 @@ export function accountLinks(profile, config) {
   }
   return [home];
 }
+
+const previousRoles = new Map([['student','member'],['class_rep','booth_rep'],['admin','admin1'],['field_admin','admin2']]);
+export function shortcutProfile(data, authTime) {
+  if (!data || data.withdrawalId) return null;
+  return {
+    ...data, role:previousRoles.get(data.role) ?? data.role,
+    boothSession:Number.isInteger(authTime) && data.boothSession?.authTime === authTime ? data.boothSession : null,
+  };
+}

@@ -497,7 +497,7 @@ function QueueTab({ boothId, council, scope }) {
     .sort((a, b) => b.missedAt - a.missedAt);
   const handled = all.filter((r) => r.handledAt).sort((a, b) => b.handledAt - a.handledAt);
   const graceLeft = (r) => timing ? Math.max(0,Math.ceil((r.missedAt+timing.grace*1000-now)/1000)) : 0;
-  const label = (r) => (council && r.reservationNo ? r.reservationNo : `${r.number}번`);
+  const label = (r) => r.reservationNo || (council ? `${r.number}번` : boothId+'-'+String(r.number).padStart(4,'0'));
   const who = (r) => `${label(r)} ${r.name || ''}`.trim();
 
   // 줄마다 누를 수 있는 처리. 부스는 서버가 알려 준 처리만, 학생회는 운영실과 같은 규칙으로 정한다.

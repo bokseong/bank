@@ -195,6 +195,7 @@ export function Pay({ profile, config }) {
       <h2>학생회 부스 결제</h2>
       <div className="invoice">
         <strong role="status">{title}</strong>
+        {reservationCheckout?.reservationNo && <p>예약 번호 <strong>{reservationCheckout.reservationNo}</strong></p>}
         {uncertain && <p>연결이 복구되면 결제 결과를 다시 확인하세요. 새 주문을 만들지 마세요.</p>}
         {!checking && !uncertain && paid && <p>{reservationCheckout.menuName} · {won(reservationCheckout.amount)}</p>}
         {!checking && (uncertain || !paid || refund==="processing") &&
@@ -210,6 +211,7 @@ export function Pay({ profile, config }) {
   return (
     <section className="panel pay">
       <h2>{reservationCheckout ? "학생회 부스 결제" : booking ? "부스 예약 결제" : "QR 결제"}</h2>
+      {reservationCheckout?.reservationNo && <p>예약 번호 <strong>{reservationCheckout.reservationNo}</strong></p>}
       {!config.paymentsEnabled ? (
         <div className="error">현재 결제가 중지되어 있습니다.</div>
       ) : (

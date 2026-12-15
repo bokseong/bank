@@ -64,7 +64,7 @@ const HANDLERS = {
   ...BOOTH_HANDLERS,
   saveOperationalConfig: ({ config,boothPayments,resumeCollectors }) => {
     const site=DB["info/site"];
-    if(resumeCollectors) site.collectorPaused=false;
+    if(resumeCollectors) Object.assign(site,{collectorPaused:false,collectorRecovered:false});
     else if(boothPayments) site.paymentStops={...site.paymentStops,[boothPayments.id]:boothPayments.paused};
     else Object.assign(site, config);
     return { ok: true };

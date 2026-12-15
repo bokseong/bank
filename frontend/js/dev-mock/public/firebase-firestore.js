@@ -24,7 +24,7 @@ function snapshotOf(ref, state) {
   if (ref.kind === "doc") {
     let data = ref.path === "reservation/council/settings/event" ? state.settings : null;
     if (ref.path === 'users/mock-' + ROLE) data = { status: 'active', name: '김도영', role: { admin: 'admin1', staff: 'admin2', member: 'booth_rep' }[ROLE], ...(ROLE === 'staff' ? { workBooth: 'council' } : {}) };
-    if (location.pathname.includes("/festival/")) {
+    if (location.pathname.includes("/festival/") || location.pathname.includes("/reservation/")) {
       if (ref.path === "info/site") data = { systemOpen: true };
       if (ref.path === "users/mock-" + ROLE) data = { ...data, role: bankRole, boothSession: MOCK_BOOTH_SESSION };
     }

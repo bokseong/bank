@@ -67,15 +67,19 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   const customerToken='b'.repeat(64);
   const {reservation}=await call(createReservation,{customerToken,menuId:'odeng',operationId:randomUUID()});
   const id=reservation.id, data={checkoutId:id};
+  assert.match(id,/^council-\d{4,}$/);
+  assert.equal(reservation.reservationNo,id);
   await call(startReservationPayment,{reservationId:id,customerToken});
   const order=db.doc('bank/checkout/reservationCheckouts/'+id);
   const original=(await order.get()).data();
+  assert.equal(original.reservationId,id);
+  assert.equal(original.reservationNo,id);
   const legacy={...original};
   delete legacy.bookingUid;
   await order.set(legacy);
   await assert.rejects(call(getReservationCheckout,data,other),{code:'permission-denied'});
   assert.equal((await call(getReservationCheckout,data)).checkout.amount,1000);
-  for (const change of [{amount:999},{expiresAt:null}]) {
+  for (const change of [{amount:999},{expiresAt:null},{reservationNo:'council-99999999'},{reservationNo:'R-0001'},{reservationId:'other-0001'}]) {
     await order.set({...original,...change});
     await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
   }
@@ -126,6 +130,7 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   assert.equal(settled.filter(r=>r.status==='fulfilled').length,5);
   const docs=await db.getAll(...rows.map(id=>db.doc('reservation/council/tickets/'+id)));
   assert.equal(new Set(docs.map(d=>d.get('reservationNo'))).size,6);
+  assert.ok(docs.every(d=>d.get('reservationNo')===d.id && d.get('reservationId')===d.id));
   assert.equal(docs[2].get('currentStatus'),'payment_pending');
   const paid=docs.filter(d=>d.get('paymentStatus')==='paid');
   assert.equal(new Set(paid.map(d=>d.get('lastEventId'))).size,5);

@@ -272,7 +272,7 @@ async function allocatePendingSerials() {
       });
     }, {maxAttempts: 9});
     group.forEach(({resolve}, i) => resolve(start.map((value, index) =>
-      (index ? 'H-' : 'R-') + String(value + i + 1).padStart(4, '0'))));
+      (index ? 'H-' : 'council-') + String(value + i + 1).padStart(4, '0'))));
   } catch (error) {
     group.forEach(({reject}) => reject(error));
   } finally {
@@ -518,9 +518,9 @@ export const createReservation = checkedCall(async (request) => {
     const recent = sameStudent.docs.some((item) => now - (item.data().createdAt?.toMillis?.() || 0) < 15 * 1000);
     if (recent) throw new HttpsError('resource-exhausted', '연속 예약은 15초 뒤에 다시 시도해 주세요.');
     const active = paymentMethod === 'onsite' ? await transaction.get(db.collection('reservation/council/tickets').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder')) : null;
-    const ref = db.collection('reservation/council/tickets').doc();
+    const ref = db.collection('reservation/council/tickets').doc(reservationNo);
     const reservation = {
-      reservationNo, studentIdNormalized: studentId, studentName,
+      reservationNo, reservationId:ref.id, studentIdNormalized: studentId, studentName,
       // Keep the legacy fields for existing views/exports; menuPrice is now the order total.
       menuId: order.items[0].menuId, menuName: order.menuName, menuPrice: order.totalPrice,
       items: order.items, itemCount: order.itemCount,
@@ -532,9 +532,9 @@ export const createReservation = checkedCall(async (request) => {
       requiredCookUids: [], completedCookUids: [], paymentMethod, paymentStatus: paymentMethod === 'onsite' ? 'onsite_unpaid' : 'pending', paymentCheckoutId: null, paymentTransactionId: null,
       cookingStartedAt: null
     };
-    const added = await addReservationEvent(transaction, ref, reservation, { eventNo, type: 'apply', actorType: 'customer', actorUid: request.auth.uid, actorName: '본인', operationId, undoable: false });
-    reservation.lastEventId = added.id;
-    transaction.set(ref, reservation, {merge:true});
+    // The serial is also the document ID. Never overwrite a ticket after a counter reset.
+    Object.assign(reservation,{lastEventId:eventNo,currentAction:'apply',handledBy:user.uid,actionVersion:1,undoState:null});
+    transaction.create(ref, reservation);
     const publicData = { ...publicReservation(ref.id, { ...reservation, createdAt: Timestamp.now() }) };
     const operationResult = { created: true, reservation: publicData };
     transaction.set(operationRef, { result: operationResult, customerUid: user.uid, customerTokenHash: hashToken(token), createdAt: FieldValue.serverTimestamp() });
@@ -596,6 +596,11 @@ export const confirmBankPayment = onRequest({ ...httpOptions, serviceAccount: pa
       if (archived) throw new HttpsError('already-exists', '이미 처리된 결제 거래입니다.');
       if (!snapshot.exists) throw new HttpsError('not-found', '예약을 찾을 수 없습니다.');
       const reservation = snapshot.data();
+      if (checkoutId !== reservationId || (reservation.reservationId &&
+          (reservation.reservationId !== reservationId || reservation.reservationNo !== reservationId ||
+           input.reservationNo !== reservationId || !/^council-\d{4,}$/.test(reservationId))) ||
+          (input.reservationNo != null && input.reservationNo !== reservation.reservationNo))
+        throw new HttpsError('failed-precondition','예약 번호가 결제 정보와 일치하지 않습니다.');
       if (reservation.paymentTransactionId === transactionId) return false;
       const existingTransaction = await transaction.get(db.collection('reservation/council/tickets').where('paymentTransactionId', '==', transactionId).limit(1));
       if (!existingTransaction.empty) throw new HttpsError('already-exists', '이미 처리된 결제 거래입니다.');

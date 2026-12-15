@@ -163,7 +163,9 @@ export function AutoTopUp({ profile, config }) {
       <ol className="topup-steps" aria-label="충전 순서">
         {["금액 고르기", "입금 금액 받기", "송금"].map((label, index) => <li key={label} className={index + 1 === step ? "on" : undefined} aria-current={index + 1 === step ? "step" : undefined}>{index + 1} {label}</li>)}
       </ol>
-      {!enabled && view === "pick" && <p className="error">{config.collectorPaused ? "입금 확인기 연결을 점검하고 있어요. 새 신청은 잠시 기다려 주세요. 이미 송금했다면 다시 보내지 마세요." : config.newTopupsEnabled === false ? "신규 자동 충전 접수가 일시 중지되었습니다. 기존 신청은 계속 처리됩니다." : "충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요."}</p>}
+      {!enabled && view === "pick" && <p className="error">{config.collectorPaused ? (config.collectorRecovered
+        ? "입금 확인기가 다시 연결됐어요. 관리자가 접수를 재개하면 새로 신청할 수 있어요. 이미 송금했다면 다시 보내지 마세요."
+        : "입금 확인기 연결을 점검하고 있어요. 새 신청은 잠시 기다려 주세요. 이미 송금했다면 다시 보내지 마세요.") : config.newTopupsEnabled === false ? "신규 자동 충전 접수가 일시 중지되었습니다. 기존 신청은 계속 처리됩니다." : "충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요."}</p>}
       {view === "pick" && <>
         <form onSubmit={createOrder}>
           <div className="topup-picker" role="group" aria-labelledby="topup-amount-title">

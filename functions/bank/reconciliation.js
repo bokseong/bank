@@ -1,3 +1,4 @@
+import {isFreePayment} from './payment-audit.js';
 import {createHash} from 'node:crypto';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
@@ -31,13 +32,14 @@ export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds
   }
   for (const [id,row] of ledger) {
     const {type,amount,payerUid,boothUid}=row;
-    if (!Number.isSafeInteger(amount) || (type==='balance_forfeiture' ? amount>=0 : type==='adjustment' ? amount===0 : amount<=0)) {
+    if (!Number.isSafeInteger(amount) || (type==='balance_forfeiture' ? amount>=0 : type==='adjustment' ? amount===0 : amount<=0 && !isFreePayment(row))) {
       issue('invalid',id);continue;
     }
     if (saleTypes.has(type)) {
       add(payerUid,-amount);add(boothUid,amount);
       const source=row.checkoutId ? checkouts.get(row.checkoutId) : orders.get(row.orderId);
       if (type!=='external_payment' && (source?.status!=='paid' || source.transactionId!==id ||
+          (row.reservationId && row.orderId && source.reservationId!==row.reservationId) ||
           source.amount!==amount || source.payerUid!==payerUid || (source.shopUid || source.merchantUid)!==boothUid)) issue('payment',id);
     } else if (type==='refund' || type==='cancellation') {
       const original=row.originalTransactionId, sale=ledger.get(original), request=refunds.get(original);
@@ -80,7 +82,7 @@ export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds
   for (const net of expected.values()) if (net!==0) issue('missing');
   for (const [source,key] of [[orders,'orderId'],[checkouts,'checkoutId']]) {
     for (const [id,row] of source) {
-      if (row.status!=='paid' || (source===orders && row.amount===0 && !row.transactionId)) continue;
+      if (row.status!=='paid' || (source===orders && row.amount===0 && !row.transactionId && !row.reservationId)) continue;
       const entry=ledger.get(row.transactionId);
       if (!saleTypes.has(entry?.type) || entry[key]!==id) issue('payment',row.transactionId);
       if (source===checkouts && row.callbackState!=='delivered' && stale(row.paidAt)) issue('callback',row.transactionId);
@@ -100,9 +102,9 @@ export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds
 
 const sources={
   users:['users','uid role balance systemMerchant'],
-  ledger:['bank/ledger/transactions','type amount payerUid boothUid uid originalTransactionId orderId checkoutId topUpOrderId depositEventId cashAmount'],
+  ledger:['bank/ledger/transactions','type amount free reservationId payerUid boothUid uid originalTransactionId orderId checkoutId topUpOrderId depositEventId cashAmount'],
   refunds:['bank/ledger/cancellationRequests','status channel createdAt shopUid payerUid amount reversalTransactionId'],
-  orders:['bank/checkout/orders','status transactionId payerUid shopUid amount'],
+  orders:['bank/checkout/orders','status transactionId payerUid shopUid amount reservationId'],
   checkouts:['bank/checkout/reservationCheckouts','status transactionId payerUid merchantUid amount paidAt callbackState'],
   topups:['bank/topup/topUpOrders','status uid requestedPoints transferAmount transactionId depositEventId'],
   deposits:['bank/topup/depositEvents','state amount orderId transactionId'],

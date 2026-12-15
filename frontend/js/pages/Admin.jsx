@@ -372,6 +372,7 @@ function operationSummary(config) {
   const on = operationSwitches.filter(([k]) => config[k]).map(([k]) => operationShort[k]);
   const off = operationSwitches.filter(([k]) => !config[k]).map(([k]) => operationShort[k]);
   if (!config.systemOpen) return "사이트 운영 멈춤";
+  if (config.collectorPaused) return "신규 자동 충전 접수 중지 · 수집기 관리에서 확인";
   if (!off.length) return "모두 켜짐";
   return `${on.join("·")} 켜짐, ${off.join("·")} 멈춤`;
 }
@@ -403,6 +404,12 @@ function useAdminOverview(enabled) {
   return [data, load];
 }
 
+function CollectorStopLink({config}) {
+  if (!config.collectorPaused) return null;
+  return <MenuLink href="#collector" title="신규 자동 충전 접수 중지"
+    note={config.collectorRecovered ? "수집기 연결 복구됨 · 은행 알림 확인 후 접수 재개하기" : "자동 충전 스위치와 별개로 중지됨 · 수집기 연결 확인하기"} />;
+}
+
 function DepositTasks({config}) {
   const [amount,setAmount]=useState(5000);
   const [counts,setCounts]=useState();
@@ -425,7 +432,7 @@ function DepositTasks({config}) {
   },[amount]);
   const count=n=>Number.isInteger(n)?n+"건":counts===null?"조회 실패":"확인 중…";
   return <div className="adm-list" aria-label="입금 검토">
-    {config.collectorPaused && <MenuLink href="#collector" title="신규 자동 충전 일시 중지" note={config.collectorRecovered?"수집기 복구됨 · 재개 확인":"수집기 연결 확인"} />}
+    <CollectorStopLink config={config} />
     {counts && <div className="adm-link">
       <span><b>입금 대기 {counts.pending}건 · 배정 대기 {counts.waiting}명</b>
         <small>기한 만료 {counts.expired}건 · 중복 의심 {counts.ambiguous}건</small>
@@ -477,7 +484,7 @@ function AdminHome({ config, onOpen }) {
   const unplaced = booths ? reps.filter(u => !booths.some(b => b.managerUids?.includes(u.id))) : [];
   const total = (requests?.length || 0) + (unlinked.length ? 1 : 0) + (unplaced.length ? 1 : 0);
   const names = list => list.slice(0, 3).map(u => u.studentId ? `${u.name} ${u.studentId}` : u.name).join(", ") + (list.length > 3 ? ` 외 ${list.length - 3}명` : "");
-  const healthy = config.systemOpen && config.paymentsEnabled;
+  const healthy = config.systemOpen && config.paymentsEnabled && !config.collectorPaused;
   async function review(item, approve) {
     setBusy(true); setMsg("");
     try { setMsg(await reviewProfileChange(item, approve)); await reload(); }
@@ -485,7 +492,7 @@ function AdminHome({ config, onOpen }) {
     finally { setBusy(false); }
   }
   return <div className="adm">
-    <p className={`adm-state ${healthy ? "" : "adm-state--off"}`}><span aria-hidden="true" />{healthy ? "정상 운영 중" : config.systemOpen ? "결제 멈춤" : "사이트 운영 멈춤"}</p>
+    <p className={`adm-state ${healthy ? "" : "adm-state--off"}`}><span aria-hidden="true" />{healthy ? "정상 운영 중" : !config.systemOpen ? "사이트 운영 멈춤" : !config.paymentsEnabled ? "결제 멈춤" : "신규 자동 충전 접수 중지"}</p>
     <h2 className="adm-group">입금 확인</h2>
     <DepositTasks config={config} />
     <section className="adm-todo" aria-labelledby="adm-todo-title">
@@ -674,7 +681,7 @@ export function Admin({ config, profile }) {
   }
 
   if (!canManage) return <>
-    <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.autoTopupEnabled ? "허용" : "중지"}</dd></div></dl></section>
+    <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.collectorPaused ? "수집기 점검으로 신규 접수 중지" : config.autoTopupEnabled && config.newTopupsEnabled !== false ? "허용" : "중지"}</dd></div></dl></section>
     <section className="panel"><h3>회원 조회</h3>
       <button type="button" className="secondary" onClick={() => withProgress("회원 목록을 불러오고 있어요", showDirectory)}>회원 목록 조회</button>
       {directory && <ul>{directory.map((u,i)=><li key={i}>{u.studentId} {u.name} · {roles[displayRole(u)] || u.role}</li>)}</ul>}
@@ -699,6 +706,7 @@ export function Admin({ config, profile }) {
       {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
       {view === "banners" && <BannerManager />}
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
+        <CollectorStopLink config={config} />
         <div className="toggle-grid">
           {operationSwitches.map(([k, label]) => (
             <label className="switch-row" key={k}>
