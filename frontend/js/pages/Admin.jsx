@@ -2,7 +2,6 @@ import { AppreciationManager } from "../components/AppreciationManager";
 import { reports } from "../app/record-csv";
 import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
-import { withProgress } from "../../public/action-progress.js";
 import { BannerManager } from "../components/BannerManager";
 import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -659,13 +658,8 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
 
 export function Admin({ config, profile }) {
   const [form, setForm] = useState(config),
-    [msg, setMsg] = useState(""),
-    [directory, setDirectory] = useState(null);
+    [msg, setMsg] = useState("");
   const view = useAdminView();
-  async function showDirectory() {
-    try { setDirectory((await httpsCallable(functions,'listVisibleMembers')({})).data.members); }
-    catch (error) { setMsg(friendlyError(error)); }
-  }
   const canManage = isAdmin1(profile);
   // 계정 목록은 '계정과 등급'·'부스 담당자 지정'을 열 때만 읽는다.
   const onError = () => setMsg("계정 목록을 불러올 수 없습니다.");
@@ -741,10 +735,6 @@ export function Admin({ config, profile }) {
       <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
       <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={open} /></div>}
     <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.collectorPaused ? "수집기 점검으로 신규 접수 중지" : config.autoTopupEnabled && config.newTopupsEnabled !== false ? "허용" : "중지"}</dd></div></dl></section>
-    <section className="panel"><h3>회원 조회</h3>
-      <button type="button" className="secondary" onClick={() => withProgress("회원 목록을 불러오고 있어요", showDirectory)}>회원 목록 조회</button>
-      {directory && <ul>{directory.map((u,i)=><li key={i}>{u.studentId} {u.name} · {roles[displayRole(u)] || u.role}</li>)}</ul>}
-    </section>
     {msg && <p className="notice">{msg}</p>}
   </>;
 
