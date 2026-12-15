@@ -5,12 +5,19 @@ import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
-  listActivityLogs: ({category,exportPage}) => {
+  listPaymentRecovery: () => ({scannedNow:true,rows:[],health:{checkedAt:Date.now(),counts:{},examples:[],accounts:12,transactions:6}}),
+  listActivityLogs: ({step,report,exportPage}) => {
     if(!exportPage) return CALLS.listActivityLogs;
+    if(step==='begin') return {id:report};
+    if(step!=='page') return {ok:true};
+    const category=['all','payments','transactions','operations','reservations','reads'].includes(report)?report:'ledger';
     const rows=category==='ledger' ? Object.entries(DB).filter(([key])=>key.startsWith('bank/ledger/transactions/'))
       .map(([key,r])=>({...r,transactionId:key.split('/').pop(),at:r.createdAt.toMillis()}))
       : [{id:'demo-'+category,at:Date.now(),action:'update',collection:category,actorName:'미리보기'}];
-    return {rows,next:null};
+    const sales=['payment','reservation_payment','external_payment'], refunds=['refund','cancellation'];
+    const types={sales,refunds,summary:[...sales,...refunds],credits:['topup','adjustment','topup_correction']}[report];
+    const selected=types?rows.filter(r=>types.includes(r.type)):rows;
+    return {rows:selected,category,done:true,count:selected.length,cutoff:Date.now(),booths:[]};
   },
   listPendingTopUpOrdersV2: ({reviewFilter,countsOnly,exportPage,total})=>{
     if(exportPage)return {rows:[{eventId:'demo',amount:4981,credited:0,corrected:0,state:'review_required'}],next:null};
@@ -69,8 +76,9 @@ const HANDLERS = {
   },
   ...BINGO_HANDLERS,
   ...BOOTH_HANDLERS,
-  saveOperationalConfig: ({ config,boothPayments,resumeCollectors }) => {
+  saveOperationalConfig: ({ config,boothPayments,resumeCollectors,festivalEnded }) => {
     const site=DB["info/site"];
+    if(typeof festivalEnded==="boolean"){site.festivalEnded=festivalEnded;return {ok:true,festivalEnded};}
     if(resumeCollectors) Object.assign(site,{collectorPaused:false,collectorRecovered:false});
     else if(boothPayments) site.paymentStops={...site.paymentStops,[boothPayments.id]:boothPayments.paused};
     else Object.assign(site, config);

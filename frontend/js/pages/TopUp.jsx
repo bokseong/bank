@@ -14,7 +14,7 @@ export function AutoTopUp({ profile, config }) {
   const checking = useRef(false);
   useActionProgress(busy, "충전 요청을 처리하고 있어요");
   const [claiming,setClaiming]=useState(false);
-  const enabled = !config.collectorPaused && config.newTopupsEnabled !== false && config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
+  const enabled = !config.festivalEnded && !config.collectorPaused && config.newTopupsEnabled !== false && config.systemOpen !== false && config.autoTopupEnabled === true && config.topupEnabled !== false;
   const topupMax = Math.max(0, Math.floor(Math.min(TOPUP_MAX, Number(config.maxTopupAmount) || TOPUP_MAX) / TOPUP_STEP) * TOPUP_STEP);
   const deadline=order?.expiresAt?.toMillis?.();
   const now=useServerTimer(!!queue || order?.status==="pending" || restoring);
@@ -108,7 +108,7 @@ export function AutoTopUp({ profile, config }) {
     finally { checking.current = false; setClaiming(false); }
   }
   useEffect(() => {
-    if (!queue?.id || busy) return;
+    if (!queue?.id || busy || config.festivalEnded) return;
     const timer = window.setInterval(claimQueue, queue.offerUntil ? 2000 : 8000);
     document.addEventListener("visibilitychange",claimQueue);
     window.addEventListener("online",claimQueue);
@@ -119,7 +119,7 @@ export function AutoTopUp({ profile, config }) {
       window.removeEventListener("online",claimQueue);
       window.removeEventListener("focus",claimQueue);
     };
-  }, [queue?.id,queue?.offerUntil,busy]);
+  }, [queue?.id,queue?.offerUntil,busy,config.festivalEnded]);
   const requestedPoints = Number(order?.requestedPoints || 0);
   const transferAmount = Number(order?.transferAmount || 0);
   async function extendOrder() {
@@ -163,7 +163,7 @@ export function AutoTopUp({ profile, config }) {
       <ol className="topup-steps" aria-label="충전 순서">
         {["금액 고르기", "입금 금액 받기", "송금"].map((label, index) => <li key={label} className={index + 1 === step ? "on" : undefined} aria-current={index + 1 === step ? "step" : undefined}>{index + 1} {label}</li>)}
       </ol>
-      {!enabled && view === "pick" && <p className="error">{config.collectorPaused ? (config.collectorRecovered
+      {!enabled && view === "pick" && <p className="error">{config.festivalEnded ? "축제 종료로 신규 충전 신청이 중지됐습니다." : config.collectorPaused ? (config.collectorRecovered
         ? "입금 확인기가 다시 연결됐어요. 관리자가 접수를 재개하면 새로 신청할 수 있어요. 이미 송금했다면 다시 보내지 마세요."
         : "입금 확인기 연결을 점검하고 있어요. 새 신청은 잠시 기다려 주세요. 이미 송금했다면 다시 보내지 마세요.") : config.newTopupsEnabled === false ? "신규 자동 충전 접수가 일시 중지되었습니다. 기존 신청은 계속 처리됩니다." : "충전 기능이 아직 준비되지 않았습니다. 운영 기기 연결 상태를 관리자에게 확인해 주세요."}</p>}
       {view === "pick" && <>
@@ -187,6 +187,7 @@ export function AutoTopUp({ profile, config }) {
         <p className="hint">입금 기한은 3분이고, 만료 전에 한 번만 2분 연장할 수 있어요. 기한이 지나면 금액을 잠그고 관리자 확인 후 다시 배정해요.</p>
       </>}
       {view === "queue" && <div className="topup-order">
+        {config.festivalEnded ? <p>축제가 종료되어 새 입금 금액을 발급하지 않습니다. 송금하지 마세요.</p> : <>
         <h2>입금 금액을 준비하고 있어요</h2>
         <p>지금 충전하는 사람이 많아요. 순서가 되면 이 화면이 송금 안내로 바뀌어요.</p>
         <p role="status" aria-live="polite"><b>{offerSeconds === 0 ? "대기 상태를 다시 확인하고 있어요" :
@@ -196,7 +197,7 @@ export function AutoTopUp({ profile, config }) {
         <p className="hint">{queue.requestedPoints ? queue.requestedPoints.toLocaleString("ko-KR")+"P" : "같은 금액"} 충전 대기자 기준이에요.</p>
         {offerSeconds != null ? <p role="timer">확인까지 {offerSeconds}초 남았어요. 시간이 지나면 다음 사람에게 차례가 넘어갑니다.</p> :
           <p className="hint">화면을 떠나면 차례가 왔을 때 30초 안에 확인해 주세요.</p>}
-        <button type="button" className="secondary" disabled={busy || claiming || offerSeconds===0} onClick={()=>withProgress("입금 금액을 확인하고 있어요", () => claimQueue(true))}>{offerSeconds != null ? "입금 금액 받기" : "지금 다시 확인"}</button>
+        <button type="button" className="secondary" disabled={busy || claiming || offerSeconds===0} onClick={()=>withProgress("입금 금액을 확인하고 있어요", () => claimQueue(true))}>{offerSeconds != null ? "입금 금액 받기" : "지금 다시 확인"}</button></>}
         <button type="button" className="plain topup-cancel" disabled={busy || claiming} onClick={cancelRequest}>신청 취소</button>
       </div>}
       {view === "transfer" && <div className="topup-order">
@@ -207,7 +208,7 @@ export function AutoTopUp({ profile, config }) {
           <div><dt>계좌번호</dt><dd>{order.bankAccountNumber || config.bankAccountNumber || "관리자 설정 필요"}</dd></div>
           <div><dt>남은 시간</dt><dd role="timer">{Math.floor(left/60)}분 {String(left%60).padStart(2,"0")}초</dd></div>
         </dl>
-        <div className="topup-actions">{!order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>2분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
+        <div className="topup-actions">{!config.festivalEnded && !order.extensionCount && <button type="button" disabled={busy} onClick={extendOrder}>2분 연장</button>}<button type="button" className="secondary" onClick={() => copy(transferAmount, "입금 금액")}>금액 복사</button><button type="button" className="secondary" onClick={() => copy(order.bankAccountNumber || config.bankAccountNumber, "계좌번호")}>계좌번호 복사</button></div>
         <p className="hint">{order.test ? "테스트 충전이에요. 이 금액을 보내면 보낸 만큼 포인트로 충전돼요." : "입금 확인을 위해 신청 금액과 같거나 최대 30원 적은 금액이 배정돼요. 이 금액 그대로, 기한 안에 보내 주세요. 다시 배정된 금액 등 확인이 어려운 입금은 담당자가 대조해요."}</p>
         <p className="hint">기기 알림을 켜면 입금 마감 30초 전과 만료 시점에 알려 드려요. 알림이 늦어질 수 있으니 남은 시간을 확인하세요.</p>
         <button type="button" className="plain topup-cancel" disabled={busy || claiming} onClick={cancelRequest}>신청 취소</button>

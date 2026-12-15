@@ -143,7 +143,7 @@ export function Pay({ profile, config }) {
     e.preventDefault();
     const payable = reservationCheckout || invoice;
     if (pending.current || checking || uncertain || payable?.status!=="pending") return;
-    if (busy || !payable || !config.paymentsEnabled || (timedOrder && expiresAt <= serverTime())) return;
+    if (busy || !payable || config.festivalEnded || !config.paymentsEnabled || (timedOrder && expiresAt <= serverTime())) return;
     // The council endpoint checks a committed payment before checking the current balance.
     if (!reservationCheckout && payable.amount > profile.balance) return setMsg("잔액이 부족합니다.");
     setBusy(true);
@@ -212,7 +212,7 @@ export function Pay({ profile, config }) {
     <section className="panel pay">
       <h2>{reservationCheckout ? "학생회 부스 결제" : booking ? "부스 예약 결제" : "QR 결제"}</h2>
       {reservationCheckout?.reservationNo && <p>예약 번호 <strong>{reservationCheckout.reservationNo}</strong></p>}
-      {!config.paymentsEnabled ? (
+      {config.festivalEnded || !config.paymentsEnabled ? (
         <div className="error">현재 결제가 중지되어 있습니다.</div>
       ) : (
         <>

@@ -1,3 +1,4 @@
+import { reports } from "../app/record-csv";
 import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
 import { withProgress } from "../../public/action-progress.js";
@@ -20,6 +21,7 @@ function formatAuditValue(value) {
 }
 const auditActions = { create: "생성", update: "변경", delete: "삭제", audit_read: "관리자 로그 열람" };
 
+const exportStates = {challenge:"인증 대기",loading:"조회 중",ready:"미리보기 준비",empty:"해당 기록 없음",download_requested:"다운로드 요청 완료",failed:"실패",cancelled:"취소",expired:"만료"};
 function ActivityLogPanel() {
   const [category, setCategory] = useState("operations");
   const [rows, setRows] = useState(null);
@@ -47,6 +49,8 @@ function ActivityLogPanel() {
       <summary>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })} KST · {auditActions[row.action] || row.action} · {auditCategories[row.collection] || row.collection}</summary>
       {(row.actorName || row.actorUid) && <p>처리자 · {row.actorName || "이름 미확인"}{row.actorUid && <> · UID {row.actorUid}</>}</p>}
       {row.userUid && row.userUid !== row.actorUid && <p>대상 사용자 · {row.userName || "이름 미확인"} · UID {row.userUid}</p>}
+      {row.report && <p>CSV · {reports[row.report]?.[0] || row.report} · {exportStates[row.status] || row.status} · {row.count}건<br/>
+        {row.from || "처음"} ~ {row.to || "조회 시점"} · {row.studentId || "전체 회원"} · {row.boothId || "전체 부스"} · {row.minimal?"최소화":"상세"}<br/>작업 ID {row.id}</p>}
       {row.documentPath && <p>문서 경로 · <code>{row.documentPath}</code></p>}
       {row.fields?.length > 0 && <p>변경 항목 · {row.fields.join(", ")}</p>}
       {Object.keys({...row.before, ...row.after}).map(field =>
@@ -91,6 +95,16 @@ export function PaymentRecoveryAdmin() {
     return ()=>{active=false;};
   },[]);
   const [rows, setRows] = useState([]), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
+  async function inspect(){
+    setBusy(true);setMessage("");setHealth(null);
+    try {
+      const result=await httpsCallable(functions,"listPaymentRecovery")({scanNow:true});
+      if(!result.data.health || !result.data.scannedNow) throw new Error("서버 업데이트가 필요합니다.");
+      setHealth(result.data.health);
+      setMessage("정산 대조를 완료했습니다. 잔액은 변경하지 않았습니다.");
+    } catch(error){setMessage(friendlyError(error));}
+    finally{setBusy(false);}
+  }
   async function load() {
     setBusy(true);
     try {
@@ -111,9 +125,12 @@ export function PaymentRecoveryAdmin() {
   }
   const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", audit: "최근 결제 로그 누락" };
   return <section className="panel"><h2>결제 처리 확인</h2>
-    <h3>잔액·거래 자동 점검</h3>
+    <h3>정산 불일치 검사</h3>
     <p className="hint">변경이 있으면 10분 주기로 대조합니다. 아래 버튼으로 최근 점검 결과를 불러올 수 있습니다.</p>
-    {health===null && <p>아직 점검 결과가 없습니다.</p>}
+    <button type="button" onClick={inspect} disabled={busy}>정산 불일치 지금 검사</button>
+    <p className="hint">전체 계정 잔액과 원장, 주문, 입금, 환불을 대조합니다. 전체 자료를 읽으므로 처리 시간이 걸릴 수 있습니다.</p>
+    {health?.followUp && <p className="notice">처리 중인 거래가 있습니다. 완료 후 다시 검사하세요.</p>}
+    {health===null && !busy && <p>아직 점검 결과가 없습니다.</p>}
     {health && <>
       <p>최근 점검 {new Date(health.checkedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})}
         {health.accounts!=null && <> · 계정 {health.accounts}개 · 거래 {health.transactions}건</>}</p>
@@ -373,6 +390,7 @@ function operationSummary(config) {
   const on = operationSwitches.filter(([k]) => config[k]).map(([k]) => operationShort[k]);
   const off = operationSwitches.filter(([k]) => !config[k]).map(([k]) => operationShort[k]);
   if (!config.systemOpen) return "사이트 운영 멈춤";
+  if (config.festivalEnded) return "축제 종료 모드";
   if (config.collectorPaused) return "신규 자동 충전 접수 중지 · 수집기 관리에서 확인";
   if (!off.length) return "모두 켜짐";
   return `${on.join("·")} 켜짐, ${off.join("·")} 멈춤`;
@@ -485,7 +503,17 @@ function AdminHome({ config, onOpen }) {
   const unplaced = booths ? reps.filter(u => !booths.some(b => b.managerUids?.includes(u.id))) : [];
   const total = (requests?.length || 0) + (unlinked.length ? 1 : 0) + (unplaced.length ? 1 : 0);
   const names = list => list.slice(0, 3).map(u => u.studentId ? `${u.name} ${u.studentId}` : u.name).join(", ") + (list.length > 3 ? ` 외 ${list.length - 3}명` : "");
-  const healthy = config.systemOpen && config.paymentsEnabled && !config.collectorPaused;
+  async function toggleFestival(){
+    const festivalEnded=!config.festivalEnded;
+    if(!window.confirm(festivalEnded?"신규 충전·예약·결제와 QR 발급을 중지할까요? 기존 입금 대조와 환불·정산은 유지합니다.":"축제 종료 모드를 해제하고 이전 운영 설정을 적용할까요?"))return;
+    setBusy(true);
+    try{
+      const result=await httpsCallable(functions,"saveOperationalConfig",{limitedUseAppCheckTokens:true})({festivalEnded});
+      if(result.data.festivalEnded!==festivalEnded) throw new Error('운영 상태를 확인해 주세요.');
+    }catch(error){window.alert(friendlyError(error));}
+    finally{setBusy(false);}
+  }
+  const healthy = !config.festivalEnded && config.systemOpen && config.paymentsEnabled && !config.collectorPaused;
   async function review(item, approve) {
     setBusy(true); setMsg("");
     try { setMsg(await reviewProfileChange(item, approve)); await reload(); }
@@ -493,7 +521,7 @@ function AdminHome({ config, onOpen }) {
     finally { setBusy(false); }
   }
   return <div className="adm">
-    <p className={`adm-state ${healthy ? "" : "adm-state--off"}`}><span aria-hidden="true" />{healthy ? "정상 운영 중" : !config.systemOpen ? "사이트 운영 멈춤" : !config.paymentsEnabled ? "결제 멈춤" : "신규 자동 충전 접수 중지"}</p>
+    <p className={`adm-state ${healthy ? "" : "adm-state--off"}`}><span aria-hidden="true" />{config.festivalEnded ? "축제 종료 모드" : healthy ? "정상 운영 중" : !config.systemOpen ? "사이트 운영 멈춤" : !config.paymentsEnabled ? "결제 멈춤" : "신규 자동 충전 접수 중지"}</p>
     <h2 className="adm-group">입금 확인</h2>
     <DepositTasks config={config} />
     <section className="adm-todo" aria-labelledby="adm-todo-title">
@@ -518,13 +546,18 @@ function AdminHome({ config, onOpen }) {
       <MenuLink to="settings" title="운영 설정" note={operationSummary(config)} onOpen={onOpen} />
       <MenuLink to="council" title="학생회 예약 정산" note={council ? `보유 ${won(council.studentCouncilBalance)} · ${council.reservationPaymentCount}건` : "누적 결제와 보유 포인트"} onOpen={onOpen} />
       <MenuLink to="collector" title={adminViews.collector} note="자동 입금에 사용할 기기와 담당 계정 연결" onOpen={onOpen} />
-      <MenuLink to="recovery" title="결제 처리 확인" note="환불·결제 알림·로그 누락 점검" onOpen={onOpen} />
+      <MenuLink to="recovery" title="정산 불일치 검사 및 결제 처리 확인" note="계정 잔액·입금·주문·환불 대조" onOpen={onOpen} />
     </div>
     <h2 className="adm-group">사람과 부스</h2>
     <div className="adm-list" role="group" aria-label="계정 메뉴">
       <MenuLink to="accounts" title="계정과 등급" note={counts ? `${counts.total}명 · 활성 ${counts.active}명` : "등급 변경·계정 정지"} onOpen={onOpen} />
       <MenuLink href={base + "booth-management.html"} title="부스 운영 설정" note="부스 정보·상품·예약·현장 결제·매출 관리" />
       <MenuLink to="booths" title="부스 담당자 지정" note={people ? `부스 대표 ${reps.length}명` : "반·특수실 부스 연결"} onOpen={onOpen} />
+    </div>
+    <h2 className="adm-group">축제 종료</h2>
+    <div className="panel admin-settings">
+      <p className="hint">신규 충전·예약·결제와 QR 발급을 중지합니다. 기존 입금 대조, 수령, 환불과 정산은 기존 설정에 따라 가능합니다.</p>
+      <button type="button" className="secondary" disabled={busy} onClick={toggleFestival}>{config.festivalEnded?"축제 종료 모드 해제":"축제 종료 모드 켜기"}</button>
     </div>
     <h2 className="adm-group">기록</h2>
     <div className="adm-list" role="group" aria-label="기록 메뉴">
@@ -723,7 +756,7 @@ export function Admin({ config, profile }) {
         <label>입금 받을 계좌 이름<input value={form.bankAccountLabel || ""} maxLength={60} placeholder="예: 농협 복성고 학생회" onChange={(e) => setForm({ ...form, bankAccountLabel: e.target.value })} /></label>
         <label>입금 받을 계좌번호<input value={form.bankAccountNumber || ""} maxLength={32} inputMode="numeric" placeholder="예: 000-0000-0000-00" onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} /></label>
         <p className="hint">충전 송금 안내에 이 계좌가 나옵니다. '1원 테스트 충전'을 켜면 충전 화면에 테스트 버튼이 생겨 1원부터 보낸 만큼 포인트로 충전됩니다. 테스트가 끝나면 꺼 주세요.</p>
-        <p className="hint">자동 충전은 3분 안에 입금해야 하며, 만료 전에 한 번만 2분 연장할 수 있습니다. 지급 완료 또는 만료 즉시 금액을 다시 배정할 수 있습니다.</p>
+        <p className="hint">자동 충전은 3분 안에 입금해야 하며, 만료 전에 한 번만 2분 연장할 수 있습니다. 지급이 완료된 금액은 즉시 다시 배정할 수 있습니다. 미입금 상태로 만료된 금액은 관리자가 확인하고 처리할 때까지 잠깁니다.</p>
         <p className="hint">온라인 예약을 끄면 새 예약과 미결제 예약의 연장·결제가 중지됩니다. 현장 QR은 결제 설정을 따릅니다. 중지 중 수신한 입금 알림은 지급 전에 검토하세요.</p>
         <button>운영 설정 저장</button>
       </form>}

@@ -170,6 +170,7 @@ export function AuthenticatedApp() {
         title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
         onBack={page === "admin.html" && isAdmin1(profile) ? navigateBackFromAdmin : undefined}
       />}
+      {config.festivalEnded && <div role="status" className="announcement">축제가 종료되어 신규 충전·예약·결제가 중지됐습니다.</div>}
       {config.announcement && (
         <div className="announcement">
           <strong className="announcement-label">공지</strong>

@@ -7,6 +7,11 @@
             "occurredAt",
             "reservationId"
           ]
+        },
+        "entries": {
+          ".indexOn": [
+            "at"
+          ]
         }
       },
       "operations": {
@@ -14,8 +19,30 @@
           ".indexOn": [
             "occurredAt"
           ]
+        },
+        "entries": {
+          ".indexOn": [
+            "at"
+          ]
+        }
+      },
+      "transactions": {
+        "entries": {
+          ".indexOn": [
+            "at"
+          ]
+        },
+        "payments": {
+          ".indexOn": [
+            "at"
+          ]
         }
       }
+    },
+    "paymentLogs": {
+      ".indexOn": [
+        "at"
+      ]
     }
   }
 }

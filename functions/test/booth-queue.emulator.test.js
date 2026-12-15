@@ -29,6 +29,11 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   assert.deepEqual((await call(rep.id,'queue')).rows,[]);
   const confirm = (uid,orderId) => processOrderPayment.run({auth:{uid,token:{auth_time:1}},data:{orderId}});
   await assert.rejects(confirm(rep.id,booking.orderId),{code:'permission-denied'});
+  const site=db.doc('info/site');
+  await site.set({festivalEnded:true},{merge:true});
+  await assert.rejects(confirm(member.id,booking.orderId),{code:'failed-precondition'});
+  await assert.rejects(call(rep.id,'order',{items}),{code:'failed-precondition'});
+  await site.update({festivalEnded:false});
   const attempts = await Promise.all([confirm(member.id,booking.orderId),confirm(member.id,booking.orderId)]);
   assert.equal(attempts.filter(result=>!result.alreadyPaid).length,1);
   const ledger = db.collection('bank/ledger/transactions');

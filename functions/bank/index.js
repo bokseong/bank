@@ -1,3 +1,5 @@
+import {scanLedger} from './reconciliation.js';
+import {exportRecords} from './export-records.js';
 import './runtime.js';
 import { getFunctions } from 'firebase-admin/functions';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
@@ -701,6 +703,14 @@ function normalizeOperationalConfig(input) {
 export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
+  if(typeof request.data?.festivalEnded==='boolean'){
+    const festivalEnded=request.data.festivalEnded;
+    await db.runTransaction(async tx=>{
+      await requireActiveRole(request,['admin1'],tx);
+      tx.set(db.doc('info/site'),{festivalEnded,updatedBy:request.auth.uid,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+    });
+    return {ok:true,festivalEnded};
+  }
   if(request.data?.resumeCollectors===true) return resumeCollectors(db,request,requireActiveRole);
   if(request.data?.boothPayments) {
     const {id,paused}=request.data.boothPayments;
@@ -771,7 +781,7 @@ export const createReservationCheckout = onRequest({ region: REGION, serviceAcco
     const checkout = await db.runTransaction(async (tx) => {
       const [existing, merchantSnap, ticketSnap, event, site] = await tx.getAll(checkoutRef, merchantRef,
         db.doc(`reservation/council/tickets/${reservationId}`), db.doc("reservation/council/settings/event"), db.doc("info/site"));
-      if (site.get("systemOpen") === false || site.get("paymentStops.council") === true || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
+      if (site.get("festivalEnded") === true || site.get("systemOpen") === false || site.get("paymentStops.council") === true || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","운영이 중지되었습니다.");
       const deadline = councilBookingDeadline(event.data());
       const ticket = ticketSnap.data();
       if (!ticket?.customerUid || ticket.currentStatus !== "payment_pending" || ticket.menuPrice !== amount || ticket.reservationNo !== reservationNo || (ticket.reservationId && ticket.reservationId !== reservationId)) {
@@ -837,7 +847,7 @@ export const extendReservationPayment = onCall({ region: REGION, enforceAppCheck
   const ref = db.doc(`bank/checkout/${council ? "reservationCheckouts" : "orders"}/${id}`);
   return db.runTransaction(async tx => {
     const site = await tx.get(db.doc("info/site"));
-    if (site.get("systemOpen") === false || site.get("paymentStops.council") === true || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","예약 결제가 중지되었습니다.");
+    if (site.get("festivalEnded") === true || site.get("systemOpen") === false || site.get("paymentStops.council") === true || site.get("paymentsEnabled") === false || site.get("reservationsEnabled") === false) throw new HttpsError("failed-precondition","예약 결제가 중지되었습니다.");
     const order = (await tx.get(ref)).data();
     if (!order || (!council && order.source !== "boothReservation")) {
       throw new HttpsError("not-found", "연장할 예약 결제를 찾을 수 없습니다.");
@@ -928,7 +938,7 @@ async function payCouncilGroup(jobs) {
           checkout.amount < Math.max(1, Number(config.minPayment || 1)) || checkout.amount > Number(config.maxPayment || 1000000)) {
         throw new HttpsError("failed-precondition", "예약 금액과 결제 한도를 확인해 주세요.");
       }
-      if (config.systemOpen === false || config.paymentStops?.council === true || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
+      if (config.festivalEnded === true || config.systemOpen === false || config.paymentStops?.council === true || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
       if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
       if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("failed-precondition", "예약 결제 계정을 준비하지 못했습니다.");
       if (ticket.paymentTransactionId || checkout.reservationId !== checkoutId ||
@@ -998,6 +1008,10 @@ async function paymentLogPage(before,limit) {
 
 export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1", "admin"]);
+  if(request.data?.scanNow===true){
+    await recordAuditRead(request.auth.uid,'settlement_check');
+    return {scannedNow:true,health:await scanLedger(db)};
+  }
   const report=(await rtdb.ref("internal/reconciliation/report").get()).val();
   const health=report ? {checkedAt:report.checkedAt,counts:report.counts || {},examples:report.examples || [],transactions:report.transactions ?? null,accounts:report.accounts ?? null} : null;
   await recordAuditRead(request.auth.uid,'payment_recovery');
@@ -1332,7 +1346,7 @@ async function offerAvailable(total) {
     const now=Date.now(), waiting=await queueFor(tx,total,now);
     if(!waiting.length) return;
     const config=(await tx.get(db.doc('info/site'))).data();
-    if(!config?.autoTopupEnabled || config.systemOpen===false || config.topupEnabled===false ||
+    if(!config?.autoTopupEnabled || config.festivalEnded===true || config.systemOpen===false || config.topupEnabled===false ||
         total>Number(config.maxTopupAmount || MAX_TOPUP_CART_TOTAL)) return;
     const slots=await availableAmounts(tx,{total},now);
     offerPlaces(tx,await eligibleQueue(tx,waiting,slots.length),slots.length,now);
@@ -1350,7 +1364,7 @@ export const topupQueueChanged=onDocumentWritten({
     if(!row.pool) return;
     const stopped=row.state==='stopped';
     const config=await db.doc('info/site').get();
-    if(config.get('systemOpen')===false || config.get('topupEnabled')===false ||
+    if(config.get('festivalEnded')===true || config.get('systemOpen')===false || config.get('topupEnabled')===false ||
       config.get('autoTopupEnabled')!==true || config.get('newTopupsEnabled')===false ||
       !config.get('collectorPaused') || !!config.get('collectorRecovered')===stopped ||
       (row.incident && config.get('collectorIncident')!==row.incident)) return;
@@ -1445,7 +1459,7 @@ async function allocateGroup(jobs) {
     const {user,site,lookup}=await readGroupProfiles(tx,ids,extra);
     for(const job of jobs) checkTopupApplicant(user(job.uid).data(),job.auth);
     const config=site.data()||{};
-    if(config.systemOpen===false || config.topupEnabled===false || config.autoTopupEnabled!==true)
+    if(config.festivalEnded===true || config.systemOpen===false || config.topupEnabled===false || config.autoTopupEnabled!==true)
       throw new HttpsError('failed-precondition','자동 계좌 충전이 현재 중지되어 있습니다.');
     if((config.newTopupsEnabled===false || config.collectorPaused===true) && jobs.some(job=>!job.queueId))
       throw new HttpsError('failed-precondition','신규 자동 충전 신청이 일시 중지되었습니다.');
@@ -2018,7 +2032,7 @@ export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
   const orderRef = db.doc(`bank/topup/topUpOrders/${orderId}`);
   return db.runTransaction(async (tx) => {
     const site = await tx.get(db.doc("info/site"));
-    if (site.get("systemOpen") === false || site.get("topupEnabled") === false || site.get("autoTopupEnabled") === false) throw new HttpsError("failed-precondition","자동 충전이 중지되었습니다.");
+    if (site.get("festivalEnded") === true || site.get("systemOpen") === false || site.get("topupEnabled") === false || site.get("autoTopupEnabled") === false) throw new HttpsError("failed-precondition","자동 충전이 중지되었습니다.");
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
@@ -2255,7 +2269,7 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
       throw new HttpsError('failed-precondition','이 부스는 결제가 일시 중지되었습니다.');
     const freeBoothOrder = order.amount === 0 && order.source !== "councilOnsite" && order.festivalBoothId && order.items?.length > 0 &&
       order.items.every(item => item.price === 0 && Number.isSafeInteger(item.quantity) && item.quantity > 0);
-    if (config.systemOpen === false || config.paymentsEnabled === false || (order.source === "boothReservation" && config.reservationsEnabled === false) || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
+    if (config.festivalEnded === true || config.systemOpen === false || config.paymentsEnabled === false || (order.source === "boothReservation" && config.reservationsEnabled === false) || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
     if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
     if (!shopSnap.exists || shopSnap.data().status !== "active" || !shopSnap.get("systemMerchant") || !["settlement","shop","booth"].includes(shopSnap.get("role"))) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
     const proofRef=grantRef(db,request.data?.approval);
@@ -2411,7 +2425,7 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     }
     if (!targetSnap.exists || targetSnap.get("withdrawalId") || targetSnap.data().status !== "active") throw new HttpsError("not-found", "충전할 수 없는 계정입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
-    if (config.systemOpen === false || config.topupEnabled === false) throw new HttpsError("failed-precondition", "현재 충전이 중지되었습니다.");
+    if (config.festivalEnded === true || config.systemOpen === false || config.topupEnabled === false) throw new HttpsError("failed-precondition", "현재 충전이 중지되었습니다.");
     const limit = Math.min(normalizeRole(actor.role) === "admin1" ? 50000 : 40000, Number(config.maxTopupAmount ?? 50000));
     if (!Number.isSafeInteger(limit) || limit < 1) throw new HttpsError("failed-precondition", "충전 한도 설정을 확인하세요.");
     if (amount > limit) throw new HttpsError("failed-precondition", "수동 충전은 한 번에 최대 " + limit.toLocaleString("ko-KR") + "원까지 가능합니다.");
@@ -2593,40 +2607,9 @@ export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWait
 export {festivalBanners,bannerPublication} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';
 
-// Only the sources available on the grade-1 records screen may be exported.
-async function exportRecords(uid,{category,before}) {
-  const limit=200;
-  if (before!=null && (typeof before!=='string' || !/^[\w-]{1,256}$/.test(before)))
-    throw new HttpsError('invalid-argument','잘못된 조회 위치입니다.');
-  let rows=[];
-  if (category==='ledger') {
-    let query=db.collection('bank/ledger/transactions')
-      .select('type','amount','payerUid','boothUid','boothName','uid','processedBy','reservationId','reservationNo',
-        'orderId','checkoutId','topUpOrderId','originalTransactionId','memo','createdAt')
-      .orderBy(FieldPath.documentId());
-    if(before) query=query.startAfter(before);
-    const page=await query.limit(limit+1).get();
-    rows=page.docs.map(doc=>{
-      const {createdAt,...data}=doc.data();
-      if (data.processedBy?.startsWith('collector:')) data.processedBy='collector';
-      return {...data,id:doc.id,transactionId:doc.id,at:createdAt?.toMillis()??null};
-    });
-  } else if(category==='payments') {
-    rows=(await paymentLogPage(before,limit)).map(row=>({...row,id:row.transactionId}));
-  } else if(['operations','transactions','reservations'].includes(category)) {
-    let query=rtdb.ref('audit/'+category+'/entries').orderByKey();
-    if(before) query=query.endBefore(before);
-    const page=await query.limitToLast(limit+1).get();
-    page.forEach(child=>{rows.push({...child.val(),id:child.key});});
-    rows.reverse();
-  } else throw new HttpsError('invalid-argument','내려받을 기록을 선택하세요.');
-  await recordAuditRead(uid,'csv_'+category);
-  return {rows:rows.slice(0,limit),next:rows.length>limit ? rows[limit-1].id : null};
-}
-
 export const listActivityLogs = onCall({region:REGION,enforceAppCheck:true},async request=>{
   await requireActiveRole(request,['admin1']);
-  if(request.data?.exportPage===true) return exportRecords(request.auth.uid,request.data);
+  if(request.data?.exportPage===true) return exportRecords(db,rtdb,request);
   const category=request.data?.category;
   if (!['operations','transactions','reservations'].includes(category)) throw new HttpsError('invalid-argument','로그 종류를 선택하세요.');
   const result=await rtdb.ref('audit/'+category+'/entries').orderByKey().limitToLast(50).get();
