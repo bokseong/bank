@@ -28,7 +28,7 @@ test('student appreciation counts are role restricted, cumulative and independen
   const results=await Promise.allSettled([call(actor,data),call(actor,data)]);
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
   assert.equal((await call('thanks-admin1',{...data,expected:2,quantity:3})).count,5);
-  assert.equal((await call(actor,{...search,term:'9103'})).students[0].count,5);
+  assert.equal((await call(actor,{...search,term:'9103'})).students.find(row=>row.uid===student).count,5);
   assert.equal((await target.get()).get('balance'),100);
   assert.equal((await bingo.get()).get('tickets'),2);
   await target.update({status:'suspended'});
