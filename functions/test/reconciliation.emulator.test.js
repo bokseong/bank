@@ -64,6 +64,9 @@ test('only subscribed active first-level admins get a deduplicated alert, balanc
   await checkOperations();
   assert.deepEqual(sent.map(x=>x.uid),['ops1']);
   assert.equal(sent[0].operations,true);
+  const scan=uid=>listPaymentRecovery.run({auth:{uid,token:{}},data:{scanNow:true}});
+  await assert.rejects(scan('ops2'),{code:'permission-denied'});
+  assert.ok((await scan('ops1')).health.checkedAt);
   const summary=uid=>listPaymentRecovery.run({auth:{uid,token:{}},data:{summaryOnly:true}});
   await assert.rejects(summary('ops2'),{code:'permission-denied'});
   assert.ok((await summary('ops1')).health.counts.balance>=4);

@@ -93,7 +93,7 @@ export function PointControl({ profile, config }) {
     if (!recipient || !amount) return setMsg("대상과 올바른 충전 금액을 입력하세요.");
     try {
       if (!window.confirm(`${recipient.name || "선택한 사용자"}에게 ${won(amount)}을 충전합니까?`)) return;
-      if (!profile || !config?.topupEnabled) throw new Error("현재 포인트 충전이 중지되어 있습니다.");
+      if (!profile || config?.festivalEnded || !config?.topupEnabled) throw new Error("현재 포인트 충전이 중지되어 있습니다.");
       sending.current = true;
       setSubmitting(true);
       const memo = form.memo.trim().slice(0,80);
@@ -124,7 +124,7 @@ export function PointControl({ profile, config }) {
     <label>대상 계정<select required value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })}><option value="">선택하세요</option>{visibleUsers.map((u) => <option key={u.id} value={u.id}>{u.name} · {u.studentId || "학번 없음"}{fullAccess && ` · ${roles[displayRole(u)] || u.role} · ${won(u.balance)}`}</option>)}</select></label>
     <label>충전 금액 · 1회 최대 {won(manualLimit)}<input required inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, "") })} placeholder="예: 1000" /></label>
     <label>사유<input maxLength="80" value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="예: 환전소 수기 정산" /></label>
-    <button disabled={submitting}>충전 확인 및 저장</button>
+    <button disabled={submitting || config.festivalEnded}>충전 확인 및 저장</button>
   </form>{msg && <p className="notice">{msg}</p>}</section>
   {fullAccess && <TopUpCorrection key={form.uid} user={visibleUsers.find(u=>u.id===form.uid)} refreshUser={refreshUser} />}
   </>;

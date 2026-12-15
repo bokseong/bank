@@ -52,7 +52,7 @@ function CollectorDevices({revision,config}) {
     return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",update);};
   },[revision,refresh]);
   const ready=!error && devices?.some(d=>d.status==="online" && d.sync!=="pending" && d.packages.length);
-  const enabled=config.systemOpen!==false && config.topupEnabled!==false && config.autoTopupEnabled===true && config.newTopupsEnabled!==false;
+  const enabled=!config.festivalEnded && config.systemOpen!==false && config.topupEnabled!==false && config.autoTopupEnabled===true && config.newTopupsEnabled!==false;
   const when=at=>at?new Date(at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"기록 없음";
   const labels={online:"연결됨",waiting:"첫 신호 대기",offline:"연결 끊김",inactive:"비활성"};
   return <section className="panel admin-settings">

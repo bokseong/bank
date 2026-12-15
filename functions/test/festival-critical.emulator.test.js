@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getFirestore, Timestamp} from 'firebase-admin/firestore';
-import {createTopUpOrderV2, claimQueuedTopUpOrderV2, adjustUserBalance, extendTopUpOrderV2,
+import {saveOperationalConfig,createTopUpOrderV2, claimQueuedTopUpOrderV2, adjustUserBalance, extendTopUpOrderV2,
   expireStaleTopUpRequests, expireTopupOffer, cancelTopUpRequestV2} from '../bank/index.js';
 import {createReservation, getPublicSettings} from '../reservation/index.js';
 
@@ -127,6 +127,16 @@ test('site shutdown prevents manual credits and new council bookings even during
   const before=await event.get();
   t.after(async()=>{await config.update({systemOpen:true});if(before.exists)await event.set(before.data());else await event.delete();});
   await event.set({acceptingReservations:true,pauses:{},reservationStartAt:new Date(Date.now()-60000),reservationEndAt:new Date(Date.now()+600000)});
+  assert.equal((await run(getPublicSettings,uid)).acceptingNow,true);
+  const toggle=(who,festivalEnded)=>run(saveOperationalConfig,who,{festivalEnded});
+  await assert.rejects(toggle(admin,true),{code:'permission-denied'});
+  await user('closing-admin').set({role:'admin1',status:'active'});
+  await toggle('closing-admin',true);
+  assert.equal((await run(getPublicSettings,uid)).acceptingNow,false);
+  await assert.rejects(run(createReservation,uid,{customerToken:'a'.repeat(64),operationId:randomUUID(),menuId:'odeng'}),{code:'failed-precondition'});
+  await assert.rejects(run(adjustUserBalance,admin,{uid,amount:100,memo:'test',operationId:randomUUID()}),{code:'failed-precondition'});
+  await assert.rejects(create(uid),{code:'failed-precondition'});
+  await toggle('closing-admin',false);
   assert.equal((await run(getPublicSettings,uid)).acceptingNow,true);
   await config.update({systemOpen:false});
   assert.equal((await run(getPublicSettings,uid)).acceptingNow,false);

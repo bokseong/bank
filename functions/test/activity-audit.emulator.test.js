@@ -69,20 +69,31 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   const rt=getDatabase(), db=getFirestore();
   rt.goOnline();
   t.after(()=>rt.goOffline());
-  const read=(category,before=null,uid='csv-admin1')=>listActivityLogs.run({auth:{uid},data:{category,before,exportPage:true}});
+  const initial=Math.floor(Date.now()/1000)-30;
+  const request=(data,uid='csv-admin1',auth_time=initial)=>listActivityLogs.run({auth:{uid,token:{auth_time}},data:{exportPage:true,...data}});
+  const begin=async(report,filters={},uid)=>(await request({step:'begin',report,...filters},uid)).id;
+  async function read(report,next=null,uid,filters={}){
+    const id=next?.id||await begin(report,filters,uid), seq=next?.seq||0;
+    const result=await request({step:'page',id,seq},uid,Math.floor(Number(id.split('-')[0])/1000));
+    return {...result,id,next:result.done?null:{id,seq:seq+1}};
+  }
   for(const role of ['admin1','admin2','admin3','member']){
     await db.doc('users/csv-'+role).set({role,status:'active'});
     if(role!=='admin1') await assert.rejects(read('ledger',null,'csv-'+role),{code:'permission-denied'});
   }
   await assert.rejects(read('../users'),{code:'invalid-argument'});
-  await assert.rejects(read('operations','../users'),{code:'invalid-argument'});
+  const challenge=await begin('operations');
+  await assert.rejects(request({step:'page',seq:0,id:challenge}),{code:'failed-precondition'});
+  await assert.rejects(begin('ledger',{from:'2026-02-30'}),{code:'invalid-argument'});
   const changes={};
   for(let i=0;i<205;i++) changes['csv-'+i]={action:'update',at:i+1};
   await rt.ref('audit/reservations/entries').update(changes);
   const first=await read('reservations');
+  await rt.ref('audit/reservations/entries/during').set({action:'create',at:first.cutoff+1});
   assert.equal(first.rows.length,200);
   const second=await read('reservations',first.next);
   assert.equal(second.next,null);
+  assert.ok(!second.rows.some(r=>r.id==='during'));
   const ids=[...first.rows,...second.rows].map(row=>row.id).filter(id=>id.startsWith('csv-'));
   assert.equal(ids.length,205);
   assert.equal(new Set(ids).size,205);
@@ -90,11 +101,12 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   await rt.ref('audit/transactions/payments/csv-sale').set({amount:0});
   const payments=(await read('payments')).rows.filter(row=>row.id==='csv-sale');
   assert.deepEqual(payments.map(row=>row.amount),[0]);
-  await db.doc('bank/ledger/transactions/zz-csv-sale').set({createdAt:new Date(),type:'payment',amount:0,privateToken:'excluded'});
+  await db.doc('bank/ledger/transactions/zz-csv-sale').set({createdAt:new Date(),type:'payment',amount:0,payerUid:'csv-person',boothUid:'reservation-system',memo:'sensitive',privateToken:'excluded'});
   t.after(async()=>{
     const cleanup=db.batch();
     for(let i=0;i<202;i++) cleanup.delete(db.doc('bank/ledger/transactions/csv-'+i));
     cleanup.delete(db.doc('bank/ledger/transactions/zz-csv-sale'));
+    cleanup.delete(db.doc('users/_directory/studentIds/99992'));
     await cleanup.commit();
   });
   const batch=db.batch();
@@ -109,5 +121,19 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   assert.equal(sale.amount,0);
   assert.equal(sale.privateToken,undefined);
   assert.ok(sale.at>0);
+  await db.doc('users/_directory/studentIds/99992').set({uid:'csv-person'});
+  const params={minimal:true,studentId:'99992',boothId:'council',from:'2020-01-01'};
+  let preview=await read('sales',null,undefined,params);
+  const filtered=[...preview.rows];
+  while(preview.next){preview=await read('sales',preview.next);filtered.push(...preview.rows);}
+  assert.equal(filtered.length,1);
+  assert.equal(filtered[0].amount,0);
+  assert.equal(filtered[0].payerUid,undefined);
+  assert.equal(filtered[0].memo,undefined);
+  const id=preview.id;
+  await request({step:'download',id},undefined,Math.floor(Number(id.split('-')[0])/1000));
+  const audit=(await rt.ref('audit/operations/entries/'+id).get()).val();
+  assert.equal(audit.status,'download_requested');
+  assert.equal(audit.count,1);
   assert.ok(Object.values((await rt.ref('audit/operations/entries').get()).val()).some(r=>r.actorUid==='csv-admin1' && r.collection==='csv_ledger'));
 });

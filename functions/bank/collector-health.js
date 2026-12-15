@@ -101,7 +101,7 @@ export async function checkCollectorHealth(db) {
     const paused=site.get('collectorPaused')===true;
     if(allDown && !paused) Object.assign(patch,{collectorPaused:true,collectorRecovered:false});
     if(paused && usable!==!!site.get('collectorRecovered')) patch.collectorRecovered=usable;
-    const enabled=site.get('systemOpen')!==false && site.get('topupEnabled')!==false &&
+    const enabled=site.get('festivalEnded')!==true && site.get('systemOpen')!==false && site.get('topupEnabled')!==false &&
       site.get('autoTopupEnabled')===true && site.get('newTopupsEnabled')!==false;
     if(enabled && (paused || allDown)) {
       const incident=site.get('collectorIncident') || db.collection('bank/topup/collectorWarnings').doc().id;
