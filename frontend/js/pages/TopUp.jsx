@@ -219,9 +219,8 @@ export function AutoTopUp({ profile, config }) {
     {msg && view !== "done" && <p className="notice">{msg}</p>}
     <section className="panel topup-policy" aria-labelledby="topup-policy-title">
       <h2 id="topup-policy-title">환불·정산 안내</h2>
-      <p>충전한 포인트는 <strong>현금으로 환불되지 않습니다.</strong></p>
-      <p>축제가 끝나면 <strong>남은 포인트는 기부됩니다.</strong></p>
-      <p>포인트 결제 취소와 환불은 <b>거래 내역</b>에서 요청해 주세요.(단, 이용약관에 의거하여 포인트를 현금으로 전환하는 것은 불가합니다.)</p>
+      <p>포인트로 바꾼 돈은 <strong>다시 현금으로 돌려드리지 않습니다.</strong> 축제가 끝나면 각 부스가 받은 포인트만큼 부스에 돈을 나눠 드리고, 쓰지 않고 남은 금액은 기부할 예정입니다.</p>
+      <p>결제를 취소하거나 환불받고 싶으면 거래 내역에서 요청해 주세요. 상대방이 동의하면 바로 처리되고, 환불은 포인트로 돌아옵니다.</p>
     </section>
   </>;
 }
