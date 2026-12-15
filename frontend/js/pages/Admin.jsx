@@ -552,6 +552,7 @@ function AdminHome({ config, onOpen }) {
     <BoothPaymentControl config={config} booths={booths} />
     <h2 className="adm-group">운영</h2>
     <div className="adm-list" role="group" aria-label="운영 메뉴">
+      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
       <MenuLink to="banners" title={adminViews.banners} note="GitHub 파일명·순서·노출 시간·부스 연결" onOpen={onOpen} />
       <MenuLink to="settings" title="운영 설정" note={operationSummary(config)} onOpen={onOpen} />
       <MenuLink to="council" title="학생회 예약 정산" note={council ? `보유 ${won(council.studentCouncilBalance)} · ${council.reservationPaymentCount}건` : "누적 결제와 보유 포인트"} onOpen={onOpen} />
@@ -726,16 +727,19 @@ export function Admin({ config, profile }) {
     } catch (e) { setMsg(friendlyError(e)); }
   }
 
-  const canAward = canManage || normalizeRole(profile.role) === "admin2";
-  if (view === "appreciation" && canAward) return <>
+  const canOperate = canManage || normalizeRole(profile.role) === "admin2";
+  if (["appreciation","banners"].includes(view) && canOperate) return <>
     <div className="adm-sub">
       <button type="button" className="plain adm-back" onClick={navigateBackFromAdmin}>‹ 관리</button>
-      <h2>응모권 관리</h2>
+      <h2>{adminViews[view]}</h2>
     </div>
-    <AppreciationManager />
+    {view === "banners" ? <BannerManager /> : <AppreciationManager />}
   </>;
   if (!canManage) return <>
-    {canAward && <div className="adm-list"><MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={open} /></div>}
+    {canOperate && <div className="adm-list">
+      <MenuLink to="banners" title={adminViews.banners} note="GitHub 파일명·순서·노출 시간·부스 연결" onOpen={open} />
+      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
+      <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={open} /></div>}
     <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.collectorPaused ? "수집기 점검으로 신규 접수 중지" : config.autoTopupEnabled && config.newTopupsEnabled !== false ? "허용" : "중지"}</dd></div></dl></section>
     <section className="panel"><h3>회원 조회</h3>
       <button type="button" className="secondary" onClick={() => withProgress("회원 목록을 불러오고 있어요", showDirectory)}>회원 목록 조회</button>
@@ -760,7 +764,7 @@ export function Admin({ config, profile }) {
       {view === "history" && <HistoryList admin />}
       {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} releaseStudentId={releaseStudentId} />}
       {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
-      {view === "banners" && <BannerManager />}
+
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
         <CollectorStopLink config={config} />
         <div className="toggle-grid">

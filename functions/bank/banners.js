@@ -28,18 +28,22 @@ export const festivalBanners=onCall({region,enforceAppCheck:true},async ({auth,d
       if(!auth?.uid) throw new HttpsError('unauthenticated','로그인하세요.');
       const user=(await readProfile(db,auth.uid,tx)).data();
       checkSession(user,auth);
-      if(user?.status!=='active' || user.withdrawalId || normalizeRole(user.role)!=='admin1')
-        throw new HttpsError('permission-denied','1급 관리자만 배너를 관리할 수 있습니다.');
+      if(user?.status!=='active' || user.withdrawalId || user.systemMerchant || !['admin1','admin2'].includes(normalizeRole(user.role)))
+        throw new HttpsError('permission-denied','1·2급 관리자만 배너를 관리할 수 있습니다.');
     }
     const state=await tx.get(meta);
     const rows=await tx.get(collection.orderBy('order'));
     const items=rows.docs.map(d=>({...d.data(),id:d.id}));
     const version=state.get('version') || 0;
     if(action==='list') return {initialized:!!version,...publicBanners(items,Date.now())};
-    if(action==='manage') return {version,items:items.map(b=>({
+    if(action==='manage') {
+      const places=await tx.get(db.collection('info/booths/items').select('name'));
+      const booths=places.docs.map(d=>({id:d.id,name:d.get('name') || d.id}));
+      return {version,booths,items:items.map(b=>({
       id:b.id,alt:b.alt,boothId:b.boothId,start:b.start,end:b.end,published:b.published,
       filename:b.filename || '',image:bannerPath(b.filename)
     }))};
+    }
     if(data.version!==version) throw new HttpsError('aborted','다른 변경이 있습니다. 목록을 새로고침하세요.');
     const index=items.findIndex(b=>b.id===data.id), old=items[index];
     if(!old && (action!=='save' || data.id)) invalid('배너를 확인하세요.');

@@ -38,9 +38,10 @@ function loadAdmin(verifiedProfile) {
   profile = verifiedProfile;
   const isAdmin1 = profile.role === 'admin';
   qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자 · 1급' : '1급 관리자') : '2급 관리자';
-  qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '배정된 부스의 운영 화면을 이용하세요.';
+  qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '학생회 부스 예약을 조회하고 수령·보류·미수령을 처리합니다.';
   show(qs('#settings-link'), isAdmin1);
   qsa('.admin-only-control').forEach((element) => show(element, isAdmin1));
+  if (!isAdmin1) BOARD_HELP.queue = '앞 ' + PROCESS_WINDOW + '팀은 순서 없이 처리할 수 있습니다.';
   subscribeData();
   void syncMissedClock();
 }
@@ -160,7 +161,7 @@ function historyList() {
 function renderBoard() {
   const queue = activeQueue();
   const held = heldList();
-  const canAct = profile?.role === 'admin';
+  const canAct = ['admin','staff'].includes(profile?.role);
   qs('#admin-queue-count').textContent = queue.length;
   qs('#admin-held-count').textContent = held.length;
   const missed=missedRows();
@@ -254,6 +255,7 @@ function renderSettings() {
 }
 
 qsa('[data-tab]').forEach((button) => button.addEventListener('click', () => {
+  if (button.dataset.tab === 'booth' && profile?.role !== 'admin') return;
   qsa('[data-tab]').forEach((item) => item.classList.toggle('active', item === button));
   qsa('[data-panel]').forEach((panel) => show(panel, panel.dataset.panel === button.dataset.tab));
 }));

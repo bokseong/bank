@@ -21,7 +21,7 @@ export function watchStaffAccess(page, openPage, clearPage) {
   }
 
   let generation = 0;
-  let opened = false, stopProfile;
+  let opened = false, stopProfile, openedRole;
   onAuthStateChanged(auth, user => {
   if (user?.emailVerified === false) return location.replace('../index.html');
     const request = ++generation;
@@ -54,7 +54,10 @@ export function watchStaffAccess(page, openPage, clearPage) {
     }
     stopProfile = profileAccess(db,user.uid,{doc,onSnapshot}).watch(async snapshot => {
       if (!current() || snapshot.metadata?.fromCache) return;
-      if (!canOpenCouncil(snapshot.data())) return deny(new Error('예약 운영실은 활성 1급 관리자만 사용할 수 있습니다.'));
+      const account = snapshot.data();
+      if (!canOpenCouncil(account,page)) return deny(new Error(page === 'settings' ? '설정은 1급 관리자만 사용할 수 있습니다.' : '예약 운영실은 1·2급 관리자만 사용할 수 있습니다.'));
+      const role = ['admin1','admin'].includes(account.role) ? 'admin' : 'staff';
+      if (opened && role !== openedRole) return location.reload();
       if (opened || checking) return;
       const active = ++attempt;
       checking = true;
@@ -62,9 +65,10 @@ export function watchStaffAccess(page, openPage, clearPage) {
       try {
         const {data} = await getStaffSession();
         if (!current() || active !== attempt) return;
-        if (!data?.profile?.active || data.profile.role !== 'admin' || data.profile.uid !== user.uid) {
+        if (!data?.profile?.active || data.profile.role !== role || data.profile.uid !== user.uid) {
           throw new Error('예약 운영 권한이 없습니다.');
         }
+        openedRole = role;
         openPage(data.profile);
         opened = true;
         display(view);

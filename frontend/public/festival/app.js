@@ -650,7 +650,7 @@ async function updateManageable(profile, revision) {
   const role = profile?.role === 'class_rep' ? 'booth_rep' : profile?.role;
   if (profile?.status !== 'active') { manageable = new Set(); return; }
   if (role === 'admin1') { manageable = 'all'; return; }
-  if (['admin2','field_admin'].includes(role)) { manageable = new Set(profile.workBooth ? [profile.workBooth] : []); return; }
+  if (['admin2','field_admin'].includes(role)) { manageable = new Set(['council']); return; }
   if (role !== 'booth_rep') { manageable = new Set(); return; }
   await ensureAppCheck();
   const { data } = await listDeskChoices();

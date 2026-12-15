@@ -1,5 +1,6 @@
-export function canOpenCouncil(profile) {
-  return profile?.status === 'active' && !profile.systemMerchant && ['admin','admin1'].includes(profile.role);
+export function canOpenCouncil(profile, page = 'admin') {
+  return profile?.status === 'active' && !profile.systemMerchant && !profile.withdrawalId &&
+    (['admin','admin1'].includes(profile.role) || (page === 'admin' && ['admin2','field_admin'].includes(profile.role)));
 }
 
 export function profileAccess(db, uid, {doc, onSnapshot}) {

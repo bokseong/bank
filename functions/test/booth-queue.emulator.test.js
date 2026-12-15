@@ -79,8 +79,8 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   await advance('11','ready');
   const worker = db.collection('users').doc();
   await worker.set({role:'field_admin',status:'active',workBooth:booth.id});
-  assert.deepEqual((await call(worker.id,'queue')).rows.find(row=>row.number===11).alternatives,[]);
-  await assert.rejects(call(worker.id,'advance',{rowId:'11',next:'held'}),{code:'failed-precondition'});
+  await assert.rejects(call(worker.id,'queue'),{code:'permission-denied'});
+  await assert.rejects(call(worker.id,'advance',{rowId:'11',next:'held'}),{code:'permission-denied'});
   await advance('11','held');
   await advance('11','no_show');
   await advance('11','picked_up');
@@ -104,7 +104,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   assert.equal(back.status,'preparing');
   assert.equal(back.missedAt,null);
   // 현장 관리자는 본인이 누른 처리만 되돌린다.
-  await assert.rejects(call(worker.id,'undo',{rowId:'11',status:'picked_up'}),{code:'failed-precondition'});
+  await assert.rejects(call(worker.id,'undo',{rowId:'11',status:'picked_up'}),{code:'permission-denied'});
 
   // 1관리자도 본인 인증 뒤 아무 부스나 부스 모드로 들어갈 수 있다.
   const admin = db.collection('users').doc();

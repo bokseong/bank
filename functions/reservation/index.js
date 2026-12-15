@@ -129,7 +129,7 @@ function ownedBy(row, user) {
 async function getProfile(request, role = 'admin', openSession = false) {
   const bank = await bankIdentity(request);
   const admin = ['admin1','admin'].includes(bank.role);
-  const councilWorker = ['admin2','field_admin'].includes(bank.role) && bank.workBooth === 'council';
+  const councilWorker = ['admin2','field_admin'].includes(bank.role);
   if (!admin && !(role === 'field' && councilWorker)) throw new HttpsError('permission-denied', '예약 운영 권한이 없습니다.');
   if (openSession && admin) {
     await db.runTransaction(async tx => {
@@ -740,7 +740,7 @@ export const cancelOwnReservation = checkedCall(async (request) => {
 });
 
 export const getStaffSession = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin', true);
+  const profile = await getProfile(request, 'field', true);
   await ensureSettings();
   return { profile: { uid: profile.uid, name: profile.name, role: profile.role, active: profile.active, absoluteAdmin: profile.absoluteAdmin === true } };
 });
@@ -761,10 +761,15 @@ export const staffAction = checkedCall(async (request) => {
   const reservationId = String(request.data?.reservationId || '');
   const action = String(request.data?.action || '');
   if (!['pickup', 'no_show', 'hold', 'cancel'].includes(action)) throw new HttpsError('invalid-argument', '지원하지 않는 처리입니다.');
-  if (profile.role !== 'admin' && action !== 'pickup') throw new HttpsError('permission-denied', '현장 담당자는 수령 처리만 가능합니다.');
+  if (profile.role !== 'admin' && action === 'cancel') throw new HttpsError('permission-denied', '취소 처리는 1급 관리자만 가능합니다.');
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
   await db.runTransaction(async (transaction) => {
+    const latest = await bankIdentity(request,transaction);
+    if (!['admin','admin1','admin2','field_admin'].includes(latest.role) ||
+        (action === 'cancel' && !['admin','admin1'].includes(latest.role))) {
+      throw new HttpsError('permission-denied','예약 처리 권한이 없습니다.');
+    }
     const operationRef = db.doc(`reservation/council/operations/${operationId}`);
     if ((await transaction.get(operationRef)).exists) return;
     const ref = db.doc(`reservation/council/tickets/${reservationId}`);
