@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { accountLinks } from '../../public/account-shortcuts.js';
+import { accountLinks, shortcutProfile } from '../../public/account-shortcuts.js';
 import { autoTopupRoles, creditOperatorRoles } from '../../../functions/bank/bank-roles.js';
 
 const paths = (role, extra = {}, systemOpen = true) =>
@@ -24,4 +24,16 @@ it('로그아웃, 이용 정지, 정산 계정과 운영 중지 시 제한을 �
   expect(paths('member', { systemMerchant: true })).toEqual(['index.html']);
   expect(paths('admin2', {}, false)).toEqual(['index.html']);
   expect(paths('admin1', {}, false)).toEqual(paths('admin1'));
+});
+
+it('학생회 예약 화면은 현재 인증 시각과 일치하는 부스 모드에만 운영 메뉴를 표시한다', () => {
+  const menu=(data,time=20)=>accountLinks(shortcutProfile({status:'active',...data},time),{systemOpen:true}).map(x=>x[2]);
+  const rep={role:'class_rep',boothSession:{boothId:'booth-3124',authTime:20}};
+  expect(menu(rep)).toEqual(['부스 관리','부스 예약','문의']);
+  expect(menu(rep,21)).toEqual(['홈','학생회 부스','충전','내역','문의']);
+  expect(menu({role:'student'})).toEqual(menu({role:'teacher'}));
+  expect(menu({role:'admin'})).toEqual(['홈','관리','충전','거래','설정']);
+  expect(menu({role:'field_admin'})).toEqual(menu({role:'admin2'}));
+  expect(menu({role:'admin1',withdrawalId:'pending'})).toEqual(['홈']);
+  expect(menu({role:'member',status:'suspended'})).toEqual(['홈']);
 });

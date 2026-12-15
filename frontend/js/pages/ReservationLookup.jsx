@@ -16,7 +16,13 @@ const urgent = (row) => row.status === 'ready' || (row.ahead === 0 && !['held', 
 const rank = (row) => (urgent(row) ? 0 : row.status === 'held' ? 2 : 1);
 const rowKey = (row, index) => JSON.stringify([row.boothId, row.id || index]);
 const boothName = (row) => (row.boothId === 'council' ? '학생회 부스' : row.booth);
-const numberText = (row) => (row.boothId === 'council' ? `예약 ${row.number}` : `${row.number}번`);
+const numberText = (row, scope) => {
+  if (row.reservationNo) return row.reservationNo;
+  const booth = row.boothId || scope;
+  // For pre-migration booth tickets only the numeric queue order is stored.
+  if (booth && booth !== 'council' && Number.isSafeInteger(row.number)) return booth+'-'+String(row.number).padStart(4,'0');
+  return row.number;
+};
 
 // 줄을 펼치면 보이는 안내 문구. 화면이 읽는 사람에게 다음 할 일을 말해 준다.
 function waitText(row) {
@@ -35,7 +41,7 @@ function Badge({ row }) {
 
 // 한 줄: 누르면 안내 문구, 취소, 이 부스 알림 설정이 펼쳐진다.
 function WaitRow({ row, children }) {
-  const sub = [row.number && numberText(row), row.menu, row.location, row.batchSize > 1 && `${row.batchSize}팀씩 입장`].filter(Boolean).join(' · ');
+  const sub = [(row.reservationNo || row.number) && '예약 '+numberText(row), row.menu, row.location, row.batchSize > 1 && `${row.batchSize}팀씩 입장`].filter(Boolean).join(' · ');
   return <li><details className="wt-row">
     <summary><Badge row={row}/><span className="wt-row__body"><b>{boothName(row)}</b><small>{sub}</small></span>
       <svg className="wt-row__chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
@@ -168,7 +174,7 @@ export function ReservationLookup({ profile }) {
           <p>{waitText(hero)}</p>
         </div>
         <div className="wt-ticket__stub">
-          <span><small>예약 번호</small><b>{hero.number}</b></span>
+          <span><small>예약 번호</small><b>{numberText(hero)}</b></span>
           {hero.menu && <span className="wt-ticket__menu">{hero.menu}</span>}
         </div>
         {(hero.free || hero.batchSize > 1) && <details className="wt-ticket__more"><summary>{hero.free ? '예약 안내 · 취소' : '예약 안내'}</summary><div>{extras(hero)}</div></details>}
@@ -189,7 +195,7 @@ export function ReservationLookup({ profile }) {
       {current && !current.error && !lines.length && <div className="wt-empty"><b>기다리는 예약이 없어요</b><span>부스 지도에서 체험을 예약하면 여기에서 내 차례를 볼 수 있어요.</span><a className="wt-btn wt-btn--primary" href={base + 'festival/'}>부스 지도 보기</a></div>}
 
       {completed.length > 0 && <section className="wt-group"><h2>오늘 받은 것</h2><ul className="wt-done">{completed.map(row =>
-        <li key={JSON.stringify([row.boothId,row.id])}><b>{row.booth}</b><span>{row.number}번 · 수령 완료</span></li>
+        <li key={JSON.stringify([row.boothId,row.id])}><b>{row.booth}</b><span>{numberText(row, scope)} · 수령 완료</span></li>
       )}</ul></section>}
 
       <section className="wt-group" aria-label="차례 알림"><h2>차례 알림</h2>
@@ -214,13 +220,13 @@ export function ReservationLookup({ profile }) {
       : current.error ? <p role="alert">{current.error}</p>
       : !council.length && !otherRows?.length ? <p>현재 대기 중인 팀이 없습니다.</p>
       : !otherRows.length ? null : <ul>{visibleRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
-        <strong>{row.booth || row.name}</strong> · {row.number} · {row.status === 'preparing' && row.boothId !== 'council' && scope !== 'council' ? '예약 준비 중' : labels[row.status] || row.status}
+        <strong>{row.booth || row.name}</strong> · {numberText(row, scope)} · {row.status === 'preparing' && row.boothId !== 'council' && scope !== 'council' ? '예약 준비 중' : labels[row.status] || row.status}
         {row.menu && <> · {row.menu}</>}
         {scope && scope !== 'council' && row.next && <button disabled={updating} onClick={()=>advance(row)}>{labels[row.next]} 처리</button>}
         {scope && row.alternatives?.map(next=><button key={next} disabled={updating} onClick={()=>advance(row,next)}>{labels[next]} 처리</button>)}
       </li>)}</ul>}
     {completed.length > 0 && <section><h2>수령 완료</h2><ul>{completed.map(row =>
-      <li key={JSON.stringify([row.boothId,row.id])}>{row.booth} · {row.number}번 · 수령 완료</li>
+      <li key={JSON.stringify([row.boothId,row.id])}>{row.booth} · {numberText(row, scope)} · 수령 완료</li>
     )}</ul></section>}
   </section>;
 }

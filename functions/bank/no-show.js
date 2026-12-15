@@ -1,3 +1,4 @@
+import {isFreePayment} from './payment-audit.js';
 import {FieldValue} from 'firebase-admin/firestore';
 import {HttpsError} from 'firebase-functions/v2/https';
 import {readProfile} from './profile-path.js';
@@ -69,7 +70,7 @@ export async function planMissedRefunds(tx, db, uid) {
   const refunds = [], merchants = new Map();
   let total = 0;
   for (const sale of history.docs) {
-    if (!await missedSale(tx, db, sale.data())) continue;
+    if (isFreePayment(sale.data()) || !await missedSale(tx, db, sale.data())) continue;
     const job = db.collection('bank/ledger/cancellationRequests').doc(sale.id);
     const previous = await tx.get(job);
     if (previous.get('status') === 'approved') continue;

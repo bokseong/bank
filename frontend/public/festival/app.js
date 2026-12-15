@@ -1,5 +1,6 @@
+import { shortcutProfile } from '../account-shortcuts.js';
 import { withProgress } from '../action-progress.js';
-import { accountLinks } from '../account-shortcuts.js';
+import { renderShortcuts } from '../shortcut-nav.js';
 import { profileAccess } from '../profile-access.js?v=20261213-session';
 import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261213-session';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261213-session';
@@ -549,17 +550,9 @@ function focusBoothFromUrl() {
 let authRevision = 0, manageRevision = 0, availabilityRevision = 0, sitePause = '';
 let stopBankProfile, stopSite;
 let canReserve = false;
-const shortcutIcons = $('#shortcut-icons').content;
-const legacyRoles = new Map([['student', 'member'], ['class_rep', 'booth_rep'], ['admin', 'admin1'], ['field_admin', 'admin2']]);
 
 function updateBankShortcuts(profile, config) {
-  const links = accountLinks(profile, config);
-  $('.festival-shortcuts').replaceChildren(...links.map(([file, icon, label]) => {
-    const link = document.createElement('a');
-    link.href = '../' + file;
-    link.append(shortcutIcons.querySelector(`[data-icon="${icon}"]`).cloneNode(true), label);
-    return link;
-  }));
+  renderShortcuts($('.festival-shortcuts'), profile, config);
   // 상세 팝업의 예약 가능 여부는 QR 결제 바로가기의 표시 여부와 독립적이다.
   canReserve = profile?.status === 'active' && !profile.systemMerchant && !profile.boothSession &&
     ['member', 'teacher', 'booth_rep', 'admin1', 'admin2', 'admin3'].includes(profile.role);
@@ -638,10 +631,7 @@ onAuthStateChanged(auth, async user => {
   stopBankProfile = profileAccess(db, user.uid, {doc,onSnapshot}).watch(snapshot => {
     if (revision !== authRevision || snapshot.metadata.fromCache) return;
     const data = snapshot.data();
-    profile = data && {
-      ...data, role: legacyRoles.get(data.role) ?? data.role,
-      boothSession: data.boothSession?.authTime === token.claims.auth_time ? data.boothSession : null,
-    };
+    profile = shortcutProfile(data, token.claims.auth_time);
     manageable = new Set();
     const current = ++manageRevision;
     render();

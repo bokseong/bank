@@ -468,3 +468,28 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .top-bar-side { display: flex; align-items: center; gap: 6px; }
 .top-bar-help { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 36px; min-width: 36px; padding: 0 5px; border-radius: 10px; background: var(--accent-soft); color: var(--text); text-decoration: none; }
 .top-bar-help small { font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: -0.2px; }
+
+/* Reserve space for both the fixed menu and the cart, including iOS safe areas. */
+.customer-page.with-shortcuts {
+  --nav-height: calc(58px + env(safe-area-inset-bottom));
+  --cart-height: 0px;
+}
+.kiosk-page.with-shortcuts { --cart-height: 72px; }
+.reservation-shortcuts {
+  position: fixed; inset: auto 0 0; z-index: 40; display: grid; grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr); height: var(--nav-height);
+  padding: 4px max(6px, calc((100% - 700px) / 2)) calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line-soft); background: var(--surface);
+}
+.reservation-shortcuts a {
+  display: grid; justify-items: center; align-content: center; min-width: 0; gap: 3px;
+  font-size: min(.78rem, 3.45vw); font-weight: 700; white-space: nowrap; text-decoration: none;
+  color: var(--accent-dark); border-radius: 10px;
+}
+.reservation-shortcuts a:is(:hover,:focus-visible) { background: var(--accent-soft); }
+.reservation-shortcuts a[aria-current] { color: var(--on-accent); background: var(--accent); }
+.customer-page.with-shortcuts .cart-bar { bottom: var(--nav-height); padding-bottom: 10px; }
+.customer-page.with-shortcuts .site-footer { padding-bottom: calc(var(--nav-height) + var(--cart-height) + 32px); }
+.customer-page.with-shortcuts :is(.toast,.floating-back) { bottom: calc(var(--nav-height) + var(--cart-height) + 16px); }
+.customer-page.with-shortcuts .ticket__top { flex-wrap: wrap; gap: 6px 12px; }
+#reservation-no { font-size: clamp(19px, 5vw, 26px); overflow-wrap: anywhere; }

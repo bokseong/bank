@@ -13,3 +13,10 @@ test('pickup deadline applies to requests, not approvals',()=>{
   expect(refundWindow({reservationStatus:'no_show'},null,start).blocked).toContain('미수령');
   expect(refundWindow({reservationStatus:'waiting'},null,start)).toEqual({});
 });
+
+test('free payments cannot be refunded before or after pickup',()=>{
+  for (const reservationStatus of ['waiting','picked_up']) {
+    expect(refundWindow({type:'payment',amount:0,reservationStatus},null,0).blocked).toContain('환불 불가');
+  }
+  expect(refundWindow({type:'payment',amount:100},null,0)).toEqual({});
+});

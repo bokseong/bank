@@ -41,7 +41,7 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   await assert.rejects(pay(),{code:'failed-precondition'});
   await booth.update({products:[{name:'Item',price:10}]});
   await pay();
-  const row=db.doc('reservation/'+booth.id).collection('tickets').doc('payment-'+qr.id);
+  const row=db.doc('reservation/'+booth.id).collection('tickets').doc((await qr.get()).get('waitRowId'));
   await user.update({balance:0});
   const withdraw=()=>run(deleteOwnProfile,user.id);
   const booking=council.doc('reservation/council/tickets/council-test');

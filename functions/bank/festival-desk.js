@@ -244,7 +244,7 @@ export const festivalDesk = onCall(options, async request => {
         const outsideWindow = classStates.includes(status) && ++activeCount > processingWindow;
         const actions = outsideWindow ? {next:null, alternatives:[]} : queueActions(row, scope, policy);
         const undo = undoable(row, auth.uid, scope) ? {handledAt:row.handledAt.toMillis(), previous:row.undo.status} : {};
-        return {id:doc.id, name, number, ...actions, ...undo, menu:menu || '', onsite:row.source === 'onsite', status, missedAt:missedAt?.toMillis?.() || null};
+        return {id:doc.id, name, number, reservationNo:row.reservationNo || null, ...actions, ...undo, menu:menu || '', onsite:row.source === 'onsite', status, missedAt:missedAt?.toMillis?.() || null};
       })};
     }
     if (action === 'advance') {

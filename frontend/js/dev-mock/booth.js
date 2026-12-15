@@ -31,10 +31,10 @@ const queues = {
   ],
 };
 const councilQueue = [
-  { id: "r3", number: 3, reservationNo: "A-003", name: "김민준", menu: "떡볶이", status: "ready" },
-  { id: "r4", number: 4, reservationNo: "A-004", name: "이서연", menu: "타코야끼", status: "preparing" },
-  { id: "r5", number: 5, reservationNo: "A-005", name: "최지우", menu: "오뎅", status: "waiting" },
-  { id: "r2", number: 2, reservationNo: "A-002", name: "정하준", menu: "오뎅", status: "held" },
+  { id: "r3", number: 3, reservationNo: "council-0003", name: "김민준", menu: "떡볶이", status: "ready" },
+  { id: "r4", number: 4, reservationNo: "council-0004", name: "이서연", menu: "타코야끼", status: "preparing" },
+  { id: "r5", number: 5, reservationNo: "council-0005", name: "최지우", menu: "오뎅", status: "waiting" },
+  { id: "r2", number: 2, reservationNo: "council-0002", name: "정하준", menu: "오뎅", status: "held" },
 ];
 const councilHistory = [];
 const sales = {
@@ -55,7 +55,7 @@ const nextOf = { waiting: "picked_up", preparing: "ready", ready: "picked_up" };
 
 // 내 대기 현황(개인 화면)에 보이는 예약. ?waits=none 이면 빈 화면을 본다.
 const ownRows = [
-  { id: "c1", boothId: "council", booth: "학생회 부스", number: "A-017", menu: "떡볶이", ahead: 3, status: "waiting" },
+  { id: "c1", boothId: "council", booth: "학생회 부스", number: "council-0017", menu: "떡볶이", ahead: 3, status: "waiting" },
   { id: "w1", boothId: "tteok-23", booth: "2학년 3반 떡볶이", number: 14, menu: "떡볶이 1 · 음료 1", ahead: 0, status: "waiting", batchSize: 1, location: "3층" },
   { id: "w2", boothId: "cafe-11", booth: "1학년 1반 카페", number: 8, menu: "아이스티", ahead: 5, status: "waiting", batchSize: 2, location: "2층", free: true },
   { id: "w3", boothId: "haunted-22", booth: "2학년 2반 귀신의 집", number: 21, status: "ready", ahead: 0, batchSize: 4, location: "3층" },

@@ -107,7 +107,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
           const returning = ["cancellation", "refund"].includes(x.type);
           const outgoing = returning ? x.boothUid === uid : x.type === "topup_correction" || x.payerUid === uid;
           const detail = x.type === "topup_correction" ? x.memo : x.type === "adjustment" ? x.memo?.trim()
-            : x.type === "reservation_payment" ? x.memo?.trim() || types[x.type] : types[x.type];
+            : x.type === "reservation_payment" || (x.type === "payment" && x.amount === 0) ? x.memo?.trim() || types[x.type] : types[x.type];
           return (
           <div className="row" key={x.id}>
             <div className={`icon ${x.type}`}>
@@ -121,7 +121,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
               </small>
             </div>
             <strong className={outgoing ? "minus" : "plus"}>
-              {outgoing ? "-" : "+"}
+              {x.amount === 0 ? "" : outgoing ? "-" : "+"}
               {won(x.amount)}
             </strong>
             {x.payerUid===uid && blocked && <small className="consent-state">{blocked}</small>}

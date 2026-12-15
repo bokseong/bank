@@ -19,6 +19,11 @@ test('reconcile credits, net sales, pending holds, withdrawals and broken links'
     deposits:new Map([['d',{state:'paid',orderId:'t',amount:990,transactionId:'charge'}]]),refunds:new Map()
   };
   const check=()=>reconcile(data,now).counts;
+  data.orders.set('zero',{status:'paid',payerUid:'s',shopUid:'m',transactionId:'receipt',amount:0,reservationId:'b-0001'});
+  const free={type:'payment',payerUid:'s',boothUid:'m',amount:0,orderId:'zero',reservationId:'b-0001'};
+  data.ledger.set('receipt',free);
+  assert.equal(check().invalid,1);
+  data.ledger.set('receipt',{...free,free:true});
   assert.deepEqual(check(),{});
   const hold={channel:'reservation',status:'processing',shopUid:'m',payerUid:'s',amount:400,createdAt:Timestamp.fromMillis(now)};
   data.refunds.set('sale',hold);

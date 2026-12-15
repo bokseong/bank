@@ -65,7 +65,12 @@ test('booth booking snapshots the representative catalog and settles exactly onc
   assert.equal((await tickets.get()).size,1);
   assert.equal((await buyer.get()).get('balance'),340);
   assert.equal((await readProfile(db,booking.shopId)).get('balance'),160);
-  const row = tickets.doc(booking.orderId);
+  assert.equal(receipts[0].reservationId,booth.id+'-0001');
+  assert.equal(receipts[1].reservationNo,receipts[0].reservationId);
+  const row = tickets.doc(receipts[0].reservationId);
+  assert.equal((await row.get()).get('reservationNo'),row.id);
+  assert.equal((await orderRef.get()).get('waitRowId'),row.id);
+  assert.equal((await db.doc('bank/ledger/transactions/'+receipts[0].transactionId).get()).get('reservationId'),row.id);
   assert.ok(saved[1].productId);
   assert.deepEqual((await row.get()).get('items')[0],{productId:saved[1].productId,name:'체험',price:80,quantity:2});
   const handle = next=>call(festivalDesk,rep.id,{action:'advance',boothId:booth.id,rowId:row.id,next});
@@ -134,7 +139,11 @@ test('council onsite QR obeys the booth switch and settles as one council ticket
   await toggle(true);
   const receipts=await Promise.all([pay(),pay()]);
   assert.equal(receipts[0].transactionId,receipts[1].transactionId);
-  const ticket=await db.doc('reservation/council/tickets/'+order.orderId).get();
+  assert.match(receipts[0].reservationId,/^council-\d{4,}$/);
+  assert.equal(receipts[1].reservationNo,receipts[0].reservationId);
+  const ticket=await db.doc('reservation/council/tickets/'+receipts[0].reservationId).get();
+  assert.equal(ticket.get('reservationNo'),ticket.id);
+  assert.equal((await db.doc('bank/ledger/transactions/'+receipts[0].transactionId).get()).get('reservationId'),ticket.id);
   assert.equal(ticket.get('currentStatus'),'waiting');
   assert.equal(ticket.get('paymentStatus'),'paid');
   assert.equal((await buyer.get()).get('balance'),20000-ticket.get('menuPrice'));

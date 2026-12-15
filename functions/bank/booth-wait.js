@@ -17,47 +17,47 @@ function updateTicketItems(current = [], lines = [], direction = 1) {
   return {items:remaining, menu:remaining.map(item => item.name+' ×'+item.quantity).join(', ')};
 }
 
-// Both QR settlement and online booking use this transaction and the same counter.
-export async function joinBooth(tx, ref, booth, uid, name, rowId, source, items = [], context) {
+export function reservationCode(boothId, number) {
+  if (!/^[\w-]{1,128}$/.test(boothId) || !Number.isSafeInteger(number) || number < 1)
+    throw new HttpsError('failed-precondition','예약 번호 설정을 확인하세요.');
+  return boothId+'-'+String(number).padStart(4,'0');
+}
+
+// The order document guards retries. A second payment can join the same active onsite ticket.
+export function joinBooth(tx, ref, booth, uid, name, items, context) {
   const rows = ref.firestore.doc('reservation/'+ref.id).collection('tickets');
-  const row = rows.doc(rowId), ticket = ref.firestore.doc('reservation/'+ref.id).collection('customerTickets').doc(uid);
-  const [prior, current] = context ? [context.lookup(row), context.lookup(ticket)] : await tx.getAll(row,ticket);
-  const result = (id, number, status) => source === 'onsite' ? {rowId:id, number, status} : {number, status};
-  if (prior.exists) {
-    if (prior.get('uid') !== uid) throw new HttpsError('already-exists', '이미 사용된 접수 번호입니다.');
-    return result(row.id, prior.get('number'), prior.get('status'));
-  }
+  const ticket = ref.firestore.doc('reservation/'+ref.id).collection('customerTickets').doc(uid);
+  const current = context.lookup(ticket);
   if (current.exists) {
     const active = rows.doc(current.get('rowId'));
-    const entry = context ? context.existing(active) : await tx.get(active);
+    const entry = context.existing(active);
     if (entry.exists && classStates.includes(entry.get('status'))) {
-      if (source === 'reservation' && entry.get('source') === 'onsite') {
-        tx.update(entry.ref, {hasReservation:true});
-      } else if (source === 'onsite') {
+      if (entry.get('uid') !== uid) throw new HttpsError('failed-precondition','대기표 정보를 확인하세요.');
+      if (entry.get('source') === 'onsite') {
         const update = updateTicketItems(entry.get('items'),items);
         if (entry.get('paymentCount') != null) update.paymentCount = FieldValue.increment(1);
-        else if (items.length && items.every(item => item.price === 0)) update.freeOrderCount = FieldValue.increment(1);
         if (Object.keys(update).length) tx.update(entry.ref,update);
       }
-      return result(current.get('rowId'), entry.get('number'), entry.get('status'));
+      return {rowId:entry.id,number:entry.get('number'),status:entry.get('status')};
     }
   }
   const number = (booth.lastNumber || 0) + 1;
-  tx.create(row, {uid, name, boothName:booth.name, number, status:'preparing', source, ...updateTicketItems([],items), paymentCount:source === 'onsite' ? 1 : 0, createdAt:FieldValue.serverTimestamp()});
+  const rowId=reservationCode(ref.id,number);
+  tx.create(rows.doc(rowId), {uid,name,boothName:booth.name,number,reservationNo:rowId,reservationId:rowId,
+    status:'preparing',source:'onsite',...updateTicketItems([],items),paymentCount:1,createdAt:FieldValue.serverTimestamp()});
   tx.set(ticket, {rowId});
-  if (context) booth.lastNumber=number;
-  else tx.update(ref,{lastNumber:number});
-  return result(rowId, number, 'preparing');
+  booth.lastNumber=number;
+  return {rowId,number,status:'preparing'};
 }
 
 // One confirmed reservation is one team, even when the same person orders twice.
-export function createBookingTicket(tx, ref, booth, uid, name, rowId, items, context) {
+export function createBookingTicket(tx, ref, booth, uid, name, items) {
   const number = (booth.lastNumber || 0) + 1;
+  const rowId=reservationCode(ref.id,number);
   const row = ref.firestore.doc('reservation/'+ref.id).collection('tickets').doc(rowId);
   const menu = items.map(item => item.name+' ×'+item.quantity).join(', ');
-  tx.create(row,{uid,name,boothName:booth.name,number,status:'waiting',source:'boothReservation',free:items.every(item=>item.price === 0),items,menu,createdAt:FieldValue.serverTimestamp()});
-  if (context) booth.lastNumber=number;
-  else tx.update(ref,{lastNumber:number});
+  tx.create(row,{uid,name,boothName:booth.name,number,reservationId:rowId,reservationNo:rowId,status:'waiting',source:'boothReservation',free:items.every(item=>item.price === 0),items,menu,createdAt:FieldValue.serverTimestamp()});
+  booth.lastNumber=number;
   return {rowId,number,status:'waiting'};
 }
 
@@ -134,7 +134,7 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
     const states=isCouncil ? councilStates : classStates;
     const status=isCouncil ? r.currentStatus : r.status;
     if (includeCompleted && !isCouncil && status === 'picked_up') {
-      return {id:doc.id, uid, boothId:doc.ref.parent.parent.id, booth:r.boothName, number:r.number, status};
+      return {id:doc.id, uid, boothId:doc.ref.parent.parent.id, booth:r.boothName, number:r.number, reservationNo:r.reservationNo || null, status};
     }
     if (!states.includes(status) && status !== 'held') return null;
     const booth=isCouncil ? null : db.doc('info/booths/items/'+doc.ref.parent.parent.id);
@@ -145,7 +145,7 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
       booth?.get()
     ]);
     return {id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
-      number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status, free:r.free === true, ...(r.menu ? {menu:r.menu} : {}),
+      reservationNo:r.reservationNo || null, number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status, free:r.free === true, ...(r.menu ? {menu:r.menu} : {}),
       batchSize:isCouncil ? null : place?.get('batchSize') ?? 1,
       observed:count.readTime.toMillis(), location:place?.get('floor') ? place.get('floor')+'층' : ''};
   }));

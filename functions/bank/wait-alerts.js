@@ -164,7 +164,7 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
   if (job.status) {
     const reservation = source.data();
     if (reservation?.uid !== job.uid || reservation.status !== job.status) return;
-    message = {booth:reservation.boothName,status:job.status,number:reservation.number};
+    message = {booth:reservation.boothName,status:job.status,number:reservation.reservationNo || reservation.number};
   } else {
     const row=source.find(r=>r.id===job.rowId && r.uid===job.uid);
     const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;

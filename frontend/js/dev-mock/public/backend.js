@@ -1,6 +1,7 @@
 // 미리보기 모드 전용: 학생회 부스 예약(reservation/)·부스 지도(festival/)가 부르는 Firebase를 대신하는 가짜 서버.
 // 상태는 이 탭의 sessionStorage에 저장돼 화면을 옮겨도 이어진다. 화면 아래 '초기화'로 처음 상태로 되돌린다.
-import { STAFF_ROLE } from "./role.js";
+import { ROLE as bankRole, STAFF_ROLE } from "./role.js";
+import { MOCK_BOOTH_SESSION } from "../booth.js";
 
 const KEY = "dev-mock-public-backend-v1";
 const now = () => Date.now();
@@ -17,7 +18,7 @@ else sessionStorage.removeItem(AUTH_KEY);
 const reservation = (n, studentId, name, items, status, extra = {}) => {
   const menuPrice = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   return {
-    id: `r${n}`, reservationNo: `A-${String(n).padStart(3, "0")}`, studentIdNormalized: studentId, studentName: name,
+    id: `council-${String(n).padStart(4, "0")}`, reservationNo: `council-${String(n).padStart(4, "0")}`, studentIdNormalized: studentId, studentName: name,
     items: items.map((item) => ({ ...item, subtotal: item.price * item.quantity })), menuName: items.map((item) => item.name).join(", "),
     menuPrice, itemCount: items.length, currentStatus: status, queueOrder: n, holdCount: 0, paymentMethod: "points",
     paymentStatus: "paid", paymentTransactionId: `t${n}`, customerToken: `token-${n}`, recoveryCode: `MOCK${String(n).padStart(4, "0")}AAAABBBB`.slice(0, 16),
@@ -56,9 +57,9 @@ function initialState() {
       reservation(16, "21002", "홍시우", [{ ...TEST1, quantity: 2 }], "waiting"),
     ],
     events: [
-      { id: "e1", eventNo: "H-001", reservationNo: "A-001", type: "pickup", occurredAt: ago(30), actorNameSnapshot: "학생회 조리팀", undoable: false },
-      { id: "e2", eventNo: "H-002", reservationNo: "A-008", type: "no_show", occurredAt: ago(12), actorNameSnapshot: "학생회 조리팀", undoable: false },
-      { id: "e3", eventNo: "H-003", reservationNo: "A-004", type: "cooking_start", occurredAt: ago(4), actorNameSnapshot: "학생회 조리팀", undoable: true, reservationId: "r4", previousStatus: "waiting" },
+      { id: "e1", eventNo: "H-001", reservationNo: "council-0001", type: "pickup", occurredAt: ago(30), actorNameSnapshot: "학생회 조리팀", undoable: false },
+      { id: "e2", eventNo: "H-002", reservationNo: "council-0008", type: "no_show", occurredAt: ago(12), actorNameSnapshot: "학생회 조리팀", undoable: false },
+      { id: "e3", eventNo: "H-003", reservationNo: "council-0004", type: "cooking_start", occurredAt: ago(4), actorNameSnapshot: "학생회 조리팀", undoable: true, reservationId: "council-0004", previousStatus: "waiting" },
     ],
     staff: [
       { id: "s1", name: "학생회장", email: "president@example.com", role: "admin", active: true },
@@ -152,7 +153,7 @@ const handlers = {
     return {};
   },
   registerNotificationDevice() { return {}; },
-  getMemberSession() { return {profile:{...profile(),studentId:'2315',canReserve:ROLE!=='out'}}; },
+  getMemberSession() { return {profile:{...profile(),studentId:'2315',canReserve:!MOCK_BOOTH_SESSION && ['member','teacher','admin1','admin2','admin3','booth_rep'].includes(bankRole)}}; },
   recentReservationHistory(_, state) { needAdmin(); return { rows: state.events.slice(0, 50) }; },
   // 실제 서버(getProfile(request, "admin"))처럼 예약 운영실 세션은 1급 관리자만 연다. 2급 관리자는 은행 설정 화면의 현장 수령 처리만 한다.
   getStaffSession() { needAdmin(); return { profile: profile() }; },

@@ -1,5 +1,10 @@
 import { auditName, auditTimeKst } from './audit-details.js';
 
+export function isFreePayment(entry) {
+  return entry.type === 'payment' && entry.amount === 0 && entry.free === true &&
+    Boolean(entry.orderId && entry.reservationId);
+}
+
 const channels = new Map([
   ["payment", "booth"],
   ["reservation_payment", "reservation"],
@@ -28,7 +33,7 @@ export async function recordPaymentAudit(snapshot, db, rtdb) {
   }
 
   const { payerUid, boothUid, boothName } = payment;
-  if (!payerUid || !boothUid || !Number.isSafeInteger(entry.amount) || entry.amount <= 0) {
+  if (!payerUid || !boothUid || !Number.isSafeInteger(entry.amount) || (entry.amount <= 0 && !isFreePayment(entry))) {
     throw new Error("Invalid payment ledger entry");
   }
   const at = entry.createdAt.toMillis();

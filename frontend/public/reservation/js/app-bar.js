@@ -1,3 +1,5 @@
+import { renderShortcuts } from '../../shortcut-nav.js';
+import { shortcutProfile } from '../../account-shortcuts.js';
 import { profileAccess, canOpenCouncil } from '../../profile-access.js?v=20261213-session';
 // 은행 화면과 같은 상단 바: 로그인한 사람의 이름과 로그아웃 버튼을 보여 준다.
 // 예약 홈·예약 신청은 여기서 로그아웃을 처리하고(은행 첫 화면으로 이동),
@@ -9,7 +11,8 @@ import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasej
 
 const box = document.querySelector('.app-bar-user');
 const nameEl = document.querySelector('#app-user-name');
-let stopProfile = null;
+const nav = document.querySelector('.reservation-shortcuts');
+let stopProfile, stopSite, authRevision = 0;
 function staffEntry(profile) {
   const entry = document.querySelector('#staff-entry');
   if (!entry) return;
@@ -20,6 +23,16 @@ function staffEntry(profile) {
 }
 
 onAuthStateChanged(auth, (user) => {
+  const version = ++authRevision;
+  stopSite?.();
+  stopSite = null;
+  let profile, authTime, config;
+  const render = () => {
+    if (version !== authRevision) return;
+    const current = new URLSearchParams(location.search).has('booth') ? null : 'reservation/';
+    renderShortcuts(nav, config && authTime != null ? shortcutProfile(profile,authTime) : null, config, current);
+  };
+  render();
   stopProfile?.();
   stopProfile = null;
   staffEntry(null);
@@ -27,14 +40,25 @@ onAuthStateChanged(auth, (user) => {
   box.hidden = !user;
   if (!user) return;
   nameEl.textContent = '사용자님';
+  if (nav) {
+    user.getIdTokenResult().then(token => {authTime = token.claims.auth_time; render();}).catch(()=>{});
+    stopSite = onSnapshot(doc(getFirestore(app),'info','site'), {includeMetadataChanges:true}, snapshot => {
+      if (snapshot.metadata?.fromCache) return;
+      config = {systemOpen:true, ...snapshot.data()};
+      render();
+    }, () => {config=null; render();});
+  }
   stopProfile = profileAccess(getFirestore(app), user.uid, {doc,onSnapshot}).watch( (snapshot) => {
     if (snapshot.metadata?.fromCache || auth.currentUser?.uid !== user.uid) return;
-    const profile = snapshot.data();
+    profile = snapshot.data();
+    render();
     nameEl.textContent = (profile?.name?.trim() || '사용자') + '님';
     staffEntry(profile);
   }, () => {
     if (auth.currentUser?.uid !== user.uid) return;
     nameEl.textContent = '사용자님';
+    profile = null;
+    render();
     staffEntry(null);
   });
 });
