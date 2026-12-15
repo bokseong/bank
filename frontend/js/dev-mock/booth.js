@@ -8,10 +8,14 @@ const booths = {
     id: "tteok-23", name: "2학년 3반 떡볶이", floor: 3, roomId: "c2-3", category: "먹거리", visible: true, managerUids: ["me"],
     description: "국물 떡볶이와 순대를 팔아요", shortcutUrl: "", batchSize: 3, acceptIssuedQr: true, onsiteQrEnabled: true,
     products: [
-      { name: "떡볶이", price: 3000, description: "매콤달콤 1인분" },
+      { name: "떡볶이", price: 3000, description: "매콤달콤 1인분", optionGroups: [
+        { name: "맵기", multi: false, required: true, options: [{ name: "순한맛", extra: 0 }, { name: "보통맛", extra: 0 }, { name: "매운맛", extra: 0 }] },
+        { name: "토핑 추가", multi: true, required: false, options: [{ name: "치즈", extra: 500 }, { name: "삶은 달걀", extra: 500 }, { name: "어묵", extra: 300 }] },
+      ] },
       { name: "순대", price: 3500, description: "" },
       { name: "어묵", price: 1000, description: "2꼬치", soldOut: true },
       { name: "음료", price: 1500, description: "" },
+      { name: "포토존 입장권", price: 0, description: "", ticket: true },
     ],
   },
   "cafe-11": {

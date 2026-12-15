@@ -24,9 +24,6 @@ const CATEGORY_CELLS = {
   공연: { emoji: "🎤", label: "공연 부스 1곳", kindLabel: "부스" },
   기타: { emoji: "🎪", label: "기타 부스 1곳", kindLabel: "부스" },
 };
-const DEFAULT_BOOTH_POOL = [
-  ...festivalCategories.map(category => ({category})), { floor: 2 }, { floor: 3 },
-];
 
 export const BINGO_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -55,29 +52,48 @@ export function refreshCharacterCell(cell) {
   return cell?.character && BINGO_CHARACTERS[cell.character] ? { ...cell, ...characterCell(cell.character) } : cell;
 }
 
+// 학생회 부스 칸. 반 부스의 "먹거리" 결제 칸과 헷갈리지 않게 이름에서 '먹거리'를 빼고 학생회 색으로 보인다.
 export function councilBoothCell() {
-  return { id: "council-booth", kind: "councilBooth", emoji: "🍢", label: "학생회 먹거리 받기", kindLabel: "학생회 부스" };
+  return { id: "council-booth", kind: "councilBooth", emoji: "🏫", label: "학생회 부스 들르기", kindLabel: "학생회" };
 }
 
-// 결제가 가능한 부스들에서 칸 후보를 만든다. 부스 정보가 부족하면 기본 후보로 채운다.
-export function boothPool(booths) {
-  const seen = new Set();
-  const pool = [];
-  const add = (condition) => {
-    const key = condition.category ? `c:${condition.category}` : `f:${condition.floor}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    pool.push(condition);
-  };
-  for (const booth of booths) {
-    if (!booth?.merchantUid) continue;
-    add({ category: publicBoothCategory(booth.category) });
-    const floor = Number(booth.floor);
-    if (Number.isInteger(floor) && floor >= 1 && floor <= 9) add({ floor });
-  }
-  if (pool.length < 4) DEFAULT_BOOTH_POOL.forEach(add);
-  return pool;
+// 저장된 판의 학생회 부스 칸 이름도 지금 이름으로 맞춘다.
+export function refreshCell(cell) {
+  if (cell?.kind === "councilBooth") return { ...cell, ...councilBoothCell() };
+  return refreshCharacterCell(cell);
 }
+
+// ---- 새 판(2026-12 개편): 모든 학생이 같은 구성 ----
+// 임원 4 + 학생회 부스 1 + 결제 1(랜덤) + 체험 참여 1 + 전시 참여 1 + 기부 1.
+export const JOIN_CATEGORIES = ["체험", "전시"];
+const PAYMENT_LABELS = { 먹거리: "반 먹거리 부스에서 결제", 체험: "체험 부스에서 결제", 전시: "전시 부스에서 결제", 기타: "기타 부스에서 결제" };
+const JOIN_EMOJI = { 체험: "🎯", 전시: "🖼️" };
+
+export function paymentCell(category) {
+  if (!category) return { id: "pay-any", kind: "booth", payment: true, emoji: "💳", label: "아무 부스에서 결제", kindLabel: "결제" };
+  return { id: `pay-${category}`, kind: "booth", payment: true, category, emoji: CATEGORY_CELLS[category]?.emoji || "💳", label: PAYMENT_LABELS[category] || `${category} 부스에서 결제`, kindLabel: "결제" };
+}
+
+export function joinCell(category) {
+  return { id: `join-${category}`, kind: "booth", join: true, category, emoji: JOIN_EMOJI[category] || "🎪", label: `${category} 부스 참여`, kindLabel: "참여" };
+}
+
+export function donationCell() {
+  return { id: "donation", kind: "booth", donation: true, emoji: "💝", label: "기부 부스에 기부", kindLabel: "기부" };
+}
+
+const paidProduct = (booth) => (booth.products || []).some((item) => Number(item?.price) > 0);
+
+// 결제 칸 후보: "아무 부스" + 유료 메뉴가 있는 부스가 하나라도 있는 분류. 기부 부스는 빼고 센다.
+export function paymentChoices(booths) {
+  const categories = new Set();
+  for (const booth of booths) {
+    if (!booth?.merchantUid || booth.bingoDonation === true || !paidProduct(booth)) continue;
+    categories.add(publicBoothCategory(booth.category));
+  }
+  return [null, ...festivalCategories.filter((category) => categories.has(category))];
+}
+
 
 function shuffle(items, random) {
   const copy = [...items];
@@ -88,12 +104,16 @@ function shuffle(items, random) {
   return copy;
 }
 
-// 3×3 판을 만든다. 학생회 3칸과 레어 1칸이 한 줄을 다 차지하지 않게 해서
-// 모든 줄에 부스 칸(부스 결제 또는 학생회 부스)이 하나 이상 들어가게 한다.
+// 칸 구성을 바꾸면 올린다. 이보다 낮은 판은 다음에 열 때 새 구성으로 다시 만든다.
+export const BINGO_BOARD_VERSION = 2;
+
+// 3×3 판을 만든다. 임원 4칸만으로 한 줄이 완성되지 않게 해서
+// 모든 줄에 장소 칸(결제·참여·기부·학생회 부스)이 하나 이상 들어가게 한다.
 export function createBoardCells(booths, random = Math.random) {
-  const pool = shuffle(boothPool(booths), random).slice(0, 4);
+  const choices = paymentChoices(booths);
+  const pay = choices[Math.floor(random() * choices.length)] ?? null;
   const people = ["santa", "rudolph", "snowman", "teacher"].map(characterCell);
-  const places = [...pool.map(boothCell), councilBoothCell()];
+  const places = [paymentCell(pay), ...JOIN_CATEGORIES.map(joinCell), donationCell(), councilBoothCell()];
   for (let attempt = 0; attempt < 200; attempt += 1) {
     const order = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8], random);
     const personSlots = new Set(order.slice(0, 4));
@@ -125,13 +145,23 @@ export function boardSummary(cells, done) {
   return { doneCount, lines, tickets: ticketsFor(lines, complete), complete };
 }
 
-// 결제한 부스의 분류·층에 맞는 아직 안 채운 칸들.
-export function matchingBoothCells(cells, done, booth) {
+// 영수증 한 장이 채우는 아직 안 채운 칸들(맞는 칸은 모두 함께 채운다).
+// amount 0(입장권 등 0원 영수증)은 참여 칸만 채운다. 기부 부스 결제는 기부 칸만 채운다.
+export function matchingBoothCells(cells, done, booth, amount = 1) {
   if (!booth) return [];
+  const paid = Number(amount) > 0;
   const floor = Number(booth.floor);
-  return cells.filter((cell) => cell.kind === "booth" && !done?.[cell.id] && (
-    (cell.category && (cell.category === booth.category || cell.category === publicBoothCategory(booth.category))) || (cell.floor && cell.floor === floor)
-  ));
+  const category = publicBoothCategory(booth.category);
+  const sameCategory = (cell) => cell.category === booth.category || cell.category === category;
+  return cells.filter((cell) => {
+    if (cell.kind !== "booth" || done?.[cell.id]) return false;
+    if (cell.donation) return paid && booth.bingoDonation === true;
+    if (cell.join) return booth.bingoDonation !== true && sameCategory(cell);
+    if (!paid || booth.bingoDonation === true) return false;
+    if (cell.payment) return !cell.category || sameCategory(cell);
+    // 개편 전에 만든 판의 분류·층 칸.
+    return (cell.category && sameCategory(cell)) || (cell.floor && cell.floor === floor);
+  });
 }
 
 // 다음 빙고까지 가장 적게 남은 줄. 스캔 결과 모달의 "빙고까지 N칸!"에 쓴다.

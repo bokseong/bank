@@ -6,6 +6,7 @@ import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { reservationHours, watchReservationHours, qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast } from './shared.js?v=20261211-window';
 import { availableMenuItems, findMenu, formatPrice } from './menu.js';
+import { emptyChoices, hasOptions, isSingleFree, lineKey, lineName, linePrice, missingRequired, optionGroupsOf, startsFrom, toggleChoice } from './menu-options.js?v=20261215-options';
 
 const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
 const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1:' + bankAuth.currentUser?.uid;
@@ -56,9 +57,9 @@ function renderReservationScreen() {
   scheduleRefresh();
   const menus = Array.isArray(settings?.menus) ? settings.menus : [];
   const previousSize = selectedItems.size;
-  for (const item of orderItems()) {
-    const next = menus.find(menu => menu.id === item.id);
-    if (!next || next.paused || next.productId !== item.productId || next.name !== item.name || next.price !== item.price) selectedItems.delete(item.id);
+  for (const [key, line] of selectedItems) {
+    const next = menus.find(menu => menu.id === line.id);
+    if (!next || next.paused || next.productId !== line.productId || next.name !== line.name || next.price !== line.price || JSON.stringify(optionGroupsOf(next)) !== line.groups) selectedItems.delete(key);
   }
   const changed = previousSize !== selectedItems.size;
   if (changed) resetBooking();
@@ -135,7 +136,7 @@ function updateSummary() {
   if (paymentInProgress) return;
   const items = orderItems();
   const count = items.reduce((total, item) => total + item.quantity, 0);
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const total = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   const badge = qs('#cart-count');
   badge.textContent = String(count);
   badge.hidden = count === 0;
@@ -147,43 +148,102 @@ function updateSummary() {
   next.disabled = false;
 }
 
+// 담은 줄. 같은 메뉴도 옵션이 다르면 다른 줄이다.
 function orderItems() {
-  return availableMenus
-    .filter((menu) => selectedItems.has(menu.id))
-    .map((menu) => ({ ...menu, quantity: selectedItems.get(menu.id) }));
+  return [...selectedItems.entries()].map(([key, line]) => {
+    const menu = availableMenus.find((item) => item.id === line.id);
+    return menu && { ...menu, key, choices: line.choices, quantity: line.quantity, unitPrice: linePrice(menu, line.choices), label: lineName(menu, line.choices) };
+  }).filter(Boolean);
 }
+const countOf = (menuId) => orderItems().filter((item) => item.id === menuId).reduce((sum, item) => sum + item.quantity, 0);
 
 // 모바일 메뉴는 한 줄 목록: 그림 · 이름/설명/가격 · 수량 조절(− 수량 +)
+// 옵션 메뉴는 '+ 담기'로 옵션 창을 열고, 0원 상품(입장권)은 수량 대신 '선택'만 한다.
 function renderMenus() {
   qs('#menu-options').innerHTML = availableMenus.map((menu) => {
-    const quantity = selectedItems.get(menu.id) || 0;
+    const quantity = countOf(menu.id);
     const name = escapeHtml(menu.name);
     const id = escapeHtml(menu.id);
+    const plain = escapeHtml(lineKey(menu.id, []));
     const image = findMenu(menu.id)?.image;
     const visual = image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy">` : escapeHtml(menu.emoji || '🍴');
     const stepper = menu.paused
       ? `<span class="menu-row__paused">${escapeHtml(menu.paused.label)}<small>${menu.paused.until ? escapeHtml(pauseUntilText(menu.paused.until)) : '잠시 멈춤'}</small></span>`
+      : hasOptions(menu)
+      ? `<button type="button" class="stepper__add" data-pick="${id}" aria-label="${name} 옵션 고르고 담기">+ 담기${quantity ? ` <b class="stepper__badge">${quantity}</b>` : ''}</button>`
+      : isSingleFree(menu)
+      ? `<button type="button" class="stepper__select${quantity ? ' on' : ''}" data-toggle="${id}" aria-pressed="${quantity ? 'true' : 'false'}">${quantity ? '선택됨' : '선택'}</button>`
       : quantity
-      ? `<button type="button" class="stepper__button" data-minus="${id}" aria-label="${name} 하나 빼기">−</button><output class="stepper__count" aria-label="${name} ${quantity}개">${quantity}</output><button type="button" class="stepper__button" data-plus="${id}" aria-label="${name} 하나 더 담기">+</button>`
-      : `<button type="button" class="stepper__add" data-plus="${id}" aria-label="${name} 담기">+ 담기</button>`;
-    return `<li class="menu-row${quantity ? ' selected' : ''}${menu.paused ? ' is-paused' : ''}"><span class="menu-row__visual" aria-hidden="true">${visual}</span><span class="menu-row__text"><strong>${name}</strong>${menu.description ? `<small>${escapeHtml(menu.description)}</small>` : ''}<b>${formatPrice(menu.price)}</b></span><span class="stepper">${stepper}</span></li>`;
+      ? `<button type="button" class="stepper__button" data-minus="${plain}" aria-label="${name} 하나 빼기">−</button><output class="stepper__count" aria-label="${name} ${quantity}개">${quantity}</output><button type="button" class="stepper__button" data-plus="${plain}" aria-label="${name} 하나 더 담기">+</button>`
+      : `<button type="button" class="stepper__add" data-add="${id}" aria-label="${name} 담기">+ 담기</button>`;
+    const price = isSingleFree(menu) ? '0원 · 1장씩' : formatPrice(menu.price) + (startsFrom(menu) ? '부터' : '');
+    const lines = hasOptions(menu) ? orderItems().filter((item) => item.id === menu.id).map((item) => {
+      const key = escapeHtml(item.key), label = escapeHtml(item.label);
+      return `<li><span>${label}<small>${formatPrice(item.unitPrice)}</small></span><span class="stepper"><button type="button" class="stepper__button" data-minus="${key}" aria-label="${label} 하나 빼기">−</button><output class="stepper__count">${item.quantity}</output><button type="button" class="stepper__button" data-plus="${key}" aria-label="${label} 하나 더 담기">+</button></span></li>`;
+    }).join('') : '';
+    return `<li class="menu-row${quantity ? ' selected' : ''}${menu.paused ? ' is-paused' : ''}"><span class="menu-row__visual" aria-hidden="true">${visual}</span><span class="menu-row__text"><strong>${name}</strong>${menu.description ? `<small>${escapeHtml(menu.description)}</small>` : ''}<b>${price}</b></span><span class="stepper">${stepper}</span>${lines ? `<ul class="menu-row__lines">${lines}</ul>` : ''}</li>`;
   }).join('');
 }
 
-function changeQuantity(menuId, delta) {
-  if (availableMenus.find((menu) => menu.id === menuId)?.paused) return;
-  const current = selectedItems.get(menuId) || 0;
-  const next = Math.max(0, Math.min(10, current + delta));
-  if (delta > 0 && ((!current && selectedItems.size >= 10) || [...selectedItems.values()].reduce((sum,n)=>sum+n,0) >= 30)) {
+function addLine(menuId, choices = []) {
+  const menu = availableMenus.find((item) => item.id === menuId);
+  if (!menu || menu.paused) return;
+  const key = lineKey(menuId, choices);
+  const current = selectedItems.get(key);
+  if (current) { changeQuantity(key, 1); return; }
+  const lines = orderItems();
+  if (selectedItems.size >= 10 || lines.reduce((sum, item) => sum + item.quantity, 0) >= 30) {
     showToast('한 예약에는 최대 10종류, 총 30개까지 담을 수 있어요.');
     return;
   }
-  if (next === current) return;
   resetBooking();
-  if (next === 0) selectedItems.delete(menuId);
-  else selectedItems.set(menuId, next);
+  selectedItems.set(key, { id: menuId, productId: menu.productId, name: menu.name, price: menu.price, groups: JSON.stringify(optionGroupsOf(menu)), choices, quantity: 1 });
   renderMenus();
   updateSummary();
+}
+
+function changeQuantity(key, delta) {
+  const line = selectedItems.get(key);
+  if (!line) return;
+  const menu = availableMenus.find((item) => item.id === line.id);
+  if (!menu || menu.paused) return;
+  const cap = isSingleFree(menu) || linePrice(menu, line.choices) === 0 ? 1 : 10;
+  const next = Math.max(0, Math.min(cap, line.quantity + delta));
+  if (delta > 0 && orderItems().reduce((sum, item) => sum + item.quantity, 0) >= 30) {
+    showToast('한 예약에는 최대 10종류, 총 30개까지 담을 수 있어요.');
+    return;
+  }
+  if (next === line.quantity) { if (delta > 0 && cap === 1) showToast('0원 상품은 1개씩만 받을 수 있어요.'); return; }
+  resetBooking();
+  if (next === 0) selectedItems.delete(key);
+  else selectedItems.set(key, { ...line, quantity: next });
+  renderMenus();
+  updateSummary();
+}
+
+// 옵션 고르기 창(아래에서 올라옴). 객관식은 동그라미, 체크박스는 네모.
+function openOptionSheet(menuId) {
+  const menu = availableMenus.find((item) => item.id === menuId);
+  if (!menu || menu.paused) return;
+  let choices = emptyChoices(menu);
+  const dialog = qs('#option-sheet');
+  const draw = () => {
+    const missing = missingRequired(menu, choices);
+    dialog.innerHTML = `<form method="dialog" class="option-sheet__panel"><span class="option-sheet__grip" aria-hidden="true"></span>
+      <h2>${escapeHtml(menu.name)}</h2><p class="option-sheet__sub">${escapeHtml([menu.description, formatPrice(menu.price)].filter(Boolean).join(' · '))}</p>
+      ${optionGroupsOf(menu).map((group, gi) => `<fieldset class="option-sheet__group"><legend>${escapeHtml(group.name)} <small class="${group.required ? 'req' : ''}">${group.required ? (group.multi ? '하나 이상 꼭 골라 주세요' : '꼭 하나 골라 주세요') : (group.multi ? '여러 개 고를 수 있어요' : '고르지 않아도 돼요')}</small></legend>
+        ${group.options.map((option, oi) => { const on = choices[gi].includes(oi); return `<button type="button" role="${group.multi ? 'checkbox' : 'radio'}" aria-checked="${on}" class="option-sheet__choice${on ? ' on' : ''}${group.multi ? ' multi' : ''}" data-group="${gi}" data-option="${oi}"><i aria-hidden="true"></i><span>${escapeHtml(option.name)}</span><small>+${formatPrice(option.extra)}</small></button>`; }).join('')}
+      </fieldset>`).join('')}
+      <div class="option-sheet__actions"><button type="button" class="option-sheet__close" data-close>닫기</button><button type="button" class="option-sheet__add" data-confirm ${missing.length ? 'disabled' : ''}>${missing.length ? `${escapeHtml(missing[0])}을(를) 골라 주세요` : `${formatPrice(linePrice(menu, choices))} 담기`}</button></div></form>`;
+  };
+  dialog.onclick = (event) => {
+    if (event.target === dialog || event.target.closest('[data-close]')) { dialog.close(); return; }
+    const choice = event.target.closest('[data-group]');
+    if (choice) { choices = toggleChoice(menu, choices, Number(choice.dataset.group), Number(choice.dataset.option)); draw(); return; }
+    if (event.target.closest('[data-confirm]') && !missingRequired(menu, choices).length) { dialog.close(); addLine(menuId, choices); }
+  };
+  draw();
+  dialog.showModal();
 }
 
 async function initialize() {
@@ -219,8 +279,17 @@ async function initialize() {
 qs('#menu-options').addEventListener('click', (event) => {
   const plus = event.target.closest('[data-plus]');
   const minus = event.target.closest('[data-minus]');
+  const add = event.target.closest('[data-add]');
+  const pick = event.target.closest('[data-pick]');
+  const toggle = event.target.closest('[data-toggle]');
   if (plus) changeQuantity(plus.dataset.plus, 1);
   if (minus) changeQuantity(minus.dataset.minus, -1);
+  if (add) addLine(add.dataset.add);
+  if (pick) openOptionSheet(pick.dataset.pick);
+  if (toggle) {
+    const key = lineKey(toggle.dataset.toggle, []);
+    if (selectedItems.has(key)) changeQuantity(key, -1); else addLine(toggle.dataset.toggle);
+  }
 });
 
 // 아래 바 왼쪽 ← 버튼: 2단계에서는 메뉴 선택으로, 1단계에서는 들어온 화면으로 돌아간다.
@@ -234,8 +303,8 @@ qs('#step-back').addEventListener('click', () => {
 
 function goToConfirm() {
   const items = orderItems();
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  qs('#confirm-items').innerHTML = items.map((item) => `<li><span>${escapeHtml(item.name)} <b>×${item.quantity}</b></span><span>${formatPrice(item.price * item.quantity)}</span></li>`).join('');
+  const total = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  qs('#confirm-items').innerHTML = items.map((item) => `<li><span>${escapeHtml(item.label)} <b>×${item.quantity}</b></span><span>${formatPrice(item.unitPrice * item.quantity)}</span></li>`).join('');
   qs('#confirm-total').textContent = formatPrice(total);
   qs('#confirm-student').textContent = [member?.studentId, member?.name].filter(Boolean).join(' ') || '-';
   showStep(2);
@@ -259,7 +328,7 @@ async function submitReservation() {
     if (bankAuth.currentUser?.uid !== member.uid) throw new Error('로그인 계정이 변경되었습니다. 새로고침해 주세요.');
     if (!settings?.acceptingNow) { showToast('현재 새 예약 접수가 중지되었습니다.'); return; }
     if (boothId) {
-      const lines = orderItems().map(item => ({index:Number(item.id),productId:item.productId,name:item.name,price:item.price,quantity:item.quantity}));
+      const lines = orderItems().map(item => ({index:Number(item.id),productId:item.productId,name:item.name,price:item.price,quantity:item.quantity,...(item.choices.length ? {choices:item.choices} : {})}));
       const {data} = await desk({action:'reserve',boothId,items:lines,operationId:bookingOperation});
       const target = new URL(data.orderId ? '../payment.html' : '../reservations.html', location.href);
       if (data.orderId) target.search = new URLSearchParams({orderId:data.orderId,shopId:data.shopId});
@@ -291,7 +360,7 @@ qs('#reserve-form').addEventListener('submit', (event) => {
 // 결제 직전에 '주문하시겠습니까?' 팝업으로 한 번 더 확인한다.
 function confirmOrder() {
   if (paymentInProgress) return;
-  const total = orderItems().reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const total = orderItems().reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   qs('#order-dialog-text').textContent = total === 0 ? '다음 결제 화면에서 상품과 수량을 확인하면 포인트 차감 없이 접수돼요.' : `합계 ${formatPrice(total)}을 복성페이 포인트로 결제해요.`;
   qs('#order-dialog').returnValue = ''; // Esc로 닫으면 이전 값이 남으므로 비운다.
   qs('#order-dialog').showModal();
