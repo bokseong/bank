@@ -35,6 +35,14 @@ test('refund inbox, 15-sale pages, manager visibility and terminal archive',asyn
     boothUid:'ops-shop',participantUids:['ops-member','ops-shop'],createdAt:new Date(1000+i)});
   await batch.commit();
   const desk=(action,extra={})=>festivalDesk.run({auth:{uid:'ops-booth_rep',token:{auth_time:123}},data:{action,boothId,...extra}});
+  await assert.rejects(desk('rest',{minutes:1441}),{code:'invalid-argument'});
+  await assert.rejects(call(festivalDesk,'ops-member',{boothId,action:'rest',minutes:7}),{code:'permission-denied'});
+  const started=Date.now();
+  await desk('rest',{minutes:7});
+  const boothRef=db.doc('info/booths/items/'+boothId);
+  assert.ok((await boothRef.get()).get('breakUntil')>=started+420000);
+  await desk('rest',{minutes:0});
+  assert.ok((await boothRef.get()).get('breakUntil')<=Date.now());
   for (const [actor,expected] of [['admin1',4],['field_admin',3],['admin2',3],['admin3',1]]) {
     const {members}=await call(listVisibleMembers,'ops-'+actor);
     assert.ok(!members.some(x=>x.role==='field_admin'));

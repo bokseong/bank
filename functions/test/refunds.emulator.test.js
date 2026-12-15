@@ -83,6 +83,19 @@ test("QR settlement, mutual refunds, reservation decisions and audit access", as
     const before = [await balance("payer"), await balance("reservation-system")];
     await assert.rejects(run(requestReservationRefund, "other", { transactionId: id }), { code: "permission-denied" });
     await run(requestReservationRefund, "payer", { transactionId: id });
+    assert.equal(await balance("reservation-system"), before[1]);
+    const respond=action=>run(festivalDesk,"admin1",{boothId:"council",saleId:id,action});
+    const pending=await db.doc("bank/ledger/cancellationRequests/" + id).get();
+    await settleReservationRefund.run({data:pending});
+    assert.equal((await pending.ref.get()).get("status"),"awaiting_consent");
+    if (decision==="declined") {
+      assert.equal((await respond("declineRefund")).status,"declined");
+      await assert.rejects(respond("refund"),{code:"failed-precondition"});
+      assert.equal(await balance("reservation-system"),before[1]);
+      assert.equal(await balance("payer"),before[0]);
+      continue;
+    }
+    await respond("refund");
     assert.equal(await balance("reservation-system"), before[1] - 200);
     const snap = await db.doc("bank/ledger/cancellationRequests/" + id).get();
     const realFetch = globalThis.fetch;

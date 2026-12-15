@@ -1,5 +1,5 @@
 export function refundWindow(sale,status,now) {
-  if (status==='approved' || status==='processing') return {};
+  if (status==='declined' || status==='approved' || status==='processing') return {};
   if (sale.missed || sale.reservationStatus==='no_show') return {blocked:'미수령 · 일반 환불 불가'};
   if (status==='awaiting_consent' || (!sale.pickupDeclined && sale.reservationStatus!=='picked_up')) return {};
   const until=sale.refundUntil ?? (sale.pickupAt?.toMillis?.() || 0)+600000;

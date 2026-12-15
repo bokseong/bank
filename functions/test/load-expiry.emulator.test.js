@@ -72,6 +72,38 @@ test('expiry quarantines the amount before the schedule, then reconciles one lat
   assert.ok(nextIssue.transferAmount>=11970 && nextIssue.transferAmount<=12000);
 });
 
+test('concurrent amount groups keep one order per member and recover after rejection',async t=>{
+  const ids=Array.from({length:24},(_,i)=>'amount-turn-'+i);
+  await seed(ids);
+  t.after(async()=>{
+    const own=await db.collection('bank/topup/topUpOrders').where('uid','in',ids).get();
+    const batch=db.batch();
+    for(const doc of own.docs) {
+      const ref=slot(doc.get('transferAmount'));
+      if((await ref.get()).get('orderId')===doc.id) batch.delete(ref);
+      batch.delete(doc.ref);
+    }
+    for(const id of ids) {
+      batch.delete(user(id));
+      batch.delete(db.doc('bank/topup/topUpUserLocks/'+id));
+    }
+    await batch.commit();
+  });
+  const apply=(uid,n)=>run(createTopUpOrderV2,uid,{packageQuantities:{1000:n}});
+  const results=await Promise.allSettled([
+    apply('amount-turn-unregistered',16),
+    ...ids.map((uid,i)=>apply(uid,16+i%2)),
+    apply(ids[0],17),
+  ]);
+  const accepted=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+  assert.equal(accepted.length,ids.length);
+  assert.equal(new Set(accepted.map(o=>o.transferAmount)).size,ids.length);
+  assert.equal(results[0].reason.code,'permission-denied');
+  const orders=await db.getAll(...accepted.map(o=>order(o.orderId)));
+  assert.deepEqual(orders.map(o=>o.get('uid')).sort(),ids.slice().sort());
+  assert.ok(orders.every(o=>o.get('status')==='pending' && !o.get('transactionId')));
+});
+
 test('unpaid closure releases only after review, new-only stop permits extensions',async()=>{
   const admin='load-admin',uid='no-bank-receipt';
   await seed([uid,'blocked-new']);

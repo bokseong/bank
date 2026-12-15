@@ -9,7 +9,7 @@ vi.mock("../firebase", () => ({ auth: {}, db: {}, functions: {} }));
 vi.mock("../app/useSession", () => ({ useSession: vi.fn() }));
 afterEach(() => vi.unstubAllGlobals());
 
-const member = ["index.html", "reservation/", "topup.html", "history.html", "settings.html"];
+const member = ["index.html", "reservation/", "topup.html", "history.html", "about.html#contact"];
 const admin = ["index.html", "admin.html", "points.html", "history.html", "settings.html"];
 const booth = ["index.html", "reservations.html"];
 
@@ -18,7 +18,7 @@ it.each([
   [{ role: "teacher" }, true, member],
   [{ role: "member" }, true, member],
   [{ role: "booth_rep" }, true, member],
-  [{ role: "booth_rep", boothSession: {} }, true, booth],
+  [{ role: "booth_rep", boothSession: {} }, true, [...booth,"about.html#contact"]],
   [{ role: "admin1", boothSession: {} }, true, booth],
   [{ role: "admin2" }, true, admin],
   [{ role: "admin3" }, true, admin],

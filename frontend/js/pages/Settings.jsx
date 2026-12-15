@@ -2,7 +2,7 @@ import { EmailAuthProvider, deleteUser, initializeRecaptchaConfig, reauthenticat
 import { httpsCallable } from "firebase/functions";
 import { checkPassword } from "../../public/password-defense.js";
 import { useEffect, useState } from "react";
-import { TEXT_SCALES, applyTextScale, displayRole, githubProvider, googleProvider, isRootAdmin, readTextScale, roles } from "../app/shared";
+import { TEXT_SCALES, applyTextScale, displayRole, githubProvider, googleProvider, isRootUid, readTextScale, roles } from "../app/shared";
 import { friendlyError, won } from "../domain";
 import { auth, functions } from "../firebase";
 
@@ -46,6 +46,12 @@ export function ProfileChangeRequestForm({ profile }) {
 }
 
 export function UserSettings({ profile, onWithdrawalBusy }) {
+  const [root, setRoot] = useState(true);
+  useEffect(() => {
+    let live=true;
+    isRootUid(profile.id).then(value=>{ if(live) setRoot(value); }).catch(()=>{});
+    return ()=>{live=false;};
+  }, [profile.id]);
   const [msg, setMsg] = useState(""),
     [withdrawOpen, setWithdrawOpen] = useState(false),
     [confirmedBalance,setConfirmedBalance] = useState(null),
@@ -90,7 +96,7 @@ export function UserSettings({ profile, onWithdrawalBusy }) {
     if (busy || (confirmedBalance !== null && !forfeit)) return;
     const user = auth.currentUser;
     if (!user || user.uid !== profile.id) return setMsg("다시 로그인한 뒤 탈퇴를 진행해 주세요.");
-    if (isRootAdmin(user)) {
+    if (root) {
       setMsg("절대 관리자 계정은 이 화면에서 탈퇴할 수 없습니다.");
       return;
     }
@@ -179,14 +185,14 @@ export function UserSettings({ profile, onWithdrawalBusy }) {
         <label>화면 글자 크기<select value={textScale} onChange={(e) => changeTextScale(e.target.value)}>{TEXT_SCALES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </section>
       <PaymentSecurity key={profile.id + (profile.paymentSecurity?.version || '')} profile={profile} />
-      <ProfileChangeRequestForm profile={profile} />
+      {!root && <ProfileChangeRequestForm profile={profile} />}
       <section className="password-reset-section">
         <h3>비밀번호</h3>
         <p>현재 계정 이메일로 비밀번호 재설정 링크를 보냅니다.</p>
         <button type="button" className="secondary" disabled={busy} onClick={requestPasswordReset}>비밀번호 찾기 및 재설정</button>
       </section>
       {msg && <p className="notice">{msg}</p>}
-      {!isRootAdmin(auth.currentUser) && (
+      {!root && (
         <section className="withdraw-section">
           <h3>회원 탈퇴</h3>
           <p>계정과 내 프로필이 삭제됩니다. 이미 처리된 거래 기록은 정산·감사 목적으로 보존됩니다.</p>

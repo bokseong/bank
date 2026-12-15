@@ -170,6 +170,17 @@ test('registered phones share one credit, reused amounts require independent rev
   const results = await Promise.all(phones.map((send,i)=>send('local-id-'+i,receivedAt+i)));
   assert.deepEqual(results.map(r=>r.state).sort(),['duplicate','duplicate','paid']);
   assert.equal(new Set(results.map(r=>r.eventId)).size,1);
+  const guard=db.doc('bank/topup/depositGuards/'+order.transferAmount);
+  const hashes=(await guard.get()).get('copyDeviceHashes');
+  assert.equal(new Set(hashes).size,2);
+  assert.ok(hashes.every(value=>/^[a-f0-9]{64}$/.test(value)));
+  // A replay with a fresh signature keeps the original event and device count.
+  for(const [i,send] of phones.entries()) {
+    const replay=await send('local-id-'+i,receivedAt+i);
+    assert.equal(replay.state,'duplicate');
+    assert.equal(replay.eventId,results[0].eventId);
+  }
+  assert.deepEqual((await guard.get()).get('copyDeviceHashes'),hashes);
   const count = async (path,field,id) => (await db.collection(path).where(field,'==',id).get()).size;
   assert.equal(await count('bank/topup/depositEvents','orderId',order.orderId),1);
   assert.equal(await count('bank/ledger/transactions','topUpOrderId',order.orderId),1);
@@ -196,11 +207,20 @@ test('registered phones share one credit, reused amounts require independent rev
   assert.equal((await db.doc('users/'+next).get()).get('balance'),0);
   const fresh = await phones[0]('real-second');
   assert.equal(fresh.reason,'possible_duplicate');
+  const reviewCopy=await phones[1]('real-second-copy');
+  assert.equal(reviewCopy.state,'duplicate');
+  assert.equal(reviewCopy.eventId,fresh.eventId);
   const review = {eventId:fresh.eventId,decision:'distinct'};
   const paid = await Promise.all([call(resolveTopUpReviewV2,admin,review),call(resolveTopUpReviewV2,checker,review)]);
   assert.deepEqual(paid.map(r=>r.state).sort(),['already_confirmed','paid']);
   assert.equal(await count('bank/ledger/transactions','topUpOrderId',second.orderId),1);
   assert.equal((await db.doc('users/'+next).get()).get('balance'),10000);
+  // A reviewed receipt has pre-existing copy documents, like a legacy guard.
+  assert.equal((await guard.get()).get('copyDeviceHashes'),undefined);
+  const extraAfterReview=await phones[1]('another-after-confirmation');
+  assert.equal(extraAfterReview.reason,'additional_deposit');
+  assert.equal((await db.doc('users/'+next).get()).get('balance'),10000);
+  await call(resolveTopUpReviewV2,admin,{decision:'close',reviewEventId:extraAfterReview.eventId,reason:'checked'});
   const third = await issue(member);
   assert.equal((await call(confirmTopUpOrderV2,admin,{orderId:third.orderId,confirmedAmount:third.transferAmount})).state,'paid');
   const uncertain=await phones[1]('late-manual');

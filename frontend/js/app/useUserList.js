@@ -1,3 +1,4 @@
+import { isRootUid } from "./shared";
 import { profileAccess } from '../../public/profile-access.js';
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, onSnapshot, startAfter, where } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
@@ -21,7 +22,7 @@ export function useUserList(enabled, field, onError) {
   async function refreshUser(uid) {
     try {
       const snap = await profileAccess(db, uid, {doc,onSnapshot}).get(getDoc);
-      setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { id: uid, ...snap.data() } : u)) : list.filter((u) => u.id !== uid));
+      setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { ...snap.data(), id: uid, rootProtected: u.rootProtected } : u)) : list.filter((u) => u.id !== uid));
     } catch { /* 다음 새로고침 때 반영된다. */ }
   }
   useEffect(() => { if (enabled) void reload(); }, [enabled, field]);
@@ -60,7 +61,9 @@ export function useUserQuery(onError) {
       const snap = await getDocs(query(collection(db, "users"), ...constraints));
       if (lastRef.current !== spec) return;
       const docs = spec.pageSize ? snap.docs.slice(0, spec.pageSize) : snap.docs;
-      const page = docs.map(d => ({ id: d.data().uid || d.id, ...d.data() })).filter(u => u.name || u.studentId || u.role);
+      const page = docs.map(d => ({ ...d.data(), id: d.data().uid || d.id })).filter(u => u.name || u.studentId || u.role);
+      await Promise.all(page.map(async u=>{ u.rootProtected=await isRootUid(u.id); }));
+      if (lastRef.current !== spec) return;
       setUsers(previous => after ? [...new Map([...previous, ...page].map(u => [u.id, u])).values()] : page);
       setCursor(spec.pageSize && snap.size > spec.pageSize ? docs.at(-1) : null);
       setLoaded(true);
@@ -77,7 +80,7 @@ export function useUserQuery(onError) {
   async function refreshUser(uid) {
     try {
       const snap = await profileAccess(db, uid, {doc,onSnapshot}).get(getDoc);
-      setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { id: uid, ...snap.data() } : u)) : list.filter((u) => u.id !== uid));
+      setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { ...snap.data(), id: uid, rootProtected: u.rootProtected } : u)) : list.filter((u) => u.id !== uid));
     } catch { /* 다음 조회 때 반영된다. */ }
   }
   return { users, loading, loaded, run, refreshUser, reload: () => run(),

@@ -771,6 +771,9 @@ export const staffAction = checkedCall(async (request) => {
     if (reservation.paymentTransactionId && reservation.paymentStatus === 'paid') {
       const paymentId = reservation.paymentTransactionId;
       const refund = await transaction.get(db.collection('bank/ledger/cancellationRequests').doc(paymentId));
+      if (refund.get('status')==='awaiting_consent' && ['pickup','no_show'].includes(action)) {
+        throw new HttpsError('failed-precondition','환불 요청을 먼저 승인하거나 거절하세요.');
+      }
       if (['processing', 'approved'].includes(refund.get('status'))) {
         throw new HttpsError('failed-precondition', '환불 중이거나 환불된 예약은 처리할 수 없습니다.');
       }

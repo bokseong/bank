@@ -221,17 +221,19 @@ function LeaveBoothMode() {
 function BoothWorkspace({ booth, council, creating, scope, rooms, categories, admin, onChanged }) {
   const full = scope === 'admin' || scope === 'manager';
   const tabs = creating ? [['info', '부스 정보']]
-    : council ? [['sell', '현장 결제'], ['queue', '예약']]
+    : council ? [['sell', '현장 결제'], ['queue', '예약'], ...(full ? [['sales','환불 요청']] : [])]
     : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
     : [['sell', '현장 결제'], ['queue', '예약']];
   const openSettings = admin && !council && location.pathname.endsWith('/booth-management.html');
-  const [tab, setTab] = useState(openSettings ? 'info' : tabs[0][0]);
+  const showRefunds=full && !creating && location.hash==='#refunds' &&
+    new URLSearchParams(location.search).get('booth')===booth.id;
+  const [tab, setTab] = useState(showRefunds ? 'sales' : openSettings ? 'info' : tabs[0][0]);
   const [requests, setRequests] = useState([]);
   const [inboxMessage, setInboxMessage] = useState('');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     setRequests([]); setInboxMessage('');
-    if (creating || council || !full) return;
+    if (creating || !full) return;
     let current = true, generation = 0;
     const stop = onSnapshot(doc(db,'info','booths','items',booth.id,'staff','refunds'), async () => {
       const token = ++generation;
@@ -269,6 +271,13 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
 
 function BoothHeader({ booth, council, rooms, canRest, onChanged }) {
   const [councilPause, setCouncilPause] = useState(null);
+  const [minutes,setMinutes] = useState('');
+  useEffect(()=>{
+    const remaining=Number(booth.breakUntil)-Date.now();
+    if (council || !(remaining>0) || remaining>86400000) return;
+    const timer=setTimeout(onChanged,remaining+100);
+    return ()=>clearTimeout(timer);
+  },[booth.breakUntil,council,onChanged]);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -299,6 +308,10 @@ function BoothHeader({ booth, council, rooms, canRest, onChanged }) {
       {picking && !resting && (
         <div className="bm-head__rest" role="group" aria-label="휴식 시간">
           {[10, 20, 30, 60].map((m) => <button key={m} type="button" className="plain bm-chip" disabled={busy} onClick={() => rest(m)}>{m}분</button>)}
+          <form onSubmit={e=>{e.preventDefault(); const n=Number(minutes); if (!busy && Number.isInteger(n) && n>=1 && n<=1440) rest(n);}}>
+            <label>직접 입력 <input type="number" inputMode="numeric" min="1" max="1440" required value={minutes} onChange={e=>setMinutes(e.target.value)}/> 분</label>
+            <button className="plain bm-chip" disabled={busy}>휴식 시작</button>
+          </form>
         </div>
       )}
       {message && <p className="bm-head__msg" role="status">{message}</p>}
@@ -726,6 +739,7 @@ function SalesTab({ boothId, requests, revision }) {
   const after = pages.at(-1);
   const sequence = useRef(0);
   async function load() {
+    if (boothId==='council') return;
     const token = ++sequence.current;
     const data = await desk('sales',{boothId,after});
     if (sequence.current === token) setSales(data);
@@ -738,10 +752,18 @@ function SalesTab({ boothId, requests, revision }) {
     setBusy(true); setMessage('');
     try {
       const result = await desk(decline?'declineRefund':'refund',{boothId,saleId:row.id});
-      setMessage(({already_refunded:'이미 환불된 결제입니다.',declined:'요청을 거절했어요.',refunded:'환불했어요.'})[result.status]);
+      setMessage(({processing:'승인했습니다. 거래 내역에서 최종 결과를 확인하세요.',already_refunded:'이미 환불된 결제입니다.',declined:'요청을 거절했어요.',refunded:'환불했어요.'})[result.status]);
       await load();
     } catch(error) {setMessage(friendlyError(error));} finally {setBusy(false);}
   }
+  const refundList = requests.length>0 && <section><h3>환불 요청</h3><ul className="bm-sales">{requests.map(r=><li key={r.id}>
+    <span>{r.studentId || '학번 없음'} · {r.memo} · {won(r.amount)}</span>
+    <button disabled={busy} onClick={()=>refund(r)}>승인</button><button disabled={busy} onClick={()=>refund(r,true)}>거절</button>
+  </li>)}</ul></section>;
+  if (boothId==='council') return <div className="bm-card">
+    {refundList || <p>처리할 환불 요청이 없습니다.</p>}
+    {message && <p role="status">{message}</p>}
+  </div>;
   const typeText = {payment:'결제', refund:'환불', cancellation:'결제 취소', reservation_payment:'예약 결제'};
   const reversed = type => type==='refund' || type==='cancellation';
   return (
@@ -752,22 +774,19 @@ function SalesTab({ boothId, requests, revision }) {
         <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => withProgress("판매 내역을 불러오고 있어요", load).catch((error) => setMessage(friendlyError(error)))}>새로고침</button>
       </div>
       <div className="bm-card">
-        {requests.length>0 && <section><h3>환불 요청</h3><ul className="bm-sales">{requests.map(r=><li key={r.id}>
-          <span>{r.studentId || '학번 없음'} · {r.memo} · {won(r.amount)}</span>
-          <button disabled={busy} onClick={()=>refund(r)}>승인</button><button disabled={busy} onClick={()=>refund(r,true)}>거절</button>
-        </li>)}</ul></section>}
+        {refundList}
         <h3>판매 내역 {sales && <small>총 결제 {sales.count}건 · 주문 상품 {sales.units ?? 0}개(환불 전)</small>}</h3>
         {sales === null ? <p className="bm-note">불러오는 중이에요…</p>
           : sales.rows.length === 0 ? <p className="bm-note">아직 판매 내역이 없어요.</p>
           : <ul className="bm-sales">
             {sales.rows.map((r) => {
               const {blocked,remaining}=refundWindow(r,r.refundStatus,now);
-              const state=blocked || remaining || (r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type);
+              const state=r.refundStatus==='declined'?'환불 거절':blocked || remaining || (r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type);
               return (
               <li key={r.id}>
                 <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {state}</small></span>
                 <strong className={reversed(r.type) ? 'minus' : ''}>{reversed(r.type) ? '−' : ''}{won(r.amount)}</strong>
-                {r.type === 'payment' && !blocked && r.refundStatus !== 'approved' && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
+                {r.type === 'payment' && !blocked && !r.refundStatus && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
               </li>
             );})}
           </ul>}

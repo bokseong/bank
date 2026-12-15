@@ -1,12 +1,11 @@
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {getFunctions} from 'firebase-admin/functions';
 import {getFirestore} from 'firebase-admin/firestore';
-import {festivalBanners,waitAlertSettings,createTopUpOrderV2,claimQueuedTopUpOrderV2,topupQueueChanged} from '../bank/index.js';
-import {trustedJob} from '../bank/banners.js';
+import {provisionUserProfile,notifyBoothRefund,notifyRefundDeclined,festivalBanners,waitAlertSettings,createTopUpOrderV2,claimQueuedTopUpOrderV2,topupQueueChanged} from '../bank/index.js';
+import {bannerPath} from '../bank/banner-path.js';
 import {ledgerNotice,remember} from '../bank/inbox.js';
-import {topupNotice} from '../bank/wait-alerts.js';
+import {notifyPersonal,topupNotice} from '../bank/wait-alerts.js';
 import webpush from 'web-push';
 
 assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
@@ -16,13 +15,9 @@ const run=(fn,uid,data)=>fn.run({auth:{uid,token:{}},data});
 async function seed(uid,role='member') {
   await db.doc('users/'+uid).set({uid,role,status:'active',balance:0});
 }
-test('only the main Pages workflow qualifies for publication',()=>{
-  const claims={repository:'bokseong/bank',repository_id:'1446561706',event_name:'push',
-    iss:'https://token.actions.githubusercontent.com',aud:'bokseong-bank-pages',ref:'refs/heads/main',
-    workflow_ref:'bokseong/bank/.github/workflows/deploy-pages.yml@refs/heads/main',exp:150,iat:50,nbf:50};
-  assert.equal(trustedJob(claims,100),true);
-  for(const invalid of [{event_name:'pull_request'},{exp:99},{workflow_ref:'other'},{aud:'other'},{repository_id:1}])
-    assert.equal(trustedJob({...claims,...invalid},100),false);
+test('banner filenames are local images',()=>{
+  for (const name of ['../image.png','a/b.jpg','a.svg','https://host/x.jpg','a%2Fz.jpg','a.png?x=1'])
+    assert.equal(bannerPath(name),'');
 });
 
 test('banner admin, order, times, visibility, booth links, publication and deletion',async()=>{
@@ -33,16 +28,16 @@ test('banner admin, order, times, visibility, booth links, publication and delet
   const root=db.doc('info/banners');
   const boothId='banner-booth';
   await db.doc('info/booths/items/'+boothId).set({name:'Test'});
-  const jpeg=readFileSync(new URL('../../frontend/public/images/bokseong_cl.jpg',import.meta.url)).toString('base64');
-  const data={action:'save',alt:'one',boothId,version:0,jpeg,start:null,end:null,published:true};
+  const filename='학교 축제.png';
+  const data={action:'save',alt:'one',boothId,version:0,filename,start:null,end:null,published:true};
   await assert.rejects(call({...data,boothId:'missing'}),{code:'invalid-argument'});
-  await assert.rejects(call({...data,jpeg:'not-an-image'}),{code:'invalid-argument'});
+  await assert.rejects(call({...data,filename:'not-an-image'}),{code:'invalid-argument'});
   await assert.rejects(call({...data,start:500,end:400}),{code:'invalid-argument'});
   await call(data);
   await assert.rejects(call(data),{code:'aborted'});
-  assert.deepEqual(await list(),[]);
-  const id='banner-001', hash=(await root.collection('items').doc(id).get()).get('hash');
-  await root.update({live:[hash],dirty:false});
+  const id='banner-001';
+  assert.equal((await root.collection('items').doc(id).get()).get('filename'),filename);
+  assert.equal((await list())[0].image,'posters/'+encodeURIComponent(filename));
   assert.equal((await list())[0].href,'festival/?booth='+boothId);
   await call({...data,version:1,alt:'two'});
   await call({action:'move',id,version:2,direction:1});
@@ -54,7 +49,7 @@ test('banner admin, order, times, visibility, booth links, publication and delet
   await call({...data,id,version:5,end:Date.now()-1});
   assert.equal((await list()).length,1);
   await call({action:'delete',id,version:6});
-  assert.equal((await root.collection('uploads').get()).size,1);
+  assert.equal((await root.collection('uploads').get()).size,0);
   await call({action:'delete',id:'banner-002',version:7});
   assert.equal((await root.collection('uploads').get()).size,0);
   assert.equal((await call({action:'list'})).initialized,true);
@@ -159,4 +154,53 @@ test('away head receives a bounded offer, timeout allows next claimant and block
   assert.equal((await run(claimQueuedTopUpOrderV2,second,{queueId:y.queueId})).transferAmount,14999);
   assert.equal((await run(claimQueuedTopUpOrderV2,first,{queueId:x.queueId})).closed,true);
   for(let i=14970;i<=15000;i++) await slot(i).delete();
+});
+
+test('only the pinned Auth account can bootstrap, including with a verified address',async()=>{
+  await assert.rejects(provisionUserProfile.run({auth:{uid:'not-the-owner',token:{email_verified:true}},
+    data:{bootstrapRoot:true}}),{code:'permission-denied'});
+  assert.equal((await db.doc('users/not-the-owner').get()).exists,false);
+});
+
+test('refund approvals, refusals and charge alerts reach inbox and subscribed devices once',async t=>{
+  const buyer='notice-buyer',manager='notice-manager',admin='notice-admin';
+  const sent=[];
+  t.mock.method(webpush,'sendNotification',async (_,payload)=>sent.push(JSON.parse(payload)));
+  for(const [uid,role] of [[buyer,'member'],[manager,'booth_rep'],[admin,'admin1']]) {
+    await seed(uid,role);
+    await db.doc('reservation/_alerts/waitAlertSettings/'+uid).set({enabled:true});
+    await db.doc('reservation/_alerts/waitPushDevices/'+uid).set({uid});
+  }
+  const get=async uid=>(await db.doc('reservation/_alerts/inboxes/'+uid).get()).get('items');
+  await db.doc('info/booths/items/notice-test').set({name:'축제',managerUids:[manager]});
+  for(const [boothId,recipient] of [['notice-test',manager],['council',admin]]) {
+    const ref=db.doc('bank/ledger/cancellationRequests/notice-'+boothId);
+    await ref.set({boothId,payerUid:buyer,status:'awaiting_consent',kind:'refund'});
+    const before=await ref.get();
+    for(let n=0;n<2;n++) await notifyBoothRefund.run({data:before});
+    assert.equal((await get(recipient)).length,1);
+    assert.equal(sent.filter(x=>x.uid===recipient && x.refund).length,1);
+    await ref.update({status:'declined'});
+    const after=await ref.get();
+    for(let n=0;n<2;n++) await notifyRefundDeclined.run({data:{before,after}});
+    await ref.delete();
+  }
+  const payment=db.doc('bank/ledger/transactions/notice-return');
+  await payment.set({type:'refund',payerUid:buyer,amount:777});
+  for(let i=0;i<2;i++) await ledgerNotice(db,await payment.get(),notifyPersonal);
+  await payment.delete();
+  const order=db.doc('bank/topup/topUpOrders/notice-charge'),until=Date.now()+60000;
+  await order.set({uid:buyer,status:'pending',expiresAt:new Date(until)});
+  await topupNotice(db,order,'assigned',until);
+  await order.update({collectorReviewId:'review'});
+  await topupNotice(db,order,'review');
+  await order.delete();
+  const titles=['환불 거절','환불 거절','환불 완료','입금 금액 배정','입금 확인 중'];
+  assert.deepEqual(sent.filter(x=>x.uid===buyer).map(x=>x.title),titles);
+  assert.deepEqual((await get(buyer)).map(x=>x.title).reverse(),titles);
+  assert.ok(!sent.some(x=>x.body?.includes('777')));
+  for(const uid of [buyer,manager,admin]) {
+    await db.doc('reservation/_alerts/waitPushDevices/'+uid).delete();
+    await db.doc('users/'+uid).delete();
+  }
 });

@@ -188,6 +188,7 @@ export function Pay({ profile, config }) {
     const paid=reservationCheckout?.status==="paid";
     const refund=reservationCheckout?.refundStatus;
     const title=checking?"결제 결과를 확인하고 있습니다." : uncertain?"결제 결과 확인 필요" :
+      refund==="awaiting_consent"?"상점의 환불 승인을 기다리고 있습니다." : refund==="declined"?"환불이 거절되었습니다." :
       refund==="approved"?"환불이 완료되었습니다." : refund==="processing"?"환불 처리 중입니다." :
       paid?"이미 결제가 완료된 주문입니다." : "결제 기한이 지났습니다.";
     return <section className="panel pay">
