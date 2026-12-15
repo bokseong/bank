@@ -8,7 +8,7 @@ import { PasskeyHelp } from './PasskeyHelp';
 const methods={none:'추가 인증 없이 결제',pin:'결제 PIN',passkey:'패스키'};
 
 export function PaymentCode({method,code,onCode,label=''}) {
-  if (!Object.hasOwn(methods,method)) return <p role="alert">이전 결제 방식은 지원되지 않습니다. 내 정보에서 결제 보안을 다시 설정하세요.</p>;
+  if (!Object.hasOwn(methods,method)) return <p role="alert">이전 결제 방식은 지원되지 않습니다. 설정에서 결제 보안 방식을 다시 선택하세요.</p>;
   if (method!=='pin') return null;
   return <label>{label}{methods[method]} 6자리
     <input type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}

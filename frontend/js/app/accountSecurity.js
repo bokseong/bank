@@ -48,7 +48,7 @@ export async function authorize(method,target,amount,code) {
     const response=await device(startAuthentication,options,target==='change'?'결제 보안 설정을 변경할까요?':amount.toLocaleString('ko-KR')+'원 결제를 인증할까요?');
     return paymentAction('confirmPaymentKey',{...data,requestId,response});
   }
-  if (method!=='pin') throw new Error('내 정보에서 결제 보안을 다시 설정하세요.');
+  if (method!=='pin') throw new Error('설정에서 결제 보안 방식을 다시 선택하세요.');
   if (!/^[0-9]{6}$/.test(code)) throw new Error('숫자 6자리를 입력하세요.');
   return paymentAction('approvePayment',{...data,code});
 }
