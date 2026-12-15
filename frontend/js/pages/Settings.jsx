@@ -156,7 +156,7 @@ export function UserSettings({ profile, onWithdrawalBusy }) {
   }
   return (
     <section className="panel settings-page">
-      <h2>내 정보 및 설정</h2>
+      <h2>설정</h2>
       <dl>
         <div>
           <dt>이름</dt>

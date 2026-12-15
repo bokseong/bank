@@ -12,10 +12,10 @@ export function accountLinks(profile, config) {
   }
   if (["admin1", "admin2", "admin3"].includes(profile.role)) {
     return [home, ["admin.html", "ShieldCheck", "관리"], ["points.html", "Banknote", "충전"],
-      ["history.html", "History", "거래"], ["settings.html", "Settings", "내 정보"]];
+      ["history.html", "History", "거래"], ["settings.html", "Settings", "설정"]];
   }
   if (profile.role === "deposit_checker") {
-    return [home, ["deposit.html", "ClipboardCheck", "입금 확인"], ["settings.html", "Settings", "내 정보"]];
+    return [home, ["deposit.html", "ClipboardCheck", "입금 확인"], ["settings.html", "Settings", "설정"]];
   }
   return [home];
 }

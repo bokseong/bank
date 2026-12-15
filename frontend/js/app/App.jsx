@@ -49,7 +49,7 @@ const pageTitles = {
   "wallet.html": "내 지갑",
   "payment.html": "QR 결제",
   "history.html": "거래 내역",
-  "settings.html": "내 정보",
+  "settings.html": "설정",
   "admin.html": "관리",
   "points.html": "포인트 충전",
   "topup.html": "포인트 충전",
