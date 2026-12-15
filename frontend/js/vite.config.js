@@ -30,14 +30,16 @@ const securityHead = {
     ].join('; ');
     const version=(process.env.GITHUB_SHA||'').match(/^[a-f0-9]{40}$/)?.[0] || String(Date.now());
     writeFileSync(resolve(dir,'version.json'),JSON.stringify({version}));
-    const tags = `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="strict-origin-when-cross-origin"><script defer src="${appBase}portrait.js"></script><link rel="stylesheet" href="${appBase}update-notice.css"><script defer src="${appBase}update-notice.js" data-release="${version}"></script>`;
+    const portrait = `<link rel="stylesheet" href="${appBase}portrait.css"><script defer src="${appBase}portrait.js?v=${version}"></script>`;
+    const tags = `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="strict-origin-when-cross-origin">${portrait}<link rel="stylesheet" href="${appBase}update-notice.css"><script defer src="${appBase}update-notice.js" data-release="${version}"></script>`;
     for (const name of readdirSync(dir, {recursive:true}).filter(file=>file.endsWith('.html'))) {
       const path = resolve(dir, name);
       const html = readFileSync(path, 'utf8');
       if (!/<head>/i.test(html) || /<script\b(?![^>]*\bsrc\s*=)[^>]*>/i.test(html)) {
         throw new Error(`Check security policy and inline scripts in ${name}`);
       }
-      writeFileSync(path, html.replace(/<head>(\s*<meta charset=[^>]+>)?/i, head=>head+tags));
+      const manifest = /<link\b[^>]*rel=["']manifest["']/i.test(html) ? '' : `<link rel="manifest" href="${appBase}manifest.webmanifest">`;
+      writeFileSync(path, html.replace(/<head>(\s*<meta charset=[^>]+>)?/i, head=>head+tags+manifest));
     }
   },
 };
@@ -93,7 +95,7 @@ const previewStatic={
       const path=resolve(dir,name);
       let html=readFileSync(path,'utf8');
       if(/^(reservation|festival|guide)[\\/][\w-]+\.html$/.test(name))html=html.replace(/<head>/i,`<head>${mockImportMap(previewBase)}`);
-      writeFileSync(path,html.replace(/<head>/i,`<head><meta name="robots" content="noindex"><script defer src="${previewBase}portrait.js"></script>`));
+      writeFileSync(path,html.replace(/<head>/i,`<head><meta name="robots" content="noindex"><link rel="stylesheet" href="${previewBase}portrait.css"><script defer src="${previewBase}portrait.js"></script>`));
     }
   },
 };

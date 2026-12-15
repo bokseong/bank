@@ -9,7 +9,7 @@
   "display": "standalone",
   "background_color": "#f5f8fc",
   "theme_color": "#1f63d6",
-  "orientation": "portrait-primary",
+  "orientation": "portrait",
   "icons": [
     {
       "src": "/bank/icons/app-icon-192.png",

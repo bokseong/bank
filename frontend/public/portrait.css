@@ -1,0 +1,35 @@
+.portrait-notice {
+  position: fixed;
+  z-index: 950;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff;
+  color: #172e52;
+  box-shadow: 0 4px 24px #0c234d40;
+  font: 600 14px/1.5 system-ui, sans-serif;
+  word-break: keep-all;
+}
+.portrait-notice span { flex: 1 1 215px; }
+.portrait-notice button {
+  flex: 0 1 auto;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #1f63d6;
+  color: #fff;
+  font: inherit;
+}
+.portrait-notice button:last-child { background: #e8f0ff; color: #163e87; }
