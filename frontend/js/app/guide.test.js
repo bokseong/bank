@@ -11,19 +11,23 @@ describe("guideHref", () => {
     expect(guideHref("index.html", "admin2")).toBe("guide/staff.html#roles");
     expect(guideHref("deposit.html", "deposit_checker")).toBe("guide/staff.html#deposit");
     expect(guideHref("admin.html", "admin1")).toBe("guide/staff.html#admin");
-    expect(guideHref("booth-management.html", "admin2")).toBe("guide/staff.html#qr");
   });
   it("부스 대표는 어느 화면에서든 일반 회원용을 연다", () => {
     expect(guideHref("index.html", "booth_rep")).toBe("guide/#home");
     expect(guideHref("topup.html", "booth_rep")).toBe("guide/#topup");
-    expect(guideHref("booth-management.html", "booth_rep")).toBe("guide/");
+    expect(guideHref("booth-management.html", "booth_rep")).toBe("guide/#boothmode");
   });
   it("운영 계정도 개인 기능 화면에서는 일반 회원용 절을 연다", () => {
     expect(guideHref("settings.html", "admin1")).toBe("guide/#settings");
   });
-  it("부스 모드(상점 화면)에서는 일반 회원용 처음을 연다", () => {
-    expect(guideHref("index.html", "booth_rep", { shopMode: true })).toBe("guide/");
-    expect(guideHref("reservations.html", "admin1", { shopMode: true })).toBe("guide/");
+  it("부스 화면은 등급과 관계없이 일반 회원용 '부스 대표라면'을 연다", () => {
+    expect(guideHref("booth-management.html", "admin2")).toBe("guide/#boothmode");
+    expect(guideHref("booth.html", "admin1")).toBe("guide/#qr");
+  });
+  it("부스 모드(상점 화면)에서는 그 화면의 부스 운영 절을 연다", () => {
+    expect(guideHref("booth-management.html", "booth_rep", { shopMode: true })).toBe("guide/#boothmode");
+    expect(guideHref("reservations.html", "admin1", { shopMode: true })).toBe("guide/#resv");
+    expect(guideHref("index.html", "booth_rep", { shopMode: true })).toBe("guide/#booth");
   });
   it("표에 없는 화면은 설명서 처음을 연다", () => {
     expect(guideHref("unknown.html", "member")).toBe("guide/");
