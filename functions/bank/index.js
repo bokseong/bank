@@ -1,6 +1,7 @@
+// Set global options before any transitive import can register a function.
+import './runtime.js';
 import {scanLedger} from './reconciliation.js';
 import {exportRecords} from './export-records.js';
-import './runtime.js';
 import { getFunctions } from 'firebase-admin/functions';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { beforeUserSignedIn } from 'firebase-functions/v2/identity';
