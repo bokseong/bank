@@ -236,7 +236,7 @@ function renderOperations() {
 function renderReservations() {
   const keyword = qs('#reservation-search').value.trim().toLowerCase();
   const menu = qs('#reservation-menu-filter').value;
-  const filtered = reservations.filter((item) => (!menu || (item.items || []).some((orderItem) => orderItem.name === menu) || item.menuName === menu) && [item.reservationNo, item.studentIdNormalized, item.studentName, orderText(item)].some((value) => String(value || '').toLowerCase().includes(keyword)));
+  const filtered = reservations.filter((item) => (!menu || (item.items || []).some((orderItem) => (orderItem.baseName || orderItem.name) === menu) || item.menuName === menu) && [item.reservationNo, item.studentIdNormalized, item.studentName, orderText(item)].some((value) => String(value || '').toLowerCase().includes(keyword)));
   const visible = filtered.slice(0, 100);
   const scope = '전체 예약';
   qs('#reservation-result-count').textContent = filtered.length > 100 ? `${scope} · 총 ${filtered.length}건 중 최근 100건을 표시합니다.` : `${scope} · 총 ${filtered.length}건`;

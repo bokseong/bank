@@ -67,7 +67,10 @@ function initialState() {
       { id: "s3", name: "회계부", email: "finance@example.com", role: "member", active: false },
     ],
     booths: [
-      { id: "tteok-23", name: "2학년 3반 떡볶이", floor: 1, roomId: "av", visible: true, breakActive: false, description: "매콤달콤 떡볶이와 어묵을 팝니다.", products: [{ name: "떡볶이", price: 3000, description: "1인분" }, { name: "어묵", price: 1000, description: "2꼬치" }], managerUids: ["mock-member"] },
+      { id: "tteok-23", name: "2학년 3반 떡볶이", floor: 1, roomId: "av", visible: true, breakActive: false, description: "매콤달콤 떡볶이와 어묵을 팝니다.", products: [{ name: "떡볶이", price: 3000, description: "1인분", optionGroups: [
+        { name: "맵기", multi: false, required: true, options: [{ name: "순한맛", extra: 0 }, { name: "보통맛", extra: 0 }, { name: "매운맛", extra: 0 }] },
+        { name: "토핑 추가", multi: true, required: false, options: [{ name: "치즈", extra: 500 }, { name: "삶은 달걀", extra: 500 }, { name: "어묵", extra: 300 }] },
+      ] }, { name: "어묵", price: 1000, description: "2꼬치" }, { name: "포토존 입장권", price: 0, description: "", ticket: true }], managerUids: ["mock-member"] },
       { id: "escape", name: "과학동아리 방탈출", floor: 1, roomId: "steam", visible: true, breakActive: true, description: "10분 안에 탈출하세요.", products: [{ name: "참가권", price: 2000, description: "" }], managerUids: [] },
       { id: "photo", name: "포토존", floor: 1, roomId: "club1", visible: true, breakActive: false, description: "즉석 사진 인화", products: [], managerUids: [] },
       { id: "cafe-11", name: "1학년 1반 카페", floor: 2, roomId: "c1-1", visible: true, breakActive: false, description: "", products: [{ name: "아이스티", price: 1500, description: "" }], managerUids: [] },
@@ -205,6 +208,15 @@ const handlers = {
   listManagedFestivalBooths(_input, state) {
     if (ROLE === "out") throw fail("unauthenticated", "로그인이 필요합니다.");
     return ROLE === "admin" ? { admin: true, categories: festivalCategories, booths: state.booths.map(mockBoothCategory) } : { admin: false, categories: festivalCategories, booths: state.booths.filter((b) => b.managerUids.includes("mock-member")).map(mockBoothCategory) };
+  },
+  // 부스 예약 화면(reserve.html?booth=...)이 부르는 festivalDesk 일부만 흉내 낸다.
+  festivalDesk({ action, boothId }, state) {
+    const booth = state.booths.find((b) => b.id === boothId);
+    if (!booth) throw fail("not-found", "부스를 찾을 수 없습니다.");
+    if (action === "catalog") return { boothName: booth.name, acceptingNow: !booth.breakActive,
+      menus: booth.products.map((p, index) => ({ id: String(index), productId: `p${index}`, name: p.name, price: p.price, description: p.description || "", ticket: p.ticket === true, optionGroups: p.optionGroups || [], paused: null })) };
+    if (action === "reserve") return { orderId: "mockOrder0000001", shopId: "mockShop00000001", expiresAt: Date.now() + 300000 };
+    throw fail("unimplemented", "미리보기에서 지원하지 않는 기능입니다.");
   },
   saveFestivalBooth(input, state) {
     if (ROLE === "out") throw fail("unauthenticated", "로그인이 필요합니다.");

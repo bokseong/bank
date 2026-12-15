@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BINGO_LINES, boardSummary, refreshCharacterCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from '../../../functions/bank/bingo-board.js';
+import { BINGO_LINES, boardSummary, refreshCell, refreshCharacterCell, createBoardCells, paymentChoices, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from '../../../functions/bank/bingo-board.js';
 
 const booths = [
   { merchantUid: 'a', category: '먹거리', floor: 1 },
@@ -22,14 +22,6 @@ describe('빙고판 배치', () => {
     }
   });
 
-  it('결제가 없는 부스(공연 4층)는 칸 후보로 쓰지 않는다', () => {
-    for (let i = 0; i < 100; i += 1) {
-      const ids = createBoardCells(booths).map((cell) => cell.id);
-      expect(ids).not.toContain('cat-공연');
-      expect(ids).not.toContain('floor-4');
-    }
-  });
-
   it('줄 수에 따라 응모권을 계산한다', () => {
     const cells = createBoardCells(booths);
     const done = {};
@@ -45,7 +37,7 @@ describe('빙고판 배치', () => {
     expect(nearestLine(cells, done)).toBeNull();
   });
 
-  it('결제한 부스의 분류나 층과 맞는 칸만 고른다', () => {
+  it('개편 전에 만든 판: 결제한 부스의 분류나 층과 맞는 칸만 고른다', () => {
     const cells = [
       { id: 'cat-체험', kind: 'booth', category: '체험' },
       { id: 'floor-3', kind: 'booth', floor: 3 },
@@ -56,6 +48,57 @@ describe('빙고판 배치', () => {
     expect(matchingBoothCells(cells, { 'floor-3': { at: 1 } }, { category: '먹거리', floor: 3 })).toEqual([]);
   });
 });
+
+describe('개편한 빙고판(모든 학생 같은 구성)', () => {
+  const festival = [
+    { merchantUid: 'food', category: '먹거리', floor: 3, products: [{ price: 2000 }] },
+    { merchantUid: 'escape', category: '체험', floor: 2, products: [{ price: 0, ticket: true }] },
+    { merchantUid: 'game', category: '게임', floor: 4, products: [{ price: 1000 }] },
+    { merchantUid: 'art', category: '전시', floor: 3, products: [] },
+    { merchantUid: 'give', category: '기타', floor: 2, bingoDonation: true, products: [{ price: 1000 }] },
+  ];
+  const paid = (cells) => cells.filter((cell) => cell.payment);
+
+  it('결제 1칸, 체험·전시 참여, 기부, 학생회 부스, 임원 4칸으로 만든다', () => {
+    for (let i = 0; i < 200; i += 1) {
+      const cells = createBoardCells(festival);
+      expect(paid(cells)).toHaveLength(1);
+      expect(cells.filter((cell) => cell.join).map((cell) => cell.category).sort()).toEqual(['전시', '체험']);
+      expect(cells.filter((cell) => cell.donation)).toHaveLength(1);
+      expect(cells.find((cell) => cell.kind === 'councilBooth')).toMatchObject({ label: '학생회 부스 들르기', kindLabel: '학생회' });
+      expect(cells.filter((cell) => cell.kind === 'council' || cell.kind === 'rare')).toHaveLength(4);
+      for (const line of BINGO_LINES) expect(line.some((index) => isPlace(cells[index]))).toBe(true);
+    }
+  });
+
+  it('결제 칸은 아무 부스 또는 유료 메뉴가 있는 분류에서 고르고, 기부 부스는 세지 않는다', () => {
+    expect(paymentChoices(festival)).toEqual([null, '체험', '먹거리']);
+    const seen = new Set();
+    for (let i = 0; i < 300; i += 1) seen.add(paid(createBoardCells(festival))[0].id);
+    expect([...seen].sort()).toEqual(['pay-any', 'pay-먹거리', 'pay-체험']);
+  });
+
+  it('영수증 한 장이 맞는 칸을 모두 채우고, 0원은 참여 칸만, 기부 부스는 기부 칸만 채운다', () => {
+    const cells = [paymentCellFor('체험'), { id: 'join-체험', kind: 'booth', join: true, category: '체험' }, { id: 'join-전시', kind: 'booth', join: true, category: '전시' }, { id: 'donation', kind: 'booth', donation: true }];
+    const ids = (booth, amount) => matchingBoothCells(cells, {}, booth, amount).map((cell) => cell.id);
+    expect(ids(festival[1], 3000)).toEqual(['pay-체험', 'join-체험']);
+    expect(ids(festival[1], 0)).toEqual(['join-체험']);
+    expect(ids(festival[0], 0)).toEqual([]);
+    expect(ids(festival[0], 2000)).toEqual([]);
+    expect(ids(festival[4], 1000)).toEqual(['donation']);
+    expect(ids(festival[4], 0)).toEqual([]);
+    const any = [{ id: 'pay-any', kind: 'booth', payment: true }];
+    expect(matchingBoothCells(any, {}, festival[0], 2000).map((cell) => cell.id)).toEqual(['pay-any']);
+    expect(matchingBoothCells(any, {}, festival[4], 1000)).toEqual([]);
+  });
+
+  it('이미 만든 판의 학생회 부스 칸도 새 이름으로 보여 준다', () => {
+    const old = { id: 'council-booth', kind: 'councilBooth', emoji: '🍢', label: '학생회 먹거리 받기', kindLabel: '학생회 부스' };
+    expect(refreshCell(old)).toMatchObject({ id: 'council-booth', label: '학생회 부스 들르기', kindLabel: '학생회' });
+  });
+});
+
+const paymentCellFor = (category) => ({ id: `pay-${category}`, kind: 'booth', payment: true, category });
 
 describe('코스튬 이름 바꾸기', () => {
   it('이미 만든 판의 만나기 칸도 지금 이름과 그림으로 보여 준다', () => {
