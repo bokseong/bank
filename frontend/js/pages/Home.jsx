@@ -64,7 +64,7 @@ export function HomeDashboard({ profile, config = {} }) {
           ];
   const tiles = [
     ...(isAdmin1(profile) ? [{ href: "booth.html", icon: QrCode, title: "현장 결제 QR 발급", staff: true }] : []),
-    ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id) || (profile.role === 'admin2' && profile.workBooth)
+    ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id) || profile.role === 'admin2'
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리", staff: true}] : []),
     ...(creditOperatorRoles.includes(profile.role) && config.bingoEnabled !== false ? [{ href: "bingo-officer.html", icon: Sparkles, title: "내 학생회 QR", staff: true }] : []),
     { href: "festival/", icon: Map, title: "부스 지도" },

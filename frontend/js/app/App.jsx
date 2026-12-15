@@ -129,7 +129,7 @@ export function AuthenticatedApp() {
       : <AccessDenied />;
   } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
   // 부스 관리: 1관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
-  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || (profile.role === 'admin2' && profile.workBooth)
+  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || profile.role === 'admin2'
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
   else if (page === "bingo-officer.html") content = creditOperatorRoles.includes(profile.role) ? <BingoOfficer profile={profile} /> : <AccessDenied />;
@@ -171,7 +171,7 @@ export function AuthenticatedApp() {
       ) : <TopBar
         side={<><HelpLink href={helpHref} /><Inbox key={user.uid} uid={user.uid} announcement={config.announcement} /></>}
         title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
-        onBack={page === "admin.html" && isAdmin1(profile) ? navigateBackFromAdmin : undefined}
+        onBack={page === "admin.html" && (isAdmin1(profile) || profile.role === "admin2") ? navigateBackFromAdmin : undefined}
       />}
       {config.festivalEnded && <div role="status" className="announcement">축제가 종료되어 신규 충전·예약·결제가 중지됐습니다.</div>}
       {config.announcement && (

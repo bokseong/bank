@@ -59,7 +59,7 @@ export function CouncilWaits({ rows }) {
 
 export function ReservationLookup({ profile }) {
   const managerBooth = profile.boothSession?.boothId;
-  const workBooth = profile.role === 'admin2' && profile.workBooth;
+  const workBooth = profile.role === 'admin2' && 'council';
   const [scope, setScope] = useState(managerBooth || '');
   const [revision, setRevision] = useState(0);
   const [alerts,setAlerts] = useState(null);
@@ -125,7 +125,7 @@ export function ReservationLookup({ profile }) {
   const scopePicker = (workBooth || profile.role === 'admin1') && <label className={personal ? 'wt-scope' : undefined}>조회 대상
       <select value={scope} onChange={event => setScope(event.target.value)}>
         <option value="">내 예약</option>
-        {workBooth && <option value={workBooth}>현재 근무 부스</option>}
+        {workBooth && <option value={workBooth}>학생회 부스</option>}
         {profile.role === 'admin1' && <option value="council">학생회 부스</option>}
         {choices.map(booth => <option key={booth.id} value={booth.id}>{booth.name}</option>)}
       </select>

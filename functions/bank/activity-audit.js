@@ -95,6 +95,7 @@ export function activityRecord(event,database) {
   let actorUid = null;
   if (event.authType === 'unknown' && event.authId && !event.authId.includes('@')) actorUid = event.authId;
   else if (booth && fields.includes('operatorChangedAt')) actorUid = next.updatedBy;
+  else if (root === 'users' && fields.includes('appreciationCount')) actorUid = next.appreciationUpdatedBy;
   else if (root === 'users' && !before.exists && next.createdAt && after.updateTime?.isEqual(next.createdAt) && next.termsAcceptedAt) actorUid = next.uid;
   else if (root === 'cancellationRequests' && !before.exists) actorUid = next.requesterUid;
   else if (root === 'cancellationRequests' && fields.includes('status')) actorUid = next.consentedBy || next.declinedBy;

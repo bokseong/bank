@@ -2,15 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getFirestore} from 'firebase-admin/firestore';
-import {staffAction} from '../index.js';
+import {staffAction, getStaffSession, updateSettings, manageBooth} from '../index.js';
 
 test('council staff can complete the first reservation without cooking steps', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db = getFirestore();
-  await getFirestore().doc('users/operator').set({role:'admin2', workBooth:'council', status:'active'});
+  await getFirestore().doc('users/operator').set({role:'admin2', name:'operator', status:'active'});
   await db.doc('reservation/council/settings/event').set({noShowGraceSeconds:60});
   const reservations = db.collection('reservation/council/tickets');
+  const req={auth:{uid:'operator',token:{email_verified:true}},data:{}};
+  assert.equal((await getStaffSession.run(req)).profile.role,'staff');
+  for (const fn of [manageBooth,updateSettings]) await assert.rejects(fn.run(req),{code:'permission-denied'});
   const states = ['waiting','preparing','ready'];
   for (const [index, state] of states.entries()) {
     await reservations.doc(state).set({currentStatus:state, queueOrder:index+1, reservationNo:state});
@@ -24,6 +27,10 @@ test('council staff can complete the first reservation without cooking steps', a
   for (let n=4; n<=10; n++) await reservations.doc('team'+n).set({currentStatus:'waiting',queueOrder:n});
   await assert.rejects(run('later','pickup'), {code:'failed-precondition'});
   await assert.rejects(run('waiting','cancel'), {code:'permission-denied'});
+  await run('team4','hold');
+  assert.equal((await reservations.doc('team4').get()).get('currentStatus'),'held');
+  await run('team4','no_show');
+  assert.equal((await reservations.doc('team4').get()).get('currentStatus'),'no_show');
   for (const state of states) {
     const operationId = randomUUID();
     await run(state,'pickup',operationId);
