@@ -28,7 +28,7 @@
   </div>
 </header>
 <nav class="toc" aria-label="목차"><div class="wrap">
-  <a href="#login">로그인</a><a href="#home">홈 화면</a><a href="#topup">충전</a><a href="#pay">QR 결제</a><a href="#refund">내역·환불</a><a href="#map">부스 지도</a><a href="#council">학생회 부스 예약</a><a href="#wait">대기 현황</a><a href="#bingo">빙고</a><a href="#settings">알림·설정</a><a href="#faq">자주 묻는 질문</a>
+  <a href="#login">로그인</a><a href="#home">홈 화면</a><a href="#topup">충전</a><a href="#pay">QR 결제</a><a href="#refund">내역·환불</a><a href="#map">부스 지도</a><a href="#council">학생회 부스 예약</a><a href="#wait">대기 현황</a><a href="#bingo">빙고</a><a href="#settings">알림·설정</a><a href="#booth">부스 대표</a><a href="#faq">자주 묻는 질문</a>
 </div></nav>
 <main class="wrap">
 
@@ -186,6 +186,86 @@
   </div>
 </section>
 
+<h2 class="part" id="booth">부스 대표라면</h2>
+<p class="partsub">부스를 맡은 학생(부스 대표)이 축제 당일 부스 휴대폰으로 하는 일이에요. 손님으로만 쓴다면 건너뛰어도 됩니다.</p>
+
+<section class="step" id="boothmode">
+  <div>
+    <span class="no">11</span><h2>부스 모드로 들어가기</h2>
+    <ol>
+      <li>홈 → 운영 메뉴 <strong>부스 관리</strong>를 누릅니다.</li>
+      <li>관리할 부스를 확인하고 <strong>부스 모드로 들어가기</strong>를 누른 뒤 본인 인증(다시 로그인)을 한 번 더 합니다.</li>
+      <li>부스 모드에서는 아래 탭이 <strong>부스 관리 · 부스 예약</strong> 두 개로 바뀝니다.</li>
+      <li>근무가 끝나면 화면 아래 <strong>부스 모드 나가기 (일반 모드로)</strong>를 누릅니다.</li>
+    </ol>
+    <p class="tip"><b>왜 따로 들어가나요?</b>부스 모드에서는 내 개인 결제·충전이 잠겨서, 부스 휴대폰을 여러 명이 돌려 써도 개인 포인트가 섞이지 않아요.</p>
+  </div>
+  <div class="shots"><figure><img src="img/s02_booth_enter.webp" alt="부스 관리 첫 화면. 관리할 부스 2학년 3반 떡볶이와 부스 모드로 들어가기 버튼" loading="lazy" width="390" height="844"><figcaption>부스 모드 들어가기</figcaption></figure></div>
+</section>
+
+<section class="step" id="qr">
+  <div>
+    <span class="no">12</span><h2>현장 결제 QR 띄우기</h2>
+    <ol>
+      <li><strong>현장 결제</strong> 탭에서 손님이 산 상품의 <strong>+</strong>를 눌러 수량을 맞춥니다. 아래에 합계가 나옵니다.</li>
+      <li><strong>결제 QR 발급</strong>을 누르면 금액과 QR이 크게 뜹니다.</li>
+      <li>손님이 자기 휴대폰의 <strong>QR 결제</strong>로 찍고 결제하면 끝입니다. 손님 화면의 결제 완료를 확인하고 물건을 주세요.</li>
+      <li>QR은 <strong>3분</strong> 뒤 만료됩니다. 만료되면 <strong>닫기</strong>를 누르고 다시 발급하세요.</li>
+    </ol>
+    <h3>재료가 떨어졌을 때</h3>
+    <p>상품 옆 <strong>소진</strong>을 누르면 그 상품은 결제할 수 없게 됩니다. 다시 팔 때는 <strong>판매 재개</strong>를 누르세요.</p>
+    <p class="warn"><b>주의</b>맨 위 <strong>현장 QR 결제</strong> 스위치를 끄면 이미 띄운 QR로도 결제가 안 됩니다. 일부러 멈출 때만 끄세요.</p>
+  </div>
+  <div class="shots two">
+    <figure><img src="img/s03_booth_qr.webp" alt="현장 결제 탭. 떡볶이 수량 2, 어묵은 재료 소진, 아래 합계 6,000원과 결제 QR 발급 버튼" loading="lazy" width="390" height="844"><figcaption>① 수량 정하기</figcaption></figure>
+    <figure><img src="img/s04_booth_qr_issued.webp" alt="발급된 결제 QR. 3,000원 떡볶이 1개, 2분 59초 남음, 닫기 버튼" loading="lazy" width="390" height="844"><figcaption>② 손님에게 QR 보여 주기</figcaption></figure>
+  </div>
+</section>
+
+<section class="step" id="resv">
+  <div>
+    <span class="no">13</span><h2>예약 손님 처리하기</h2>
+    <ul>
+      <li><strong>예약</strong> 탭(또는 아래 탭 <strong>부스 예약</strong>)에 기다리는 손님이 순서대로 나옵니다.</li>
+      <li>손님이 와서 예약 번호를 보여 주면 그 줄의 <strong>수령</strong>을 누릅니다.</li>
+      <li>현장 결제 주문처럼 조리가 필요한 건은 다 만들면 <strong>준비 완료</strong>를 누른 뒤, 손님에게 건네며 <strong>수령</strong>을 누릅니다.</li>
+      <li>손님이 자리에 없으면 <strong>보류</strong>, 끝까지 오지 않으면 <strong>미수령</strong>을 누릅니다. 위쪽 <strong>보류 · 미수령</strong> 칸에서 따로 모아 볼 수 있어요.</li>
+      <li><strong>앞 10팀</strong>은 순서와 관계없이 먼저 온 손님부터 처리해도 됩니다. 11번째부터는 앞 팀이 빠져야 처리할 수 있어요.</li>
+    </ul>
+    <p class="tip"><b>잘못 눌렀다면</b><strong>기록</strong> 칸에서 방금 한 처리를 되돌릴 수 있어요.</p>
+  </div>
+  <div class="shots two">
+    <figure><img src="img/s06_booth_resv_tab.webp" alt="예약 탭. 대기열 12, 보류 1, 미수령 1, 기록 0 칸과 손님마다 수령, 보류, 미수령 버튼" loading="lazy" width="390" height="844"><figcaption>예약 탭</figcaption></figure>
+    <figure><img src="img/s05_booth_resv.webp" alt="부스 예약 화면. 손님마다 수령 완료 처리, 보류 처리, 미수령 처리 버튼" loading="lazy" width="390" height="844"><figcaption>부스 예약 화면</figcaption></figure>
+  </div>
+</section>
+
+<section class="step" id="info">
+  <div>
+    <span class="no">14</span><h2>부스 정보 고치기와 휴식</h2>
+    <ul>
+      <li>부스 카드의 <strong>☕ 휴식하기</strong>를 누르고 쉴 시간을 고르면 지도에 "휴식 중"으로 표시되고 그동안 새 결제를 받지 않습니다.</li>
+      <li><strong>부스 정보</strong> 탭에서 부스 이름, 분류, 소개, 메뉴와 가격을 고치고 <strong>저장</strong>을 누릅니다. 맨 위 미리보기가 손님 지도에 보이는 모습입니다.</li>
+      <li><strong>한 번에 입장·처리하는 팀 수</strong>를 정하면, 앞에 그만큼 남았을 때 손님에게 대기 알림이 갑니다.</li>
+      <li><strong>🗺 지도에서 보기</strong>로 손님 화면에 어떻게 나오는지 확인할 수 있어요.</li>
+    </ul>
+  </div>
+  <div class="shots"><figure><img src="img/s07_booth_info.webp" alt="부스 정보 탭. 지도에서 이렇게 보여요 미리보기와 부스 이름, 분류, 소개 입력칸, 저장 버튼" loading="lazy" width="390" height="844"><figcaption>부스 정보 탭</figcaption></figure></div>
+</section>
+
+<section class="step" id="sales">
+  <div>
+    <span class="no">15</span><h2>매출 확인과 환불</h2>
+    <ul>
+      <li><strong>매출</strong> 탭 맨 위가 지금까지의 <strong>순매출</strong>(환불을 뺀 부스 계좌 잔액)입니다.</li>
+      <li>판매 내역의 결제 옆 <strong>환불</strong>을 누르면 손님에게 포인트가 돌아갑니다.</li>
+      <li>손님이 앱에서 환불·결제 취소를 요청하면 매출 탭에 요청이 뜹니다. 내용을 확인하고 <strong>승인</strong>하면 즉시 환불되고, <strong>거절</strong>할 수도 있어요.</li>
+    </ul>
+    <p class="warn"><b>주의</b>환불은 되돌릴 수 없어요. 금액과 손님을 꼭 확인하고 누르세요. 현금으로 돌려주지 마세요.</p>
+  </div>
+  <div class="shots"><figure><img src="img/s08_booth_sales.webp" alt="매출 탭. 순매출 11,000원과 판매 내역, 각 결제 옆 환불 버튼" loading="lazy" width="390" height="844"><figcaption>매출 탭</figcaption></figure></div>
+</section>
+
 <h2 class="part" id="faq" style="display:block">자주 묻는 질문</h2>
 <div class="faq">
   <details><summary>돈을 보냈는데 포인트가 안 들어와요.</summary><p>보통 바로 들어오지만, 금액이 다르거나 기한이 지난 입금은 담당자가 은행 내역과 맞춰 본 뒤 넣어 줘요. <strong>다시 보내지 말고</strong> 잠시 기다린 다음 운영 부스에 이름과 학번을 알려 주세요.</p></details>
@@ -193,6 +273,8 @@
   <details><summary>QR을 찍었는데 결제가 안 돼요.</summary><p>QR이 만료됐거나 부스가 잠시 결제를 멈춘 상태일 수 있어요. 직원에게 새 QR을 요청하세요. 포인트가 모자라면 먼저 충전하세요.</p></details>
   <details><summary>두 번 결제된 것 같아요.</summary><p>내역에서 확인한 뒤 남는 결제에 <strong>결제 취소 요청</strong>을 누르세요. 부스가 동의하면 포인트가 바로 돌아와요.</p></details>
   <details><summary>남은 포인트를 현금으로 바꿀 수 있나요?</summary><p>아니요. 포인트는 현금으로 돌려받을 수 없어요. 꼭 필요한 만큼만 충전하세요.</p></details>
+  <details><summary>(부스 대표) 손님이 QR을 찍었는데 결제가 안 돼요.</summary><p>QR이 만료됐는지 보고 다시 발급하세요. 상품이 <strong>소진</strong> 상태인지, 부스가 <strong>휴식 중</strong>인지, 맨 위 <strong>현장 QR 결제</strong> 스위치가 켜져 있는지 확인하세요. 그래도 안 되면 1급 관리자에게 부스 결제가 중지됐는지 물어보세요.</p></details>
+  <details><summary>(부스 대표) 수령·미수령을 잘못 눌렀어요.</summary><p>예약 탭의 <strong>기록</strong>에서 방금 한 처리를 되돌리세요.</p></details>
 </div>
 </main>
 <footer>순천복성고 학생회 · 축제 준비 위원회 · 화면은 연습용 가짜 데이터로 찍은 것이라 실제 이름·금액과 다릅니다.</footer>
