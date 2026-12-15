@@ -13,7 +13,7 @@ test('on-site QR settings are limited to each staff member\'s own booth', async 
   await db.doc('users/qr-field').set({role:'field_admin',status:'active',workBooth:'qr-mine'});
   await db.doc('users/qr-rep').set({role:'booth_rep',status:'active',boothSession:{boothId:'qr-mine',authTime:7}});
   await db.doc('users/qr-admin').set({role:'admin1',status:'active'});
-  const run = (uid, boothId, enabled, authTime = 7) => festivalDesk.run({auth:{uid,token:{auth_time:authTime}},data:{action:'setOnsiteQrEnabled',boothId,enabled}});
+  const run = (uid, boothId, enabled, authTime = 7) => festivalDesk.run({auth:{uid,token:{email_verified:true,auth_time:authTime}},data:{action:'setOnsiteQrEnabled',boothId,enabled}});
   assert.deepEqual(await run('qr-field','qr-mine',false),{enabled:false});
   await assert.rejects(run('qr-field','qr-other',false),{code:'permission-denied'});
   await assert.rejects(run('qr-field','council',false),{code:'permission-denied'});

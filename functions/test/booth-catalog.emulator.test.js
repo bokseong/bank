@@ -8,7 +8,7 @@ test('saved booth products supply the catalog and QR order price', async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db = getFirestore();
   const id = 'catalog-test';
-  const auth = {uid:'catalog-rep',token:{auth_time:1}};
+  const auth = {uid:'catalog-rep',token:{email_verified:true,auth_time:1}};
   await db.doc('users/'+auth.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:id,authTime:1}});
   await db.doc('info/booths/items/'+id).set({managerUids:[auth.uid],floor:2,roomId:'c1-1'});
   const product = {name:'음료',price:1200,description:'주스'};
@@ -31,7 +31,7 @@ test('saved booth products supply the catalog and QR order price', async () => {
   assert.notEqual(first.orderId,second.orderId);
   const payer = db.doc('users/cart-payer');
   await payer.set({name:'Test',role:'member',status:'active',balance:5000});
-  const pay = () => processOrderPayment.run({auth:{uid:payer.id,token:{}},data:{orderId:first.orderId}});
+  const pay = () => processOrderPayment.run({auth:{uid:payer.id,token:{email_verified:true,}},data:{orderId:first.orderId}});
   await desk('stock',{index:1,name:snack.name,soldOut:true});
   await assert.rejects(pay,{code:'failed-precondition'});
   await desk('stock',{index:1,name:snack.name,soldOut:false});
@@ -40,7 +40,7 @@ test('saved booth products supply the catalog and QR order price', async () => {
   assert.equal((await payer.get()).get('balance'),1100);
   assert.equal((await db.doc('users/booth-2111').get()).get('balance'),3900);
   assert.equal((await db.collection('reservation/'+id+'/tickets').get()).size,1);
-  const admin = {uid:'catalog-admin',token:{}};
+  const admin = {uid:'catalog-admin',token:{email_verified:true,}};
   await db.doc('users/'+admin.uid).set({role:'admin1',status:'active'});
   const move = roomId => saveFestivalBooth.run({auth:admin,data:{id,name:'카페',products:[product,snack],roomId,floor:1}});
   await move('club1');
@@ -88,8 +88,8 @@ test('new booths use the settlement ID and old booth references remain assignabl
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore();
   const booths=db.collection('info/booths/items');
-  const admin={uid:'booth-id-admin',token:{auth_time:1}};
-  const rep={uid:'booth-id-rep',token:{auth_time:1}};
+  const admin={uid:'booth-id-admin',token:{email_verified:true,auth_time:1}};
+  const rep={uid:'booth-id-rep',token:{email_verified:true,auth_time:1}};
   await db.doc('users/'+admin.uid).set({role:'admin1',status:'active'});
   await db.doc('users/'+rep.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:'booth-110',authTime:1}});
   const place={roomId:'nurse',floor:1,name:'보건실'};

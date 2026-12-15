@@ -9,7 +9,7 @@ test('기존 상점 연결은 잔액을 한 번만 집계하고 과거 결제를
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore();
   const put=(path,data)=>db.doc(path).set(data);
-  const run=(uid,action,boothId,extra={})=>festivalDesk.run({auth:{uid,token:{auth_time:1}},data:{action,boothId,...extra}});
+  const run=(uid,action,boothId,extra={})=>festivalDesk.run({auth:{uid,token:{email_verified:true,auth_time:1}},data:{action,boothId,...extra}});
   await Promise.all([
     put('users/link-admin',{role:'admin1',status:'active'}),
     put('users/link-rep',{role:'booth_rep',status:'active',boothSession:{boothId:'link-a',authTime:1}}),

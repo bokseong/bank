@@ -9,7 +9,7 @@ assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
 for (const key of ['FIRESTORE_EMULATOR_HOST','FIREBASE_DATABASE_EMULATOR_HOST'])
   assert.match(process.env[key] || '',/^(localhost|127\.0\.0\.1):/);
 const db=getFirestore(), doc=path=>db.doc(path), user=uid=>doc('users/'+uid);
-const call=(fn,uid,data={})=>fn.run({auth:{uid,token:{auth_time:Math.floor(Date.now()/1000),collector:uid==='fix-checker'}},data});
+const call=(fn,uid,data={})=>fn.run({auth:{uid,token:{email_verified:true,auth_time:Math.floor(Date.now()/1000),collector:uid==='fix-checker'}},data});
 const seed=(uid,role='member',balance=0)=>user(uid).set({uid,role,balance,name:'Demo',status:'active'});
 const site=()=>doc('info/site').set({autoTopupEnabled:true,systemOpen:true,paymentsEnabled:true,reservationsEnabled:true});
 
@@ -144,7 +144,7 @@ test('teacher can only return to member and suspension is still available',async
 test('admin1 releases a student number taken by another account',async()=>{
   const editor='fix-release-admin', squatter='fix-squatter', owner='fix-owner', number='8765';
   await seed(editor,'admin1'); await seed('fix-release-a2','admin2');
-  const signup=(uid,studentId)=>bank.provisionUserProfile.run({auth:{uid},data:{name:'학생',studentId,termsAccepted:true,privacyAccepted:true}});
+  const signup=(uid,studentId)=>bank.provisionUserProfile.run({auth:{uid,token:{email_verified:true}},data:{name:'학생',studentId,termsAccepted:true,privacyAccepted:true}});
   await signup(squatter,number);
   await user(number).update({balance:700});
   await assert.rejects(signup(owner,number),{code:'already-exists'});

@@ -9,7 +9,7 @@ import {archiveTicket} from '../bank/ticket-archive.js';
 assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
 assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
 const db=getFirestore();
-const call=(fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
+const call=(fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,auth_time:1}},data});
 
 test('paid council receipts remain readable after closing, including refund status',async()=>{
   const uid='receipt-owner',id='receipt-checkout';

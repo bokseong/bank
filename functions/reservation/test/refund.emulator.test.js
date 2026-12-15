@@ -27,7 +27,7 @@ test('reservation refund endpoint gates cancellation on kitchen state and signat
   globalThis.fetch = (input, init) => String(input).endsWith('/authorizeBankRefund')
     ? realFetch(url, init) : realFetch(input, init);
   t.after(() => { globalThis.fetch = realFetch; });
-  const call = (fn, uid, data) => fn.run({auth:{uid,token:{}},data});
+  const call = (fn, uid, data) => fn.run({auth:{uid,token:{email_verified:true,}},data});
   const buyer = 'refund-owner', shop = 'reservation-system';
   const ledger = db.collection('bank/ledger/transactions');
   const jobs = db.collection('bank/ledger/cancellationRequests');

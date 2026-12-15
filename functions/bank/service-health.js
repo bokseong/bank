@@ -1,4 +1,5 @@
-import {onCall,HttpsError} from 'firebase-functions/v2/https';
+import {HttpsError} from 'firebase-functions/v2/https';
+import { onCall } from './verified-call.js';
 import {getDatabase,ServerValue} from 'firebase-admin/database';
 import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';

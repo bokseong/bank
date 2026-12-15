@@ -40,7 +40,7 @@ export function Auth() {
       await signInWithEmailAndPassword(auth, address, password);
     } catch (e) {
       // 하나의 화면에서 기존 계정 로그인과 신규 계정 생성을 처리합니다.
-      // 계정이 없을 때만 생성하며, 생성 직후 useSession이 이름·학번을 요청합니다.
+      // 계정이 없을 때만 생성하며, 이메일 인증을 마친 뒤 이름·학번을 요청합니다.
       // 이메일 열거 방지가 켜진 Firebase 프로젝트는 신규 이메일도
       // auth/invalid-credential로 응답할 수 있으므로 두 경우를 함께 처리합니다.
       if (["auth/user-not-found", "auth/invalid-credential"].includes(e.code)) {

@@ -13,7 +13,7 @@ test('council stock exhaustion blocks issued and new QR until reopened',async()=
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore(), admin='stock-admin', buyer='stock-buyer';
-  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
+  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,auth_time:1}},data});
   const batch=db.batch();
   batch.set(db.doc('users/'+admin),{uid:admin,role:'admin1',status:'active'});
   batch.set(db.doc('users/'+buyer),{uid:buyer,name:'테스트',role:'member',status:'active',balance:2000});
@@ -56,7 +56,7 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   };
   t.after(()=>{globalThis.fetch=realFetch;getDatabase().goOffline();server.close();});
   const db=getFirestore(), buyer='council-local-buyer', other='council-local-other';
-  const call=(fn,data,uid=buyer)=>fn.run({auth:{uid,token:{}},data});
+  const call=(fn,data,uid=buyer)=>fn.run({auth:{uid,token:{email_verified:true,}},data});
   const config=db.doc('info/site');
   await config.set({systemOpen:true,paymentsEnabled:true});
   await db.doc('reservation/council/settings/event').set({acceptingReservations:true,
@@ -149,7 +149,7 @@ test('council online window gates display, creation, checkout, extension and fin
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore(), buyer='window-member', token='a'.repeat(64);
-  const call=(fn,data={})=>fn.run({auth:{uid:buyer,token:{}},data});
+  const call=(fn,data={})=>fn.run({auth:{uid:buyer,token:{email_verified:true,}},data});
   const event=db.doc('reservation/council/settings/event');
   const now=Date.now(), end=now+120000;
   const open={acceptingReservations:true,reservationStartAt:Timestamp.fromMillis(now-60000),reservationEndAt:Timestamp.fromMillis(end)};

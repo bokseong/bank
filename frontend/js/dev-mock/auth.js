@@ -5,7 +5,7 @@ const user = { getIdTokenResult: async () => ({ claims: { auth_time: 1 } }), uid
 export const onAuthStateChanged = (_auth, cb) => { setTimeout(() => cb(user), 0); return () => {}; };
 const noop = async () => {};
 export const signOut = async () => { alert("미리보기 모드에서는 로그아웃하지 않습니다."); };
-export const signInWithEmailAndPassword = noop, createUserWithEmailAndPassword = noop, sendPasswordResetEmail = noop,
+export const signInWithEmailAndPassword = noop, createUserWithEmailAndPassword = noop, sendPasswordResetEmail = noop, sendEmailVerification = noop,
   signInWithPopup = noop, deleteUser = noop, reauthenticateWithCredential = noop, reauthenticateWithPopup = noop;
 export const signInWithCustomToken = noop;
 export const initializeRecaptchaConfig = noop;

@@ -173,6 +173,7 @@ qs('#google-login').addEventListener('click', async () => {
 });
 qs('#logout-button').addEventListener('click', () => signOut(auth));
 onAuthStateChanged(auth, async (user) => {
+  if (user?.emailVerified === false) return location.replace('../index.html');
   resetSubscriptions();
   if (user && !user.isAnonymous) { try { await ensureAppCheck(); await loadStaff(user); } catch (error) { qs('#login-error').textContent = friendlyError(error); show(qs('#login-error'), true); } }
   else { profile = null; show(qs('#login-view'), true); show(qs('#staff-view'), false); }

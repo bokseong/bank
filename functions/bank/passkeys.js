@@ -158,5 +158,6 @@ export async function verifyKey(db,auth,data,purpose,issue=async(uid,claims)=>ge
   if (purpose!=='login') return {...pending.binding,keyId:key.id};
   const account=await getAuth().getUser(record.uid);
   if (account.disabled) throw failure(generic);
+  if (!account.emailVerified) throw failure('이메일 인증이 필요합니다. 기존 로그인 방식으로 접속해 인증해 주세요.');
   return {token:await issue(record.uid,{passkeyLogin:key.id,passkeyRole:profile.role})};
 }

@@ -8,7 +8,7 @@ test('2·3급 관리자는 충전 가능한 활성 회원 전체를 선택하고
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
   assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(localhost|127\.0\.0\.1):/);
   const db = getFirestore();
-  const run = (fn, uid, data = {}) => fn.run({auth: {uid, token: {}}, data});
+  const run = (fn, uid, data = {}) => fn.run({auth: {uid, token: {email_verified:true,}}, data});
   const group = 'manual-credit-test';
   const batch = db.batch();
   const profiles = [['a2', 'field_admin'], ['a3', 'admin3'], ['rep', 'class_rep'], ['teacher', 'teacher'],

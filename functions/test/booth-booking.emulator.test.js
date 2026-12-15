@@ -19,7 +19,7 @@ test('booth booking snapshots the representative catalog and settles exactly onc
     buyer.set({name:'학생',role:'member',status:'active',balance:100}),
     rep.set({name:'대표',role:'booth_rep',status:'active',boothSession:{boothId:booth.id,authTime:1}})
   ]);
-  const call = (fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
+  const call = (fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,auth_time:1}},data});
   const reserve = {action:'reserve',boothId:booth.id,operationId:'purchase',items:[{index:0,name:'체험',price:80,quantity:2},{index:1,name:'안내',price:0,quantity:1}]};
   const beforeBooking = Date.now();
   const booking = await call(festivalDesk,buyer.id,reserve);
@@ -117,7 +117,7 @@ test('council onsite QR obeys the booth switch and settles as one council ticket
     buyer.set({name:'학생',role:'member',status:'active',balance:20000}),
     staff.set({name:'담당',role:'field_admin',workBooth:'council',status:'active'}),
   ]);
-  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
+  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,auth_time:1}},data});
   const toggle=enabled=>call(festivalDesk,staff.id,{action:'setOnsiteQrEnabled',boothId:'council',enabled});
   const admin=db.collection('users').doc();
   await admin.set({name:'관리자',role:'admin1',status:'active'});
