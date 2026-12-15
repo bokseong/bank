@@ -1,6 +1,7 @@
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { CalendarCheck, Map, QrCode } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useActionProgress } from "../app/useActionProgress";
 import { InstallLink } from "../components/DownloadShortcut";
 import { ProviderButtons } from "../components/ProviderButtons";
 import { friendlyError } from "../domain";
@@ -14,11 +15,16 @@ import SchoolLogo from "../logo";
 export function Auth() {
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
-    [busy, setBusy] = useState(false),
+    [otherBusy, setBusy] = useState(false),
+    [passkeyBusy, setPasskeyBusy] = useState(false),
     [error, setError] = useState("");
+  const passkeyLock = useRef(false);
+  const busy = otherBusy || passkeyBusy;
+  useActionProgress(passkeyBusy, "패스키로 로그인하는 중입니다. 인증 창이 열리면 본인 인증을 진행해 주세요.");
+
   async function submit(e) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || passkeyLock.current) return;
     const address = email.trim();
     if (!address || !password) return setError("이메일과 비밀번호를 입력하세요.");
     setBusy(true);
@@ -53,13 +59,21 @@ export function Auth() {
     }
   }
   async function passkey() {
-    if (busy) return;
-    setBusy(true); setError(""); setPassword("");
+    if (busy || passkeyLock.current) return;
+    // Block repeated input even before React renders the modal.
+    passkeyLock.current = true;
+    setPasskeyBusy(true);
+    setError("");
+    setPassword("");
     try { await loginWithKey(); }
     catch (error) { setError(friendlyError(error)); }
-    finally { setBusy(false); }
+    finally {
+      passkeyLock.current = false;
+      setPasskeyBusy(false);
+    }
   }
   async function oauth(provider) {
+    if (busy || passkeyLock.current) return;
     setBusy(true);
     setError("");
     try {
@@ -71,6 +85,7 @@ export function Auth() {
     }
   }
   async function requestPasswordReset() {
+    if (busy || passkeyLock.current) return;
     const resetEmail = window.prompt("비밀번호 재설정 메일을 받을 이메일 주소를 입력하세요.", email)?.trim();
     if (!resetEmail) return;
     setBusy(true);
@@ -116,7 +131,9 @@ export function Auth() {
       <section className="auth-card">
         <h2>로그인 · 회원가입</h2>
         <p>처음 로그인하면 자동으로 가입됩니다. 이메일 로그인 전에 Google 비밀번호 유출 검사를 진행합니다.</p>
-        <button type="button" disabled={busy} onClick={passkey}>패스키로 로그인</button>
+        <button type="button" disabled={busy} onClick={passkey} aria-busy={passkeyBusy}>
+          {passkeyBusy ? "패스키 인증 중…" : "패스키로 로그인"}
+        </button>
         <PasskeyHelp busy={busy} failed={error.includes('패스키')} />
         <small className="auth-help">기존 회원은 설정에서 등록한 패스키로 로그인할 수 있습니다.</small>
         <form onSubmit={submit}>
@@ -125,6 +142,7 @@ export function Auth() {
             <input
               type="email"
               required
+              disabled={passkeyBusy}
               autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -135,6 +153,7 @@ export function Auth() {
             <input
               type="password"
               required
+              disabled={passkeyBusy}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -142,7 +161,7 @@ export function Auth() {
           </label>
           {error && <div role="alert" className="error">{error}</div>}
           <button disabled={busy}>
-            {busy ? "확인 중…" : "이메일로 로그인 · 회원가입"}
+            {otherBusy ? "확인 중…" : "이메일로 로그인 · 회원가입"}
           </button>
         </form>
         <button type="button" className="auth-link password-reset" disabled={busy} onClick={requestPasswordReset}>
