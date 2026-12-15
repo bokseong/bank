@@ -1,14 +1,7 @@
 // 미리보기 전용 가짜 Firestore. 메모리 안의 DB(data.js)만 읽고 쓴다.
-import { DB } from "./data.js";
+import { DB, Timestamp } from "./data.js";
+export { Timestamp };
 
-export class Timestamp {
-  constructor(ms) { this.ms = ms; this.seconds = Math.floor(ms / 1000); }
-  toMillis() { return this.ms; }
-  toDate() { return new Date(this.ms); }
-  static fromMillis(ms) { return new Timestamp(ms); }
-  static fromDate(d) { return new Timestamp(d.getTime()); }
-  static now() { return new Timestamp(Date.now()); }
-}
 export const serverTimestamp = () => Timestamp.now();
 export const getFirestore = () => ({});
 

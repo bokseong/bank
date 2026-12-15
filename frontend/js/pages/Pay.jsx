@@ -1,3 +1,4 @@
+import {trackPayment,paymentUnclear} from '../app/paymentRecovery';
 import { useActionProgress } from "../app/useActionProgress";
 import { serverTime, syncClock, useServerTimer } from "../app/serverTime";
 import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
@@ -142,6 +143,7 @@ export function Pay({ profile, config }) {
   async function pay(e) {
     e.preventDefault();
     const payable = reservationCheckout || invoice;
+    let submitted=false;
     if (pending.current || checking || uncertain || payable?.status!=="pending") return;
     if (busy || !payable || config.festivalEnded || !config.paymentsEnabled || (timedOrder && expiresAt <= serverTime())) return;
     // The council endpoint checks a committed payment before checking the current balance.
@@ -152,14 +154,19 @@ export function Pay({ profile, config }) {
       const target = 'bank/checkout/'+(reservationCheckout?'reservationCheckouts/':'orders/')+payable.id;
       setCode('');
       const grant=await authorize(method,target,payable.amount,code);
+      submitted=true;
+      trackPayment(profile.id,reservationCheckout?'council':'qr',payable.id);
       if (reservationCheckout) {
         try {
           const result = await httpsCallable(functions, "payReservationCheckout", { limitedUseAppCheckTokens: true })({ checkoutId: reservationCheckout.id, ...grant });
+          trackPayment(profile.id,'council',payable.id,false);
           setReservationCheckout(current=>({...current,status:"paid"}));
           location.assign(result.data.returnUrl);
         } catch (error) {
           // Re-read only. A lost response must never start another charge.
           await checkCheckout(true);
+          if(!paymentUnclear(error))trackPayment(profile.id,'council',payable.id,false);
+          else window.dispatchEvent(new Event('festival-payment'));
           if (!["functions/unavailable","functions/deadline-exceeded","functions/internal","functions/aborted"].includes(error.code))
             setMsg(friendlyError(error));
         }
@@ -175,10 +182,15 @@ export function Pay({ profile, config }) {
         },
         payerUid:profile.id
       });
+      trackPayment(profile.id,'qr',invoice.id,false);
       if (["boothReservation", "councilOnsite"].includes(invoice.source) || (invoice.festivalBoothId && invoice.amount === 0)) { location.assign(base + "reservations.html"); return; }
       setInvoice(null);
       setMsg("결제가 완료되었습니다.");
     } catch (e) {
+      if(submitted){
+        if(!reservationCheckout && !paymentUnclear(e))trackPayment(profile.id,'qr',payable.id,false);
+        else window.dispatchEvent(new Event('festival-payment'));
+      }
       setMsg(friendlyError(e));
     } finally {
       setBusy(false);

@@ -1,3 +1,4 @@
+import {operationalCall} from './service-health.js';
 import {catalogProducts,legacyMatch} from './booth-products.js';
 import {pickupRefundUntil,rejectMissedRefund} from './no-show.js';
 import {pickupPolicy} from './pickup-policy.js';
@@ -6,7 +7,7 @@ import {assignSettlement} from './booth-settlement.js';
 import { profileRef, readProfile } from './profile-path.js';
 import { classStates, ownWaits, reconcileBoothRefund } from './booth-wait.js';
 import { getFirestore, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
-import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { checkSession } from './operator-auth.js';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
 
@@ -94,7 +95,7 @@ async function syncTicketRefunds(tx,db,boothRef,row,ticket,uid,next) {
   tx.set(boothRef.collection('staff').doc('refunds'),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
 }
 
-export const festivalDesk = onCall(options, async request => {
+export const festivalDesk = operationalCall('festivalDesk',options, async request => {
   const auth = request.auth;
   if (!auth) deny();
   const db = getFirestore(), input = request.data || {}, action = input.action;

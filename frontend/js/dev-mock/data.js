@@ -1,5 +1,12 @@
 // 미리보기 모드의 가짜 데이터. 화면을 확인하고 싶은 상황에 맞게 자유롭게 고쳐도 된다.
-import { Timestamp } from "./firestore.js";
+export class Timestamp {
+  constructor(ms) { this.ms = ms; this.seconds = Math.floor(ms / 1000); }
+  toMillis() { return this.ms; }
+  toDate() { return new Date(this.ms); }
+  static fromMillis(ms) { return new Timestamp(ms); }
+  static fromDate(d) { return new Timestamp(d.getTime()); }
+  static now() { return new Timestamp(Date.now()); }
+}
 import { ROLE } from "./public/role.js";
 import { MOCK_BOOTH_SESSION } from "./booth.js";
 

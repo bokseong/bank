@@ -28,7 +28,9 @@ const securityHead = {
       "worker-src 'self' blob:",
       "media-src 'self' blob:",
     ].join('; ');
-    const tags = `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="strict-origin-when-cross-origin">`;
+    const version=(process.env.GITHUB_SHA||'').match(/^[a-f0-9]{40}$/)?.[0] || String(Date.now());
+    writeFileSync(resolve(dir,'version.json'),JSON.stringify({version}));
+    const tags = `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="strict-origin-when-cross-origin"><link rel="stylesheet" href="${appBase}update-notice.css"><script defer src="${appBase}update-notice.js" data-release="${version}"></script>`;
     for (const name of readdirSync(dir, {recursive:true}).filter(file=>file.endsWith('.html'))) {
       const path = resolve(dir, name);
       const html = readFileSync(path, 'utf8');

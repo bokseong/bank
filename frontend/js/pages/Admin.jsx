@@ -87,10 +87,11 @@ const issueLabels = {
 };
 export function PaymentRecoveryAdmin() {
   const [health,setHealth]=useState();
+  const [services,setServices]=useState(null);
   useEffect(()=>{
     let active=true;
     httpsCallable(functions,"listPaymentRecovery")({summaryOnly:true})
-      .then(({data})=>{if(active) setHealth(data.health ?? null);})
+      .then(({data})=>{if(active){setHealth(data.health ?? null);setServices(data.serviceHealth ?? null);}})
       .catch(error=>{if(active) setMessage(friendlyError(error));});
     return ()=>{active=false;};
   },[]);
@@ -125,6 +126,12 @@ export function PaymentRecoveryAdmin() {
   }
   const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", audit: "최근 결제 로그 누락" };
   return <section className="panel"><h2>결제 처리 확인</h2>
+    <h3>서버 응답 상태</h3>
+    {services?<><p>최근 5분 · {new Date(services.at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} KST 기준</p>
+      {Date.now()-services.at>180000 && <p className="error">상태 집계가 지연되고 있습니다.</p>}
+      {Object.entries(services.stats||{}).map(([name,item])=><p key={name} className={services.issues?.includes(name)?'error':'hint'}>
+        {name} · {item.total}건 중 오류 {item.errors}건 · 3초 이상 {item.slow}건</p>)}
+      {!services.stats && <p>집계된 요청이 없습니다.</p>}</>:<p>수집된 상태 정보가 없습니다.</p>}
     <h3>정산 불일치 검사</h3>
     <p className="hint">변경이 있으면 10분 주기로 대조합니다. 아래 버튼으로 최근 점검 결과를 불러올 수 있습니다.</p>
     <button type="button" onClick={inspect} disabled={busy}>정산 불일치 지금 검사</button>
@@ -132,6 +139,7 @@ export function PaymentRecoveryAdmin() {
     {health?.followUp && <p className="notice">처리 중인 거래가 있습니다. 완료 후 다시 검사하세요.</p>}
     {health===null && !busy && <p>아직 점검 결과가 없습니다.</p>}
     {health && <>
+      {health.mode==='incremental' && <p className="hint">잔액·원장 전체와 최근 거래 연결을 대조했습니다. 마지막 전체 검사 {new Date(health.fullAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})}</p>}
       <p>최근 점검 {new Date(health.checkedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})}
         {health.accounts!=null && <> · 계정 {health.accounts}개 · 거래 {health.transactions}건</>}</p>
       {Object.keys(health.counts).length ? <div role="alert" className="notice">
