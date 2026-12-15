@@ -1,3 +1,4 @@
+import { verifiedUser } from './verified-user.js';
 import { festivalDesk } from "../bank/festival-desk.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -114,12 +115,12 @@ test("ordinary members can query their own Firestore ledger only", async t => {
   assert.equal(process.env.GCLOUD_PROJECT, "demo-festival-bank");
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
   const { initializeApp, deleteApp } = await import("firebase/app");
-  const { getAuth, connectAuthEmulator, signInAnonymously } = await import("firebase/auth");
+  const { getAuth, connectAuthEmulator } = await import("firebase/auth");
   const { getFirestore: clientDb, connectFirestoreEmulator, collection, where, query, getDocs, doc, getDoc, setDoc, updateDoc, terminate } = await import("firebase/firestore");
   const app = initializeApp({ projectId: process.env.GCLOUD_PROJECT, apiKey: "emulator-only" });
   const auth = getAuth(app);
   connectAuthEmulator(auth, "http://" + process.env.FIREBASE_AUTH_EMULATOR_HOST, { disableWarnings: true });
-  const { user } = await signInAnonymously(auth);
+  const { user } = await verifiedUser(auth);
   const client = clientDb(app);
   const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(":");
   connectFirestoreEmulator(client, host, Number(port));

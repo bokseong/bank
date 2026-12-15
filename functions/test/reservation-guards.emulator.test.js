@@ -1,3 +1,4 @@
+import { verifiedUser } from './verified-user.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -71,12 +72,12 @@ test('pickup and list windows match the school setting for both kinds of booth',
 
 test('client access follows enrollment, personal mode and suspension while server edits still work',async t=>{
   const {initializeApp,deleteApp}=await import('firebase/app');
-  const {getAuth,connectAuthEmulator,signInAnonymously}=await import('firebase/auth');
+  const {getAuth,connectAuthEmulator}=await import('firebase/auth');
   const {getFirestore:clientDb,connectFirestoreEmulator,doc,getDocFromServer,setDoc,terminate,collection,where,query,getDocs,orderBy,limit}=await import('firebase/firestore');
   const app=initializeApp({projectId:process.env.GCLOUD_PROJECT,apiKey:'demo-only'},'guards');
   const auth=getAuth(app);
   connectAuthEmulator(auth,'http://'+process.env.FIREBASE_AUTH_EMULATOR_HOST,{disableWarnings:true});
-  const {user}=await signInAnonymously(auth),uid=user.uid,client=clientDb(app);
+  const {user}=await verifiedUser(auth),uid=user.uid,client=clientDb(app);
   const [host,port]=process.env.FIRESTORE_EMULATOR_HOST.split(':');
   connectFirestoreEmulator(client,host,Number(port));
   t.after(async()=>{await terminate(client);await deleteApp(app);});
