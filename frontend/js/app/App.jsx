@@ -1,3 +1,4 @@
+import {PaymentRecovery} from '../components/PaymentRecovery';
 import { useActionProgress } from "./useActionProgress";
 import { ReservationLookup } from '../pages/ReservationLookup';
 import { BoothManager } from '../pages/BoothManager';
@@ -196,6 +197,7 @@ export function AuthenticatedApp() {
         </nav>
       )}
       <main className="content">
+        {!shopMode && paymentRoles.includes(profile.role) && <PaymentRecovery uid={user.uid} key={user.uid} />}
         {!shopMode && paymentRoles.includes(profile.role) && ["index.html","settings.html"].includes(page) &&
           <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />}
         {content}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {recordPaymentAudit} from '../bank/payment-audit.js';
-import { processOrderPayment, createPaymentReversalRequest } from '../bank/index.js';
+import { processOrderPayment, createPaymentReversalRequest, classWaitChanged, councilWaitChanged } from '../bank/index.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { festivalDesk } from '../bank/festival-desk.js';
 
@@ -132,4 +132,21 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   const history=await ledger.where('participantUids','array-contains',member.id).get();
   assert.deepEqual(history.docs.map(doc=>doc.get('amount')).sort((a,b)=>a-b),[0,0,100]);
   assert.equal((await ledger.doc(freeTicket.transactionId).get()).get('reservationId'),qrTicket.id);
+});
+
+test('class and council queues send timestamp-only signals for staff and customers',async()=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore();
+  for(const [boothId,trigger] of [['signal-test',classWaitChanged],['council',councilWaitChanged]]){
+    const uid='signal-test-'+boothId;
+    const row=boothId==='council'?{customerUid:uid,currentStatus:'waiting',queueOrder:1}:{uid,status:'waiting',number:1};
+    const snap=data=>({data:()=>data});
+    await trigger.run({params:{boothId,id:'signal-test'},data:{before:snap(row),after:snap({...row,menu:'Changed'})}});
+    for(const path of ['reservation/'+boothId+'/signals/queue','reservation/_alerts/customerSignals/'+uid]){
+      const signal=await db.doc(path).get();
+      assert.deepEqual(Object.keys(signal.data()),['updatedAt']);
+      assert.ok(signal.get('updatedAt').toMillis()>0);
+    }
+  }
 });

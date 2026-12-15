@@ -1,3 +1,4 @@
+import {burstAllowed} from './service-health.js';
 import {FieldPath, Timestamp} from 'firebase-admin/firestore';
 import {HttpsError} from 'firebase-functions/v2/https';
 import {randomUUID} from 'node:crypto';
@@ -89,6 +90,8 @@ export async function exportRecords(db,rt,{auth,data}){
   if(!Number.isSafeInteger(authTime)) fail('다시 로그인해 주세요.','unauthenticated');
   if(data.step==='begin'){
     const options=filters(data);
+    if(!burstAllowed('beginExport:'+uid,6))
+      fail('조회 요청이 많습니다. 10초 후 다시 시작하세요.','resource-exhausted');
     const id=now+'-'+randomUUID();
     const entry=await withAuditDetails(db,{at:now,action:'audit_read',collection:'csv_'+options.report,
       actorUid:uid,...options,status:'challenge',priorAuth:authTime,count:0,seq:0});

@@ -1,10 +1,11 @@
+import {burstAllowed,checkServiceHealth,summarize} from '../bank/service-health.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 import {getDatabase} from 'firebase-admin/database';
 import webpush from 'web-push';
 import {listPaymentRecovery} from '../bank/index.js';
-import {reconcile,checkOperations} from '../bank/reconciliation.js';
+import {reconcile,checkOperations,scanLedger} from '../bank/reconciliation.js';
 
 test('reconcile credits, net sales, pending holds, withdrawals and broken links',()=>{
   const now=Date.now();
@@ -67,8 +68,34 @@ test('only subscribed active first-level admins get a deduplicated alert, balanc
   const scan=uid=>listPaymentRecovery.run({auth:{uid,token:{}},data:{scanNow:true}});
   await assert.rejects(scan('ops2'),{code:'permission-denied'});
   assert.ok((await scan('ops1')).health.checkedAt);
+  await assert.rejects(scan('ops1'),{code:'resource-exhausted'});
+  const partial=await scanLedger(db,Date.now()-60000);
+  assert.equal(partial.mode,'incremental');
+  assert.ok(partial.counts.balance>=4);
+  const minute=Math.floor(Date.now()/60000);
+  const service=rt.ref('internal/serviceHealth');
+  await service.remove();
+  await service.child('minutes/'+(minute-1)+'/processOrderPayment').set({total:15,errors:4});
+  await service.child('minutes/'+(minute-70)+'/processOrderPayment').set({total:100});
+  let calls=0;
+  const notify=async()=>{calls++;return {failed:false};};
+  await checkServiceHealth(db,notify);
+  await checkServiceHealth(db,notify);
+  assert.equal(calls,1);
+  assert.equal((await service.child('report/stats/processOrderPayment/total').get()).val(),15);
+  assert.equal((await service.child('minutes/'+(minute-70)).get()).exists(),false);
+  await service.remove();
   const summary=uid=>listPaymentRecovery.run({auth:{uid,token:{}},data:{summaryOnly:true}});
   await assert.rejects(summary('ops2'),{code:'permission-denied'});
   assert.ok((await summary('ops1')).health.counts.balance>=4);
   assert.equal((await db.doc('users/ops1').get()).get('balance'),731);
+});
+
+test('rate windows separate users and service health requires a sustained burst',()=>{
+  assert.ok(burstAllowed('a',1,100));
+  assert.ok(!burstAllowed('a',1,101));
+  assert.ok(burstAllowed('b',1,101));
+  assert.ok(burstAllowed('a',1,10100));
+  assert.deepEqual(summarize([{qr:{total:5,slow:1,errors:1}}]).issues,[]);
+  assert.deepEqual(summarize([{qr:{total:15,slow:6}}]).issues,['qr']);
 });

@@ -91,6 +91,18 @@ test('client access follows enrollment, personal mode and suspension while serve
   await ref.set({uid,role:'booth_rep',status:'active'});
   await db.doc('info/site').set({systemOpen:true,paymentsEnabled:true},{merge:true});
   assert.ok((await read('info/site')).exists());
+  const personal='reservation/_alerts/customerSignals/'+uid;
+  const signal='reservation/test-venue/signals/queue';
+  await db.doc(personal).set({updatedAt:new Date()});
+  await db.doc(signal).set({updatedAt:new Date()});
+  assert.ok((await read(personal)).exists());
+  await blocked(personal+'-other');
+  await blocked(signal);
+  await assert.rejects(setDoc(doc(client,personal),{updatedAt:new Date()}),{code:'permission-denied'});
+  await ref.update({role:'admin2',workBooth:'test-venue'});
+  assert.ok((await read(signal)).exists());
+  await blocked('reservation/another/signals/queue');
+  await ref.update({role:'booth_rep'});
   const order='bank/checkout/orders/guard-order',topup='bank/topup/topUpOrders/guard-charge';
   const pending={status:'pending',expiresAt:new Date(Date.now()+180000)};
   await db.doc(order).set({...pending,source:'boothReservation',bookingUid:'another'});

@@ -1,5 +1,6 @@
 // Set global options before any transitive import can register a function.
 import './runtime.js';
+import {operationalCall,reserveScan,checkServiceHealth} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
 import {exportRecords} from './export-records.js';
 import { getFunctions } from 'firebase-admin/functions';
@@ -11,7 +12,7 @@ import { checkLoginStatus, checkSession } from './operator-auth.js';
 import {catalogProducts,legacyMatch,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
 import {heartbeat,legacyNotification,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
-import {notifyPersonal,notifyTopupExpiry,topupNotice,notifyOperations} from './wait-alerts.js';
+import {alertAdministrators,notifyPersonal,notifyTopupExpiry,topupNotice,notifyOperations} from './wait-alerts.js';
 import {inOrder} from './admission.js';
 import { collectorAccounts, registerDevice } from "./collector-registration.js";
 import net from "node:net";
@@ -814,7 +815,7 @@ export const createReservationCheckout = onRequest({ region: REGION, serviceAcco
   }
 });
 
-export const getReservationCheckout = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const getReservationCheckout = operationalCall('getReservationCheckout',{ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "결제 요청을 찾을 수 없습니다.");
@@ -886,7 +887,7 @@ function councilPauseActive(settings, key) {
   return !Number.isFinite(until) || until > Date.now();
 }
 
-export const payReservationCheckout = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async (request) => {
+export const payReservationCheckout = operationalCall('payReservationCheckout',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
@@ -1010,13 +1011,14 @@ async function paymentLogPage(before,limit) {
 export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1", "admin"]);
   if(request.data?.scanNow===true){
+    await reserveScan(db);
     await recordAuditRead(request.auth.uid,'settlement_check');
     return {scannedNow:true,health:await scanLedger(db)};
   }
   const report=(await rtdb.ref("internal/reconciliation/report").get()).val();
-  const health=report ? {checkedAt:report.checkedAt,counts:report.counts || {},examples:report.examples || [],transactions:report.transactions ?? null,accounts:report.accounts ?? null} : null;
+  const health=report ? {mode:report.mode,fullAt:report.fullAt,checkedAt:report.checkedAt,counts:report.counts || {},examples:report.examples || [],transactions:report.transactions ?? null,accounts:report.accounts ?? null} : null;
   await recordAuditRead(request.auth.uid,'payment_recovery');
-  if (request.data?.summaryOnly===true) return {health};
+  if (request.data?.summaryOnly===true) return {health,serviceHealth:(await rtdb.ref('internal/serviceHealth/report').get()).val()};
   const [refunds, reservationCallbacks, recent] = await Promise.all([
     db.collection("bank/ledger/cancellationRequests").where("status", "==", "processing").limit(100).get(),
     db.collection("bank/checkout/reservationCheckouts").where("callbackState", "==", "failed").limit(100).get(),
@@ -1061,7 +1063,7 @@ export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tr
   throw new HttpsError("invalid-argument", "처리 종류를 확인해 주세요.");
 });
 
-export const requestReservationRefund = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
+export const requestReservationRefund = operationalCall('requestReservationRefund',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const id = request.data?.transactionId;
@@ -1183,7 +1185,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
   return result;
 });
 
-export const respondPaymentReversal = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const respondPaymentReversal = operationalCall('respondPaymentReversal',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["member", "teacher", "booth_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim(), approve = request.data?.approve === true;
@@ -1548,7 +1550,7 @@ async function allocateTopUpOrderV2(request,cart,queueId) {
   return inOrder(db,'topup:'+(cart.test?'test':cart.total),allocateGroup,{uid,auth,cart,queueId,accept:request.data?.accept!==false,groupKey:queueId?'claim':'new'});
 }
 
-export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const createTopUpOrderV2 = operationalCall('createTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   if (Object.prototype.hasOwnProperty.call(request.data || {}, 'uid')) throw new HttpsError('invalid-argument','일반회원 충전은 본인 계정에만 신청할 수 있습니다.');
@@ -1556,7 +1558,7 @@ export const createTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
   return allocateTopUpOrderV2(request,cart);
 });
 
-export const claimQueuedTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const claimQueuedTopUpOrderV2 = operationalCall('claimQueuedTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   const id = String(request.data?.queueId || '').trim();
@@ -1610,7 +1612,7 @@ function rejectCollector(reason, message) {
 
 // Flutter cloud_functions는 1회용 App Check 토큰 옵션을 제공하지 않는다.
 // 이 경로는 활성 App Check와 Android Keystore 서명·등록 기기·이벤트 중복 방지로 검증한다.
-export const ingestDepositNotificationV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const ingestDepositNotificationV2 = operationalCall('ingestDepositNotificationV2',{ region: REGION, enforceAppCheck: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   if (request.auth.token?.collector !== true) rejectCollector("claim_missing", "등록된 입금 수집기만 사용할 수 있습니다.");
@@ -2131,6 +2133,7 @@ export const expireStaleTopUpRequests = onSchedule({
   ]);
   const operations=[
     ()=>checkCollectorHealth(db),
+    ()=>checkServiceHealth(db,alertAdministrators).catch(()=>console.warn('service_health_check_failed')),
     ...unsent.docs.map(d=>()=>notifyTopupExpiry(db,d.ref)),
     ...[...new Set(waiting.docs.map(d=>d.get('requestedPoints')))].map(total=>()=>offerAvailable(total)),
     ...queues.docs.map(d=>()=>expireDue(d.ref,'waiting')),
@@ -2164,7 +2167,7 @@ export const expireStaleTopUpRequests = onSchedule({
 });
 
 // QR 결제와 관리자 충전은 클라이언트 쓰기 규칙이 아니라 이 트랜잭션만 사용한다.
-export const processOrderPayment = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true , timeoutSeconds: 120 }, async (request) => {
+export const processOrderPayment = operationalCall('processOrderPayment',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true , timeoutSeconds: 120 }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const orderId = String(request.data?.orderId || "").trim();
@@ -2608,7 +2611,7 @@ export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWait
 export {festivalBanners,bannerPublication} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';
 
-export const listActivityLogs = onCall({region:REGION,enforceAppCheck:true},async request=>{
+export const listActivityLogs = operationalCall('listActivityLogs',{region:REGION,enforceAppCheck:true},async request=>{
   await requireActiveRole(request,['admin1']);
   if(request.data?.exportPage===true) return exportRecords(db,rtdb,request);
   const category=request.data?.category;

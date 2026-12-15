@@ -109,15 +109,26 @@ export function AutoTopUp({ profile, config }) {
   }
   useEffect(() => {
     if (!queue?.id || busy || config.festivalEnded) return;
-    const timer = window.setInterval(claimQueue, queue.offerUntil ? 2000 : 8000);
-    document.addEventListener("visibilitychange",claimQueue);
-    window.addEventListener("online",claimQueue);
-    window.addEventListener("focus",claimQueue);
+    let timer,live=true;
+    async function poll(){
+      if(!live || document.hidden || navigator.onLine===false)return;
+      await claimQueue();
+      if(live) schedule(false);
+    }
+    function schedule(resume=true){
+      clearTimeout(timer);
+      if(!document.hidden && navigator.onLine!==false)
+        timer=setTimeout(poll,resume?300+Math.random()*1500:(queue.offerUntil?2000:8000)*(0.9+Math.random()*0.2));
+    }
+    schedule(false);
+    document.addEventListener("visibilitychange",schedule);
+    window.addEventListener("online",schedule);
+    window.addEventListener("focus",schedule);
     return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange",claimQueue);
-      window.removeEventListener("online",claimQueue);
-      window.removeEventListener("focus",claimQueue);
+      live=false;window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",schedule);
+      window.removeEventListener("online",schedule);
+      window.removeEventListener("focus",schedule);
     };
   }, [queue?.id,queue?.offerUntil,busy,config.festivalEnded]);
   const requestedPoints = Number(order?.requestedPoints || 0);

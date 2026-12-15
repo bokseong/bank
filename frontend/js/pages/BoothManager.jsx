@@ -1,3 +1,4 @@
+import {useQueueRefresh} from '../app/useQueueRefresh';
 import { withProgress } from "../../public/action-progress.js";
 import { useActionProgress } from "../app/useActionProgress";
 import {refundWindow} from "../app/refund-window";
@@ -462,12 +463,14 @@ function QueueTab({ boothId, council, scope }) {
   const [history, setHistory] = useState(null);
   const [timing,setTiming]=useState(null);
   const [, tick] = useState(0);
-  useActionProgress(Object.keys(busy).length > 0 || (rows === null && !message), rows === null ? "예약 목록을 불러오고 있어요" : "예약 상태를 변경하고 있어요");
+  const sync=useQueueRefresh({scope:boothId,load:loadQueue});
+  useActionProgress(Object.keys(busy).length > 0 || (rows === null && !sync.stale && !message), rows === null ? "예약 목록을 불러오고 있어요" : "예약 상태를 변경하고 있어요");
   const canDecide = scope !== 'worker';
   // 학생회 기록은 학생회 예약 서버의 운영 기록을 쓰고, 1관리자만 볼 수 있다.
   const showHistory = !council || scope === 'admin';
-  async function load() {
-    const result = await desk('queue', { boothId });
+  async function loadQueue(current) {
+    const result=await desk('queue',{boothId});
+    if(!current())return;
     setTiming({anchor:(result.serverNow ?? serverTime())-performance.now(),
       grace:result.noShowGraceSeconds ?? 60,list:result.noShowListSeconds ?? 180});
     setRows(result.rows || []);
@@ -477,13 +480,8 @@ function QueueTab({ boothId, council, scope }) {
     setHistory((await call('recentReservationHistory')).rows || []);
   }
   useEffect(() => {
-    load().catch((error) => setMessage(friendlyError(error)));
-    // 다른 직원이 처리한 내용도 보이게 15초마다 새로 읽는다.
-    const poll = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000);
-    const timer = setInterval(() => tick((n) => n + 1), 1000);
-    const resume=()=>{if(!document.hidden) load().catch(error=>setMessage(friendlyError(error)));};
-    document.addEventListener("visibilitychange",resume);
-    return () => { clearInterval(poll); clearInterval(timer); document.removeEventListener("visibilitychange",resume); };
+    const timer=setInterval(()=>tick(n=>n+1),1000);
+    return ()=>clearInterval(timer);
   }, [boothId]);
   useEffect(() => {
     if (view === 'history') loadHistory().catch((error) => setMessage(friendlyError(error)));
@@ -523,7 +521,7 @@ function QueueTab({ boothId, council, scope }) {
     setBusy((prev) => ({ ...prev, [id]: true }));
     setMessage('');
     try { await work(); setMessage(done); } catch (error) { setMessage(friendlyError(error)); }
-    await load().catch((error) => setMessage(friendlyError(error)));
+    await sync.refresh();
     setBusy((prev) => { const copy = { ...prev }; delete copy[id]; return copy; });
     if (view === 'history') loadHistory().catch(() => {});
   }
@@ -546,7 +544,7 @@ function QueueTab({ boothId, council, scope }) {
   // 매초 다시 그리므로 컴포넌트가 아닌 함수로 그린다(버튼이 새로 만들어지지 않게).
   function row(r, { position = null, actions = [], sub = '' } = {}) {
     const later = actions.length === 0 && position;
-    const sending = !!busy[r.id];
+    const sending = sync.stale || !!busy[r.id];
     return (
       <li key={r.id} className={`bm-q${sending ? ' is-pending' : ''}${later ? ' bm-q--later' : ''}`}>
         {position ? <span className="bm-q__pos">{position}</span> : null}
@@ -576,7 +574,7 @@ function QueueTab({ boothId, council, scope }) {
   }
 
   let list;
-  if (rows === null) list = <p className="bm-note">불러오는 중이에요…</p>;
+  if (rows === null) list = <p className="bm-note">{sync.stale?'연결을 확인해 주세요.':'불러오는 중이에요…'}</p>;
   else if (view === 'held') {
     list = held.length ? <ul className="bm-qlist">{held.map((r) => row(r, { actions: actionsFor(r) }))}</ul> : <p className="bm-empty">보류한 팀이 없어요.</p>;
   } else if (view === 'no_show') {
@@ -623,6 +621,8 @@ function QueueTab({ boothId, council, scope }) {
           ))}
         </div>
         <p className="bm-sub">{BOARD_HELP[council && view === 'history' ? 'councilHistory' : view]}</p>
+        <p className="bm-sub" role="status">{sync.text}</p>
+        {sync.stale && <button type="button" className="secondary" onClick={sync.refresh}>다시 확인</button>}
         {list}
         {!canDecide && <p className="bm-note">보류·미수령 처리는 부스 관리자가 해요.</p>}
       </div>

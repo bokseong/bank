@@ -65,6 +65,7 @@ export function activityRecord(event,database) {
   if (physical.length === 2 && physical[0] === 'info' && physical[1] === 'internal') return null;
   let logical = physical;
   const [area, group, bucket, ...rest] = physical;
+  if (area==='reservation' && ['signals','customerSignals'].includes(bucket)) return null;
   if ((group==='_alerts' && bucket==='inboxes') || (group==='banners' && bucket==='uploads')) return null;
   if (area === 'reservation' && group === 'council') {
     database = 'reservation';
@@ -146,6 +147,14 @@ async function saveChange(event,database) {
   const updates={['audit/'+entry.category+'/entries/'+entry.key]:row};
   if (entry.category==='transactions' || (entry.row.collection==='users' && entry.row.fields.includes('balance'))) {
     updates['internal/reconciliation/change']=entry.key;
+    const doc=event.data.after, old=event.data.before;
+    const source=doc.ref.path.split('/').at(-2);
+    const next=doc.data()||{}, previous=old.data()||{};
+    if(!doc.exists || (source==='transactions' && old.exists) ||
+       next.state==='review_required' || previous.state==='review_required' ||
+       (old.exists && (previous.status==='paid' || previous.transactionId) && previous.transactionId!==next.transactionId) ||
+       (next.status==='paid' && !next.transactionId) || next.callbackState==='pending')
+      updates['internal/reconciliation/forceFull']=entry.key;
   }
   const historyDetails={actorNameSnapshot:row.actorName,userUid:row.userUid,userName:row.userName,occurredAtKst:row.atKst};
   if (entry.history) updates['audit/reservations/history/'+entry.history.eventNo]={...entry.history,...historyDetails};

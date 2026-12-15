@@ -20,6 +20,11 @@ on:
       - 'scripts/verify-deployment.mjs'
       - '.github/workflows/deploy-functions.yml'
   workflow_dispatch:
+    inputs:
+      festival_warm:
+        description: 'Keep 1 instance each for QR, council payment and top-up requests (billable). Run again unchecked after the festival.'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,6 +88,9 @@ jobs:
         with:
           workload_identity_provider: projects/923295250107/locations/global/workloadIdentityPools/github-functions/providers/bank-main
           service_account: github-functions-deploy@hs-bokseong.iam.gserviceaccount.com
+      - name: Enable warm instances for this deployment
+        if: github.event_name == 'workflow_dispatch' && inputs.festival_warm
+        run: touch functions/bank/festival-warm.flag
       - name: Deploy Functions
         run: ./node_modules/.bin/firebase deploy --only functions --project hs-bokseong --non-interactive
       - name: Verify function identities and invocation policies

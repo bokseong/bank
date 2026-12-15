@@ -1,3 +1,4 @@
+import {useQueueRefresh} from '../app/useQueueRefresh';
 import { useActionProgress } from "../app/useActionProgress";
 import { useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
@@ -98,30 +99,22 @@ export function ReservationLookup({ profile }) {
       if (current) { setChoices(data.booths); setChoiceError(''); }
     }).catch(() => { if (current) setChoiceError('부스 목록을 불러오지 못했습니다. 새로고침해 주세요.'); });
     return () => { current = false; };
-  }, [profile.role, revision]);
+  }, [profile.role]);
 
-  useEffect(() => {
-    let current = true;
-    const request = scope ? { action: 'queue', boothId: scope } : { action: 'own' };
-    let inFlight = false;
-    function refresh() {
-      if (inFlight) return;
-      inFlight = true;
-      httpsCallable(functions, 'festivalDesk')(request).then(({ data }) => {
-        if (current) setResult({ scope, revision, rows: data.rows });
-      }).catch(() => {
-        if (current) setResult({ scope, revision, error: '예약을 조회하지 못했습니다. 권한과 연결 상태를 확인해 주세요.' });
-      }).finally(()=>{inFlight=false;});
+  const sync=useQueueRefresh({scope,uid:profile.id,revision,load:async live=>{
+    const request=scope?{action:'queue',boothId:scope}:{action:'own'};
+    try{
+      const {data}=await httpsCallable(functions,'festivalDesk')(request);
+      if(live())setResult({scope,revision,rows:data.rows});
+      return data.rows.some(row=>!['picked_up','cancelled','no_show'].includes(row.status));
+    }catch(error){
+      if(live())setResult({scope,revision,error:'예약을 조회하지 못했습니다. 권한과 연결 상태를 확인해 주세요.'});
+      throw error;
     }
-    refresh();
-    const resume=()=>{if (!document.hidden) refresh();};
-    const timer=setInterval(resume,30000);
-    document.addEventListener('visibilitychange',resume);
-    return () => { current = false; clearInterval(timer); document.removeEventListener('visibilitychange',resume); };
-  }, [scope, revision]);
+  }});
 
   const current = result?.scope === scope && result.revision === revision ? result : null;
-  useActionProgress(!current || updating, updating ? "예약 상태를 변경하고 있어요" : "대기 현황을 불러오고 있어요");
+  useActionProgress((!current && !sync.stale) || updating, updating ? "예약 상태를 변경하고 있어요" : "대기 현황을 불러오고 있어요");
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
   const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
   const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;
@@ -156,8 +149,9 @@ export function ReservationLookup({ profile }) {
     return <section className="wt">
       <h1 className="wt-title">내 대기 현황</h1>
       {scopePicker}
+    {sync.text && <p className="hint" role="status">{sync.text}</p>}
       <div className="wt-bar">
-        <p role="status">{!current ? '예약을 불러오는 중입니다.' : current.error ? '조회하지 못했어요' : <>지금 기다리는 곳 <b>{alertBooths.length}곳</b> · 30초마다 갱신</>}</p>
+        <p role="status">{!current ? '예약을 불러오는 중입니다.' : current.error ? '조회하지 못했어요' : <>지금 기다리는 곳 <b>{alertBooths.length}곳</b> · 변경 시 자동 갱신</>}</p>
         <button type="button" className="plain wt-refresh" onClick={() => setRevision(value => value + 1)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>새로고침
         </button>
@@ -208,6 +202,7 @@ export function ReservationLookup({ profile }) {
   return <section className={managerBooth ? "panel shop-home shop-reservations" : "panel"}>
     <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
     {scopePicker}
+    {sync.text && <p className="hint" role="status">{sync.text}</p>}
     {profile.role === 'admin1' && !managerBooth && scope &&
       <a className="bm-inline-link" href={base + 'booth-management.html?booth=' + encodeURIComponent(scope)}>이 부스 운영 설정 ›</a>}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>

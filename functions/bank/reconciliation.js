@@ -11,7 +11,7 @@ const day=86400_000;
 
 // One snapshot includes both sides of a payment and in-flight council refund holds.
 // Never change balances from a discrepancy report.
-export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds},now) {
+export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds},now,changed=null) {
   const accounts=new Map(), expected=new Map(), reversed=new Set(), corrected=new Set();
   const counts={}, examples=[];
   const issue=(kind,id)=>{
@@ -37,6 +37,7 @@ export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds
     }
     if (saleTypes.has(type)) {
       add(payerUid,-amount);add(boothUid,amount);
+      if(changed && !changed.has(id))continue;
       const source=row.checkoutId ? checkouts.get(row.checkoutId) : orders.get(row.orderId);
       if (type!=='external_payment' && (source?.status!=='paid' || source.transactionId!==id ||
           (row.reservationId && row.orderId && source.reservationId!==row.reservationId) ||
@@ -55,7 +56,7 @@ export function reconcile({users,ledger,orders,checkouts,topups,deposits,refunds
       add(row.uid,-amount);
     } else if (['adjustment','balance_forfeiture','topup'].includes(type)) {
       add(row.uid,amount);
-      if (type!=='topup') continue;
+      if (type!=='topup' || (changed && !changed.has(id))) continue;
       const order=topups.get(row.topUpOrderId), event=deposits.get(row.depositEventId);
       if (order?.status!=='paid' || order.transactionId!==id || order.uid!==row.uid || order.requestedPoints!==amount ||
           order.transferAmount!==row.cashAmount || order.depositEventId!==row.depositEventId ||
@@ -109,27 +110,58 @@ const sources={
   topups:['bank/topup/topUpOrders','status uid requestedPoints transferAmount transactionId depositEventId'],
   deposits:['bank/topup/depositEvents','state amount orderId transactionId'],
 };
-export async function scanLedger(db) {
+// Keep the full balance and reversal checks. Between clean full scans only
+// re-read checkout/deposit links for receipts created since the last full scan.
+export async function scanLedger(db,since=0) {
   return db.runTransaction(async tx=>{
     const snapshot={};
     for (const [key,[path,fields]] of Object.entries(sources)) {
-      const rows=await tx.get(db.collection(path).select(...fields.split(' ')));
+      if(since && !['users','ledger','refunds'].includes(key)) continue;
+      const mask=fields.split(' ');
+      if(since && key==='ledger') mask.push('createdAt');
+      const rows=await tx.get(db.collection(path).select(...mask));
       snapshot[key]=new Map(rows.docs.map(doc=>[doc.id,doc.data()]));
+    }
+    const changed=new Set();
+    if(since){
+      const ids={orders:new Set(),checkouts:new Set(),topups:new Set(),deposits:new Set()};
+      for(const [id,row] of snapshot.ledger){
+        if(row.createdAt?.toMillis?.()<since)continue;
+        changed.add(id);
+        if(row.orderId) ids.orders.add(row.orderId);
+        if(row.checkoutId) ids.checkouts.add(row.checkoutId);
+        if(row.topUpOrderId) ids.topups.add(row.topUpOrderId);
+        if(row.depositEventId) ids.deposits.add(row.depositEventId);
+      }
+      for(const [key,values] of Object.entries(ids)){
+        const [path,fields]=sources[key], refs=[...values].map(id=>db.collection(path).doc(id));
+        snapshot[key]=new Map();
+        for(let i=0;i<refs.length;i+=100){
+          const docs=await tx.getAll(...refs.slice(i,i+100),{fieldMask:fields.split(' ')});
+          for(const doc of docs) if(doc.exists)snapshot[key].set(doc.id,doc.data());
+        }
+      }
     }
     const now=Date.now();
     const followUp=[...snapshot.refunds.values()].some(x=>x.status==='processing') ||
       [...snapshot.checkouts.values()].some(x=>x.status==='paid' && x.callbackState!=='delivered');
-    return {...reconcile(snapshot,now),checkedAt:now,followUp};
+    return {...reconcile(snapshot,now,since?changed:null),checkedAt:now,followUp,
+      mode:since?'incremental':'full',linksChecked:since?changed.size:snapshot.ledger.size};
   },{readOnly:true});
 }
 
 export async function checkOperations(){
   const db=getFirestore(),ref=getDatabase().ref('internal/reconciliation');
-  const {change='initial',report:prior,alert}=(await ref.get()).val() || {};
-  if (prior?.change===change && !prior.followUp && Date.now()-prior.checkedAt<day && !alert?.retry && !alert?.pending) return;
+  const {change='initial',forceFull='initial',report:prior,alert}=(await ref.get()).val() || {};
+  if (prior?.change===change && forceFull===prior.forceFull && prior.mode==='full' && !prior.followUp && Date.now()-prior.checkedAt<day && !alert?.retry && !alert?.pending) return;
   let report;
   try {
-    report={...await scanLedger(db),change};
+    const now=Date.now();
+    const quick=prior?.fullAt && prior.forceFull===forceFull && now-prior.fullAt<30*60000 &&
+      !prior.followUp && !Object.keys(prior.counts||{}).length && !alert;
+    let result=await scanLedger(db,quick?prior.fullAt-60000:0);
+    if(quick && (result.followUp || Object.keys(result.counts).length))result=await scanLedger(db);
+    report={...result,change,forceFull,fullAt:result.mode==='full'?now:prior.fullAt};
   } catch {
     console.error('Ledger reconciliation failed');
     report={checkedAt:Date.now(),counts:{scan:1},followUp:true};
