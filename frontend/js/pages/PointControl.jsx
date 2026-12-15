@@ -66,6 +66,7 @@ export function PointControl({ profile, config }) {
     [search, setSearch] = useState(""),
     [msg, setMsg] = useState("");
   const fullAccess = isAdmin1(profile);
+  const manualLimit = Math.min(fullAccess ? 50000 : 40000, Number(config?.maxTopupAmount ?? 50000));
   const [matches, setMatches] = useState([]);
   const [lookingUp, setLookingUp] = useState(false);
   const sending = useRef(false);
@@ -88,6 +89,7 @@ export function PointControl({ profile, config }) {
     if (sending.current) return;
     const amount = validAmount(form.amount);
     const recipient = visibleUsers.find(u => u.id === form.uid);
+    if (amount > manualLimit) return setMsg("수동 충전은 한 번에 최대 " + won(manualLimit) + "까지 가능합니다.");
     if (!recipient || !amount) return setMsg("대상과 올바른 충전 금액을 입력하세요.");
     try {
       if (!window.confirm(`${recipient.name || "선택한 사용자"}에게 ${won(amount)}을 충전합니까?`)) return;
@@ -120,7 +122,7 @@ export function PointControl({ profile, config }) {
       setForm({ ...form, uid: "" });
     }} placeholder="예: 홍길동 또는 10101" /></label>
     <label>대상 계정<select required value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })}><option value="">선택하세요</option>{visibleUsers.map((u) => <option key={u.id} value={u.id}>{u.name} · {u.studentId || "학번 없음"}{fullAccess && ` · ${roles[displayRole(u)] || u.role} · ${won(u.balance)}`}</option>)}</select></label>
-    <label>충전 금액<input required inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, "") })} placeholder="예: 1000" /></label>
+    <label>충전 금액 · 1회 최대 {won(manualLimit)}<input required inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, "") })} placeholder="예: 1000" /></label>
     <label>사유<input maxLength="80" value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="예: 환전소 수기 정산" /></label>
     <button disabled={submitting}>충전 확인 및 저장</button>
   </form>{msg && <p className="notice">{msg}</p>}</section>

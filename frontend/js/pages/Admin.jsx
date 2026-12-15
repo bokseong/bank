@@ -1,3 +1,4 @@
+import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
 import { withProgress } from "../../public/action-progress.js";
 import { BannerManager } from "../components/BannerManager";
@@ -329,7 +330,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
 // 휴대폰의 뒤로 가기로 첫 화면에 돌아올 수 있다.
 const adminViews = {
   banners: "홈 배너 관리", collector: "입금 수집기 등록", settings: "운영 설정", council: "학생회 예약 정산", recovery: "결제 처리 확인",
-  accounts: "계정과 등급", booths: "부스 담당자 지정", history: "전체 결제 내역", audit: "감사 로그",
+  accounts: "계정과 등급", booths: "부스 담당자 지정", history: "전체 결제 내역", audit: "감사 로그", records: "기록 다운로드",
 };
 const operationSwitches = [
   ["systemOpen", "사이트 운영"],
@@ -529,6 +530,7 @@ function AdminHome({ config, onOpen }) {
     <div className="adm-list" role="group" aria-label="기록 메뉴">
       <MenuLink to="history" title="전체 결제 내역" onOpen={onOpen} />
       <MenuLink to="audit" title="감사 로그" onOpen={onOpen} />
+      <MenuLink to="records" title="기록 다운로드" note="전체 로그·결제 내역·분야별 기록 CSV" onOpen={onOpen} />
     </div>
   </div>;
 }
@@ -699,6 +701,7 @@ export function Admin({ config, profile }) {
       {msg && <p className="notice">{msg}</p>}
       {view === "collector" && <CollectorRegistration config={config} />}
       {view === "audit" && <ActivityLogPanel />}
+      {view === "records" && <RecordDownload />}
       {view === "council" && <><a className="button secondary" href={base+"booth-management.html?booth=council#refunds"}>학생회 환불 요청 확인</a><StudentCouncilSummary /></>}
       {view === "recovery" && <PaymentRecoveryAdmin />}
       {view === "history" && <HistoryList admin />}

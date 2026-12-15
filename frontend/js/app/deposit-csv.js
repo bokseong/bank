@@ -1,6 +1,6 @@
 const states={paid:'지급',manual_paid:'수동 대조 지급',review_required:'검토 필요',held:'보류',duplicate:'중복',closed_unpaid:'미지급 종결'};
 const time=ms=>ms?new Date(ms+9*3600000).toISOString().slice(0,19).replace('T',' '):'';
-function cell(value) {
+export function cell(value) {
   const text=String(value??'').replace(/[\r\n\t]/g,' ');
   const safe=/^[\s\u0000-\u001f]*[=+@\-＝＋＠－]/u.test(text)?"'"+text:text;
   return '"'+safe.replaceAll('"','""')+'"';

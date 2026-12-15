@@ -221,7 +221,7 @@ const PAUSE_LABELS = { sold_out: "재료 소진", break: "쉬는 시간", staff_
 function mockActivePauses(pauses) {
   return Object.fromEntries(Object.entries(pauses || {}).filter(([, p]) => p && (p.until === null || Date.parse(p.until) > Date.now())));
 }
-const menuReady = import(/* @vite-ignore */ `${location.pathname.split("/reservation/")[0].split("/festival/")[0]}/reservation/js/menu.js`)
+const menuReady = location.pathname.includes("/guide/") ? Promise.resolve() : import(/* @vite-ignore */ `${location.pathname.split("/reservation/")[0].split("/festival/")[0]}/reservation/js/menu.js`)
   .then((module) => { MENUS = module.MENU_ITEMS || []; }).catch(() => {});
 
 export async function call(name, input = {}) {

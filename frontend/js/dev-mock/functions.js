@@ -5,6 +5,13 @@ import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
+  listActivityLogs: ({category,exportPage}) => {
+    if(!exportPage) return CALLS.listActivityLogs;
+    const rows=category==='ledger' ? Object.entries(DB).filter(([key])=>key.startsWith('bank/ledger/transactions/'))
+      .map(([key,r])=>({...r,transactionId:key.split('/').pop(),at:r.createdAt.toMillis()}))
+      : [{id:'demo-'+category,at:Date.now(),action:'update',collection:category,actorName:'미리보기'}];
+    return {rows,next:null};
+  },
   listPendingTopUpOrdersV2: ({reviewFilter,countsOnly,exportPage,total})=>{
     if(exportPage)return {rows:[{eventId:'demo',amount:4981,credited:0,corrected:0,state:'review_required'}],next:null};
     if(countsOnly)return {total,available:total===5000?29:31,capacity:31,pending:2,waiting:0,expired:1,ambiguous:0,unresolved:4981,

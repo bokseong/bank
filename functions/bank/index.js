@@ -980,17 +980,21 @@ export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }
   await requireActiveRole(request, ["admin", "admin1"]);
   const before = request.data?.before;
   if (before != null && (typeof before !== "string" || !/^[\w-]{1,160}$/.test(before))) throw new HttpsError("invalid-argument","잘못된 조회 위치입니다.");
+  const rows = await paymentLogPage(before,50);
+  await recordAuditRead(request.auth.uid,'payments');
+  return { rows: rows.slice(0, 50), more: rows.length > 50 };
+});
+
+async function paymentLogPage(before,limit) {
   const merged = new Map();
   for (const path of ['paymentLogs','audit/transactions/payments']) {
     let query=rtdb.ref(path).orderByKey();
     if (before) query=query.endBefore(before);
-    const snapshot=await query.limitToLast(51).get();
+    const snapshot=await query.limitToLast(limit+1).get();
     snapshot.forEach(child=>{merged.set(child.key,child.val());});
   }
-  const rows=[...merged.keys()].sort().reverse().map(key=>merged.get(key));
-  await recordAuditRead(request.auth.uid,'payments');
-  return { rows: rows.slice(0, 50), more: rows.length > 50 };
-});
+  return [...merged.keys()].sort().reverse().map(key=>({...merged.get(key),transactionId:key}));
+}
 
 export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1", "admin"]);
@@ -2407,7 +2411,10 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     }
     if (!targetSnap.exists || targetSnap.get("withdrawalId") || targetSnap.data().status !== "active") throw new HttpsError("not-found", "충전할 수 없는 계정입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
-    if (config.systemOpen === false || config.topupEnabled === false || amount > Number(config.maxTopupAmount || 50000)) throw new HttpsError("failed-precondition", "현재 허용되지 않는 충전 금액입니다.");
+    if (config.systemOpen === false || config.topupEnabled === false) throw new HttpsError("failed-precondition", "현재 충전이 중지되었습니다.");
+    const limit = Math.min(normalizeRole(actor.role) === "admin1" ? 50000 : 40000, Number(config.maxTopupAmount ?? 50000));
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new HttpsError("failed-precondition", "충전 한도 설정을 확인하세요.");
+    if (amount > limit) throw new HttpsError("failed-precondition", "수동 충전은 한 번에 최대 " + limit.toLocaleString("ko-KR") + "원까지 가능합니다.");
     const targetRole = targetSnap.data().role;
     if (targetSnap.data().systemMerchant || !canCreditRole(actor.role, targetRole)) throw new HttpsError("permission-denied", "이 등급의 계정에는 충전할 수 없습니다.");
     tx.update(targetRef, { balance: Number(targetSnap.data().balance || 0) + amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
@@ -2586,8 +2593,40 @@ export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWait
 export {festivalBanners,bannerPublication} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';
 
+// Only the sources available on the grade-1 records screen may be exported.
+async function exportRecords(uid,{category,before}) {
+  const limit=200;
+  if (before!=null && (typeof before!=='string' || !/^[\w-]{1,256}$/.test(before)))
+    throw new HttpsError('invalid-argument','잘못된 조회 위치입니다.');
+  let rows=[];
+  if (category==='ledger') {
+    let query=db.collection('bank/ledger/transactions')
+      .select('type','amount','payerUid','boothUid','boothName','uid','processedBy','reservationId','reservationNo',
+        'orderId','checkoutId','topUpOrderId','originalTransactionId','memo','createdAt')
+      .orderBy(FieldPath.documentId());
+    if(before) query=query.startAfter(before);
+    const page=await query.limit(limit+1).get();
+    rows=page.docs.map(doc=>{
+      const {createdAt,...data}=doc.data();
+      if (data.processedBy?.startsWith('collector:')) data.processedBy='collector';
+      return {...data,id:doc.id,transactionId:doc.id,at:createdAt?.toMillis()??null};
+    });
+  } else if(category==='payments') {
+    rows=(await paymentLogPage(before,limit)).map(row=>({...row,id:row.transactionId}));
+  } else if(['operations','transactions','reservations'].includes(category)) {
+    let query=rtdb.ref('audit/'+category+'/entries').orderByKey();
+    if(before) query=query.endBefore(before);
+    const page=await query.limitToLast(limit+1).get();
+    page.forEach(child=>{rows.push({...child.val(),id:child.key});});
+    rows.reverse();
+  } else throw new HttpsError('invalid-argument','내려받을 기록을 선택하세요.');
+  await recordAuditRead(uid,'csv_'+category);
+  return {rows:rows.slice(0,limit),next:rows.length>limit ? rows[limit-1].id : null};
+}
+
 export const listActivityLogs = onCall({region:REGION,enforceAppCheck:true},async request=>{
   await requireActiveRole(request,['admin1']);
+  if(request.data?.exportPage===true) return exportRecords(request.auth.uid,request.data);
   const category=request.data?.category;
   if (!['operations','transactions','reservations'].includes(category)) throw new HttpsError('invalid-argument','로그 종류를 선택하세요.');
   const result=await rtdb.ref('audit/'+category+'/entries').orderByKey().limitToLast(50).get();

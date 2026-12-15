@@ -90,7 +90,7 @@ const previewStatic={
     for(const name of readdirSync(dir,{recursive:true}).filter(file=>file.endsWith('.html'))){
       const path=resolve(dir,name);
       let html=readFileSync(path,'utf8');
-      if(/^(reservation|festival)[\\/][\w-]+\.html$/.test(name))html=html.replace(/<head>/i,`<head>${mockImportMap(previewBase)}`);
+      if(/^(reservation|festival|guide)[\\/][\w-]+\.html$/.test(name))html=html.replace(/<head>/i,`<head>${mockImportMap(previewBase)}`);
       writeFileSync(path,html.replace(/<head>/i,'<head><meta name="robots" content="noindex">'));
     }
   },
@@ -112,7 +112,7 @@ const devMock={
     server.middlewares.use((req,res,next)=>{
       const path=(req.url||'').split('?')[0];
       const page=path.startsWith(appBase)?path.slice(appBase.length).replace(/\/$/,'/index.html'):'';
-      const file=/^(reservation|festival)\/[\w-]+\.html$/.test(page)&&publicDir+page;
+      const file=/^(reservation|festival|guide)\/[\w-]+\.html$/.test(page)&&publicDir+page;
       if(!file||!existsSync(file))return next();
       res.setHeader('Content-Type','text/html; charset=utf-8');
       res.setHeader('Cache-Control','no-store');
