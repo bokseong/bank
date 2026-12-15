@@ -62,3 +62,52 @@ test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열�
   assert.ok(!JSON.stringify(redacted).includes('private-token'));
   assert.equal(Object.values(operations).filter(row=>row.action==='audit_read' && row.actorUid==='admin' && row.actorName==='운영 관리자' && row.atKst.endsWith('+09:00')).length,1);
 });
+
+test('CSV pages require grade 1, preserve free sales, and merge old and current payment logs',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+  const rt=getDatabase(), db=getFirestore();
+  rt.goOnline();
+  t.after(()=>rt.goOffline());
+  const read=(category,before=null,uid='csv-admin1')=>listActivityLogs.run({auth:{uid},data:{category,before,exportPage:true}});
+  for(const role of ['admin1','admin2','admin3','member']){
+    await db.doc('users/csv-'+role).set({role,status:'active'});
+    if(role!=='admin1') await assert.rejects(read('ledger',null,'csv-'+role),{code:'permission-denied'});
+  }
+  await assert.rejects(read('../users'),{code:'invalid-argument'});
+  await assert.rejects(read('operations','../users'),{code:'invalid-argument'});
+  const changes={};
+  for(let i=0;i<205;i++) changes['csv-'+i]={action:'update',at:i+1};
+  await rt.ref('audit/reservations/entries').update(changes);
+  const first=await read('reservations');
+  assert.equal(first.rows.length,200);
+  const second=await read('reservations',first.next);
+  assert.equal(second.next,null);
+  const ids=[...first.rows,...second.rows].map(row=>row.id).filter(id=>id.startsWith('csv-'));
+  assert.equal(ids.length,205);
+  assert.equal(new Set(ids).size,205);
+  await rt.ref('paymentLogs/csv-sale').set({amount:3});
+  await rt.ref('audit/transactions/payments/csv-sale').set({amount:0});
+  const payments=(await read('payments')).rows.filter(row=>row.id==='csv-sale');
+  assert.deepEqual(payments.map(row=>row.amount),[0]);
+  await db.doc('bank/ledger/transactions/zz-csv-sale').set({createdAt:new Date(),type:'payment',amount:0,privateToken:'excluded'});
+  t.after(async()=>{
+    const cleanup=db.batch();
+    for(let i=0;i<202;i++) cleanup.delete(db.doc('bank/ledger/transactions/csv-'+i));
+    cleanup.delete(db.doc('bank/ledger/transactions/zz-csv-sale'));
+    await cleanup.commit();
+  });
+  const batch=db.batch();
+  for(let i=0;i<202;i++) batch.set(db.doc('bank/ledger/transactions/csv-'+i),{createdAt:new Date(),type:'payment',amount:100});
+  await batch.commit();
+  let page=await read('ledger');
+  const all=[...page.rows];
+  assert.ok(page.next);
+  while(page.next){page=await read('ledger',page.next);all.push(...page.rows);}
+  assert.equal(all.filter(r=>r.id.startsWith('csv-')).length,202);
+  const sale=all.find(row=>row.id==='zz-csv-sale');
+  assert.equal(sale.amount,0);
+  assert.equal(sale.privateToken,undefined);
+  assert.ok(sale.at>0);
+  assert.ok(Object.values((await rt.ref('audit/operations/entries').get()).val()).some(r=>r.actorUid==='csv-admin1' && r.collection==='csv_ledger'));
+});
