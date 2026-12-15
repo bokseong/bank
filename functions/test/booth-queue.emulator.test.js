@@ -18,7 +18,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
     member.set({name:'Test',role:'member',status:'active'}),
   ]);
   const call = (uid, action, data = {}) => festivalDesk.run({
-    auth:{uid,token:{auth_time:1}}, data:{boothId:booth.id,action,...data},
+    auth:{uid,token:{email_verified:true,auth_time:1}}, data:{boothId:booth.id,action,...data},
   });
   const items = [{index:0,name:'체험',price:0,quantity:3}];
   const reserve = () => call(member.id,'reserve',{operationId:'first',items});
@@ -27,7 +27,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   const booking = await reserve();
   assert.deepEqual(await reserve(),booking);
   assert.deepEqual((await call(rep.id,'queue')).rows,[]);
-  const confirm = (uid,orderId) => processOrderPayment.run({auth:{uid,token:{auth_time:1}},data:{orderId}});
+  const confirm = (uid,orderId) => processOrderPayment.run({auth:{uid,token:{email_verified:true,auth_time:1}},data:{orderId}});
   await assert.rejects(confirm(rep.id,booking.orderId),{code:'permission-denied'});
   const site=db.doc('info/site');
   await site.set({festivalEnded:true},{merge:true});
@@ -52,7 +52,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   assert.equal(audit.amount,0);
   assert.equal(audit.transactionId,transactionId);
   for (const kind of ['refund','cancellation']) {
-    await assert.rejects(createPaymentReversalRequest.run({auth:{uid:member.id,token:{auth_time:1}},data:{transactionId,kind}}),
+    await assert.rejects(createPaymentReversalRequest.run({auth:{uid:member.id,token:{email_verified:true,auth_time:1}},data:{transactionId,kind}}),
       {code:'failed-precondition',message:/0원/});
   }
   await assert.rejects(call(rep.id,'refund',{saleId:transactionId}),{code:'failed-precondition'});
@@ -109,7 +109,7 @@ test('reopen a booth and process any of its first ten active teams', async () =>
   // 1관리자도 본인 인증 뒤 아무 부스나 부스 모드로 들어갈 수 있다.
   const admin = db.collection('users').doc();
   await admin.set({role:'admin1',status:'active'});
-  const adminCall = (time, action) => festivalDesk.run({auth:{uid:admin.id,token:{auth_time:time}}, data:{boothId:booth.id,action}});
+  const adminCall = (time, action) => festivalDesk.run({auth:{uid:admin.id,token:{email_verified:true,auth_time:time}}, data:{boothId:booth.id,action}});
   await adminCall(1,'challenge');
   await assert.rejects(adminCall(1,'enter'),{code:'failed-precondition'});
   await adminCall(Math.ceil(Date.now()/1000)+1,'enter');

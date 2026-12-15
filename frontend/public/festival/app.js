@@ -607,6 +607,7 @@ async function refreshAvailability() {
 }
 
 onAuthStateChanged(auth, async user => {
+  if (user?.emailVerified === false) return location.replace('../index.html');
   const revision = ++authRevision;
   stopBankProfile?.();
   stopSite?.();

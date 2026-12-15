@@ -11,7 +11,7 @@ assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
 assert.match(process.env.FIRESTORE_EMULATOR_HOST || '',/^(127\.0\.0\.1|localhost):/);
 assert.ok(process.env.FIREBASE_DATABASE_EMULATOR_HOST);
 const db=getFirestore();
-const run=(fn,uid,data={})=>fn.run({auth:{uid,token:{auth_time:1,collector:uid==='load-checker'}},data});
+const run=(fn,uid,data={})=>fn.run({auth:{uid,token:{email_verified:true,auth_time:1,collector:uid==='load-checker'}},data});
 const order=id=>db.doc('bank/topup/topUpOrders/'+id);
 const slot=n=>db.doc('bank/topup/topupAmountLocks/'+n);
 const user=uid=>db.doc('users/'+uid);

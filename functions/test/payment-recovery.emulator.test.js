@@ -17,7 +17,7 @@ const db=getFirestore(), site=db.doc('info/site'), ledger=db.collection('bank/le
 const orders=db.collection('bank/topup/topUpOrders'), events=db.collection('bank/topup/depositEvents');
 const user=uid=>db.doc('users/'+uid);
 const admin='fix-admin', checker='fix-checker', member='fix-member', other='fix-other';
-const run=(fn,uid,data={})=>fn.run({auth:{uid,token:{auth_time:Math.floor(Date.now()/1000),collector:uid===checker}},data});
+const run=(fn,uid,data={})=>fn.run({auth:{uid,token:{email_verified:true,auth_time:Math.floor(Date.now()/1000),collector:uid===checker}},data});
 const credit=(uid,amount)=>run(adjustUserBalance,admin,{uid,amount,operationId:randomUUID(),memo:'cash'});
 const protect=uid=>run(deleteOwnProfile,uid,{});
 const list=data=>run(listPendingTopUpOrdersV2,checker,data);

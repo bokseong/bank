@@ -1,7 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn(){ return request.auth != null; }
+    function signedIn(){ return request.auth != null && request.auth.token.get('email_verified', false) == true; }
     function route(uid){ return /databases/$(database)/documents/users/_directory/profileIds/$(uid); }
     function profileId(uid){ return exists(route(uid)) ? get(route(uid)).data.profileId : uid; }
     function userPath(uid){ return /databases/$(database)/documents/users/$(profileId(uid)); }

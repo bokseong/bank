@@ -87,6 +87,8 @@ function verifyBankCallback(request) {
 
 function requireAuth(request) {
   if (!request.auth) throw new HttpsError('unauthenticated', '로그인이 필요합니다.');
+  if (request.auth.token?.email_verified !== true)
+    throw new HttpsError('permission-denied', '이메일 인증 후 이용해 주세요.');
   return request.auth;
 }
 

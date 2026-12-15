@@ -6,7 +6,7 @@ import {getDatabase} from 'firebase-admin/database';
 import webpush from 'web-push';
 import {adjustUserBalance, deleteOwnProfile, confirmTopUpOrderV2, processOrderPayment, sendWaitPush} from '../bank/index.js';
 
-const run=(handler,uid,data={})=>handler.run({auth:{uid,token:{auth_time:Math.floor(Date.now()/1000)}},data});
+const run=(handler,uid,data={})=>handler.run({auth:{uid,token:{email_verified:true,auth_time:Math.floor(Date.now()/1000)}},data});
 test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);

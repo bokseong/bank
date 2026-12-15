@@ -1,5 +1,6 @@
 import {bannerPath} from './banner-path.js';
-import {onCall,onRequest,HttpsError} from 'firebase-functions/v2/https';
+import {onRequest,HttpsError} from 'firebase-functions/v2/https';
+import { onCall } from './verified-call.js';
 import {getFirestore,FieldValue} from 'firebase-admin/firestore';
 import {readProfile} from './profile-path.js';
 import {checkSession} from './operator-auth.js';

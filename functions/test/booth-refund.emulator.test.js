@@ -19,7 +19,7 @@ test('booth refunds remove only the last onsite entitlement from the active queu
     shop.set({role:'settlement',systemMerchant:true,settlementBoothId:booth.id, status:'active', balance:0}),
     rep.set({role:'booth_rep', status:'active', boothSession:{boothId:booth.id,authTime:1}})
   ]);
-  const run = (fn, uid, data) => fn.run({auth:{uid,token:{auth_time:1}},data});
+  const run = (fn, uid, data) => fn.run({auth:{uid,token:{email_verified:true,auth_time:1}},data});
   const reserve = operationId => run(festivalDesk,payer.id,{action:'reserve',boothId:booth.id,operationId,items:[{index:0,name:'free',price:0,quantity:1}]});
   const refund = saleId => run(festivalDesk,rep.id,{action:'refund',boothId:booth.id,saleId});
   const line = () => activeLine(db,booth.id);

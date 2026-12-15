@@ -20,7 +20,7 @@ test("only an active grade-one admin can enroll an eligible collector", async ()
   const key = generateKeyPairSync("rsa", {modulusLength:2048}).publicKey.export({format:"der",type:"spki"}).toString("base64");
   const data = {email, deviceId:"01abcdef", publicKeySpki:key, allowedPackages:["bank.sample"]};
   const ref = db.doc("bank/topup/collectorDevices/" + data.deviceId);
-  const request = {auth:{uid:actor, token:{}}, data};
+  const request = {auth:{uid:actor, token:{email_verified:true,}}, data};
   const call = (input = data) => registerCollectorDevice.run({...request, data:input});
   const list = async () => (await listCollectorAccounts.run(request)).accounts;
   await assert.rejects(listCollectorAccounts.run({}), {code:"unauthenticated"});

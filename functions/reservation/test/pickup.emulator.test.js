@@ -16,7 +16,7 @@ test('council staff can complete the first reservation without cooking steps', a
     await reservations.doc(state).set({currentStatus:state, queueOrder:index+1, reservationNo:state});
   }
   const run = (reservationId, action, operationId = randomUUID()) =>
-    staffAction.run({auth:{uid:'operator',token:{}},data:{reservationId,action,operationId}});
+    staffAction.run({auth:{uid:'operator',token:{email_verified:true,}},data:{reservationId,action,operationId}});
   for (const action of ['cooking_start','cooking_complete']) {
     await assert.rejects(run('waiting',action), {code:'invalid-argument'});
   }

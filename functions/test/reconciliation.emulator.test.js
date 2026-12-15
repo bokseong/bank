@@ -65,7 +65,7 @@ test('only subscribed active first-level admins get a deduplicated alert, balanc
   await checkOperations();
   assert.deepEqual(sent.map(x=>x.uid),['ops1']);
   assert.equal(sent[0].operations,true);
-  const scan=uid=>listPaymentRecovery.run({auth:{uid,token:{}},data:{scanNow:true}});
+  const scan=uid=>listPaymentRecovery.run({auth:{uid,token:{email_verified:true,}},data:{scanNow:true}});
   await assert.rejects(scan('ops2'),{code:'permission-denied'});
   assert.ok((await scan('ops1')).health.checkedAt);
   await assert.rejects(scan('ops1'),{code:'resource-exhausted'});
@@ -85,7 +85,7 @@ test('only subscribed active first-level admins get a deduplicated alert, balanc
   assert.equal((await service.child('report/stats/processOrderPayment/total').get()).val(),15);
   assert.equal((await service.child('minutes/'+(minute-70)).get()).exists(),false);
   await service.remove();
-  const summary=uid=>listPaymentRecovery.run({auth:{uid,token:{}},data:{summaryOnly:true}});
+  const summary=uid=>listPaymentRecovery.run({auth:{uid,token:{email_verified:true,}},data:{summaryOnly:true}});
   await assert.rejects(summary('ops2'),{code:'permission-denied'});
   assert.ok((await summary('ops1')).health.counts.balance>=4);
   assert.equal((await db.doc('users/ops1').get()).get('balance'),731);

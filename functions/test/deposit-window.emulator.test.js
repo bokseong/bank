@@ -10,7 +10,7 @@ test('three minutes to deposit, one two-minute owner extension, signed notificat
   const db=getFirestore(), member='deposit-window-member', other='deposit-window-other', checker='deposit-window-checker';
   for (const uid of [member,other,checker]) await db.doc('users/'+uid).set({role:uid===checker?'deposit_checker':'member',status:'active',balance:0});
   await db.doc('info/site').set({autoTopupEnabled:true,topupOrderExpirySeconds:600});
-  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{collector:uid===checker}},data});
+  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,collector:uid===checker}},data});
   const start=Date.now();
   const order=await call(createTopUpOrderV2,member,{packageQuantities:{1000:1}});
   assert.ok(order.expiresAt>=start+180000 && order.expiresAt<=Date.now()+180000);
@@ -36,7 +36,7 @@ test('three minutes to deposit, one two-minute owner extension, signed notificat
   await profile.update({role:'deposit_checker',status:'suspended'});
   await assert.rejects(call(ingestDepositNotificationV2,checker,{event}),{code:'permission-denied'});
   await profile.update({status:'active'});
-  await assert.rejects(ingestDepositNotificationV2.run({auth:{uid:checker,token:{}},data:{event}}),{code:'permission-denied'});
+  await assert.rejects(ingestDepositNotificationV2.run({auth:{uid:checker,token:{email_verified:true,}},data:{event}}),{code:'permission-denied'});
   assert.equal((await db.doc('users/'+member).get()).get('balance'),0);
   const paid=await call(ingestDepositNotificationV2,checker,{event});
   assert.equal(paid.state,'paid');
@@ -72,7 +72,7 @@ test('a credited amount can be reissued immediately without attributing old noti
     uid:checker, status:'active', allowedPackages:['bank.test'],
     publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')
   });
-  const call = (fn,uid,data) => fn.run({auth:{uid,token:{collector:uid===checker}},data});
+  const call = (fn,uid,data) => fn.run({auth:{uid,token:{email_verified:true,collector:uid===checker}},data});
   const issue = uid => call(createTopUpOrderV2,uid,{packageQuantities:{5000:1}});
   const order = await issue(first);
   const send = (key,receivedAt) => {
@@ -110,7 +110,7 @@ test('reissued unpaid amounts accept mismatched, masked and absent labels withou
   await db.doc('bank/topup/collectorDevices/'+deviceId).set({uid:checker,status:'active',allowedPackages:['bank.test'],
     publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
   await db.doc('info/site').set({autoTopupEnabled:true});
-  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{collector:uid===checker}},data});
+  const call=(fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,collector:uid===checker}},data});
   for (const [i,label] of ['다른사람',undefined,'이*수'].entries()) {
     const uid='amount-only-'+i;
     await db.doc('users/'+uid).set({name:'신청학생',balance:0,role:'member',status:'active'});
@@ -143,7 +143,7 @@ test('registered phones share one credit, reused amounts require independent rev
   for (const [uid,role] of [[admin,'admin1'],[checker,'deposit_checker'],[member,'member'],[next,'member']])
     await db.doc('users/'+uid).set({role,status:'active',balance:0});
   await db.doc('info/site').set({autoTopupEnabled:true});
-  const call = (fn,uid,data) => fn.run({auth:{uid,token:{collector:true}},data});
+  const call = (fn,uid,data) => fn.run({auth:{uid,token:{email_verified:true,collector:true}},data});
   const issue = uid => call(createTopUpOrderV2,uid,{packageQuantities:{10000:1}});
   const order = await issue(member);
   // Force a single remaining slot so reuse is deterministic under random assignment.
@@ -241,10 +241,10 @@ test('registered grade 1 and legacy admin devices can auto-credit, revoked devic
   await db.doc('users/'+buyer).set({role:'member',status:'active',balance:0});
   for(const [role,amount] of [['admin1',2000],['admin',3000]]){
     await db.doc('users/'+uid).set({role,status:'active'});
-    const order=await createTopUpOrderV2.run({auth:{uid:buyer,token:{}},data:{packageQuantities:{1000:amount/1000}}});
+    const order=await createTopUpOrderV2.run({auth:{uid:buyer,token:{email_verified:true,}},data:{packageQuantities:{1000:amount/1000}}});
     const event={deviceId:'admin-phone',notificationKey:role,sourcePackage:'bank.test',receivedAt:Date.now(),amount:order.transferAmount,senderName:'',nonce:role};
     event.signature=sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
-    const send=()=>ingestDepositNotificationV2.run({auth:{uid,token:{collector:true}},data:{event}});
+    const send=()=>ingestDepositNotificationV2.run({auth:{uid,token:{email_verified:true,collector:true}},data:{event}});
     await assert.rejects(send(),{code:'permission-denied'});
     await device.update({status:'active'});
     if (role==='admin1') {
@@ -253,7 +253,7 @@ test('registered grade 1 and legacy admin devices can auto-credit, revoked devic
       const held=await send();
       assert.equal(held.reason,'system_closed');
       assert.equal((await db.doc('users/'+buyer).get()).get('balance'),0);
-      const review=()=>resolveTopUpReviewV2.run({auth:{uid,token:{}},data:{eventId:held.eventId}});
+      const review=()=>resolveTopUpReviewV2.run({auth:{uid,token:{email_verified:true,}},data:{eventId:held.eventId}});
       await assert.rejects(review(),{code:'failed-precondition'});
       await site.update({systemOpen:true,topupEnabled:false});
       await assert.rejects(review(),{code:'failed-precondition'});
@@ -265,12 +265,12 @@ test('registered grade 1 and legacy admin devices can auto-credit, revoked devic
       const site=db.doc('info/site');
       await site.update({autoTopupEnabled:false});
       try {
-        await assert.rejects(extendTopUpOrderV2.run({auth:{uid:buyer,token:{}},data:{orderId:order.orderId}}),{code:'failed-precondition'});
+        await assert.rejects(extendTopUpOrderV2.run({auth:{uid:buyer,token:{email_verified:true,}},data:{orderId:order.orderId}}),{code:'failed-precondition'});
         const held=await send();
         assert.equal(held.reason,'topup_paused');
         assert.equal((await db.doc('users/'+buyer).get()).get('balance'),2000);
         assert.equal((await send()).state,'duplicate');
-        const review=()=>resolveTopUpReviewV2.run({auth:{uid,token:{}},data:{eventId:held.eventId}});
+        const review=()=>resolveTopUpReviewV2.run({auth:{uid,token:{email_verified:true,}},data:{eventId:held.eventId}});
         assert.equal((await review()).state,'paid');
         assert.equal((await review()).state,'already_confirmed');
       } finally { await site.update({autoTopupEnabled:true}); }

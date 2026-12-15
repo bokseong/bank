@@ -30,6 +30,7 @@ import { AccountWaitNotifications } from "../components/WaitAlerts";
 import { AutoTopUp } from "../pages/TopUp";
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
+import { VerifyEmail } from "../pages/VerifyEmail";
 import { useSession } from "./useSession";
 import { guideHref } from "./guide";
 
@@ -70,7 +71,7 @@ function WithTopBar({ page, children }) {
 
 export function AuthenticatedApp() {
   const [withdrawalBusy, setWithdrawalBusy] = React.useState(false);
-  const { loading, user, profile, config, error } = useSession({withdrawalBusy});
+  const { loading, user, pendingEmail, profile, config, error } = useSession({withdrawalBusy});
   const page = location.pathname.split("/").pop() || "index.html";
   useActionProgress(loading && page === "index.html", "홈을 불러오고 있어요");
   useEffect(() => {
@@ -89,6 +90,7 @@ export function AuthenticatedApp() {
         {user && <button onClick={() => signOut(auth)}>로그아웃</button>}
       </main></WithTopBar>
     );
+  if (pendingEmail) return <WithTopBar page={page}><VerifyEmail key={pendingEmail.uid} user={pendingEmail} /></WithTopBar>;
   if (!user) return <WithTopBar page={page}><Auth /></WithTopBar>;
   if (page === "signup.html" && !profile) return <Signup key={user.uid} uid={user.uid} />;
   if (!profile)

@@ -10,7 +10,7 @@ test('새 계정의 알림 기본값과 기기 연결, 끄기, 재로그인, 다
   assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(127\.0\.0\.1|localhost):/);
   const db=getFirestore(), uid='test-wait-default';
   await db.doc('users/'+uid).set({status:'active',role:'member'});
-  const call=data=>waitAlertSettings.run({auth:{uid,token:{}},data});
+  const call=data=>waitAlertSettings.run({auth:{uid,token:{email_verified:true,}},data});
   const ref=db.doc('reservation/_alerts/waitAlertSettings/'+uid);
   const devices=db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid);
   const subscription={endpoint:'https://fcm.googleapis.com/test/default-device',

@@ -19,7 +19,7 @@ test('담당 해제 시 해당 부스의 재인증 요청만 폐기한다', asyn
   assert.equal(after.get('boothSession.boothId'),'other');
 });
 
-const call=(fn,uid,data={})=>fn.run({auth:{uid,token:{auth_time:Math.floor(Date.now()/1000)}},data});
+const call=(fn,uid,data={})=>fn.run({auth:{uid,token:{email_verified:true,auth_time:Math.floor(Date.now()/1000)}},data});
 test('refund inbox, 15-sale pages, manager visibility and terminal archive',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
@@ -34,7 +34,7 @@ test('refund inbox, 15-sale pages, manager visibility and terminal archive',asyn
   for(let i=0;i<20;i++) batch.set(ledger.doc('ops-sale-'+i),{type:'payment',amount:10,payerUid:'ops-member',
     boothUid:'ops-shop',participantUids:['ops-member','ops-shop'],createdAt:new Date(1000+i)});
   await batch.commit();
-  const desk=(action,extra={})=>festivalDesk.run({auth:{uid:'ops-booth_rep',token:{auth_time:123}},data:{action,boothId,...extra}});
+  const desk=(action,extra={})=>festivalDesk.run({auth:{uid:'ops-booth_rep',token:{email_verified:true,auth_time:123}},data:{action,boothId,...extra}});
   await assert.rejects(desk('rest',{minutes:1441}),{code:'invalid-argument'});
   await assert.rejects(call(festivalDesk,'ops-member',{boothId,action:'rest',minutes:7}),{code:'permission-denied'});
   const started=Date.now();
@@ -88,7 +88,7 @@ test('withdrawal prompts for the exact balance without deleting an account or le
   assert.deepEqual(await submit({confirmedBalance:100,forfeitBalance:true}),{state:'confirm_balance',balance:120});
   assert.equal((await forfeits()).size,0);
   const consent={...start,confirmedBalance:120,forfeitBalance:true};
-  await assert.rejects(deleteOwnProfile.run({auth:{uid,token:{auth_time:1}},data:consent}),{code:'failed-precondition'});
+  await assert.rejects(deleteOwnProfile.run({auth:{uid,token:{email_verified:true,auth_time:1}},data:consent}),{code:'failed-precondition'});
   assert.equal((await user.get()).get('balance'),120);
   assert.equal((await submit(consent)).state,'deleted');
   assert.equal((await submit(consent)).state,'already_deleted');

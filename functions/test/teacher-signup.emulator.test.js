@@ -4,11 +4,18 @@ import {getFirestore} from 'firebase-admin/firestore';
 import {provisionUserProfile, requestProfileChange, reviewProfileChangeRequest, updateUserAccess} from '../bank/index.js';
 import {paymentRoles, autoTopupRoles, canCreditRole} from '../bank/bank-roles.js';
 
+test('미인증 또는 인증 정보 누락 시 가입 차단', async () => {
+  for (const token of [{}, {email_verified:false}]) {
+    await assert.rejects(provisionUserProfile.run({auth:{uid:'unverified',token},data:{}}),
+      {code:'permission-denied',message:/이메일 인증/});
+  }
+});
+
 test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖는다', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db = getFirestore();
-  const signup = (uid, fields) => provisionUserProfile.run({auth:{uid}, data:{
+  const signup = (uid, fields) => provisionUserProfile.run({auth:{uid,token:{email_verified:true}}, data:{
     name:'동명이인', termsAccepted:true, privacyAccepted:true, ...fields
   }});
   for (const uid of ['teacher-a','teacher-b']) {
@@ -18,16 +25,16 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
     assert.equal(user.balance,0);
     assert.equal(user.studentId,'');
     assert.equal(user.isTeacher,true);
-    await assert.rejects(updateUserAccess.run({auth:{uid},data:{}}), {code:'permission-denied'});
+    await assert.rejects(updateUserAccess.run({auth:{uid,token:{email_verified:true}},data:{}}), {code:'permission-denied'});
   }
   assert.equal((await db.collection('users/_directory/studentIds').get()).size,0);
-  await requestProfileChange.run({auth:{uid:'teacher-a'},data:{name:'새 이름'}});
+  await requestProfileChange.run({auth:{uid:'teacher-a',token:{email_verified:true}},data:{name:'새 이름'}});
   assert.equal((await signup('teacher-a',{isTeacher:true})).state,'existing');
   await assert.rejects(signup('student-a',{}),{code:'invalid-argument'});
   await signup('student-a',{studentId:'1234'});
   await assert.rejects(signup('student-b',{studentId:'1234'}),{code:'already-exists'});
   assert.equal((await db.doc('users/1234').get()).get('role'),'member');
-  const operator = {auth:{uid:'role-editor',token:{}},data:{uid:'student-a',status:'active'}};
+  const operator = {auth:{uid:'role-editor',token:{email_verified:true,}},data:{uid:'student-a',status:'active'}};
   await db.doc('users/role-editor').set({role:'admin1',status:'active'});
   await db.doc('users/1234').update({balance:123});
   let previous = '1234';
@@ -41,7 +48,7 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
     previous = id;
     assert.equal((await db.doc('users/_directory/profileIds/student-a').get()).get('profileId'),id);
   }
-  await requestProfileChange.run({auth:{uid:'student-a'},data:{name:'수정 이름',studentId:'2345'}});
+  await requestProfileChange.run({auth:{uid:'student-a',token:{email_verified:true}},data:{name:'수정 이름',studentId:'2345'}});
   await reviewProfileChangeRequest.run({auth:operator.auth,data:{uid:'student-a',approve:true}});
   assert.equal((await db.doc('users/2345').get()).get('balance'),123);
   assert.equal((await db.doc('users/_directory/studentIds/2345').get()).get('uid'),'student-a');

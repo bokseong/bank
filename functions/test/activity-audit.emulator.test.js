@@ -37,7 +37,7 @@ test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열�
   assert.ok(!JSON.stringify(logs).includes('sensitive-example'));
 
   await accounts.doc('member').set({role:'member',status:'active'});
-  const request = uid => ({auth:{uid},data:{category:'transactions'}});
+  const request = uid => ({auth:{uid,token:{email_verified:true}},data:{category:'transactions'}});
   await assert.rejects(listActivityLogs.run(request('member')), {code:'permission-denied'});
   const {rows} = await listActivityLogs.run(request('admin'));
   assert.equal(rows.length,1);
@@ -70,7 +70,7 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   rt.goOnline();
   t.after(()=>rt.goOffline());
   const initial=Math.floor(Date.now()/1000)-30;
-  const request=(data,uid='csv-admin1',auth_time=initial)=>listActivityLogs.run({auth:{uid,token:{auth_time}},data:{exportPage:true,...data}});
+  const request=(data,uid='csv-admin1',auth_time=initial)=>listActivityLogs.run({auth:{uid,token:{email_verified:true,auth_time}},data:{exportPage:true,...data}});
   const begin=async(report,filters={},uid)=>(await request({step:'begin',report,...filters},uid)).id;
   async function read(report,next=null,uid,filters={}){
     const id=next?.id||await begin(report,filters,uid), seq=next?.seq||0;

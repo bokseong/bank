@@ -23,6 +23,7 @@ export function watchStaffAccess(page, openPage, clearPage) {
   let generation = 0;
   let opened = false, stopProfile;
   onAuthStateChanged(auth, user => {
+  if (user?.emailVerified === false) return location.replace('../index.html');
     const request = ++generation;
     stopProfile?.();
     display(pending);

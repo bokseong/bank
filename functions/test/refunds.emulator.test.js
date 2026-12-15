@@ -1,3 +1,4 @@
+import { verifiedUser } from './verified-user.js';
 import { festivalDesk } from "../bank/festival-desk.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -19,23 +20,23 @@ test("collector roles and unregistered app notifications require review", async 
   await db.doc("bank/topup/collectorDevices/" + deviceId).set({uid: "checkAdmin", status: "active", publicKeySpki: publicKey.export({type:"spki",format:"der"}).toString("base64"), allowedPackages: ["com.trusted.bank"]});
   const event = {deviceId, notificationKey: "notice-1", sourcePackage: "com.other.bank", receivedAt: Date.now(), amount: 9876, senderName: "", nonce: "nonce-one"};
   event.signature = sign("sha256", Buffer.from([event.deviceId,event.notificationKey,event.sourcePackage,event.receivedAt,event.amount,event.senderName,event.nonce].join("|")), privateKey).toString("base64");
-  await assert.rejects(ingestDepositNotificationV2.run({auth:{uid:"checkAdmin",token:{}},data:{event}}), {code:"permission-denied"});
-  const request = {auth:{uid:"checkCollector",token:{collector:true}},data:{event,collectorUid:"checkCollector"}};
+  await assert.rejects(ingestDepositNotificationV2.run({auth:{uid:"checkAdmin",token:{email_verified:true,}},data:{event}}), {code:"permission-denied"});
+  const request = {auth:{uid:"checkCollector",token:{email_verified:true,collector:true}},data:{event,collectorUid:"checkCollector"}};
   await assert.rejects(ingestDepositNotificationV2.run(request), {code:"permission-denied"});
   await db.doc("bank/topup/collectorDevices/" + deviceId).update({uid:"checkCollector"});
   await assert.rejects(ingestDepositNotificationV2.run({...request,data:{event,collectorUid:"checkAdmin"}}), {code:"permission-denied"});
   assert.equal((await ingestDepositNotificationV2.run(request)).state, "review_required");
   assert.equal((await ingestDepositNotificationV2.run(request)).state, "duplicate");
-  assert.ok((await listPendingTopUpOrdersV2.run({auth:{uid:"checkAdmin"},data:{}})).reviews.some(row => row.sourcePackage === "com.other.bank"));
-  await assert.rejects(listPaymentRecovery.run({auth:{uid:"checkCollector"},data:{}}), {code:"permission-denied"});
-  await assert.rejects(listPendingTopUpOrdersV2.run({auth:{uid:"checkMember"},data:{}}), {code:"permission-denied"});
+  assert.ok((await listPendingTopUpOrdersV2.run({auth:{uid:"checkAdmin",token:{email_verified:true}},data:{}})).reviews.some(row => row.sourcePackage === "com.other.bank"));
+  await assert.rejects(listPaymentRecovery.run({auth:{uid:"checkCollector",token:{email_verified:true}},data:{}}), {code:"permission-denied"});
+  await assert.rejects(listPendingTopUpOrdersV2.run({auth:{uid:"checkMember",token:{email_verified:true}},data:{}}), {code:"permission-denied"});
 });
 
 test("QR settlement, mutual refunds, reservation decisions and audit access", async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
   assert.equal(process.env.GCLOUD_PROJECT, "demo-festival-bank");
   const db = getFirestore();
-  const run = (fn, uid, data) => fn.run({ auth: { uid, token:{auth_time:1} }, data });
+  const run = (fn, uid, data) => fn.run({ auth: { uid, token:{email_verified:true,auth_time:1} }, data });
   const user = (uid, role, balance) => db.doc("users/" + uid).set({ role, balance, status: "active" });
   const balance = async uid => (await db.doc("users/" + uid).get()).get("balance");
   await Promise.all([user("payer", "member", 1000), user("shop", "shop", 0),
@@ -114,12 +115,12 @@ test("ordinary members can query their own Firestore ledger only", async t => {
   assert.equal(process.env.GCLOUD_PROJECT, "demo-festival-bank");
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
   const { initializeApp, deleteApp } = await import("firebase/app");
-  const { getAuth, connectAuthEmulator, signInAnonymously } = await import("firebase/auth");
+  const { getAuth, connectAuthEmulator } = await import("firebase/auth");
   const { getFirestore: clientDb, connectFirestoreEmulator, collection, where, query, getDocs, doc, getDoc, setDoc, updateDoc, terminate } = await import("firebase/firestore");
   const app = initializeApp({ projectId: process.env.GCLOUD_PROJECT, apiKey: "emulator-only" });
   const auth = getAuth(app);
   connectAuthEmulator(auth, "http://" + process.env.FIREBASE_AUTH_EMULATOR_HOST, { disableWarnings: true });
-  const { user } = await signInAnonymously(auth);
+  const { user } = await verifiedUser(auth);
   const client = clientDb(app);
   const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(":");
   connectFirestoreEmulator(client, host, Number(port));

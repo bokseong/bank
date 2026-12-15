@@ -12,7 +12,7 @@ function fixtures(){
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore(), uid=randomUUID(), user=db.doc('users/'+uid);
-  const auth={uid,token:{firebase:{sign_in_provider:'password'},auth_time:Math.floor(Date.now()/1000)}};
+  const auth={uid,token:{email_verified:true,firebase:{sign_in_provider:'password'},auth_time:Math.floor(Date.now()/1000)}};
   const action=(action,data={})=>paymentSecurity(db,auth,{action,...data},key);
   return {db,uid,user,auth,action};
 }
@@ -24,7 +24,7 @@ test('registration needs existing membership, exposure requires fresh password p
   await user.set({status:'active',role:'teacher',createdAt:new Date()});
   await assert.rejects(startKey(db,auth,'register'),/다시 로그인/);
   await user.update({createdAt:new Date(Date.now()-60000)});
-  await assert.rejects(lockExposed(db,{uid:auth.uid,token:{}}),denied);
+  await assert.rejects(lockExposed(db,{uid:auth.uid,token:{email_verified:true,}}),denied);
   await assert.rejects(lockExposed(db,{uid:auth.uid,token:{...auth.token,auth_time:1}}),denied);
   await lockExposed(db,auth);
   await assert.rejects(startKey(db,auth,'register',{},async()=>1),/비밀번호를 변경/);
@@ -63,10 +63,11 @@ test('Firestore keeps administrator access and rejects mismatched or locked pass
   function reader(claims) {
     const app=initializeApp({projectId:process.env.GCLOUD_PROJECT,apiKey:'demo-only'},randomUUID());
     const client=clientDb(app);
-    connectFirestoreEmulator(client,host,Number(port),{mockUserToken:{sub:uid,...claims}});
+    connectFirestoreEmulator(client,host,Number(port),{mockUserToken:{sub:uid,email_verified:true,...claims}});
     t.after(async()=>{await terminate(client);await deleteApp(app);});
     return ()=>getDocFromServer(doc(client,path));
   }
+  await assert.rejects(reader({email_verified:false})(),denied);
   const normal=reader({firebase:{sign_in_provider:'password'}});
   const claims={firebase:{sign_in_provider:'custom'},passkeyLogin:'bound',passkeyRole:'admin1'};
   const passkey=reader(claims);
@@ -95,7 +96,7 @@ test('unsupported payment methods cannot pay or enroll; require fresh login to s
 test('PIN protects both payment endpoints, amount and order; paid retry is idempotent; switching off requires the PIN',async()=>{
   const {db,user,auth,action}=fixtures();
   await user.set({role:'member',status:'active',name:'테스트',balance:5000});
-  const id='proof-test',rep={uid:randomUUID(),token:{auth_time:1}};
+  const id='proof-test',rep={uid:randomUUID(),token:{email_verified:true,auth_time:1}};
   await db.doc('users/'+rep.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:id,authTime:1}});
   await db.doc('info/booths/items/'+id).set({managerUids:[rep.uid],floor:2,roomId:'c1-7'});
   await db.doc('info/site').set({systemOpen:true,paymentsEnabled:true,qrExpirySeconds:60});

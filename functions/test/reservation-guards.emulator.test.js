@@ -1,3 +1,4 @@
+import { verifiedUser } from './verified-user.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -9,7 +10,7 @@ import {archiveTicket} from '../bank/ticket-archive.js';
 assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
 assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
 const db=getFirestore();
-const call=(fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1}},data});
+const call=(fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,auth_time:1}},data});
 
 test('paid council receipts remain readable after closing, including refund status',async()=>{
   const uid='receipt-owner',id='receipt-checkout';
@@ -71,12 +72,12 @@ test('pickup and list windows match the school setting for both kinds of booth',
 
 test('client access follows enrollment, personal mode and suspension while server edits still work',async t=>{
   const {initializeApp,deleteApp}=await import('firebase/app');
-  const {getAuth,connectAuthEmulator,signInAnonymously}=await import('firebase/auth');
+  const {getAuth,connectAuthEmulator}=await import('firebase/auth');
   const {getFirestore:clientDb,connectFirestoreEmulator,doc,getDocFromServer,setDoc,terminate,collection,where,query,getDocs,orderBy,limit}=await import('firebase/firestore');
   const app=initializeApp({projectId:process.env.GCLOUD_PROJECT,apiKey:'demo-only'},'guards');
   const auth=getAuth(app);
   connectAuthEmulator(auth,'http://'+process.env.FIREBASE_AUTH_EMULATOR_HOST,{disableWarnings:true});
-  const {user}=await signInAnonymously(auth),uid=user.uid,client=clientDb(app);
+  const {user}=await verifiedUser(auth),uid=user.uid,client=clientDb(app);
   const [host,port]=process.env.FIRESTORE_EMULATOR_HOST.split(':');
   connectFirestoreEmulator(client,host,Number(port));
   t.after(async()=>{await terminate(client);await deleteApp(app);});

@@ -23,6 +23,7 @@ function staffEntry(profile) {
 }
 
 onAuthStateChanged(auth, (user) => {
+  if (user?.emailVerified === false) return location.replace('../index.html');
   const version = ++authRevision;
   stopSite?.();
   stopSite = null;

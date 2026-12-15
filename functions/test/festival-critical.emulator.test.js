@@ -9,7 +9,7 @@ import {createReservation, getPublicSettings} from '../reservation/index.js';
 assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
 assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
 const db=getFirestore();
-const run=(fn,uid,data={})=>fn.run({auth:{uid,token:{auth_time:1}},data});
+const run=(fn,uid,data={})=>fn.run({auth:{uid,token:{email_verified:true,auth_time:1}},data});
 const config=db.doc('info/site');
 const create=uid=>run(createTopUpOrderV2,uid,{packageQuantities:{15000:1}});
 const claim=(uid,id)=>run(claimQueuedTopUpOrderV2,uid,id?{queueId:id}:{resume:true});

@@ -11,7 +11,7 @@ import webpush from 'web-push';
 assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
 assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
 const db=getFirestore(),a='banner-admin',b='banner-member';
-const run=(fn,uid,data)=>fn.run({auth:{uid,token:{}},data});
+const run=(fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,}},data});
 async function seed(uid,role='member') {
   await db.doc('users/'+uid).set({uid,role,status:'active',balance:0});
 }

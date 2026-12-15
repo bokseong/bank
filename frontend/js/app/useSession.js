@@ -21,18 +21,22 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
     () =>
       onAuthStateChanged(auth, async (user) => {
         if ('caches' in window) {
-          storeWaitNotificationOwner(user?.uid).catch(()=>{});
+          storeWaitNotificationOwner(user?.emailVerified ? user.uid : null).catch(()=>{});
         }
         try {
+          if (user && !user.emailVerified) {
+            return setS({loading:false, user:null, pendingEmail:user, profile:null, config:defaultConfig, error:""});
+          }
           if (!user)
             return setS((x) => ({
               ...x,
               loading: false,
+              pendingEmail: null,
               user: null,
               profile: null,
               error: "",
             }));
-          setS(x => ({ ...x, user: null, profile: null, loading: true, error: "" }));
+          setS(x => ({ ...x, pendingEmail:null, user: null, profile: null, loading: true, error: "" }));
           const access = profileAccess(db, user.uid, {doc, onSnapshot});
           const configRef = doc(db, "info", "site");
           // 로그인 직후 로컬 Firestore 캐시가 이전 이름·운영 설정을 먼저 돌려주는
