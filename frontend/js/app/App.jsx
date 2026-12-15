@@ -171,7 +171,7 @@ export function AuthenticatedApp() {
       ) : <TopBar
         side={<><HelpLink href={helpHref} /><Inbox key={user.uid} uid={user.uid} announcement={config.announcement} /></>}
         title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
-        onBack={page === "admin.html" && isAdmin1(profile) ? navigateBackFromAdmin : undefined}
+        onBack={page === "admin.html" && (isAdmin1(profile) || profile.role === "admin2") ? navigateBackFromAdmin : undefined}
       />}
       {config.festivalEnded && <div role="status" className="announcement">축제가 종료되어 신규 충전·예약·결제가 중지됐습니다.</div>}
       {config.announcement && (

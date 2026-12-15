@@ -2353,6 +2353,47 @@ export const listVisibleMembers = onCall({region:REGION,enforceAppCheck:true}, a
   })).sort((a,b)=>a.studentId.localeCompare(b.studentId,'ko'))};
 });
 
+// Appreciation counts are independent of bingo, payments and drawing entries.
+function appreciationStudent(snap, operator) {
+  const user = snap.data();
+  if (!user || user.status !== 'active' || user.withdrawalId || user.systemMerchant || user.isTeacher ||
+      !/^\d{1,10}$/.test(user.studentId || '') ||
+      !['member','booth_rep','admin1','admin2','admin3','deposit_checker'].includes(normalizeRole(user.role)) ||
+      (operator.role === 'admin2' && normalizeRole(user.role) === 'admin1')) return null;
+  const count = user.appreciationCount ?? 0;
+  if (!Number.isSafeInteger(count) || count < 0) throw new HttpsError('failed-precondition','기존 수량을 확인해 주세요.');
+  return {uid:user.uid || snap.id, name:user.name || '', studentId:String(user.studentId), count};
+}
+
+export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,consumeAppCheckToken:true}, async request => {
+  rejectReplayedAppCheck(request);
+  const roles = ['admin1','admin2'];
+  const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
+  if (action === 'search') {
+    const operator = await requireActiveRole(request,roles);
+    const text = typeof term === 'string' ? term.trim() : '';
+    if (!text || text.length > 30) throw new HttpsError('invalid-argument','학번이나 이름을 입력하세요.');
+    const matches = await db.collection('users').where(/^\d+$/.test(text) ? 'studentId' : 'name','==',text)
+      .select('uid','name','studentId','status','withdrawalId','role','isTeacher','systemMerchant','appreciationCount').get();
+    return {students:matches.docs.map(doc=>appreciationStudent(doc,operator)).filter(Boolean)
+      .sort((a,b)=>a.studentId.localeCompare(b.studentId))};
+  }
+  if (action !== 'add' || typeof uid !== 'string' || !uid || uid.includes('/') || uid.length > 128 ||
+      !Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(expected) || expected < 0 ||
+      !Number.isSafeInteger(expected + quantity)) throw new HttpsError('invalid-argument','대상과 추가 수량을 확인해 주세요.');
+  return db.runTransaction(async tx => {
+    const operator = await requireActiveRole(request,roles,tx);
+    const snap = await readProfile(db,uid,tx);
+    const student = appreciationStudent(snap,operator);
+    if (!student || student.studentId !== studentId || student.name !== name || student.count !== expected)
+      throw new HttpsError('failed-precondition','학생 정보 또는 수량이 변경되었습니다. 다시 검색해 주세요.');
+    const count = expected + quantity;
+    tx.update(snap.ref,{appreciationCount:count,appreciationUpdatedBy:request.auth.uid,
+      appreciationUpdatedAt:FieldValue.serverTimestamp()});
+    return {count};
+  });
+});
+
 export const findTopupRecipients = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   const actor = await requireActiveRole(request, ["admin2", "admin3"]);
   const term = String(request.data?.term || "").trim();
