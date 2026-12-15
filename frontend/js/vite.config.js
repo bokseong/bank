@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import { passwordWorker } from './password-defense/build.js';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +49,8 @@ const pwaHead={
   },
 };
 // `npm run dev:mock`: 로그인 없이 가짜 데이터로 화면을 띄운다(frontend/js/dev-mock/README.md). 개발 서버에서만 쓰이고 배포 빌드에는 들어가지 않는다.
-const mockDir=fileURLToPath(new URL('./dev-mock/',import.meta.url));
+// Keep direct and relative mock imports on one Firestore listener registry on Windows.
+const mockDir=normalizePath(fileURLToPath(new URL('./dev-mock/',import.meta.url)));
 const firebaseModule=fileURLToPath(new URL('./firebase',import.meta.url));
 const mockTargets={'firebase/auth':'auth.js','firebase/firestore':'firestore.js','firebase/functions':'functions.js'};
 // 개발 서버는 `/bank/festival/`처럼 '/'로 끝나는 주소를 은행 index.html로 돌려보낸다. 실제 사이트처럼 public 폴더의 index.html을 열도록 바꾼다.
