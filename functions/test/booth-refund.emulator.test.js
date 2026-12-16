@@ -32,7 +32,9 @@ test('booth refunds remove only the last onsite entitlement from the active queu
   }
   for (const legacy of [false,true]) {
     const first = 'first-order-'+legacy, second = 'second-order-'+legacy;
+    const version = (await payer.get()).get('balanceVersion') ?? 0;
     const a = await pay(first), b = await pay(second);
+    assert.equal((await payer.get()).get('balanceVersion'),version+2);
     const row = db.doc('reservation/'+booth.id).collection('tickets').doc(await ticketId(first));
     if (legacy) {
       await row.update({paymentCount:FieldValue.delete()});
@@ -46,6 +48,8 @@ test('booth refunds remove only the last onsite entitlement from the active queu
     assert.deepEqual(await line(),[]);
     assert.equal((await payer.get()).get('balance'),1000);
     assert.equal((await shop.get()).get('balance'),0);
+    assert.equal((await payer.get()).get('balanceVersion'),version+4);
+    assert.equal((await shop.get()).get('balanceVersion'),version+4);
   }
   const sale = await pay('order-before-online');
   const booking = await reserve('online-after-payment');

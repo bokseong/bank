@@ -11,7 +11,7 @@ import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 const initial = { loading: true, user: null, profile: null, config: defaultConfig, error: "" };
 // Start the verified member request independently of the Firestore bundle.
 const routeStore = { app };
-const bootstrap = () => httpsCallable(functions, "initialMemberView", {timeout:5000})().then(r=>r.data);
+const bootstrap = data => httpsCallable(functions, "initialMemberView", {timeout:5000})(data).then(r=>r.data);
 
 export function useSession({ publicPage = false, withdrawalBusy = false } = {}) {
   const [s, setS] = useState(initial);
@@ -98,7 +98,21 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
         stream.current = watchMember(routeStore, user.uid, {bootstrap, client}, receive, fail);
       }
     });
-    return () => { disposed = true; unsubscribe(); clear?.(); };
+    function reconnect(event) {
+      if (event.type === "pageshow" && !event.persisted) return;
+      if (document.visibilityState === "visible" && navigator.onLine) void stream.current?.revalidate();
+    }
+    window.addEventListener("online", reconnect);
+    window.addEventListener("pageshow", reconnect);
+    document.addEventListener("visibilitychange", reconnect);
+    return () => {
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("pageshow", reconnect);
+      document.removeEventListener("visibilitychange", reconnect);
+      disposed = true;
+      unsubscribe();
+      clear?.();
+    };
   }, [signupPage, publicPage]);
 
   // The withdrawal consent dialog must survive temporary loss of site read access.

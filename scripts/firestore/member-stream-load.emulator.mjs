@@ -39,15 +39,16 @@ if (!isMainThread) {
       for (const [key,u] of members) {
         u.stream = watchMember(u.client, key, {
           doc, onSnapshot,
-          bootstrap:()=>new Promise(resolve=>{
+          bootstrap:data=>new Promise(resolve=>{
             u.resolve = resolve;
-            parentPort.postMessage({action:'read',uid:key});
+            parentPort.postMessage({action:'read',uid:key,data});
           }),
         }, (profile,config)=>{
           assert.equal(profile.data()?.uid,key);
           assert.equal(config?.data()?.systemOpen,true);
           parentPort.postMessage({action:'snapshot',uid:key,live:Boolean(profile.ref && config.ref),
-            balance:profile.data().balance,at:performance.now()});
+            balance:profile.data().balance, version:profile.data().balanceVersion ?? 0,
+            transaction:profile.data().lastTransactionId, at:performance.now()});
         }, error=>parentPort.postMessage({action:'error',message:error.message}));
       }
     }
@@ -92,17 +93,20 @@ async function run() {
       const worker = new Worker(new URL(import.meta.url),{workerData:ids});
       workers.push(worker);
       worker.on('error',err=>errors.push(err));
-      worker.on('message',({action,uid,live,balance,at,message})=>{
+      worker.on('message',({action,uid,live,balance,version,transaction,at,message,data})=>{
         if (action==='ready') { ready++; return; }
         if (action==='error') { errors.push(Error(message)); return; }
         const u = byUid.get(uid);
         if (action==='read') {
-          initialMemberView.run({auth:{uid,token},data:{}})
+          initialMemberView.run({auth:{uid,token},data:data ?? {}})
             .then(view=>worker.postMessage({action:'view',uid,view}))
             .catch(err=>errors.push(err));
         } else if (action==='snapshot') {
           u.first ??= Math.round(at-start);
           if (live) u.live ??= Math.round(at-start);
+          if (version < (u.version ?? 0)) errors.push(Error('Balance moved backwards'));
+          u.version = version;
+          u.transaction = transaction;
           u.balance = balance;
           if (balance===1000) u.reflected ??= Math.round(at-u.sent);
         }
@@ -121,11 +125,16 @@ async function run() {
           data:{uid:u.uid,operationId:randomUUID(),amount:1000,memo:'local test'}});
         u.paid = Math.round(performance.now()-u.sent);
         assert.ok(result.transactionId);
+        u.receipt = result.transactionId;
       }));
       waves.push(times(group.map(u=>u.paid)).p95);
     }
     await until(()=>users.every(u=>u.live!=null && u.balance===1000));
     assert.equal((await db.collection('bank/ledger/transactions').get()).size,count);
+    for (const u of users) {
+      assert.equal(u.version,1);
+      assert.equal(u.transaction,u.receipt);
+    }
     assert.equal(errors.length,0);
     console.log(JSON.stringify({clients,concurrency,waveP95Ms:waves,firstMs:times(users.map(u=>u.first)),
       liveMs:times(users.map(u=>u.live)),creditResponseMs:times(users.map(u=>u.paid)),
