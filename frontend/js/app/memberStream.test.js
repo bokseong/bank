@@ -130,3 +130,21 @@ it('falls back on timeout without overwriting a live snapshot and cancels delaye
     expect(next.fail).not.toHaveBeenCalled();
   } finally {vi.useRealTimers();}
 });
+
+it('accepts a late verified view until the fallback actually returns a profile',async()=>{
+  vi.useFakeTimers();
+  try {
+    let finish;
+    const {stream,listeners,receive}=fixture(()=>new Promise(resolve=>{finish=resolve;}));
+    await vi.advanceTimersByTimeAsync(1500);
+    finish({member:{...active,uid:'member-1'},profileId:'2101',site:{systemOpen:true}});
+    await Promise.resolve();
+    expect(receive).toHaveBeenCalledOnce();
+    expect(listeners).toHaveLength(1);
+    listeners[0].next(snapshot({profileId:'2101'}));
+    listeners[1].next(snapshot({...active,balance:2000}));
+    listeners[2].next(snapshot({systemOpen:true}));
+    expect(receive.mock.lastCall[0].data().balance).toBe(2000);
+    stream.stop();
+  } finally {vi.useRealTimers();}
+});

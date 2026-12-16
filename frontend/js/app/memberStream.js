@@ -55,15 +55,16 @@ export function watchMember(db, uid, sdk, receive, fail) {
     let view;
     try { view = await sdk.bootstrap(); }
     catch { listen(); return; }
-    if (stopped || stopProfile) return;
+    if (stopped || profile) return;
     const member = view?.member;
     if (!paused && member?.status === "active" && !member.systemMerchant &&
         member.withdrawalId == null && (member.uid ?? view.profileId) === uid) {
-      rememberRoute(db, uid, view.profileId);
+      if (!stopProfile) rememberRoute(db, uid, view.profileId);
       const snapshot = data => ({exists:()=>data != null, data:()=>data});
       clearTimeout(timer);
-      // Let React paint the verified view before starting Firestore's stream.
-      timer = setTimeout(listen, 32);
+      // Stagger connection setup when a crowd signs in at once. A fallback
+      // already in progress must stay attached and has priority once it emits.
+      if (!stopProfile) timer = setTimeout(listen, 120 + Math.random()*120);
       liveDeadline = setTimeout(() => {
         if (!stopped) fail(new Error("실시간 연결이 지연되고 있습니다. 다시 로그인해 주세요."));
       }, 30000);
