@@ -40,3 +40,31 @@ test('2·3급 관리자는 충전 가능한 활성 회원 전체를 선택하고
   assert.equal((await db.doc('users/7131').get()).get('balance'), 20);
   await assert.rejects(run(findTopupRecipients, group + '-student-0'), {code:'permission-denied'});
 });
+
+test('same-turn credits isolate session failures, duplicate keys and invalid targets', async()=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), actor='burst-operator';
+  const user=uid=>db.doc('users/'+uid);
+  const batch=db.batch();
+  batch.set(db.doc('info/site'),{systemOpen:true,festivalEnded:false,topupEnabled:true,maxTopupAmount:50000},{merge:true});
+  for(const uid of [actor,'burst-a','burst-b','burst-c','burst-d']){
+    batch.set(user(uid),{uid,role:uid===actor?'admin2':'member',status:'active',balance:0});
+  }
+  batch.set(db.doc('users/_directory/profileIds/burst-mismatch'),{profileId:'burst-a'});
+  await batch.commit();
+  const credit=(uid,operationId=randomUUID(),token={},amount=100)=>adjustUserBalance.run({
+    auth:{uid:actor,token:{email_verified:true,...token}},data:{uid,amount,operationId,memo:'burst'}});
+  const key=randomUUID();
+  const result=await Promise.allSettled([
+    credit('burst-a',key),credit('burst-b',randomUUID(),{passkeyLogin:'stale'}),
+    credit('burst-c'),credit('burst-mismatch'),credit('burst-d',randomUUID(),{},40001),
+    credit('burst-a',key),credit('burst-c')
+  ]);
+  assert.deepEqual(result.map(r=>r.reason?.code??'ok'),[
+    'ok','permission-denied','ok','failed-precondition','failed-precondition','ok','ok'
+  ]);
+  assert.equal(result[0].value.transactionId,result[5].value.transactionId);
+  const docs=await db.getAll(...['burst-a','burst-b','burst-c','burst-d'].map(user));
+  assert.deepEqual(docs.map(s=>s.get('balance')),[100,0,200,0]);
+});

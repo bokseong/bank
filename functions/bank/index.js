@@ -2495,21 +2495,62 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   const uid = String(request.data?.uid || "").trim(), amount = positiveInteger(request.data?.amount, "충전 금액"), memo = String(request.data?.memo || "").trim().slice(0, 80);
-  if (!uid) throw new HttpsError("invalid-argument", "충전 대상을 선택해 주세요.");
+  if (!uid || uid.includes("/") || uid.length>128) throw new HttpsError("invalid-argument", "충전 대상을 선택해 주세요.");
   const operationId = request.data?.operationId;
   if (typeof operationId !== "string" || !/^[a-f0-9-]{36}$/i.test(operationId)) throw new HttpsError("invalid-argument","충전 화면을 새로고침하세요.");
   const transactionRef = db.collection("bank/ledger/transactions").doc("adjust-"+sha256(request.auth.uid+"/"+operationId));
-  return db.runTransaction(async (tx) => {
-    const targetRef = await profileRef(db, uid, tx);
-    const [actorSnap, targetSnap, configSnap] = await Promise.all([
-      readProfile(db, request.auth.uid, tx), tx.get(targetRef), tx.get(db.doc("info/site")),
-    ]);
+  return new Promise((resolve,reject)=>{
+    const auth=request.auth;
+    let group=creditGroups.get(auth.uid);
+    if (!group || group.length>=16 || group.some(job=>job.uid===uid || job.transactionRef.id===transactionRef.id)) {
+      group=[];
+      creditGroups.set(auth.uid,group);
+      setImmediate(()=>{
+        if (creditGroups.get(auth.uid)===group) creditGroups.delete(auth.uid);
+        void commitCredits(group);
+      });
+    }
+    group.push({auth,uid,amount,memo,transactionRef,resolve,reject});
+  });
+});
+
+// Coalesce only simultaneous submissions by one operator to distinct accounts.
+// Each session and idempotency key is checked against the transaction snapshot.
+const creditGroups=new Map();
+async function commitCredits(group) {
+  const actorUid=group[0].auth.uid;
+  try {
+    const values=await db.runTransaction(async tx=>{
+      const ids=[...new Set([actorUid,...group.map(job=>job.uid)])];
+      const [configSnap,...routes]=await tx.getAll(db.doc('info/site'),...ids.map(id=>routeRef(db,id)));
+      const paths=ids.map((id,i)=>routes[i].get('profileId') || id);
+      const refs=[...new Set(paths)].map(id=>db.collection('users').doc(id));
+      const docs=await tx.getAll(...refs,...group.map(job=>job.transactionRef));
+      const byId=new Map(docs.slice(0,refs.length).map(d=>[d.id,d]));
+      const profiles=new Map(ids.map((id,i)=>[id,byId.get(paths[i])]));
+      return group.map((job,i)=>applyCredit(tx,job,profiles.get(actorUid),profiles.get(job.uid),configSnap,docs[refs.length+i]));
+    });
+    group.forEach((job,i)=>job.resolve(values[i]));
+  } catch(error) {
+    // No writes commit on rejection. Isolate invalid requests from valid neighbors.
+    if (group.length>1 && error instanceof HttpsError) {
+      const mid=Math.floor(group.length/2);
+      await Promise.all([commitCredits(group.slice(0,mid)),commitCredits(group.slice(mid))]);
+    } else group.forEach(job=>job.reject(error));
+  }
+}
+
+function applyCredit(tx,{auth,uid,amount,memo,transactionRef},actorSnap,targetSnap,configSnap,prior) {
+    const actorUid=auth.uid;
+    if ((actorSnap.exists && (actorSnap.get("uid") || actorSnap.id) !== actorUid) ||
+        (targetSnap.exists && (targetSnap.get("uid") || targetSnap.id) !== uid))
+      throw new HttpsError("failed-precondition", "계정 경로가 다른 사용자와 충돌합니다.");
+    const targetRef = targetSnap.ref;
     const actor = actorSnap.data();
     if (actor?.status !== "active" || !creditOperatorRoles.includes(normalizeRole(actor.role))) {
       throw new HttpsError("permission-denied", "충전 권한이 없습니다.");
     }
-    checkSession(actor,request.auth);
-    const prior = await tx.get(transactionRef);
+    checkSession(actor,auth);
     if (prior.exists) {
       const saved = prior.data();
       if (saved.uid !== uid || saved.amount !== amount || saved.memo !== memo) throw new HttpsError("failed-precondition","이 요청은 다른 충전에 사용되었습니다.");
@@ -2524,10 +2565,9 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     const targetRole = targetSnap.data().role;
     if (targetSnap.data().systemMerchant || !canCreditRole(actor.role, targetRole)) throw new HttpsError("permission-denied", "이 등급의 계정에는 충전할 수 없습니다.");
     tx.update(targetRef, { balance: Number(targetSnap.data().balance || 0) + amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.create(transactionRef, { type: "adjustment", uid, amount, memo, participantUids: [uid], processedBy: request.auth.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(transactionRef, { type: "adjustment", uid, amount, memo, participantUids: [uid], processedBy: actorUid, createdAt: FieldValue.serverTimestamp() });
     return { ok: true, transactionId: transactionRef.id };
-  });
-});
+}
 
 // Festival map data is separate from payment and legacy reservation records.
 export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async () => {
