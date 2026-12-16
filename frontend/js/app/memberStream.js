@@ -124,11 +124,23 @@ export function watchMember(db, uid, sdk, receive, fail) {
     }, fail);
   }
 
+  // A slow SDK download must not delay the first view. The timeout fallback
+  // and the direct path share the same import and attach at most one listener.
+  function connect(start) {
+    if (!sdk.client) return start();
+    sdk.client.then(client => {
+      if (stopped || stopProfile) return;
+      db = client.db;
+      sdk = {...sdk, doc:client.doc, onSnapshot:client.onSnapshot};
+      start();
+    }).catch(error => { if (!stopped) fail(error); });
+  }
+
   // Never let a slow/missing callable block live data or supersede a listener.
   async function initial() {
     let view;
     try { view = await sdk.bootstrap(); }
-    catch { listen(); return; }
+    catch { connect(listen); return; }
     if (stopped || profile) return;
     const member = view?.member;
     if (!paused && member?.status === "active" && !member.systemMerchant &&
@@ -146,7 +158,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
         const id = view.profileId;
         const start = typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
           ? () => direct(id) : listen;
-        timer = setTimeout(start, 80 + Math.random()*520);
+        timer = setTimeout(() => connect(start), 80 + Math.random()*520);
       }
       liveDeadline = setTimeout(() => {
         if (!stopped) fail(new Error("실시간 연결이 지연되고 있습니다. 다시 로그인해 주세요."));
@@ -154,12 +166,12 @@ export function watchMember(db, uid, sdk, receive, fail) {
       receive(snapshot(member), initialSite);
       return;
     }
-    listen();
+    connect(listen);
   }
   if (sdk.bootstrap) {
-    timer = setTimeout(listen, 1500);
+    timer = setTimeout(() => connect(listen), 1500);
     void initial();
-  } else listen();
+  } else connect(listen);
 
   return {
     refresh,

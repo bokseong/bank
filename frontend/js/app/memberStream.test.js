@@ -240,3 +240,47 @@ it('bounds slow-connection retries even if the balance never changes',async()=>{
     stream.stop();
   } finally {vi.useRealTimers();}
 });
+
+it('renders the server view before the SDK loads and cancels deferred listeners on logout',async()=>{
+  vi.useFakeTimers();
+  try {
+    for (const logout of [true,false]) {
+      let resolve;
+      const client=new Promise(r=>{resolve=r;});
+      const receive=vi.fn(), fail=vi.fn(), stop=vi.fn();
+      const onSnapshot=vi.fn(()=>stop);
+      const bootstrap=async()=>({profileId:'2101',member:{...active,uid:'member-1'},site:{systemOpen:true}});
+      const stream=watchMember({},'member-1',{client,bootstrap},receive,fail);
+      await vi.advanceTimersByTimeAsync(650);
+      expect(receive).toHaveBeenCalledOnce();
+      expect(onSnapshot).not.toHaveBeenCalled();
+      if(logout) stream.stop();
+      resolve({db:{},doc:(_, ...parts)=>parts.join('/'),onSnapshot});
+      await Promise.resolve();
+      expect(onSnapshot.mock.calls.map(args=>args[0])).toEqual(logout?[]:['users/2101','info/site']);
+      if(!logout) stream.stop();
+      expect(stop).toHaveBeenCalledTimes(logout?0:2);
+      expect(fail).not.toHaveBeenCalled();
+    }
+  } finally {vi.useRealTimers();}
+});
+
+it('attaches once when the fallback and direct lookup both wait for the client',async()=>{
+  vi.useFakeTimers();
+  try {
+    let load, respond;
+    const client=new Promise(resolve=>{load=resolve;});
+    const bootstrap=()=>new Promise(resolve=>{respond=resolve;});
+    const onSnapshot=vi.fn(()=>vi.fn()), receive=vi.fn();
+    const stream=watchMember({},'member-1',{client,bootstrap},receive,vi.fn());
+    await vi.advanceTimersByTimeAsync(1600);
+    respond({profileId:'2101',member:{...active,uid:'member-1'},site:{}});
+    await vi.advanceTimersByTimeAsync(650);
+    load({db:{},doc:(_, ...parts)=>parts.join('/'),onSnapshot});
+    await Promise.resolve();
+    expect(receive).toHaveBeenCalledOnce();
+    expect(onSnapshot).toHaveBeenCalledOnce();
+    expect(onSnapshot.mock.calls[0][0]).toBe('users/_directory/profileIds/member-1');
+    stream.stop();
+  } finally {vi.useRealTimers();}
+});

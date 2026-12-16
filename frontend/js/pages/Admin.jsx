@@ -13,7 +13,8 @@ import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/us
 import { CollectorRegistration } from "../components/CollectorRegistration";
 import { HistoryList } from "../components/HistoryList";
 import { friendlyError, validAmount, won } from "../domain";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
 const auditCategories = { operations: "운영 설정", transactions: "거래", reservations: "예약" };
 function formatAuditValue(value) {

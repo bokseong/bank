@@ -1,6 +1,4 @@
 import { GithubAuthProvider, GoogleAuthProvider } from "firebase/auth";
-import { serverTimestamp } from "firebase/firestore";
-import { auth } from "../firebase";
 
 export const roles = {
     member: "일반회원",

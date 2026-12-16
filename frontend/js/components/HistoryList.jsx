@@ -5,7 +5,8 @@ import { Banknote, QrCode } from "lucide-react";
 import { useEffect, useState } from "react";
 import { base, types } from "../app/shared";
 import { friendlyError, won } from "../domain";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 import {useServerTimer} from "../app/serverTime";
 import {refundWindow} from "../app/refund-window";
 

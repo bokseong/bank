@@ -4,7 +4,8 @@ import { useState } from "react";
 import { base } from "../app/shared";
 import { friendlyError } from "../domain";
 import { rememberRoute } from "../../public/profile-access.js";
-import { auth, db, functions } from "../firebase";
+import { auth, functions } from "../firebase";
+import { db } from "../firestoreClient";
 
 export function Signup({ uid }) {
   const [type, setType] = useState("");

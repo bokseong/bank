@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { PointControl } from "./PointControl";
 
+vi.mock("../firestoreClient", () => ({ db:{} }));
 vi.mock("../firebase", () => ({ auth:{}, db:{}, functions:{} }));
 
 it.each([["admin1",true],["admin2",false],["admin3",false]])(
