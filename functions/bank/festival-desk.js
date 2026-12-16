@@ -1,3 +1,4 @@
+import {inOrder} from './admission.js';
 import {operationalCall} from './service-health.js';
 import {catalogProducts,legacyMatch,priceLine} from './booth-products.js';
 import {pickupRefundUntil,rejectMissedRefund} from './no-show.js';
@@ -100,10 +101,12 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
   if (!auth) deny();
   const db = getFirestore(), input = request.data || {}, action = input.action;
 
-  return db.runTransaction(async tx => {
-    const who = await profileRef(db, auth.uid, tx);
-    const user = (await tx.get(who)).data();
-    if (user?.status !== 'active') deny();
+  const isDecision = ['refund','declineRefund'].includes(action);
+  const execute = () => db.runTransaction(async tx => {
+    const actor = await readProfile(db, auth.uid, tx);
+    const who = actor.ref;
+    const user = actor.data();
+    if (user?.status !== 'active' || (isDecision && user.withdrawalId)) deny();
     checkSession(user,auth);
     const role = normalizeRole(user.role);
     const session = hasBoothSession(user, auth);
@@ -350,6 +353,23 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     }
     return handleSales(tx,db,auth,input,ref,booth,false);
   });
+  if (!isDecision) return execute();
+
+  // Route by the original settlement account, not a client-supplied shop.
+  // Recheck permissions, sale, request and balances inside execute after waiting.
+  const boothId = id(input.boothId);
+  const actor = (await readProfile(db,auth.uid)).data();
+  if (actor?.status !== 'active' || actor.withdrawalId) deny();
+  checkSession(actor,auth);
+  const booth = boothId === 'council' ? {merchantUid:'reservation-system'} :
+    (await db.doc('info/booths/items/'+boothId).get()).data();
+  const scope = boothStaffScope(actor,auth,booth,boothId);
+  if (!booth || (scope !== 'admin' && (scope !== 'manager' || boothId === 'council'))) deny();
+  const saleId = id(input.saleId);
+  const merchant = (await db.collection('bank/ledger/transactions').doc(saleId).get()).get('boothUid');
+  if (!merchant || ![booth.merchantUid,...(booth.legacyMerchantUids || [])].includes(merchant)) deny();
+  return inOrder(db,'payment:'+merchant,async () => [await execute()],
+    {uid:auth.uid,orderId:saleId,single:true});
 });
 
 async function handleSales(tx,db,auth,input,ref,booth,council) {
@@ -419,8 +439,10 @@ async function handleSales(tx,db,auth,input,ref,booth,council) {
       tx.set(inbox,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
       return {status:'declined'};
     }
-    const merchant = await profileRef(db, sale.boothUid, tx), payer = await profileRef(db, sale.payerUid, tx);
-    const [m,p,config] = await tx.getAll(merchant,payer,db.doc('info/site'));
+    const [m,p,config] = await Promise.all([
+      readProfile(db,sale.boothUid,tx), readProfile(db,sale.payerUid,tx), tx.get(db.doc('info/site'))
+    ]);
+    const merchant=m.ref, payer=p.ref;
     if (p.get('status')!=='active' || p.get('withdrawalId') || !Number.isSafeInteger(m.get('balance')) || config.data()?.refundEnabled === false || !Number.isSafeInteger(sale.amount) || sale.amount<=0 || m.data()?.balance<sale.amount) throw new HttpsError('failed-precondition','환불할 수 없습니다.');
     if (council) {
       const pickedUp=await rejectMissedRefund(tx,db,sale,undefined,existing);
