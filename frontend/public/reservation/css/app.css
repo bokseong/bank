@@ -498,8 +498,6 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 /* 옵션 메뉴: 담은 줄 목록, 0원 상품 선택, 옵션 고르기 창 */
 .stepper__badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 4px; padding: 0 5px; border-radius: 10px; background: var(--on-accent); color: var(--accent-text); font-size: 12px; }
 .stepper__add { grid-auto-flow: column; }
-.stepper__select { min-width: 76px; height: 44px; padding: 0 12px; border: 1px solid var(--accent); border-radius: var(--radius-button); background: var(--surface); color: var(--accent-text); font: inherit; font-size: 14px; font-weight: 900; cursor: pointer; }
-.stepper__select.on { background: var(--accent); color: var(--on-accent); }
 .menu-row__lines { grid-column: 1 / -1; display: grid; gap: 6px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line-soft); list-style: none; }
 .menu-row__lines li { display: flex; align-items: center; gap: 8px; }
 .menu-row__lines li > span:first-child { flex: 1; min-width: 0; display: grid; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }

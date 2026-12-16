@@ -681,15 +681,12 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .bm-menu__title small{flex:none;font-size:15px;font-weight:700;color:var(--color-text-muted)}
 .bm-menu__chips{display:flex;flex-wrap:wrap;gap:6px}
 .bm-menu__chips em{font-style:normal;display:inline-flex;align-items:center;min-height:22px;padding:0 7px;border-radius:6px;font-size:12px;font-weight:700;background:var(--color-primary-soft);color:var(--color-primary-deep)}
-.bm-menu__chips em.ticket{background:var(--color-accent-soft);color:var(--color-accent-text)}
 .bm-menu__chips em.none{background:var(--color-bg);color:var(--color-text-muted)}
 .bm-menu__body{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-top:1px solid var(--color-border-soft)}
 .bm-menu__body input:not([type=checkbox]){display:block;width:100%;min-height:44px;margin:0;padding:0 12px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:var(--color-text);font:inherit;font-size:16px;font-weight:500;box-sizing:border-box}
 .bm-menu__body input:disabled{background:var(--color-bg);color:var(--color-text-muted)}
 .bm-menu__row{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:6px}
 .bm-menu__body .bm-menu__price{text-align:right}
-.bm-menu__ticket{min-height:44px;margin:0}
-.bm-menu__ticket b{font-size:15px}
 .bm-optgroup{display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:1px solid var(--color-border-soft)}
 .bm-optgroup__head{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:6px;align-items:center}
 .bm-optgroup__head input{font-weight:700!important}
@@ -714,8 +711,6 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 /* 판매 탭: 옵션 메뉴 담기, 0원 상품 선택 */
 .shell .bm .bm-pick{flex:none;border:1px solid var(--color-primary);background:var(--color-surface);color:var(--color-primary)}
 .bm-pick b{display:inline-grid;place-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--color-primary);color:var(--color-on-primary);font-size:13px}
-.shell .bm .bm-select{flex:none;min-width:84px;border:1px solid var(--color-primary);background:var(--color-surface);color:var(--color-primary)}
-.shell .bm .bm-select.on{background:var(--color-primary);color:var(--color-on-primary)}
 /* 옵션 고르기 창 */
 .opt-sheet{position:fixed;inset:0;z-index:150;display:flex;flex-direction:column;justify-content:flex-end}
 .shell .opt-sheet__dim,.opt-sheet__dim{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;border-radius:0;background:var(--opt-sheet-dim)}

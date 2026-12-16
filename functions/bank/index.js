@@ -38,7 +38,7 @@ import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
-import { BINGO_BOARD_VERSION, BINGO_CHARACTERS, boardSummary, ticketsFor, refreshCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
+import { BINGO_BOARD_VERSION, BINGO_CHARACTERS, BINGO_SPOT_KEYS, boardSummary, ticketsFor, refreshCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
 // 같은 프로젝트로 초기화한다. URL이 없으면 모듈을 불러오는 단계에서 배포가 중단된다.
@@ -2639,11 +2639,10 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     if (shortcutUrl) shortcutUrl = safeHttpsUrl(shortcutUrl, '부스 바로가기');
   }
   const products = input.products.map(item => {
-    const productName = String(item?.name || '').trim(), ticket = item?.ticket === true, price = ticket ? 0 : Number(item?.price), productDescription = String(item?.description || '').trim();
+    const productName = String(item?.name || '').trim(), price = Number(item?.price), productDescription = String(item?.description || '').trim();
     if (!productName || productName.length > 60 || !Number.isSafeInteger(price) || price < 0 || price > 1000000 || productDescription.length > 200) throw new HttpsError('invalid-argument', '상품 이름과 가격을 확인하세요.');
-    // 입장권은 0원이고 옵션을 붙이지 않는다. 손님은 1장씩 받는다.
-    const optionGroups = ticket ? [] : normalizeOptionGroups(item?.optionGroups);
-    return { productId:item.productId, name: productName, price, description: productDescription, ...(ticket ? {ticket:true} : {}), ...(optionGroups.length ? {optionGroups} : {}) };
+    const optionGroups = normalizeOptionGroups(item?.optionGroups);
+    return { productId:item.productId, name: productName, price, description: productDescription, ...(optionGroups.length ? {optionGroups} : {}) };
   });
   const booths = db.collection('info/booths/items');
   const roomId = String(input.roomId || '').trim(), floor = Number(input.floor);
@@ -2663,16 +2662,23 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     }
     if (current.exists && !requestedId) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다. 기존 부스를 수정하세요.');
     let settings = {};
-    const clearDonation = [];
+    const clearSpot = [];
     if (admin) {
       if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
       settings = { ...location, visible: input.visible === true };
-      // 빙고 '기부' 칸을 채우는 부스는 하나뿐이다. 새로 지정하면 다른 부스의 지정은 푼다.
-      if (input.bingoDonation !== undefined) {
-        settings.bingoDonation = input.bingoDonation === true;
-        if (settings.bingoDonation) {
-          const others = await tx.get(booths.where('bingoDonation','==',true));
-          others.docs.filter(doc => doc.id !== id).forEach(doc => clearDonation.push(doc.ref));
+      // 빙고 지정 칸(기부·포토부스·부적 키링)마다 부스는 하나뿐이다. 새로 지정하면 다른 부스의 지정은 푼다.
+      // 예전 기부 부스 지정(bingoDonation)은 새 값으로 바꾼다.
+      if (input.bingoSpot !== undefined) {
+        const spot = String(input.bingoSpot || '');
+        if (spot && !BINGO_SPOT_KEYS.includes(spot)) throw new HttpsError('invalid-argument', '빙고 칸을 목록에서 고르세요.');
+        settings.bingoSpot = spot;
+        settings.bingoDonation = false;
+        if (spot) {
+          const [same, legacy] = await Promise.all([
+            tx.get(booths.where('bingoSpot','==',spot)),
+            spot === 'donation' ? tx.get(booths.where('bingoDonation','==',true)) : null,
+          ]);
+          [...same.docs, ...(legacy?.docs || [])].filter(doc => doc.id !== id).forEach(doc => clearSpot.push(doc.ref));
         }
       }
       if (roomId !== old?.roomId || floor !== old?.floor) {
@@ -2697,7 +2703,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       settings.category = old?.category && publicBoothCategory(old.category) === selected ? old.category : selected;
     }
     const storedProducts = saveProducts(old?.products,products);
-    clearDonation.forEach(other => tx.update(other, { bingoDonation: false }));
+    clearSpot.forEach(other => tx.update(other, { bingoSpot: '', bingoDonation: false }));
     tx.set(ref, { ...settings, updatedBy:request.auth.uid, operatorChangedAt:FieldValue.serverTimestamp(), name, description, products: storedProducts, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     return storedProducts.map(item=>item.productId);
   });
@@ -2774,7 +2780,7 @@ async function createBingoBoard(uid, profile, previous) {
     db.doc(`bingo/state/pickups/${uid}`).get(),
   ]);
   let done = {};
-  // 환불·취소된 결제는 칸을 채우지 않는다. 0원 영수증은 참여 칸만 채운다(matchingBoothCells).
+  // 환불·취소된 결제와 0원 영수증은 칸을 채우지 않는다(matchingBoothCells).
   const reversed = new Set(payments.docs.filter((doc) => BINGO_REVERSAL_TYPES.includes(doc.get("type")) && doc.get("originalTransactionId")).map((doc) => doc.get("originalTransactionId")));
   for (const doc of payments.docs) {
     const tx = doc.data();

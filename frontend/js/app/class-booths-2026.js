@@ -1,6 +1,6 @@
 // 2026 반별 부스 구성(학생회 「반별부스 최종 정리」와 반별 부스 기획서 응답 기준).
 // 1급 관리자가 부스 관리의 '반별 부스 한 번에 만들기'로 등록한다. 메뉴는 부스 대표가 넣고,
-// 여기서는 빙고 참여 칸용 0원 입장권만 넣는다. 위치는 festival/maps/rooms.json의 교실 칸이다.
+// 메뉴 없이 부스만 만든다. 위치는 festival/maps/rooms.json의 교실 칸이다.
 const room = (grade, cls) => ({ floor: grade + 1, roomId: `c${grade}-${cls}` });
 
 export const CLASS_BOOTHS_2026 = [
@@ -22,9 +22,7 @@ export const CLASS_BOOTHS_2026 = [
   { ...room(2, 8), category: '먹거리', name: '한정선', description: '' },
 ];
 
-export const ENTRY_TICKET = { name: '입장권', price: 0, ticket: true, description: '' };
-
 // saveFestivalBooth에 보낼 값. 새 부스는 id 없이 위치로 만든다(서버가 위치로 id를 정한다).
 export function classBoothPayload(booth) {
-  return { ...booth, visible: true, products: [ENTRY_TICKET] };
+  return { ...booth, visible: true, products: [] };
 }

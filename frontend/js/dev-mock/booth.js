@@ -15,7 +15,6 @@ const booths = {
       { name: "순대", price: 3500, description: "" },
       { name: "어묵", price: 1000, description: "2꼬치", soldOut: true },
       { name: "음료", price: 1500, description: "" },
-      { name: "포토존 입장권", price: 0, description: "", ticket: true },
     ],
   },
   "cafe-11": {
