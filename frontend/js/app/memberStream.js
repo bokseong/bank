@@ -4,6 +4,15 @@ import { profileAccess, rememberRoute } from "../../public/profile-access.js";
 // Site access is member-only, so wait for an active profile before attaching it.
 export function watchMember(db, uid, sdk, receive, fail) {
   let profile, site, stopSite, revision = 0, stopped = false, paused = false;
+  let initialSite, lastView, pendingRead, refreshed;
+  let stopProfile, timer, liveDeadline, refreshTimer;
+  const snapshot = data => ({exists:()=>data != null, data:()=>data});
+  function showLive() {
+    clearTimeout(liveDeadline);
+    clearTimeout(refreshTimer);
+    if (refreshed) receive(refreshed, site, true);
+    else receive(profile, site);
+  }
   const canReadSite = () => {
     const p = profile?.data();
     return p?.status === "active" && !p.systemMerchant && !p.withdrawalId;
@@ -25,26 +34,91 @@ export function watchMember(db, uid, sdk, receive, fail) {
       return;
     }
     if (stopSite) {
-      if (site) receive(profile, site);
+      if (site) showLive();
+      else if (initialSite) receive(profile, initialSite);
       return;
     }
-    const active = ++revision;
+    attachSite();
+  }
+
+  function attachSite() {
+    const active = revision;
     stopSite = sdk.onSnapshot(sdk.doc(db, "info", "site"), { includeMetadataChanges: true }, snapshot => {
       if (active !== revision || snapshot.metadata?.fromCache) return;
-      clearTimeout(liveDeadline);
       site = snapshot;
-      receive(profile, site);
+      if (profile) showLive();
     }, error => {
       if (active === revision) fail(error);
     });
   }
 
-  let stopProfile, timer, liveDeadline;
+  // A late callable response cannot replace a profile updated while it was in flight.
+  function refresh() {
+    if (stopped || paused || !sdk.bootstrap) return Promise.resolve(false);
+    if (pendingRead) return pendingRead;
+    const active = revision, previous = profile;
+    pendingRead = (async () => {
+      const fresh = await sdk.bootstrap();
+      if (stopped || paused || active !== revision) return false;
+      if (profile !== previous) return canReadSite();
+      const member = fresh?.member;
+      const expected = profile?.id ?? lastView?.profileId;
+      if (!member || (member.uid ?? fresh.profileId) !== uid || member.status !== 'active' ||
+          member.systemMerchant || member.withdrawalId != null || fresh.profileId !== expected) return false;
+      lastView = fresh;
+      initialSite = snapshot(fresh.site);
+      refreshed = snapshot(member);
+      receive(refreshed, site ?? initialSite, Boolean(profile && site));
+      return true;
+    })().catch(()=>false).finally(()=>{pendingRead=undefined;});
+    return pendingRead;
+  }
+
+  // At most two extra reads during a slow start. Stop once a live profile
+  // arrives or the first refresh already shows a changed balance.
+  async function catchUp(first, retry = true) {
+    if (stopped || paused || profile) return;
+    await refresh();
+    if (retry && !stopped && !paused && !profile && lastView?.member.balance === first.member.balance)
+      refreshTimer = setTimeout(() => void catchUp(first, false), 4000);
+  }
+  function direct(id) {
+    if (stopped || stopProfile) return;
+    let current = true;
+    function recover(error) {
+      if (!current || stopped) return;
+      if (error && error.code !== 'permission-denied') return fail(error);
+      // Grade and student-number changes move the document atomically.
+      // Discard the old subscription before looking up the new route.
+      stopProfile();
+      stopProfile = undefined;
+      profile = initialSite = lastView = refreshed = undefined;
+      detachSite();
+      site = undefined;
+      clearTimeout(refreshTimer);
+      rememberRoute(db);
+      listen();
+    }
+    const cancel = sdk.onSnapshot(sdk.doc(db, "users", id), {includeMetadataChanges:true}, value => {
+      if (!current || stopped || value.metadata?.fromCache) return;
+      const account = value.data();
+      if (!account || (account.uid ?? id) !== uid) return recover();
+      refreshed = undefined;
+      profile = value;
+      sync();
+    }, recover);
+    stopProfile = () => { current = false; cancel(); };
+    if (!paused) attachSite();
+  }
   function listen() {
     if (stopped || stopProfile) return;
     clearTimeout(timer);
     stopProfile = profileAccess(db, uid, sdk).watch(snapshot => {
       if (stopped || snapshot.metadata?.fromCache) return;
+      const account = snapshot.data();
+      if (account && (account.uid ?? snapshot.id ?? uid) !== uid)
+        return fail(new Error("회원 정보가 변경되었습니다. 다시 로그인해 주세요."));
+      refreshed = undefined;
       profile = snapshot;
       sync();
     }, fail);
@@ -60,15 +134,24 @@ export function watchMember(db, uid, sdk, receive, fail) {
     if (!paused && member?.status === "active" && !member.systemMerchant &&
         member.withdrawalId == null && (member.uid ?? view.profileId) === uid) {
       if (!stopProfile) rememberRoute(db, uid, view.profileId);
-      const snapshot = data => ({exists:()=>data != null, data:()=>data});
+      lastView = view;
+      initialSite = snapshot(view.site);
+      refreshTimer = setTimeout(() => void catchUp(view), 1800);
       clearTimeout(timer);
       // Stagger connection setup when a crowd signs in at once. A fallback
       // already in progress must stay attached and has priority once it emits.
-      if (!stopProfile) timer = setTimeout(listen, 120 + Math.random()*120);
+      if (!stopProfile) {
+        // Only the authenticated callable can supply a direct route. Session
+        // storage alone never authorizes a profile or a site read.
+        const id = view.profileId;
+        const start = typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+          ? () => direct(id) : listen;
+        timer = setTimeout(start, 80 + Math.random()*520);
+      }
       liveDeadline = setTimeout(() => {
         if (!stopped) fail(new Error("실시간 연결이 지연되고 있습니다. 다시 로그인해 주세요."));
       }, 30000);
-      receive(snapshot(member), snapshot(view.site));
+      receive(snapshot(member), initialSite);
       return;
     }
     listen();
@@ -79,15 +162,18 @@ export function watchMember(db, uid, sdk, receive, fail) {
   } else listen();
 
   return {
+    refresh,
     pauseSite(value) {
       if (stopped || paused === value) return;
       paused = value;
+      if (paused) initialSite = refreshed = undefined;
       detachSite();
       sync();
     },
     stop() {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(refreshTimer);
       clearTimeout(liveDeadline);
       stopProfile?.();
       detachSite();

@@ -21,7 +21,7 @@ import {cancelWithdrawalReservations} from './withdrawal.js';
 import {withAuditDetails} from './audit-details.js';
 import {festivalCategories, publicBoothCategory} from './booth-categories.js';
 import {assignSettlement, boothProfileId} from './booth-settlement.js';
-import { readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
+import { assertProfileOwner, readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
 import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, reservationCode, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
@@ -2500,16 +2500,22 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
   if (typeof operationId !== "string" || !/^[a-f0-9-]{36}$/i.test(operationId)) throw new HttpsError("invalid-argument","충전 화면을 새로고침하세요.");
   const transactionRef = db.collection("bank/ledger/transactions").doc("adjust-"+sha256(request.auth.uid+"/"+operationId));
   return db.runTransaction(async (tx) => {
-    const targetRef = await profileRef(db, uid, tx);
-    const [actorSnap, targetSnap, configSnap] = await Promise.all([
-      readProfile(db, request.auth.uid, tx), tx.get(targetRef), tx.get(db.doc("info/site")),
-    ]);
+    // Keep each credit independent, but read the two routes together and
+    // fetch each profile only once in the same transaction.
+    const actorUid = request.auth.uid;
+    const [actorRoute, targetRoute] = await tx.getAll(routeRef(db, actorUid), routeRef(db, uid));
+    const [actorSnap, targetSnap, configSnap, prior] = await tx.getAll(
+      db.collection("users").doc(actorRoute.get("profileId") || actorUid),
+      db.collection("users").doc(targetRoute.get("profileId") || uid),
+      db.doc("info/site"), transactionRef);
+    assertProfileOwner(actorSnap, actorUid);
+    assertProfileOwner(targetSnap, uid);
+    const targetRef = targetSnap.ref;
     const actor = actorSnap.data();
     if (actor?.status !== "active" || !creditOperatorRoles.includes(normalizeRole(actor.role))) {
       throw new HttpsError("permission-denied", "충전 권한이 없습니다.");
     }
     checkSession(actor,request.auth);
-    const prior = await tx.get(transactionRef);
     if (prior.exists) {
       const saved = prior.data();
       if (saved.uid !== uid || saved.amount !== amount || saved.memo !== memo) throw new HttpsError("failed-precondition","이 요청은 다른 충전에 사용되었습니다.");

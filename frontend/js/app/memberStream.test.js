@@ -84,10 +84,9 @@ describe("initial member view", () => {
     const {stream,receive,listeners}=fixture(async()=>first);
     await Promise.resolve();
     expect(receive.mock.lastCall[0].data()).toEqual(first.member);
-    await vi.waitFor(()=>expect(listeners.length).toBeGreaterThan(0));
-    const route=listeners.find(l=>l.path.includes('_directory'));
-    route.next(snapshot({profileId:'2101'}));
-    listeners.find(l=>l.path==='users/2101').next(snapshot({...active,balance:3000}));
+    await vi.waitFor(()=>expect(listeners.length).toBeGreaterThan(0),{timeout:2000});
+    expect(listeners.map(l=>l.path)).toEqual(['users/2101','info/site']);
+    listeners.find(l=>l.path==='users/2101').next(snapshot({...active,uid:'member-1',balance:3000}));
     listeners.find(l=>l.path==='info/site').next(snapshot({systemOpen:false}));
     expect(receive.mock.lastCall[0].data().balance).toBe(3000);
     expect(receive.mock.lastCall[1].data().systemOpen).toBe(false);
@@ -145,6 +144,99 @@ it('accepts a late verified view until the fallback actually returns a profile',
     listeners[1].next(snapshot({...active,balance:2000}));
     listeners[2].next(snapshot({systemOpen:true}));
     expect(receive.mock.lastCall[0].data().balance).toBe(2000);
+    stream.stop();
+  } finally {vi.useRealTimers();}
+});
+
+it.each(['missing','denied','reused'])('recovers a moved profile (%s) without publishing stale data',async kind=>{
+  vi.useFakeTimers();
+  try {
+    const member={...active,uid:'member-1'};
+    const {listeners,stream,receive,fail}=fixture(async()=>({member,profileId:'2101',site:{}}));
+    await vi.advanceTimersByTimeAsync(1400);
+    const [old,site]=listeners;
+    site.next(snapshot({systemOpen:true}));
+    old.next(snapshot(member,true));
+    expect(receive).toHaveBeenCalledOnce();
+    old.next(snapshot(member));
+    expect(receive).toHaveBeenCalledTimes(2);
+    receive.mockClear();
+    if(kind==='denied') old.error({code:'permission-denied'});
+    else old.next(snapshot(kind==='missing'?undefined:{...member,uid:'other'}));
+    expect(old.stop).toHaveBeenCalledOnce();
+    site.next(snapshot({systemOpen:false}));
+    old.next(snapshot(member));
+    expect(receive).not.toHaveBeenCalled();
+    expect(listeners[2].path).toBe('users/_directory/profileIds/member-1');
+    listeners[2].next(snapshot({profileId:'admin2-2101'}));
+    expect(listeners[3].path).toBe('users/admin2-2101');
+    listeners[3].next(snapshot({...member,role:'admin2'}));
+    listeners[4].next(snapshot({systemOpen:false}));
+    expect(receive.mock.lastCall[0].data().role).toBe('admin2');
+    expect(receive.mock.lastCall[1].data().systemOpen).toBe(false);
+    expect(fail).not.toHaveBeenCalled();
+    stream.stop();
+  } finally {vi.useRealTimers();}
+});
+
+it('refreshes the balance only once during a slow connection and prefers the live stream',async()=>{
+  vi.useFakeTimers();
+  try {
+    const view=balance=>({member:{...active,uid:'member-1',balance},profileId:'2101',site:{systemOpen:true}});
+    const load=vi.fn().mockResolvedValueOnce(view(0)).mockResolvedValue(view(1000));
+    const {stream,listeners,receive}=fixture(load);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(receive.mock.lastCall[0].data().balance).toBe(1000);
+    listeners[0].next(snapshot(view(900).member));
+    listeners[1].next(snapshot({systemOpen:true}));
+    expect(receive.mock.lastCall[0].data().balance).toBe(900);
+    stream.stop();
+    const fast=fixture(load);
+    await vi.advanceTimersByTimeAsync(1400);
+    fast.listeners[0].next(snapshot(view(400).member));
+    fast.listeners[1].next(snapshot({systemOpen:true}));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(load).toHaveBeenCalledTimes(3);
+    fast.stream.stop();
+  } finally {vi.useRealTimers();}
+});
+
+it('coalesces refresh clicks and never lets a stale response replace a newer balance', async()=>{
+  vi.useFakeTimers();
+  try {
+    const view=balance=>({member:{...active,uid:'member-1',balance},profileId:'2101',site:{systemOpen:true}});
+    let finish;
+    const load=vi.fn().mockResolvedValueOnce(view(0)).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
+      .mockResolvedValueOnce(view(1200)).mockResolvedValueOnce({...view(2000),profileId:'other'});
+    const {stream,listeners,receive}=fixture(load);
+    await vi.advanceTimersByTimeAsync(700);
+    const [account,site]=listeners;
+    account.next(snapshot(view(10).member));
+    expect(receive.mock.lastCall[0].data().balance).toBe(10);
+    site.next(snapshot(view(10).site));
+    const pending=stream.refresh();
+    expect(stream.refresh()).toBe(pending);
+    account.next(snapshot(view(1100).member));
+    finish(view(100));
+    await pending;
+    expect(receive.mock.lastCall[0].data().balance).toBe(1100);
+    expect(await stream.refresh()).toBe(true);
+    site.next(snapshot({systemOpen:false}));
+    expect(receive.mock.lastCall[0].data().balance).toBe(1200);
+    expect(await stream.refresh()).toBe(false);
+    stream.stop();
+    expect(await stream.refresh()).toBe(false);
+  } finally {vi.useRealTimers();}
+});
+
+it('bounds slow-connection retries even if the balance never changes',async()=>{
+  vi.useFakeTimers();
+  try {
+    const load=vi.fn().mockResolvedValue({member:{...active,uid:'member-1'},profileId:'2101',site:{}});
+    const {stream}=fixture(load);
+    await vi.advanceTimersByTimeAsync(25000);
+    expect(load).toHaveBeenCalledTimes(3);
     stream.stop();
   } finally {vi.useRealTimers();}
 });
