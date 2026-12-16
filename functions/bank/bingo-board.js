@@ -1,6 +1,6 @@
 // "학생회를 찾아라" 빙고판의 순수 로직. Firestore에 의존하지 않아 테스트에서 바로 불러 쓴다.
 import crypto from "node:crypto";
-import {festivalCategories, publicBoothCategory} from "./booth-categories.js";
+import {publicBoothCategory} from "./booth-categories.js";
 
 export const BINGO_QR_WINDOW_MS = 30 * 1000;
 export const BINGO_QR_PREFIX = "BINGO1";
@@ -64,10 +64,10 @@ export function refreshCell(cell) {
 }
 
 // ---- 새 판(2026-12 개편): 모든 학생이 같은 구성 ----
-// 임원 4 + 학생회 부스 1 + 결제 1(랜덤) + 체험 참여 1 + 전시 참여 1 + 기부 1.
-export const JOIN_CATEGORIES = ["체험", "전시"];
+// 임원 4 + 학생회 부스 1 + 결제 1(아무 부스 또는 반 먹거리 부스) + 체험 참여 1 + 기타 참여 1 + 기부 1.
+export const JOIN_CATEGORIES = ["체험", "기타"];
 const PAYMENT_LABELS = { 먹거리: "반 먹거리 부스에서 결제", 체험: "체험 부스에서 결제", 전시: "전시 부스에서 결제", 기타: "기타 부스에서 결제" };
-const JOIN_EMOJI = { 체험: "🎯", 전시: "🖼️" };
+const JOIN_EMOJI = { 체험: "🎯", 기타: "📸", 전시: "🖼️" };
 
 export function paymentCell(category) {
   if (!category) return { id: "pay-any", kind: "booth", payment: true, emoji: "💳", label: "아무 부스에서 결제", kindLabel: "결제" };
@@ -84,14 +84,16 @@ export function donationCell() {
 
 const paidProduct = (booth) => (booth.products || []).some((item) => Number(item?.price) > 0);
 
-// 결제 칸 후보: "아무 부스" + 유료 메뉴가 있는 부스가 하나라도 있는 분류. 기부 부스는 빼고 센다.
+// 결제 칸 후보: "아무 부스"와 "반 먹거리 부스"(유료 메뉴가 있는 먹거리 부스가 있을 때).
+// 체험·기타는 참여 칸과 겹쳐 결제 한 번에 두 칸이 차므로 후보에서 뺀다. 기부 부스는 세지 않는다.
+export const PAYMENT_CATEGORIES = ["먹거리"];
 export function paymentChoices(booths) {
   const categories = new Set();
   for (const booth of booths) {
     if (!booth?.merchantUid || booth.bingoDonation === true || !paidProduct(booth)) continue;
     categories.add(publicBoothCategory(booth.category));
   }
-  return [null, ...festivalCategories.filter((category) => categories.has(category))];
+  return [null, ...PAYMENT_CATEGORIES.filter((category) => categories.has(category))];
 }
 
 
@@ -105,7 +107,7 @@ function shuffle(items, random) {
 }
 
 // 칸 구성을 바꾸면 올린다. 이보다 낮은 판은 다음에 열 때 새 구성으로 다시 만든다.
-export const BINGO_BOARD_VERSION = 2;
+export const BINGO_BOARD_VERSION = 3;
 
 // 3×3 판을 만든다. 임원 4칸만으로 한 줄이 완성되지 않게 해서
 // 모든 줄에 장소 칸(결제·참여·기부·학생회 부스)이 하나 이상 들어가게 한다.

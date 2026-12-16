@@ -19,7 +19,7 @@ const CELLS = [
   meet("rudolph"),
   { id: "donation", kind: "booth", donation: true, emoji: "💝", label: "기부 부스에 기부", kindLabel: "기부" },
   meet("snowman"),
-  { id: "join-전시", kind: "booth", join: true, category: "전시", emoji: "🖼️", label: "전시 부스 참여", kindLabel: "참여" },
+  { id: "join-기타", kind: "booth", join: true, category: "기타", emoji: "📸", label: "기타 부스 참여", kindLabel: "참여" },
 ];
 const PATH = `bingo/state/boards/${ME}`;
 
@@ -39,7 +39,7 @@ function next(done) {
 const view = (board) => ({ cells: board.cells.map((cell) => ({ ...cell, done: !!board.done[cell.id] })), ...summary(board.done), next: next(board.done) });
 
 // 시안과 같은 상태(6/9칸, 1줄)로 시작한다.
-const startDone = Object.fromEntries(["meet-santa", "pay-먹거리", "join-체험", "meet-rudolph", "donation", "join-전시"].map((id) => [id, { at: Date.now(), source: "mock" }]));
+const startDone = Object.fromEntries(["meet-santa", "pay-먹거리", "join-체험", "meet-rudolph", "donation", "join-기타"].map((id) => [id, { at: Date.now(), source: "mock" }]));
 DB[PATH] = { cells: CELLS, done: startDone, ...summary(startDone), name: "김도영", studentId: "20317" };
 
 let officer = { character: "rudolph", team: "학생회 기획부", active: true, meetCount: 87, recentCount: 14 };

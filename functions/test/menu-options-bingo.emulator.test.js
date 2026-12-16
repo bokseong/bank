@@ -94,11 +94,29 @@ test('boards made before the redesign are rebuilt and keep officer cells', async
   assert.ok(!(await listBingoEntrants.run({auth:admin,data:{}})).rows.some(row => row.uid===uid));
   const {board} = await getBingoBoard.run({auth:{uid,token:{email_verified:true}},data:{}});
   const saved = (await ref.get()).data();
-  assert.equal(saved.version,2);
+  assert.equal(saved.version,3);
   assert.ok(board.cells.some(cell => cell.id==='donation'));
   assert.ok(!board.cells.some(cell => cell.id==='cat-먹거리'));
   assert.equal(board.cells.find(cell => cell.character==='santa').done,true);
   assert.deepEqual(Object.keys(saved.done),[board.cells.find(cell => cell.character==='santa').id]);
   // 다시 열어도 같은 판이다.
   assert.deepEqual((await getBingoBoard.run({auth:{uid,token:{email_verified:true}},data:{}})).board.cells,board.cells);
+});
+
+test('the 2026 class booth plan creates booths with only an entry ticket and skips taken rooms', async () => {
+  const {CLASS_BOOTHS_2026, classBoothPayload} = await import('../../frontend/js/app/class-booths-2026.js');
+  assert.equal(CLASS_BOOTHS_2026.length,16);
+  assert.equal(new Set(CLASS_BOOTHS_2026.map(b => b.roomId)).size,16);
+  const admin = {uid:'plan-admin',token:{email_verified:true}};
+  await db().doc('users/'+admin.uid).set({role:'admin1',status:'active'});
+  const plan = CLASS_BOOTHS_2026.find(b => b.roomId==='c2-7');
+  const {boothId} = await saveFestivalBooth.run({auth:admin,data:classBoothPayload(plan)});
+  const booth = (await db().doc('info/booths/items/'+boothId).get()).data();
+  assert.equal(booth.name,plan.name);
+  assert.equal(booth.category,'먹거리');
+  assert.equal(booth.visible,true);
+  assert.equal(booth.products.length,1);
+  assert.equal(booth.products[0].ticket,true);
+  assert.equal(booth.products[0].price,0);
+  await assert.rejects(saveFestivalBooth.run({auth:admin,data:classBoothPayload(plan)}),{code:'already-exists'});
 });

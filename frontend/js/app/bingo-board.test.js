@@ -54,16 +54,16 @@ describe('개편한 빙고판(모든 학생 같은 구성)', () => {
     { merchantUid: 'food', category: '먹거리', floor: 3, products: [{ price: 2000 }] },
     { merchantUid: 'escape', category: '체험', floor: 2, products: [{ price: 0, ticket: true }] },
     { merchantUid: 'game', category: '게임', floor: 4, products: [{ price: 1000 }] },
-    { merchantUid: 'art', category: '전시', floor: 3, products: [] },
+    { merchantUid: 'art', category: '전시', floor: 3, products: [{ price: 1500 }] },
     { merchantUid: 'give', category: '기타', floor: 2, bingoDonation: true, products: [{ price: 1000 }] },
   ];
   const paid = (cells) => cells.filter((cell) => cell.payment);
 
-  it('결제 1칸, 체험·전시 참여, 기부, 학생회 부스, 임원 4칸으로 만든다', () => {
+  it('결제 1칸, 체험·기타 참여, 기부, 학생회 부스, 임원 4칸으로 만든다', () => {
     for (let i = 0; i < 200; i += 1) {
       const cells = createBoardCells(festival);
       expect(paid(cells)).toHaveLength(1);
-      expect(cells.filter((cell) => cell.join).map((cell) => cell.category).sort()).toEqual(['전시', '체험']);
+      expect(cells.filter((cell) => cell.join).map((cell) => cell.category).sort()).toEqual(['기타', '체험']);
       expect(cells.filter((cell) => cell.donation)).toHaveLength(1);
       expect(cells.find((cell) => cell.kind === 'councilBooth')).toMatchObject({ label: '학생회 부스 들르기', kindLabel: '학생회' });
       expect(cells.filter((cell) => cell.kind === 'council' || cell.kind === 'rare')).toHaveLength(4);
@@ -71,15 +71,16 @@ describe('개편한 빙고판(모든 학생 같은 구성)', () => {
     }
   });
 
-  it('결제 칸은 아무 부스 또는 유료 메뉴가 있는 분류에서 고르고, 기부 부스는 세지 않는다', () => {
-    expect(paymentChoices(festival)).toEqual([null, '체험', '먹거리']);
+  it('결제 칸은 아무 부스 또는 반 먹거리 부스이고, 체험·기타와 기부 부스는 후보가 아니다', () => {
+    expect(paymentChoices(festival)).toEqual([null, '먹거리']);
+    expect(paymentChoices(festival.filter((booth) => booth.category !== '먹거리'))).toEqual([null]);
     const seen = new Set();
     for (let i = 0; i < 300; i += 1) seen.add(paid(createBoardCells(festival))[0].id);
-    expect([...seen].sort()).toEqual(['pay-any', 'pay-먹거리', 'pay-체험']);
+    expect([...seen].sort()).toEqual(['pay-any', 'pay-먹거리']);
   });
 
   it('영수증 한 장이 맞는 칸을 모두 채우고, 0원은 참여 칸만, 기부 부스는 기부 칸만 채운다', () => {
-    const cells = [paymentCellFor('체험'), { id: 'join-체험', kind: 'booth', join: true, category: '체험' }, { id: 'join-전시', kind: 'booth', join: true, category: '전시' }, { id: 'donation', kind: 'booth', donation: true }];
+    const cells = [paymentCellFor('체험'), { id: 'join-체험', kind: 'booth', join: true, category: '체험' }, { id: 'join-기타', kind: 'booth', join: true, category: '기타' }, { id: 'donation', kind: 'booth', donation: true }];
     const ids = (booth, amount) => matchingBoothCells(cells, {}, booth, amount).map((cell) => cell.id);
     expect(ids(festival[1], 3000)).toEqual(['pay-체험', 'join-체험']);
     expect(ids(festival[1], 0)).toEqual(['join-체험']);
@@ -87,6 +88,8 @@ describe('개편한 빙고판(모든 학생 같은 구성)', () => {
     expect(ids(festival[0], 2000)).toEqual([]);
     expect(ids(festival[4], 1000)).toEqual(['donation']);
     expect(ids(festival[4], 0)).toEqual([]);
+    // 예전 '전시' 부스는 기타 참여 칸을 채운다.
+    expect(ids(festival[3], 0)).toEqual(['join-기타']);
     const any = [{ id: 'pay-any', kind: 'booth', payment: true }];
     expect(matchingBoothCells(any, {}, festival[0], 2000).map((cell) => cell.id)).toEqual(['pay-any']);
     expect(matchingBoothCells(any, {}, festival[4], 1000)).toEqual([]);

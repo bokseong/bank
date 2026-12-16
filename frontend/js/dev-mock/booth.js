@@ -2,7 +2,7 @@
 // 부스 대표(또는 1관리자)는 주소에 ?role=booth_rep&mode=booth 를 붙이면 '부스 모드'로 들어간 상태로 보인다.
 import { ROLE } from "./public/role.js";
 
-const CATEGORIES = ["먹거리", "체험", "게임", "판매", "전시", "공연", "기부", "기타"];
+const CATEGORIES = ["체험", "먹거리", "기타"];
 const booths = {
   "tteok-23": {
     id: "tteok-23", name: "2학년 3반 떡볶이", floor: 3, roomId: "c2-3", category: "먹거리", visible: true, managerUids: ["me"],
@@ -125,6 +125,9 @@ export const BOOTH_HANDLERS = {
     return { ok: true, boothId: id };
   },
   saveFestivalBooth: (input) => {
+    if (!input.id && Object.values(booths).some((b) => b.floor === input.floor && b.roomId === input.roomId)) {
+      throw Object.assign(new Error("이 장소에 이미 부스가 있습니다."), { code: "functions/already-exists" });
+    }
     const id = input.id || `booth-${input.floor}${String(Object.keys(booths).length + 1).padStart(2, "0")}`;
     booths[id] = { ...(booths[id] || { managerUids: [], onsiteQrEnabled: true }), ...input, id };
     return { ok: true, boothId: id };
