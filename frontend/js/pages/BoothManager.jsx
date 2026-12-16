@@ -21,6 +21,7 @@ import { base, googleProvider, githubProvider } from '../app/shared';
 import { friendlyError } from '../domain';
 import { makePaymentUrl } from '../qr';
 import OptionSheet from '../components/OptionSheet.jsx';
+import { CLASS_BOOTHS_2026, classBoothPayload } from '../app/class-booths-2026.js';
 import { hasOptions, isSingleFree, lineKey, lineName, linePrice, startsFrom } from '../app/menu-options.js';
 
 const call = async (name, data, options) => (await httpsCallable(functions, name, options)(data)).data;
@@ -119,6 +120,7 @@ export function BoothManager({ profile }) {
           onPick={(id) => { setCreating(false); setBoothId(id); setMessage(''); }} onCreate={() => { setCreating(true); setMessage(''); }} onCancel={() => { setCreating(false); setMessage(''); }} />
       )}
       {message && <p className="bm-message" role="status">{message}</p>}
+      {data.admin && !session && !creating && <ClassBoothImport booths={data.booths} onDone={() => refreshBooths()} />}
       {booth && scope === 'locked' && <EnterBoothMode boothId={boothId} boothName={booth.name} />}
       {booth && scope && scope !== 'locked' && (
         <BoothWorkspace key={(creating ? 'new' : boothId) + scope} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
@@ -128,6 +130,42 @@ export function BoothManager({ profile }) {
       {booth && role === 'admin1' && !session && !creating && !council && <AdminBoothMode key={boothId} boothId={boothId} boothName={booth.name} />}
       {session && <LeaveBoothMode />}
     </section>
+  );
+}
+
+// 2026 반별 부스(1·2학년 16곳)를 한 번에 만든다. 이미 부스가 있는 교실은 건너뛴다.
+// 메뉴는 넣지 않고 0원 입장권만 넣는다. 다 만들어지면 이 카드는 사라진다.
+function ClassBoothImport({ booths, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  useActionProgress(busy, '반별 부스를 만들고 있어요');
+  const missing = CLASS_BOOTHS_2026.filter((plan) => !booths.some((b) => b.floor === plan.floor && b.roomId === plan.roomId));
+  if (!missing.length && !result) return null;
+  async function run() {
+    if (!window.confirm(`반별 부스 ${missing.length}곳을 지도에 공개된 상태로 만들어요. 메뉴는 0원 입장권만 넣어요.`)) return;
+    setBusy(true); setResult('');
+    let made = 0, skipped = 0;
+    const failed = [];
+    for (const plan of missing) {
+      try {
+        await call('saveFestivalBooth', classBoothPayload(plan), { limitedUseAppCheckTokens: true });
+        made += 1;
+      } catch (error) {
+        if (error?.code === 'functions/already-exists') skipped += 1;
+        else failed.push(plan.name);
+      }
+    }
+    setBusy(false);
+    setResult(`${made}곳을 만들었어요.` + (skipped ? ` 이미 있는 ${skipped}곳은 건너뛰었어요.` : '') + (failed.length ? ` 만들지 못한 부스: ${failed.join(', ')}. 다시 눌러 주세요.` : ''));
+    onDone();
+  }
+  return (
+    <div className="bm-card bm-card--admin">
+      <h3>2026 반별 부스</h3>
+      {missing.length > 0 && <p className="bm-sub">기획서 최종 정리대로 1·2학년 교실에 부스 {missing.length}곳을 만들어요. 메뉴는 부스 대표가 넣고, 0원 입장권만 미리 넣어요.</p>}
+      {missing.length > 0 && <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" disabled={busy} onClick={run}>{busy ? '만드는 중…' : `반별 부스 ${missing.length}곳 만들기`}</button>}
+      {result && <p className="bm-message" role="status">{result}</p>}
+    </div>
   );
 }
 
