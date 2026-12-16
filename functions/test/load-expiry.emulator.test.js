@@ -4,7 +4,7 @@ import {generateKeyPairSync,sign,randomUUID} from 'node:crypto';
 import {getFirestore} from 'firebase-admin/firestore';
 import webpush from 'web-push';
 import {checkCollectorHealth} from '../bank/collector-health.js';
-import {resolveTopUpReviewV2,saveOperationalConfig,listCollectorAccounts,topupQueueChanged,listPendingTopUpOrdersV2,createTopUpOrderV2,extendTopUpOrderV2,claimQueuedTopUpOrderV2,expireStaleTopUpRequests,
+import {festivalDesk,createPaymentReversalRequest,resolveTopUpReviewV2,saveOperationalConfig,listCollectorAccounts,topupQueueChanged,listPendingTopUpOrdersV2,createTopUpOrderV2,extendTopUpOrderV2,claimQueuedTopUpOrderV2,expireStaleTopUpRequests,
   ingestDepositNotificationV2,processOrderPayment} from '../bank/index.js';
 
 assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
@@ -330,4 +330,19 @@ test('a failed payment in a burst is isolated, with one sale per successful orde
   const tickets=await db.collection('reservation/'+booth+'/tickets').get();
   assert.equal(tickets.size,11);
   assert.equal(new Set(tickets.docs.map(d=>d.get('number'))).size,11);
+
+  // One merchant, distinct buyers and a repeated approval of the same sale.
+  const sales=status.slice(0,ids.length).flatMap((item,i)=>item.status==='fulfilled'
+    ? [{uid:ids[i],transactionId:item.value.transactionId}] : []);
+  await db.doc('info/site').update({refundEnabled:true});
+  await Promise.all(sales.map(({uid,transactionId})=>
+    run(createPaymentReversalRequest,uid,{transactionId,kind:'refund'})));
+  const approve=({transactionId})=>run(festivalDesk,'load-admin',{action:'refund',boothId:booth,saleId:transactionId});
+  await Promise.all([...sales,sales[0]].map(approve));
+  assert.equal((await user(shop).get()).get('balance'),0);
+  for(const {uid,transactionId} of sales) {
+    assert.equal((await user(uid).get()).get('balance'),100);
+    const refunds=await db.collection('bank/ledger/transactions').where('originalTransactionId','==',transactionId).get();
+    assert.equal(refunds.size,1);
+  }
 });

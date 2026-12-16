@@ -57,3 +57,38 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
   assert.ok(canCreditRole('admin3','teacher'));
   assert.equal(canCreditRole('teacher','member'),false);
 });
+
+test('parallel signups keep one owner per number and protect legacy profiles', async t => {
+  assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore();
+  const signup=(uid,studentId)=>provisionUserProfile.run({
+    auth:{uid,token:{email_verified:true}},
+    data:{studentId,name:'학생',termsAccepted:true,privacyAccepted:true}
+  });
+  const ids=Array.from({length:24},(_,i)=>String(710000+i));
+  const legacy=db.doc('users/old-student-test');
+  t.after(async()=>{
+    const cleanup=db.batch();
+    cleanup.delete(legacy);
+    for (const id of ids) {
+      cleanup.delete(db.doc('users/'+id));
+      cleanup.delete(db.doc('users/_directory/studentIds/'+id));
+      for(const prefix of ['signup-a-','signup-b-'])
+        cleanup.delete(db.doc('users/_directory/profileIds/'+prefix+id));
+    }
+    await cleanup.commit();
+  });
+  await legacy.set({studentId:'719999',role:'member',status:'active'});
+  await assert.rejects(signup('legacy-conflict','719999'),{code:'already-exists'});
+  const results=await Promise.allSettled([
+    ...ids.map(id=>signup('signup-a-'+id,id)),
+    signup('signup-b-'+ids[0],ids[0])
+  ]);
+  const rejected=results.filter(r=>r.status==='rejected');
+  assert.equal(rejected.length,1);
+  assert.equal(rejected[0].reason.code,'already-exists');
+  const owner=(await db.doc('users/'+ids[0]).get()).get('uid');
+  assert.equal((await db.doc('users/_directory/studentIds/'+ids[0]).get()).get('uid'),owner);
+  assert.equal((await signup(owner,ids[0])).state,'existing');
+});

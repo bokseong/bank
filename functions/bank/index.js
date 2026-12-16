@@ -303,18 +303,20 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
     throw new HttpsError("failed-precondition", "이용약관과 개인정보 수집·이용에 동의해야 합니다.");
   }
 
+  // Legacy profiles may predate the registry. Do the compatibility lookup
+  // outside the write transaction. All current writers claim the same registry
+  // document atomically, including student number changes.
+  const legacy = isTeacher ? null : await db.collection("users")
+    .where("studentId", "==", studentId).select("uid").limit(1).get();
   const result = await db.runTransaction(async (tx) => {
     const uid = request.auth.uid;
-    const existingRef = await profileRef(db, uid, tx);
+    const existing = await readProfile(db, uid, tx);
     const userRef = db.collection("users").doc(profileId(uid, {studentId, isTeacher}));
-    if ((await tx.get(existingRef)).exists) return { state: "existing" };
+    if (existing.exists) return { state: "existing" };
     if (!isTeacher) {
       const registry = db.doc(`users/_directory/studentIds/${studentId}`);
-      const [registered, legacy] = await Promise.all([
-        tx.get(registry),
-        tx.get(db.collection("users").where("studentId", "==", studentId).limit(1)),
-      ]);
-      if ((registered.exists && registered.get("uid") !== request.auth.uid) || !legacy.empty) {
+      const [registered, target] = await tx.getAll(registry, userRef);
+      if ((registered.exists && registered.get("uid") !== uid) || target.exists || !legacy.empty) {
         throw new HttpsError("already-exists", "이미 등록된 학번입니다. 다른 학번을 입력해 주세요.");
       }
       if (!registered.exists) tx.create(registry, {uid: request.auth.uid, createdAt: FieldValue.serverTimestamp()});
@@ -2250,7 +2252,7 @@ async function payGroup(jobs) {
         tx.set(counter.ref,{value:(counter.get('value')||0)+ctx.serials},{merge:true});
     }
     return results;
-  },{maxAttempts:9});
+  },{maxAttempts:4});
 }
 
 async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,boothId,source}) {
@@ -2265,6 +2267,7 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     }
     if (order.shopUid === request.auth.uid || order.status !== "pending" || !(order.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "주문 QR이 만료되었거나 사용할 수 없습니다.");
     const payerSnap=ctx.user(request.auth.uid), shopSnap=ctx.shop, configSnap=ctx.site;
+    checkSession(payerSnap.data(),request.auth);
     if (payerSnap.get('withdrawalId') || !paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
     if (order.source === "kiosk") throw new HttpsError("failed-precondition","운영이 종료된 키오스크 주문입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
