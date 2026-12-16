@@ -124,6 +124,25 @@ describe("initial member view", () => {
     } finally { random.mockRestore(); vi.useRealTimers(); }
   });
 
+  it.each([0, 0.5, 0.9])("keeps the jitter but waives the fixed delay after a second burst check (%s)", async fraction => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, "random").mockReturnValue(fraction);
+    try {
+      const load = vi.fn().mockResolvedValue({...first, connectionBurst:true});
+      const {stream, listeners} = fixture(load);
+      // Fake timers run a nested zero-delay timeout on the following tick.
+      const opening = 1300 + fraction*150 + 1100 + Math.max(1, fraction*1500);
+      await vi.advanceTimersByTimeAsync(opening-1);
+      expect(listeners).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(listeners.map(l=>l.path)).toEqual(["users/2101","info/site"]);
+      await vi.advanceTimersByTimeAsync(5400);
+      expect(listeners).toHaveLength(2);
+      stream.stop();
+    } finally { random.mockRestore(); vi.useRealTimers(); }
+  });
+
   it("opens both listeners by the burst deadline even if the balance check stalls", async () => {
     vi.useFakeTimers();
     try {
