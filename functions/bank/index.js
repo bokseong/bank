@@ -280,6 +280,8 @@ async function deliverReservationCallback(checkoutRef) {
 // Share a single read timestamp for a burst of first views. Never cache balances,
 // accept a client-supplied target, or send the other participants' snapshots.
 let initialReads=[];
+// Per-instance pressure hint only. Never share member data or rely on this for access.
+let pendingInitialViews = 0;
 async function readInitialViews(batch) {
   try {
     const {site,profiles}=await db.runTransaction(async tx=>{
@@ -290,6 +292,7 @@ async function readInitialViews(batch) {
       const byId=new Map(docs.map(doc=>[doc.id,doc]));
       return {site:site.data() ?? null,profiles:new Map(uids.map((uid,i)=>[uid,byId.get(ids[i])]))};
     },{readOnly:true});
+    const connectionBurst = pendingInitialViews >= 64;
     for (const {auth,resolve,reject} of batch) {
       try {
         const profile=profiles.get(auth.uid);
@@ -300,15 +303,17 @@ async function readInitialViews(batch) {
           continue;
         }
         checkSession(member,auth);
-        resolve({profileId:profile.id,member,site});
+        resolve({profileId:profile.id,member,site,connectionBurst});
       } catch(error) { reject(error); }
     }
   } catch(error) { for (const entry of batch) entry.reject(error); }
+  finally { pendingInitialViews -= batch.length; }
 }
 
 export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},request=>{
   requireSignedIn(request);
   return new Promise((resolve,reject)=>{
+    pendingInitialViews++;
     const batch=initialReads;
     batch.push({auth:request.auth,resolve,reject});
     if (batch.length===1) setImmediate(()=>{

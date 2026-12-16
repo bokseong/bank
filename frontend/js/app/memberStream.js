@@ -7,8 +7,12 @@ export function watchMember(db, uid, sdk, receive, fail) {
   let initialSite, lastView, pendingRead, refreshed;
   let stopProfile, timer, liveDeadline, refreshTimer;
   const snapshot = data => ({exists:()=>data != null, data:()=>data});
-  function showLive() {
+  function clearDeadline() {
     clearTimeout(liveDeadline);
+    liveDeadline = undefined;
+  }
+  function showLive() {
+    clearDeadline();
     clearTimeout(refreshTimer);
     if (refreshed) receive(refreshed, site, true);
     else receive(profile, site);
@@ -29,7 +33,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
     if (paused || !canReadSite()) {
       detachSite();
       if (!paused) site = undefined;
-      clearTimeout(liveDeadline);
+      clearDeadline();
       receive(profile, site);
       return;
     }
@@ -74,7 +78,23 @@ export function watchMember(db, uid, sdk, receive, fail) {
     return pendingRead;
   }
 
-  // At most two extra reads during a slow start. Stop once a live profile
+  function connectionTimeout() {
+    clearDeadline();
+    if (!stopped) fail(new Error("실시간 연결이 지연되고 있습니다. 다시 로그인해 주세요."));
+  }
+  // A busy listener can outlast the deadline. Only a new, verified server
+  // response can grant one grace period. Never report this read as live.
+  async function checkSlowConnection() {
+    if (stopped || paused || (profile && site)) return;
+    const guard = liveDeadline = setTimeout(connectionTimeout, 5000);
+    const verified = await refresh();
+    if (stopped || paused || liveDeadline !== guard) return;
+    clearDeadline();
+    if (!verified) return connectionTimeout();
+    liveDeadline = setTimeout(connectionTimeout, 25000);
+  }
+
+  // At most two early catch-up reads. Stop once a live profile
   // arrives or the first refresh already shows a changed balance.
   async function catchUp(first, retry = true) {
     if (stopped || paused || profile) return;
@@ -148,7 +168,9 @@ export function watchMember(db, uid, sdk, receive, fail) {
       if (!stopProfile) rememberRoute(db, uid, view.profileId);
       lastView = view;
       initialSite = snapshot(view.site);
-      refreshTimer = setTimeout(() => void catchUp(view), 1800);
+      // Spread catch-up reads too, otherwise they recreate the initial burst.
+      const busy = view.connectionBurst === true;
+      refreshTimer = setTimeout(() => void catchUp(view), busy ? 1400 + Math.random()*800 : 1800);
       clearTimeout(timer);
       // Stagger connection setup when a crowd signs in at once. A fallback
       // already in progress must stay attached and has priority once it emits.
@@ -158,11 +180,12 @@ export function watchMember(db, uid, sdk, receive, fail) {
         const id = view.profileId;
         const start = typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
           ? () => direct(id) : listen;
-        timer = setTimeout(() => connect(start), 80 + Math.random()*520);
+        // Keep the old short jitter when talking to a server without the hint.
+        // Defer to the next task even at zero so receive() can render first.
+        const delay = busy ? Math.random()*5400 : view.connectionBurst === false ? 0 : 80 + Math.random()*520;
+        timer = setTimeout(() => connect(start), delay);
       }
-      liveDeadline = setTimeout(() => {
-        if (!stopped) fail(new Error("실시간 연결이 지연되고 있습니다. 다시 로그인해 주세요."));
-      }, 30000);
+      liveDeadline = setTimeout(checkSlowConnection, 30000);
       receive(snapshot(member), initialSite);
       return;
     }
@@ -186,7 +209,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
       stopped = true;
       clearTimeout(timer);
       clearTimeout(refreshTimer);
-      clearTimeout(liveDeadline);
+      clearDeadline();
       stopProfile?.();
       detachSite();
     },

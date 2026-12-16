@@ -80,6 +80,65 @@ describe("회원·운영 설정 실시간 구독", () => {
 
 describe("initial member view", () => {
   const first={member:{...active,uid:'member-1'},profileId:'2101',site:{systemOpen:true}};
+  it("starts immediately under normal load and cancels pending work on logout", async () => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    try {
+      const normal = fixture(async () => ({...first, connectionBurst:false}));
+      const busy = fixture(async () => ({...first, connectionBurst:true}));
+      const cancelled = fixture(async () => ({...first, connectionBurst:true}));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(normal.listeners.map(l => l.path)).toEqual(["users/2101", "info/site"]);
+      expect(busy.receive).toHaveBeenCalledOnce();
+      expect(busy.listeners).toHaveLength(0);
+      cancelled.stream.stop();
+      normal.stream.stop();
+      await vi.advanceTimersByTimeAsync(2700);
+      expect(busy.listeners.map(l => l.path)).toEqual(["users/2101", "info/site"]);
+      expect(cancelled.listeners).toHaveLength(0);
+      busy.stream.stop();
+      await vi.advanceTimersByTimeAsync(31000);
+      expect(busy.fail).not.toHaveBeenCalled();
+      expect(cancelled.fail).not.toHaveBeenCalled();
+    } finally { random.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it.each(["verified", "suspended", "logout", "timeout", "live"])(
+    "guards a slow stream with one verified refresh (%s)", async mode => {
+      vi.useFakeTimers();
+      try {
+        const load = vi.fn().mockResolvedValue(first);
+        const {stream, listeners, receive, fail} = fixture(load);
+        await vi.advanceTimersByTimeAsync(29000);
+        const slow = ["timeout","logout","live"].includes(mode);
+        let finish;
+        if (slow) load.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        else if (mode === "suspended") load.mockResolvedValueOnce({...first, member:{...first.member,status:"suspended"}});
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(load).toHaveBeenCalledTimes(4);
+        if (mode === "live") {
+          listeners[0].next(snapshot({...first.member, balance:3000}));
+          listeners[1].next(snapshot(first.site));
+        }
+        if (mode === "logout") stream.stop();
+        if (slow) {
+          await vi.advanceTimersByTimeAsync(5100);
+          finish(first);
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        if (mode === "live") expect(receive.mock.lastCall[0].data().balance).toBe(3000);
+        if (mode === "verified") {
+          expect(fail).not.toHaveBeenCalled();
+          expect(receive.mock.lastCall[2]).toBe(false);
+        }
+        if (mode === "suspended") expect(fail).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(30000);
+        expect(fail).toHaveBeenCalledTimes(["logout","live"].includes(mode) ? 0 : 1);
+        stream.stop();
+      } finally { vi.useRealTimers(); }
+    }
+  );
+
   it("displays a verified response first and continues to follow balance changes",async()=>{
     const {stream,receive,listeners}=fixture(async()=>first);
     await Promise.resolve();
