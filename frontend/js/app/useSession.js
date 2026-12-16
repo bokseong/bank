@@ -1,4 +1,4 @@
-import { profileAccess } from '../../public/profile-access.js';
+import { profileAccess, rememberRoute } from '../../public/profile-access.js';
 import { watchMember } from './memberStream';
 import { httpsCallable } from 'firebase/functions';
 import { storeWaitNotificationOwner } from './waitNotificationOwner';
@@ -10,7 +10,10 @@ import { auth, db, functions } from "../firebase";
 import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 
 const initial = { loading: true, user: null, profile: null, config: defaultConfig, error: "" };
-const sdk = { doc, onSnapshot };
+const sdk = {
+  doc, onSnapshot,
+  bootstrap: () => httpsCallable(functions, "initialMemberView", {timeout:5000})().then(r=>r.data),
+};
 
 export function useSession({ publicPage = false, withdrawalBusy = false } = {}) {
   const [s, setS] = useState(initial);
@@ -24,6 +27,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
       clear?.();
       if ('caches' in window) storeWaitNotificationOwner(user?.emailVerified ? user.uid : null).catch(()=>{});
       if (!user || !user.emailVerified) {
+        rememberRoute(db);
         setS({ ...initial, loading: false, pendingEmail: user || null });
         return;
       }
