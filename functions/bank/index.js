@@ -283,6 +283,8 @@ let initialReads=[];
 // Per-instance pressure hint only. Never share member data or rely on this for access.
 let pendingInitialViews = 0;
 async function readInitialViews(batch) {
+  // The last requests to complete can be part of the same login burst.
+  const busyAtStart = pendingInitialViews >= 64;
   try {
     const {site,profiles}=await db.runTransaction(async tx=>{
       const uids=[...new Set(batch.map(entry=>entry.auth.uid))];
@@ -292,7 +294,7 @@ async function readInitialViews(batch) {
       const byId=new Map(docs.map(doc=>[doc.id,doc]));
       return {site:site.data() ?? null,profiles:new Map(uids.map((uid,i)=>[uid,byId.get(ids[i])]))};
     },{readOnly:true});
-    const connectionBurst = pendingInitialViews >= 64;
+    const connectionBurst = busyAtStart || pendingInitialViews >= 64;
     for (const {auth,resolve,reject} of batch) {
       try {
         const profile=profiles.get(auth.uid);

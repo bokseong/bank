@@ -5,7 +5,7 @@ import { profileAccess, rememberRoute } from "../../public/profile-access.js";
 export function watchMember(db, uid, sdk, receive, fail) {
   let profile, site, stopSite, revision = 0, stopped = false, paused = false;
   let initialSite, lastView, pendingRead, refreshed;
-  let stopProfile, timer, liveDeadline, refreshTimer;
+  let stopProfile, timer, liveDeadline, refreshTimer, readyToConnect;
   const snapshot = data => ({exists:()=>data != null, data:()=>data});
   function clearDeadline() {
     clearTimeout(liveDeadline);
@@ -99,8 +99,12 @@ export function watchMember(db, uid, sdk, receive, fail) {
   async function catchUp(first, retry = true) {
     if (stopped || paused || profile) return;
     await refresh();
-    if (retry && !stopped && !paused && !profile && lastView?.member.balance === first.member.balance)
-      refreshTimer = setTimeout(() => void catchUp(first, false), 4000);
+    if (stopped || paused || profile || !lastView) return;
+    if (retry && lastView.member.balance === first.member.balance) {
+      refreshTimer = setTimeout(() => void catchUp(first, false), first.connectionBurst === true ? 1100 : 4000);
+    } else {
+      readyToConnect?.();
+    }
   }
   function direct(id) {
     if (stopped || stopProfile) return;
@@ -168,9 +172,11 @@ export function watchMember(db, uid, sdk, receive, fail) {
       if (!stopProfile) rememberRoute(db, uid, view.profileId);
       lastView = view;
       initialSite = snapshot(view.site);
-      // Spread catch-up reads too, otherwise they recreate the initial burst.
+      // During a burst, let the first two balance checks run before opening
+      // hundreds of watch streams. Skip the second if the balance changed.
       const busy = view.connectionBurst === true;
-      refreshTimer = setTimeout(() => void catchUp(view), busy ? 1400 + Math.random()*800 : 1800);
+      const firstCheck = busy ? 1300 + Math.random()*150 : 1800;
+      refreshTimer = setTimeout(() => void catchUp(view), firstCheck);
       clearTimeout(timer);
       // Stagger connection setup when a crowd signs in at once. A fallback
       // already in progress must stay attached and has priority once it emits.
@@ -182,8 +188,22 @@ export function watchMember(db, uid, sdk, receive, fail) {
           ? () => direct(id) : listen;
         // Keep the old short jitter when talking to a server without the hint.
         // Defer to the next task even at zero so receive() can render first.
-        const delay = busy ? Math.random()*5400 : view.connectionBurst === false ? 0 : 80 + Math.random()*520;
-        timer = setTimeout(() => connect(start), delay);
+        if (busy) {
+          // A confirmed balance change can start the listener earlier. Keep
+          // the original upper bound even when the catch-up read stalls.
+          const deadline = Date.now() + 5400;
+          const open = () => {
+            readyToConnect = undefined;
+            connect(start);
+          };
+          timer = setTimeout(open, 5400);
+          readyToConnect = () => {
+            clearTimeout(timer);
+            timer = setTimeout(open, Math.min(500 + Math.random()*1500, Math.max(0, deadline-Date.now())));
+          };
+        } else {
+          timer = setTimeout(() => connect(start), view.connectionBurst === false ? 0 : 80 + Math.random()*520);
+        }
       }
       liveDeadline = setTimeout(checkSlowConnection, 30000);
       receive(snapshot(member), initialSite);
@@ -207,6 +227,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
     },
     stop() {
       stopped = true;
+      readyToConnect = undefined;
       clearTimeout(timer);
       clearTimeout(refreshTimer);
       clearDeadline();

@@ -93,7 +93,7 @@ describe("initial member view", () => {
       expect(busy.listeners).toHaveLength(0);
       cancelled.stream.stop();
       normal.stream.stop();
-      await vi.advanceTimersByTimeAsync(2700);
+      await vi.advanceTimersByTimeAsync(3800);
       expect(busy.listeners.map(l => l.path)).toEqual(["users/2101", "info/site"]);
       expect(cancelled.listeners).toHaveLength(0);
       busy.stream.stop();
@@ -101,6 +101,46 @@ describe("initial member view", () => {
       expect(busy.fail).not.toHaveBeenCalled();
       expect(cancelled.fail).not.toHaveBeenCalled();
     } finally { random.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it("refreshes a burst balance before connecting and skips the second read on change", async () => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      const updated = {...first, member:{...first.member,balance:2500}};
+      const load = vi.fn().mockResolvedValueOnce({...first, connectionBurst:true}).mockResolvedValue(updated);
+      const {stream, listeners, receive} = fixture(load);
+      await vi.advanceTimersByTimeAsync(1700);
+      expect(receive.mock.lastCall[0].data().balance).toBe(2500);
+      expect(receive.mock.lastCall[2]).toBe(false);
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(listeners).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(listeners.map(l=>l.path)).toEqual(["users/2101","info/site"]);
+      listeners[0].next(snapshot({...first.member,balance:3500}));
+      listeners[1].next(snapshot(first.site));
+      expect(receive.mock.lastCall[0].data().balance).toBe(3500);
+      stream.stop();
+    } finally { random.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it("opens both listeners by the burst deadline even if the balance check stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish;
+      const load = vi.fn().mockResolvedValueOnce({...first, connectionBurst:true})
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const {stream, listeners, receive} = fixture(load);
+      await vi.advanceTimersByTimeAsync(5400);
+      expect(listeners.map(l=>l.path)).toEqual(["users/2101","info/site"]);
+      listeners[0].next(snapshot({...first.member,balance:4000}));
+      listeners[1].next(snapshot(first.site));
+      finish(first);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(listeners).toHaveLength(2);
+      expect(receive.mock.lastCall[0].data().balance).toBe(4000);
+      stream.stop();
+    } finally { vi.useRealTimers(); }
   });
 
   it.each(["verified", "suspended", "logout", "timeout", "live"])(
