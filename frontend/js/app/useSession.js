@@ -50,7 +50,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
       const token = user.getIdTokenResult();
       token.catch(fail);
 
-      async function receive(snapshot, site) {
+      async function receive(snapshot, site, live = Boolean(snapshot.ref && site?.ref)) {
         if (!current()) return;
         const active = ++version;
         try {
@@ -81,6 +81,8 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
           const account = snapshot.data();
           setS({
             loading: false, user, error: "", authTime: claims.auth_time,
+            live,
+            refreshBalance: () => current() && stream.current?.refresh(),
             config: site?.exists() ? { ...defaultConfig, ...site.data() } : defaultConfig,
             profile: account ? { ...account, id: user.uid, role: normalizeRole(account.role) } : null,
           });

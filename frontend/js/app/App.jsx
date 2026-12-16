@@ -87,7 +87,7 @@ function WithTopBar({ page, children }) {
 
 export function AuthenticatedApp() {
   const [withdrawalBusy, setWithdrawalBusy] = React.useState(false);
-  const { loading, user, pendingEmail, profile, config, error } = useSession({withdrawalBusy});
+  const { loading, user, pendingEmail, profile, config, error, live, refreshBalance } = useSession({withdrawalBusy});
   const page = location.pathname.split("/").pop() || "index.html";
   useActionProgress(loading && page === "index.html", "홈을 불러오고 있어요");
   useEffect(() => {
@@ -143,7 +143,7 @@ export function AuthenticatedApp() {
     content = page === "index.html"
       ? <BoothManager key={profile.boothSession.boothId} profile={profile} />
       : <AccessDenied />;
-  } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
+  } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} live={live} refreshBalance={refreshBalance} />;
   // 부스 관리: 1관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
   else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || profile.role === 'admin2'
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;

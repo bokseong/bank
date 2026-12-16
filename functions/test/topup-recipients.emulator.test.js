@@ -40,3 +40,26 @@ test('2·3급 관리자는 충전 가능한 활성 회원 전체를 선택하고
   assert.equal((await db.doc('users/7131').get()).get('balance'), 20);
   await assert.rejects(run(findTopupRecipients, group + '-student-0'), {code:'permission-denied'});
 });
+
+test('credit reads reject stale routes and preserve idempotent retries', async()=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), actor='sync-operator', uid='sync-recipient';
+  const route=id=>db.doc('users/_directory/profileIds/'+id);
+  const profile=db.doc('users/7210');
+  const op=db.doc('users/admin2-7211');
+  await profile.set({uid,role:'member',balance:0,status:'active'});
+  await op.set({uid:actor,role:'admin2',balance:0,status:'active'});
+  const data={uid,amount:100,operationId:randomUUID(),memo:'sync'};
+  const run=()=>adjustUserBalance.run({auth:{uid:actor,token:{email_verified:true}},data});
+  await route(actor).set({profileId:op.id});
+  await route(uid).set({profileId:op.id});
+  await assert.rejects(run(),{code:'failed-precondition'});
+  await route(uid).set({profileId:profile.id});
+  await route(actor).set({profileId:profile.id});
+  await assert.rejects(run(),{code:'failed-precondition'});
+  await route(actor).set({profileId:op.id});
+  const results=await Promise.all([run(),run()]);
+  assert.equal(results[0].transactionId,results[1].transactionId);
+  assert.equal((await profile.get()).get('balance'),100);
+});

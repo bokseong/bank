@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
-import { Banknote, Map, CalendarCheck, Sparkles, ClipboardCheck, ListOrdered, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
+import { RefreshCw, Banknote, Map, CalendarCheck, Sparkles, ClipboardCheck, ListOrdered, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState, useEffect } from "react";
 import { base, paymentRoles, creditOperatorRoles, isAdmin1, isDepositChecker } from "../app/shared";
 import { isBingoToken } from "../app/bingo";
@@ -37,7 +37,27 @@ const tileColors = {
 // 홈 QR 버튼은 결제 QR과 학생회 빙고 QR을 모두 읽는다.
 const parseHomeQr = (text) => (isBingoToken(text) ? { bingo: String(text).trim() } : parseOrderQr(text));
 
-export function HomeDashboard({ profile, config = {} }) {
+function BalanceRefresh({ refreshBalance }) {
+  const [state, setState] = useState("");
+  useEffect(() => {
+    if (!state || state === "busy") return;
+    const timer = setTimeout(() => setState(""), 3000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  async function refresh() {
+    if (state === "busy") return;
+    setState("busy");
+    try { setState(await refreshBalance() ? "done" : "error"); }
+    catch { setState("error"); }
+  }
+  const label = {busy:"확인 중…",done:"확인 완료",error:"다시 시도"}[state] || "잔액 새로고침";
+  return <button type="button" className="plain home-refresh" onClick={refresh} disabled={state === "busy"}
+    aria-label="잔액 새로고침" aria-busy={state === "busy"}>
+    <RefreshCw size={16} aria-hidden="true" /><span aria-live="polite">{label}</span>
+  </button>;
+}
+
+export function HomeDashboard({ profile, config = {}, live = true, refreshBalance }) {
   const [assignedUid, setAssignedUid] = useState(null);
   useEffect(() => {
     let current = true;
@@ -93,9 +113,11 @@ export function HomeDashboard({ profile, config = {} }) {
           <span className="home-balance-icon" aria-hidden="true">P</span>
           <div>
             <span>사용 가능</span>
-            <strong>{won(profile.balance)}</strong>
+            <strong aria-live="polite">{won(profile.balance)}</strong>
           </div>
+          {refreshBalance && <BalanceRefresh key={profile.id} refreshBalance={refreshBalance} />}
         </div>
+        {!live && <small role="status">실시간 연결 중입니다. 충전 직후에는 잔액을 새로고침해 주세요.</small>}
       </section>
       {canPay && config.bingoEnabled !== false && <BingoCard uid={profile.id} />}
       {staffTiles.length > 0 && (

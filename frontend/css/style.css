@@ -122,6 +122,10 @@ html.dark-theme{color:#ededed;background:#101010}html.dark-theme body{background
 @media(max-width:760px){.shell header .header-user{display:inline-block;font-size:12px;font-weight:800;white-space:nowrap;color:var(--color-primary-dark)}.shell header>div{gap:8px}.shell header .logout{padding:8px 10px}}
 
 /* 홈 환영 영역은 은행 앱처럼 계좌 요약과 즉시 행동을 우선한다. */
+.home-balance{flex-wrap:wrap}
+.home-head .home-refresh{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-inline-start:auto;min-height:44px;padding:8px 12px;background:var(--color-surface,#fff);color:var(--color-primary);border:1px solid var(--color-border-soft);border-radius:14px;font-size:13px;font-weight:700}
+.home-head .home-refresh:active{background:var(--tile-blue);color:var(--color-on-primary)}
+.home-head small{color:var(--color-text-muted);line-height:1.5}
 .home-head{display:flex;flex-direction:column;gap:12px;padding:14px 16px;border:1px solid var(--color-border-soft);border-radius:var(--radius-card);background:var(--color-primary-soft)}.home-head h1{margin:0;font-size:17px;font-weight:800;letter-spacing:-.02em;color:var(--color-text)}.home-balance{display:flex;align-items:center;gap:12px}.home-balance-icon{display:grid;place-items:center;flex-shrink:0;width:40px;height:40px;border-radius:50%;background:var(--tile-blue);color:var(--color-on-primary);font-size:20px;font-weight:900;line-height:1}.home-balance>div{display:flex;flex-direction:column;gap:1px}.home-balance>div span{font-size:12px;font-weight:600;color:var(--color-text-muted)}.home-balance strong{font-size:20px;font-weight:800;color:var(--color-text);white-space:nowrap}
 
 /* 홈은 메뉴·QR 인식기를 빠르게 확인할 수 있도록 밝은 대비로 고정한다. */

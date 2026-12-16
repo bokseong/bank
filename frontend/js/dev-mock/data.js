@@ -68,6 +68,7 @@ const pending = [order("o1", "이서연", "10108", 10000, 27, 1), order("o2", "�
 
 let mockDeadline;
 export const CALLS = {
+  initialMemberView: () => ({profileId: ME, member: {...DB[`users/${ME}`], uid: ME}, site: {...DB["info/site"]}}),
   extendTopUpOrderV2: () => ({expiresAt: mockDeadline + 2 * 60000}),
   cancelTopUpRequestV2: { state: "cancelled" },
   // 충전 화면에서 고른 금액이 상품권 장수(packageQuantities)로 바뀌어 오는지 미리보기에서 확인한다.
