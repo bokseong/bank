@@ -103,7 +103,9 @@ export function watchMember(db, uid, sdk, receive, fail) {
     if (retry && lastView.member.balance === first.member.balance) {
       refreshTimer = setTimeout(() => void catchUp(first, false), first.connectionBurst === true ? 1100 : 4000);
     } else {
-      readyToConnect?.();
+      // A second check already gave the credit wave a 1.1s head start.
+      // Keep the spreading window but don't add another fixed delay.
+      readyToConnect?.(retry ? 500 : 0);
     }
   }
   function direct(id) {
@@ -197,9 +199,9 @@ export function watchMember(db, uid, sdk, receive, fail) {
             connect(start);
           };
           timer = setTimeout(open, 5400);
-          readyToConnect = () => {
+          readyToConnect = (minimumDelay) => {
             clearTimeout(timer);
-            timer = setTimeout(open, Math.min(500 + Math.random()*1500, Math.max(0, deadline-Date.now())));
+            timer = setTimeout(open, Math.min(minimumDelay + Math.random()*1500, Math.max(0, deadline-Date.now())));
           };
         } else {
           timer = setTimeout(() => connect(start), view.connectionBurst === false ? 0 : 80 + Math.random()*520);

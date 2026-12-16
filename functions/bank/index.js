@@ -1,6 +1,6 @@
 // Set global options before any transitive import can register a function.
 import './runtime.js';
-import { retryRefunds } from './refund-queue.js';
+import { groupedReads, retryRefunds } from './refund-queue.js';
 import {operationalCall,reserveScan,checkServiceHealth} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
 import {exportRecords} from './export-records.js';
@@ -1211,36 +1211,84 @@ async function finishReservationRefund(job) {
   });
 }
 
+// Combine only requests that arrived in one event-loop turn. Each retry
+// revalidates each caller and purchase against the same transaction snapshot.
+let pendingReversals = [];
+async function planReversal(tx, {auth, transactionId, kind, requestedAt}) {
+  const requestRef = db.collection('bank/ledger/cancellationRequests').doc(transactionId);
+  const paymentRef = db.collection('bank/ledger/transactions').doc(transactionId);
+  const actor = await requireActiveRole({auth}, paymentRoles, tx);
+  const [existing, paymentSnap, configSnap] = await tx.getAll(requestRef, paymentRef, db.doc('info/site'));
+  if (configSnap.exists && configSnap.data().refundEnabled === false) throw new HttpsError("failed-precondition", "환불·결제 취소 기능이 현재 중지되어 있습니다.");
+  if (existing.exists) throw new HttpsError("already-exists", "이 결제 건에는 이미 환불 또는 결제 취소 요청이 있습니다.");
+  if (!paymentSnap.exists || paymentSnap.data().type !== "payment") throw new HttpsError("not-found", "환불할 수 없는 결제 기록입니다.");
+  const payment = paymentSnap.data(), isPayer = payment.payerUid === auth.uid, isShop = payment.boothUid === auth.uid;
+  if (!isPayer && !isShop) throw new HttpsError("permission-denied", "결제 당사자만 요청할 수 있습니다.");
+  if (payment.amount === 0) throw new HttpsError("failed-precondition", "0원 결제는 환불하거나 결제를 취소할 수 없습니다.");
+  const order = payment.orderId ? await tx.get(db.collection('bank/checkout/orders').doc(payment.orderId)) : null;
+  await rejectMissedRefund(tx, db, payment, order, undefined, requestedAt.toMillis());
+  let boothId = order?.get('festivalBoothId') || (await readProfile(db, payment.boothUid, tx)).get('settlementBoothId');
+  if (!boothId) {
+    const match=await tx.get(db.collection('info/booths/items').where('merchantUid','==',payment.boothUid).limit(1));
+    boothId=match.docs[0]?.id;
+  }
+  return {requestRef, boothId, actorName:actor.name || null, data:{
+    ...(boothId ? {boothId} : {}), transactionId, kind, requesterUid:auth.uid,
+    shopUid:payment.boothUid, shopName:String(payment.boothName || "상점"), payerUid:payment.payerUid,
+    amount:Number(payment.amount), memo:String(payment.memo || "").slice(0,120),
+    participantUids:[payment.payerUid,payment.boothUid], payerConsent:isPayer, shopConsent:isShop,
+    status:"awaiting_consent", createdAt:requestedAt,
+  }};
+}
+
+async function submitReversals(batch) {
+  if (pendingReversals === batch) pendingReversals = [];
+  try {
+    const results = await db.runTransaction(async tx => {
+      const reader = groupedReads(tx);
+      const plans = await Promise.allSettled(batch.map(job=>planReversal(reader,job)));
+      const created = new Set(), booths = new Set();
+      const outcomes = plans.map(plan=>{
+        if (plan.status === 'rejected') {
+          if (!(plan.reason instanceof HttpsError)) throw plan.reason;
+          return {error:plan.reason};
+        }
+        const {requestRef, boothId, actorName, data} = plan.value;
+        if (created.has(requestRef.id)) return {error:new HttpsError("already-exists", "이 결제 건에는 이미 환불 또는 결제 취소 요청이 있습니다.")};
+        created.add(requestRef.id);
+        tx.create(requestRef, data);
+        if (boothId) booths.add(boothId);
+        return {actorName};
+      });
+      // One notification marker per booth per atomic commit. The individual
+      // request documents still trigger their own notifications.
+      for (const id of booths) {
+        tx.set(db.doc('info/booths/items/'+id+'/staff/refunds'),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+      }
+      return outcomes;
+    });
+    results.forEach(({error,actorName},i)=>error ? batch[i].reject(error) : batch[i].resolve(actorName));
+  } catch (error) {
+    for (const job of batch) job.reject(error);
+  }
+}
+
 export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  const actor = await requireActiveRole(request, paymentRoles);
+  requireSignedIn(request);
   const transactionId = String(request.data?.transactionId || "").trim();
   const kind = request.data?.kind === "refund" ? "refund" : "cancellation";
-  // Preserve the original server receipt time even if the transaction retries.
-  const requestedAt=Timestamp.now();
-  if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
-  const requestRef = db.doc(`bank/ledger/cancellationRequests/${transactionId}`), paymentRef = db.doc(`bank/ledger/transactions/${transactionId}`), configRef = db.doc("info/site");
-  const result = await db.runTransaction(async (tx) => {
-    const [existing, paymentSnap, configSnap] = await tx.getAll(requestRef, paymentRef, configRef);
-    if (configSnap.exists && configSnap.data().refundEnabled === false) throw new HttpsError("failed-precondition", "환불·결제 취소 기능이 현재 중지되어 있습니다.");
-    if (existing.exists) throw new HttpsError("already-exists", "이 결제 건에는 이미 환불 또는 결제 취소 요청이 있습니다.");
-    if (!paymentSnap.exists || paymentSnap.data().type !== "payment") throw new HttpsError("not-found", "환불할 수 없는 결제 기록입니다.");
-    const payment = paymentSnap.data(), isPayer = payment.payerUid === request.auth.uid, isShop = payment.boothUid === request.auth.uid;
-    if (!isPayer && !isShop) throw new HttpsError("permission-denied", "결제 당사자만 요청할 수 있습니다.");
-    if (payment.amount === 0) throw new HttpsError("failed-precondition", "0원 결제는 환불하거나 결제를 취소할 수 없습니다.");
-    const order = payment.orderId ? await tx.get(db.collection('bank/checkout/orders').doc(payment.orderId)) : null;
-    await rejectMissedRefund(tx, db, payment, order, undefined, requestedAt.toMillis());
-    let boothId = order?.get('festivalBoothId') || (await readProfile(db, payment.boothUid, tx)).get('settlementBoothId');
-    if (!boothId) {
-      const match=await tx.get(db.collection('info/booths/items').where('merchantUid','==',payment.boothUid).limit(1));
-      boothId=match.docs[0]?.id;
-    }
-    if (boothId) tx.set(db.doc('info/booths/items/'+boothId+'/staff/refunds'),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
-    tx.create(requestRef, { ...(boothId ? {boothId} : {}), transactionId, kind, requesterUid: request.auth.uid, shopUid: payment.boothUid, shopName: String(payment.boothName || "상점"), payerUid: payment.payerUid, amount: Number(payment.amount), memo: String(payment.memo || "").slice(0, 120), participantUids: [payment.payerUid, payment.boothUid], payerConsent: isPayer, shopConsent: isShop, status: "awaiting_consent", createdAt: requestedAt });
-    return { status: "awaiting_consent", kind };
+  if (!transactionId || transactionId.length > 160 || transactionId.includes('/')) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
+  // Keep the server receipt time even when the batch retries.
+  const requestedAt = Timestamp.now();
+  const actorName = await new Promise((resolve,reject)=>{
+    const batch = pendingReversals;
+    batch.push({auth:request.auth, transactionId, kind, requestedAt, resolve, reject});
+    if (batch.length === 1) setImmediate(()=>void submitReversals(batch));
+    if (batch.length === 32) pendingReversals = [];
   });
-  await safeRtdbLog(`audit/transactions/reversals/${transactionId}`, { event: "requested", uid: request.auth.uid, actorName:actor.name || null, kind, at: Date.now() });
-  return result;
+  await safeRtdbLog(`audit/transactions/reversals/${transactionId}`, {event:"requested", uid:request.auth.uid, actorName, kind, at:Date.now()});
+  return {status:"awaiting_consent", kind};
 });
 
 export const respondPaymentReversal = operationalCall('respondPaymentReversal',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
