@@ -110,3 +110,48 @@ test('booth refunds remove only the last onsite entitlement from the active queu
     await assert.rejects(move('picked_up'),{code:'failed-precondition'});
   }
 });
+
+
+test('isolates refund requests, duplicate sales and staff signals in a burst', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+  const db=getFirestore();
+  const seed=db.batch();
+  const sales=db.collection('bank/ledger/transactions');
+  const requests=db.collection('bank/ledger/cancellationRequests');
+  const ask=(uid,id,kind='refund')=>createPaymentReversalRequest.run({
+    auth:{uid,token:{email_verified:true,auth_time:1}},data:{transactionId:id,kind}
+  });
+  for (const uid of ['burst-a','burst-b','burst-blocked']) {
+    seed.set(db.doc('users/'+uid),{name:uid,role:'member',status:uid==='burst-blocked'?'suspended':'active',balance:100});
+  }
+  for (const shop of ['shop-a','shop-b']) {
+    seed.set(db.doc('users/burst-'+shop),{role:'settlement',systemMerchant:true,settlementBoothId:'burst-'+shop});
+  }
+  for (const id of ['a','b','zero','expired','blocked']) {
+    seed.create(sales.doc('burst-'+id),{type:'payment',amount:id==='zero'?0:100,
+      payerUid:'burst-'+(id==='b'||id==='blocked'?id:'a'),boothUid:'burst-shop-'+(id==='b'?'b':'a'),
+      reservationStatus:'picked_up',pickupAt:Timestamp.fromMillis(Date.now()-(id==='expired'?660000:60000))});
+  }
+  await seed.commit();
+  const results=await Promise.allSettled([
+    ask('burst-b','burst-a'), ask('burst-a','burst-a'), ask('burst-a','burst-a'),
+    ask('burst-a','burst-zero'), ask('burst-a','burst-expired'), ask('burst-blocked','burst-blocked'),
+    ask('burst-a','burst-missing'), ask('burst-b','burst-b','cancellation'),
+  ]);
+  assert.deepEqual(results.map(r=>r.status==='fulfilled'?r.value.kind:r.reason.code),
+    ['permission-denied','refund','already-exists','failed-precondition','failed-precondition',
+      'permission-denied','not-found','cancellation']);
+  for (const id of ['a','b']) {
+    const uid='burst-'+id;
+    const request=await requests.doc(uid).get();
+    assert.equal(request.get('requesterUid'),uid);
+    assert.equal(request.get('status'),'awaiting_consent');
+    assert.equal(request.get('boothId'),'burst-shop-'+id);
+    assert.equal((await db.doc('users/'+uid).get()).get('balance'),100);
+    assert.ok((await db.doc('info/booths/items/burst-shop-'+id+'/staff/refunds').get()).get('updatedAt'));
+  }
+  for (const id of ['zero','expired','blocked','missing']) {
+    assert.equal((await requests.doc('burst-'+id).get()).exists,false);
+  }
+});

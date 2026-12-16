@@ -108,7 +108,7 @@ async function enqueue(db,ref,item) {
 }
 
 // Group document reads by transaction round. Never cache across retries.
-function groupedReads(tx) {
+export function groupedReads(tx) {
   const cache=new Map();
   let pending=[];
   async function flush(){
