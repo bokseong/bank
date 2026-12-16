@@ -39,7 +39,8 @@ const securityHead = {
         throw new Error(`Check security policy and inline scripts in ${name}`);
       }
       const manifest = /<link\b[^>]*rel=["']manifest["']/i.test(html) ? '' : `<link rel="manifest" href="${appBase}manifest.webmanifest">`;
-      writeFileSync(path, html.replace(/<head>(\s*<meta charset=[^>]+>)?/i, head=>head+tags+manifest));
+      writeFileSync(path, html.replace(/<head>(\s*<meta charset=[^>]+>)?/i, head=>head+tags+manifest+
+        '<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>'));
     }
   },
 };

@@ -1,4 +1,4 @@
-import { profileAccess } from '../../public/profile-access.js';
+import { profileAccess, rememberRoute } from '../../public/profile-access.js';
 import { watchMember } from './memberStream';
 import { httpsCallable } from 'firebase/functions';
 import { storeWaitNotificationOwner } from './waitNotificationOwner';
@@ -24,6 +24,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
       clear?.();
       if ('caches' in window) storeWaitNotificationOwner(user?.emailVerified ? user.uid : null).catch(()=>{});
       if (!user || !user.emailVerified) {
+        rememberRoute(db);
         setS({ ...initial, loading: false, pendingEmail: user || null });
         return;
       }

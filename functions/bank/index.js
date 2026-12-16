@@ -1,3 +1,4 @@
+import { retryRefunds } from './refund-queue.js';
 // Set global options before any transitive import can register a function.
 import './runtime.js';
 import {operationalCall,reserveScan,checkServiceHealth} from './service-health.js';
@@ -985,10 +986,16 @@ export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: 
     const data = item.data();
     return data.callbackState === "delivering" ? (data.callbackLeaseUntil?.toMillis?.() || 0) <= Date.now() : (data.callbackNextRetryAt?.toMillis?.() || 0) <= Date.now();
   }).sort((a, b) => (a.data().callbackNextRetryAt?.toMillis?.() || 0) - (b.data().callbackNextRetryAt?.toMillis?.() || 0)).slice(0, 100);
-  for (const item of due) {
-    await deliverReservationCallback(item.ref);
-  }
-  logger.info("reservation callback retry completed", { retried: due.length });
+  const [recovery, callbacks] = await Promise.allSettled([
+    retryRefunds(db),
+    (async () => {
+      for (const item of due) await deliverReservationCallback(item.ref);
+    })()
+  ]);
+  if (callbacks.status === 'rejected') throw callbacks.reason;
+  if (recovery.status === 'rejected') throw recovery.reason;
+  const refunds = recovery.value;
+  logger.info("reservation callback retry completed", { retried: due.length, refunds });
 });
 
 export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }, async request => {

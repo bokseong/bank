@@ -3,7 +3,8 @@ import { httpsCallable } from "firebase/functions";
 import { useState } from "react";
 import { base } from "../app/shared";
 import { friendlyError } from "../domain";
-import { auth, functions } from "../firebase";
+import { rememberRoute } from "../../public/profile-access.js";
+import { auth, db, functions } from "../firebase";
 
 export function Signup({ uid }) {
   const [type, setType] = useState("");
@@ -24,11 +25,14 @@ export function Signup({ uid }) {
     setBusy(true);
     setError("");
     try {
-      await httpsCallable(functions, "provisionUserProfile")({
+      const {data} = await httpsCallable(functions, "provisionUserProfile")({
         name: name.trim(), isTeacher, ...(isTeacher ? {} : {studentId}),
         termsAccepted: form.has("terms"), privacyAccepted: form.has("privacy"),
       });
-      if (auth.currentUser?.uid === uid) window.location.replace(base);
+      if (auth.currentUser?.uid === uid) {
+        if (data?.state === 'created') rememberRoute(db, uid, isTeacher ? 't-' + uid : data.studentId);
+        window.location.replace(base);
+      }
     } catch (e) {
       setError(e.code === "functions/already-exists" ? "이미 등록된 학번입니다. 학번을 확인해 주세요." : friendlyError(e));
       setBusy(false);
