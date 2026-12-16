@@ -145,10 +145,10 @@ export function AuthenticatedApp() {
   else if (page === "settings.html") content = <UserSettings key={user.uid} profile={profile} onWithdrawalBusy={setWithdrawalBusy} />;
   else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin key={profile.id + profile.role} config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
-  else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp key={profile.id} profile={profile} config={config} /> : <AccessDenied />;
+  else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp refreshBalance={refreshBalance} key={profile.id} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview key={profile.id + profile.role} fullAccess={isAdmin1(profile)} /> : <AccessDenied />;
   else if (page === "payment.html" && paymentRoles.includes(profile.role))
-    content = <Pay profile={profile} config={config} />;
+    content = <Pay refreshBalance={refreshBalance} profile={profile} config={config} />;
   else content = <AccessDenied />;
   const tabs = accountShortcuts(profile, config);
   const helpHref = `${base}${guideHref(page, profile.role, { shopMode })}`;

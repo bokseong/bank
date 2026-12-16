@@ -52,8 +52,8 @@ async function cancelTicket(db, ticketRef, uid, attempt, paidOrders) {
     }
     for (const {sale,job,merchant,amount,id} of refunds) {
       const refund=ledger.doc();
-      tx.update(merchant.ref,{balance:FieldValue.increment(-amount),lastTransactionId:refund.id});
-      tx.update(user.ref,{balance:FieldValue.increment(amount),lastTransactionId:refund.id});
+      tx.update(merchant.ref,{balanceVersion:FieldValue.increment(1), balance:FieldValue.increment(-amount),lastTransactionId:refund.id});
+      tx.update(user.ref,{balanceVersion:FieldValue.increment(1), balance:FieldValue.increment(amount),lastTransactionId:refund.id});
       const parties={payerUid:uid,boothUid:sale.get('boothUid'),participantUids:[uid,sale.get('boothUid')]};
       tx.create(refund,{...parties,type:'refund',amount,originalTransactionId:id,cancellationRequestId:id,
         boothName:sale.get('boothName') || '',buyerStudentId:attempt.studentId || '',processedBy:uid,

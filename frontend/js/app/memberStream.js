@@ -4,7 +4,28 @@ import { profileAccess, rememberRoute } from "../../public/profile-access.js";
 // Site access is member-only, so wait for an active profile before attaching it.
 export function watchMember(db, uid, sdk, receive, fail) {
   let profile, site, stopSite, revision = 0, stopped = false, paused = false;
-  let initialSite, lastView, pendingRead, refreshed;
+  let initialSite, lastView, pendingRead, manualRead, refreshed, wallet;
+  let profileCached = false, siteCached = false;
+  const isLive = () => Boolean(profile && site && !profileCached && !siteCached);
+  // Transaction order, not the amount, decides whether a debit or credit is newer.
+  // Never mask changes to account status, role or withdrawal with an older profile.
+  function ordered(doc) {
+    const data = doc.data();
+    if (!data) return doc;
+    const {balance, balanceVersion = 0, lastTransactionId = null} = data;
+    if (wallet && balanceVersion < wallet.balanceVersion) {
+      const merged = {...data, ...wallet};
+      return {id:doc.id, ref:doc.ref, exists:()=>true, data:()=>merged};
+    }
+    wallet = {balance, balanceVersion, lastTransactionId};
+    return doc;
+  }
+  function cached(kind) {
+    const previouslyLive = isLive();
+    if (kind === 'profile') profileCached = true;
+    else siteCached = true;
+    if (previouslyLive && !paused && !stopped) receive(refreshed ?? profile, site, false);
+  }
   let stopProfile, timer, liveDeadline, refreshTimer, readyToConnect;
   const snapshot = data => ({exists:()=>data != null, data:()=>data});
   function clearDeadline() {
@@ -14,7 +35,8 @@ export function watchMember(db, uid, sdk, receive, fail) {
   function showLive() {
     clearDeadline();
     clearTimeout(refreshTimer);
-    if (refreshed) receive(refreshed, site, true);
+    if (!isLive()) receive(refreshed ?? profile, site, false);
+    else if (refreshed) receive(refreshed, site, true);
     else receive(profile, site);
   }
   const canReadSite = () => {
@@ -48,7 +70,9 @@ export function watchMember(db, uid, sdk, receive, fail) {
   function attachSite() {
     const active = revision;
     stopSite = sdk.onSnapshot(sdk.doc(db, "info", "site"), { includeMetadataChanges: true }, snapshot => {
-      if (active !== revision || snapshot.metadata?.fromCache) return;
+      if (active !== revision) return;
+      if (snapshot.metadata?.fromCache) return cached('site');
+      siteCached = false;
       site = snapshot;
       if (profile) showLive();
     }, error => {
@@ -56,26 +80,41 @@ export function watchMember(db, uid, sdk, receive, fail) {
     });
   }
 
-  // A late callable response cannot replace a profile updated while it was in flight.
-  function refresh() {
+  function refresh(full = false) {
     if (stopped || paused || !sdk.bootstrap) return Promise.resolve(false);
     if (pendingRead) return pendingRead;
     const active = revision, previous = profile;
     pendingRead = (async () => {
-      const fresh = await sdk.bootstrap();
-      if (stopped || paused || active !== revision) return false;
-      if (profile !== previous) return canReadSite();
-      const member = fresh?.member;
+      const fresh = await sdk.bootstrap(full ? undefined : {balanceOnly:true});
+      if (stopped || paused || active !== revision || (profile && !canReadSite())) return false;
       const expected = profile?.id ?? lastView?.profileId;
-      if (!member || (member.uid ?? fresh.profileId) !== uid || member.status !== 'active' ||
-          member.systemMerchant || member.withdrawalId != null || fresh.profileId !== expected) return false;
-      lastView = fresh;
-      initialSite = snapshot(fresh.site);
-      refreshed = snapshot(member);
-      receive(refreshed, site ?? initialSite, Boolean(profile && site));
+      if (!expected || fresh?.profileId !== expected) return false;
+      const data = fresh.wallet ?? fresh.member;
+      if (!data || (data.uid ?? fresh.profileId) !== uid || !Number.isSafeInteger(data.balance)) return false;
+      if (!fresh.wallet && (data.status !== 'active' || data.systemMerchant || data.withdrawalId != null)) return false;
+      // Old servers return a full view. Apply only wallet fields to a live profile.
+      const changed = previous !== profile;
+      if (changed && (data.balanceVersion ?? 0) <= (wallet?.balanceVersion ?? 0)) return true;
+      const base = profile?.data() ?? lastView?.member;
+      if (!base) return false;
+      const {balance, balanceVersion = 0, lastTransactionId = null} = data;
+      const member = full && !fresh.wallet && !profile ? data : {...base,balance,balanceVersion,lastTransactionId};
+      refreshed = ordered(snapshot(member));
+      if (lastView) lastView = {...lastView, member:refreshed.data()};
+      if (!fresh.wallet && !site) initialSite = snapshot(fresh.site);
+      receive(refreshed, site ?? initialSite, isLive());
       return true;
     })().catch(()=>false).finally(()=>{pendingRead=undefined;});
     return pendingRead;
+  }
+
+  // A button click must read after the click, even during an automatic check.
+  function manualRefresh() {
+    if (manualRead) return manualRead;
+    const active = revision;
+    const next = pendingRead ? pendingRead.then(()=>active === revision && refresh()) : refresh();
+    manualRead = next.finally(()=>{manualRead=undefined;});
+    return manualRead;
   }
 
   function connectionTimeout() {
@@ -87,7 +126,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
   async function checkSlowConnection() {
     if (stopped || paused || (profile && site)) return;
     const guard = liveDeadline = setTimeout(connectionTimeout, 5000);
-    const verified = await refresh();
+    const verified = await refresh(true);
     if (stopped || paused || liveDeadline !== guard) return;
     clearDeadline();
     if (!verified) return connectionTimeout();
@@ -103,9 +142,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
     if (retry && lastView.member.balance === first.member.balance) {
       refreshTimer = setTimeout(() => void catchUp(first, false), first.connectionBurst === true ? 1100 : 4000);
     } else {
-      // A second check already gave the credit wave a 1.1s head start.
-      // Keep the spreading window but don't add another fixed delay.
-      readyToConnect?.(retry ? 500 : 0);
+      readyToConnect?.();
     }
   }
   function direct(id) {
@@ -126,11 +163,13 @@ export function watchMember(db, uid, sdk, receive, fail) {
       listen();
     }
     const cancel = sdk.onSnapshot(sdk.doc(db, "users", id), {includeMetadataChanges:true}, value => {
-      if (!current || stopped || value.metadata?.fromCache) return;
+      if (!current || stopped) return;
+      if (value.metadata?.fromCache) return cached('profile');
+      profileCached = false;
       const account = value.data();
       if (!account || (account.uid ?? id) !== uid) return recover();
       refreshed = undefined;
-      profile = value;
+      profile = ordered(value);
       sync();
     }, recover);
     stopProfile = () => { current = false; cancel(); };
@@ -145,9 +184,10 @@ export function watchMember(db, uid, sdk, receive, fail) {
       if (account && (account.uid ?? snapshot.id ?? uid) !== uid)
         return fail(new Error("회원 정보가 변경되었습니다. 다시 로그인해 주세요."));
       refreshed = undefined;
-      profile = snapshot;
+      profileCached = false;
+      profile = ordered(snapshot);
       sync();
-    }, fail);
+    }, fail, () => cached('profile'));
   }
 
   // A slow SDK download must not delay the first view. The timeout fallback
@@ -191,15 +231,17 @@ export function watchMember(db, uid, sdk, receive, fail) {
         // Keep the old short jitter when talking to a server without the hint.
         // Defer to the next task even at zero so receive() can render first.
         if (busy) {
-          // A confirmed balance change can start the listener earlier. Keep
-          // the original upper bound even when the catch-up read stalls.
+          // Keep early listeners from crowding out other users' second read.
+          // A stalled balance lookup still cannot block connection indefinitely.
+          const quietUntil = Date.now() + 2800;
           const deadline = Date.now() + 5400;
           const open = () => {
             readyToConnect = undefined;
             connect(start);
           };
           timer = setTimeout(open, 5400);
-          readyToConnect = (minimumDelay) => {
+          readyToConnect = () => {
+            const minimumDelay = Math.max(0, quietUntil - Date.now());
             clearTimeout(timer);
             timer = setTimeout(open, Math.min(minimumDelay + Math.random()*1500, Math.max(0, deadline-Date.now())));
           };
@@ -208,7 +250,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
         }
       }
       liveDeadline = setTimeout(checkSlowConnection, 30000);
-      receive(snapshot(member), initialSite);
+      receive(ordered(snapshot(member)), initialSite);
       return;
     }
     connect(listen);
@@ -219,7 +261,8 @@ export function watchMember(db, uid, sdk, receive, fail) {
   } else connect(listen);
 
   return {
-    refresh,
+    refresh:manualRefresh,
+    revalidate:() => (profile || lastView) && refresh(),
     pauseSite(value) {
       if (stopped || paused === value) return;
       paused = value;

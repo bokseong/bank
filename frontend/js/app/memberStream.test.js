@@ -80,6 +80,70 @@ describe("회원·운영 설정 실시간 구독", () => {
 
 describe("initial member view", () => {
   const first={member:{...active,uid:'member-1'},profileId:'2101',site:{systemOpen:true}};
+  it("keeps newer wallet data across late snapshots without pinning permissions or blocking debits", async () => {
+    vi.useFakeTimers();
+    try {
+      const load = vi.fn().mockResolvedValueOnce({...first,connectionBurst:false}).mockResolvedValue({
+        profileId:'2101', wallet:{uid:'member-1',balance:3000,balanceVersion:2,lastTransactionId:'credit'}
+      });
+      const {stream,listeners,receive} = fixture(load);
+      await vi.advanceTimersByTimeAsync(0);
+      const [account,site] = listeners;
+      site.next(snapshot(first.site));
+      expect(await stream.refresh()).toBe(true);
+      expect(load).toHaveBeenLastCalledWith({balanceOnly:true});
+      account.next(snapshot({...first.member,balanceVersion:1,balance:1000,role:'teacher'}));
+      expect(receive.mock.lastCall[0].data()).toMatchObject({role:'teacher',balance:3000,lastTransactionId:'credit'});
+      account.next(snapshot({...first.member,balanceVersion:3,balance:0,lastTransactionId:'payment'}));
+      await stream.refresh();
+      expect(receive.mock.lastCall[0].data()).toMatchObject({balance:0,lastTransactionId:'payment'});
+      account.next(snapshot({...first.member,status:'suspended',balanceVersion:1}));
+      expect(receive.mock.lastCall[0].data().status).toBe('suspended');
+      expect(await stream.refresh()).toBe(false);
+      stream.stop();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("reads again after an in-flight automatic check, coalescing only repeated clicks", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish;
+      const load = vi.fn().mockResolvedValueOnce(first)
+        .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
+        .mockResolvedValueOnce({profileId:'2101',wallet:{uid:'member-1',balance:2000,balanceVersion:1}});
+      const {stream,receive}=fixture(load);
+      await vi.advanceTimersByTimeAsync(1900);
+      const click=stream.refresh();
+      expect(stream.refresh()).toBe(click);
+      expect(load).toHaveBeenCalledTimes(2);
+      finish(first);
+      expect(await click).toBe(true);
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(receive.mock.lastCall[0].data()).toMatchObject({balance:2000,role:'member'});
+      stream.stop();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("marks cached listeners offline without replacing confirmed data", async () => {
+    vi.useFakeTimers();
+    try {
+      const {stream,listeners,receive}=fixture(async()=>({...first,connectionBurst:false}));
+      await vi.advanceTimersByTimeAsync(0);
+      const [account,site] = listeners;
+      const doc = {...snapshot(first.member),ref:{}}, config = {...snapshot(first.site),ref:{}};
+      account.next(doc);
+      site.next(config);
+      account.next(snapshot({...first.member,balance:0},true));
+      expect(receive).toHaveBeenLastCalledWith(doc,config,false);
+      site.next(snapshot({},true));
+      account.next(doc);
+      expect(receive).toHaveBeenLastCalledWith(doc,config,false);
+      site.next(config);
+      expect(receive).toHaveBeenLastCalledWith(doc,config);
+      stream.stop();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("starts immediately under normal load and cancels pending work on logout", async () => {
     vi.useFakeTimers();
     const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
@@ -115,7 +179,7 @@ describe("initial member view", () => {
       expect(receive.mock.lastCall[2]).toBe(false);
       expect(load).toHaveBeenCalledTimes(2);
       expect(listeners).toHaveLength(0);
-      await vi.advanceTimersByTimeAsync(100);
+      await vi.advanceTimersByTimeAsync(1100);
       expect(listeners.map(l=>l.path)).toEqual(["users/2101","info/site"]);
       listeners[0].next(snapshot({...first.member,balance:3500}));
       listeners[1].next(snapshot(first.site));
@@ -124,14 +188,13 @@ describe("initial member view", () => {
     } finally { random.mockRestore(); vi.useRealTimers(); }
   });
 
-  it.each([0, 0.5, 0.9])("keeps the jitter but waives the fixed delay after a second burst check (%s)", async fraction => {
+  it.each([0, 0.5, 0.9])("stagger listeners after the second burst check (%s)", async fraction => {
     vi.useFakeTimers();
     const random = vi.spyOn(Math, "random").mockReturnValue(fraction);
     try {
       const load = vi.fn().mockResolvedValue({...first, connectionBurst:true});
       const {stream, listeners} = fixture(load);
-      // Fake timers run a nested zero-delay timeout on the following tick.
-      const opening = 1300 + fraction*150 + 1100 + Math.max(1, fraction*1500);
+      const opening = 2800 + fraction*1500;
       await vi.advanceTimersByTimeAsync(opening-1);
       expect(listeners).toHaveLength(0);
       await vi.advanceTimersByTimeAsync(1);

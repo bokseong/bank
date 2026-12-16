@@ -288,14 +288,16 @@ async function readInitialViews(batch) {
   try {
     const {site,profiles}=await db.runTransaction(async tx=>{
       const uids=[...new Set(batch.map(entry=>entry.auth.uid))];
-      const [site,...routes]=await tx.getAll(db.doc('info/site'),...uids.map(uid=>routeRef(db,uid)));
+      const includeSite=batch.some(entry=>!entry.balanceOnly);
+      const routes=await tx.getAll(...uids.map(uid=>routeRef(db,uid)),...(includeSite?[db.doc('info/site')]:[]));
+      const site=includeSite ? routes.pop() : null;
       const ids=routes.map((route,i)=>route.get('profileId') || uids[i]);
       const docs=await tx.getAll(...[...new Set(ids)].map(id=>db.collection('users').doc(id)));
       const byId=new Map(docs.map(doc=>[doc.id,doc]));
-      return {site:site.data() ?? null,profiles:new Map(uids.map((uid,i)=>[uid,byId.get(ids[i])]))};
+      return {site:site?.data() ?? null,profiles:new Map(uids.map((uid,i)=>[uid,byId.get(ids[i])]))};
     },{readOnly:true});
     const connectionBurst = busyAtStart || pendingInitialViews >= 64;
-    for (const {auth,resolve,reject} of batch) {
+    for (const {auth,balanceOnly,resolve,reject} of batch) {
       try {
         const profile=profiles.get(auth.uid);
         const member=profile?.data();
@@ -305,7 +307,10 @@ async function readInitialViews(batch) {
           continue;
         }
         checkSession(member,auth);
-        resolve({profileId:profile.id,member,site,connectionBurst});
+        if (balanceOnly) {
+          const {balance,balanceVersion=0,lastTransactionId=null}=member;
+          resolve({profileId:profile.id,wallet:{uid:auth.uid,balance,balanceVersion,lastTransactionId}});
+        } else resolve({profileId:profile.id,member,site,connectionBurst});
       } catch(error) { reject(error); }
     }
   } catch(error) { for (const entry of batch) entry.reject(error); }
@@ -317,7 +322,7 @@ export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},req
   return new Promise((resolve,reject)=>{
     pendingInitialViews++;
     const batch=initialReads;
-    batch.push({auth:request.auth,resolve,reject});
+    batch.push({auth:request.auth,balanceOnly:request.data?.balanceOnly===true,resolve,reject});
     if (batch.length===1) setImmediate(()=>{
       if (initialReads===batch) initialReads=[];
       void readInitialViews(batch);
@@ -1011,7 +1016,7 @@ async function payCouncilGroup(jobs) {
         lastEventId:'H-'+String(serial).padStart(4,'0'),paymentStatus:'paid',paymentTransactionId:transactionRef.id,
         paidAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()
       });
-      tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+      tx.update(payerSnap.ref, { balanceVersion:FieldValue.increment(1), balance: Number(payerSnap.data().balance || 0) - checkout.amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
       ahead++;
       total += checkout.amount;
       latest = transactionRef.id;
@@ -1022,7 +1027,7 @@ async function payCouncilGroup(jobs) {
     if(latest){
       tx.set(queueRef,{value:queueOrder},{merge:true});
       tx.set(eventsRef,{value:serial},{merge:true});
-      tx.update(merchantRef,{balance:FieldValue.increment(total),lastTransactionId:latest,updatedAt:FieldValue.serverTimestamp()});
+      tx.update(merchantRef,{balanceVersion:FieldValue.increment(1), balance:FieldValue.increment(total),lastTransactionId:latest,updatedAt:FieldValue.serverTimestamp()});
     }
     return results;
   },{maxAttempts:9});
@@ -1199,7 +1204,7 @@ async function finishReservationRefund(job) {
     const done = { status: decision, resolvedAt: FieldValue.serverTimestamp() };
     const approved = decision === "approved";
     const account = await profileRef(db, approved ? item.payerUid : item.shopUid, tx);
-    tx.update(account, { balance: FieldValue.increment(item.amount), updatedAt: FieldValue.serverTimestamp() });
+    tx.update(account, { balanceVersion:FieldValue.increment(1), balance: FieldValue.increment(item.amount), updatedAt: FieldValue.serverTimestamp() });
     if (approved) {
       const refund = db.collection("bank/ledger/transactions").doc();
       tx.create(refund, { type: "refund", originalTransactionId: job.id, cancellationRequestId: job.id,
@@ -1316,8 +1321,8 @@ export const respondPaymentReversal = operationalCall('respondPaymentReversal',{
     if (originalSnap.get('amount') !== amount || amount === 0) throw new HttpsError("failed-precondition", "원결제 금액을 확인하세요.");
     if (!Number.isSafeInteger(amount) || amount <= 0 || Number(shopSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "상점 포인트 잔액이 부족하여 처리할 수 없습니다.");
     await reconcileBoothRefund(tx, db, transactionId, originalSnap.data(), reversal);
-    tx.update(payerRef, { balance: Number(payerSnap.data().balance || 0) + amount, lastTransactionId: reversalTxRef.id, updatedAt: FieldValue.serverTimestamp() });
-    tx.update(shopRef, { balance: Number(shopSnap.data().balance || 0) - amount, lastTransactionId: reversalTxRef.id, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(payerRef, { balanceVersion:FieldValue.increment(1), balance: Number(payerSnap.data().balance || 0) + amount, lastTransactionId: reversalTxRef.id, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(shopRef, { balanceVersion:FieldValue.increment(1), balance: Number(shopSnap.data().balance || 0) - amount, lastTransactionId: reversalTxRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(requestRef, { payerConsent: true, shopConsent: true, status: "approved", consentedBy: request.auth.uid, consentedAt: FieldValue.serverTimestamp(), reversalTransactionId: reversalTxRef.id });
     tx.create(reversalTxRef, { type: "cancellation", payerUid: reversal.payerUid, boothUid: reversal.shopUid, boothName: String(reversal.shopName || "상점"), amount, memo: `${reversal.kind === "refund" ? "환불" : "결제 취소"}: ${String(reversal.memo || "")}`.slice(0, 120), participantUids: [reversal.payerUid, reversal.shopUid], processedBy: "mutual_consent", confirmedBy: request.auth.uid, cancellationRequestId: transactionId, originalTransactionId: transactionId, createdAt: FieldValue.serverTimestamp() });
     return { status: "approved", transactionId: reversalTxRef.id };
@@ -1855,7 +1860,7 @@ export const ingestDepositNotificationV2 = operationalCall('ingestDepositNotific
       if (userSnap.get("status") !== "active") return review("account_suspended");
       if (!autoTopupRoles.includes(normalizeRole(userSnap.get("role")))) return review("role_changed");
       recordDepositPayment(tx, amount, orderRef.id, eventId, event, {newReceipt:true});
-      tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+      tx.update(userRef, { balanceVersion:FieldValue.increment(1), balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
       tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id });
       tx.update(lockRef, { state: "paid", depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       tx.set(db.doc(`bank/topup/topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderRef.id, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -2020,7 +2025,7 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
     if (order.test && site.get("topupTestEnabled")!==true) throw new HttpsError("failed-precondition","종료된 테스트 충전은 등록된 입금 확인기의 알림이 필요합니다.");
     if (userSnap.get("withdrawalId")) throw new HttpsError("failed-precondition","탈퇴 처리 중인 계정입니다.");
     recordDepositPayment(tx, confirmedAmount, orderId, eventRef.id);
-    tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + requestedPoints, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(userRef, { balanceVersion:FieldValue.increment(1), balance: Number(userSnap.data().balance || 0) + requestedPoints, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventRef.id, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "manual" });
     tx.set(lockRef, { state: "paid", orderId, transferAmount: confirmedAmount, depositEventId: eventRef.id, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     tx.set(db.doc(`bank/topup/topUpUserLocks/${order.uid}`), { state: "paid", itemId: orderId, reuseAfter: Timestamp.fromMillis(Date.now()), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -2119,7 +2124,7 @@ export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: tr
     if (order.test && site.get("topupTestEnabled")!==true && !event.verifiedCollector) throw new HttpsError("failed-precondition","등록된 입금 확인기의 확인이 필요합니다.");
     if (userSnap.get("withdrawalId")) throw new HttpsError("failed-precondition","탈퇴 처리 중인 계정입니다.");
     recordDepositPayment(tx, Number(event.amount), orderRef.id, eventId, event);
-    tx.update(userRef, { balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(userRef, { balanceVersion:FieldValue.increment(1), balance: Number(userSnap.data().balance || 0) + Number(order.requestedPoints), lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.update(orderRef, { status: "paid", paidAt: FieldValue.serverTimestamp(), depositEventId: eventId, transactionId: transactionRef.id, confirmedBy: request.auth.uid, confirmationMethod: "late_notification_review" });
     tx.update(eventRef, { state: "paid", transactionId: transactionRef.id, reviewedBy: request.auth.uid, reviewerName: String(checker.name || "").slice(0, 40), reviewedAt: FieldValue.serverTimestamp() });
     if (lockSnap.exists && lockSnap.data().orderId === orderRef.id) tx.update(lockRef, { state: "paid", reviewId:FieldValue.delete(), depositEventId: eventId, reuseAfter: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
@@ -2348,7 +2353,7 @@ async function payGroup(jobs) {
     if(source==='councilOnsite') ctx.council=council.map(lookup);
     const results=[];
     for(const job of jobs) results.push(await payOne(tx,ctx,job));
-    if(ctx.total) tx.update(ctx.shop.ref,{balance:Number(ctx.shop.get('balance')||0)+ctx.total,lastTransactionId:ctx.lastId,updatedAt:FieldValue.serverTimestamp()});
+    if(ctx.total) tx.update(ctx.shop.ref,{balanceVersion:FieldValue.increment(1), balance:Number(ctx.shop.get('balance')||0)+ctx.total,lastTransactionId:ctx.lastId,updatedAt:FieldValue.serverTimestamp()});
     if(booth && booth.lastNumber>initial) tx.update(boothRef,{lastNumber:booth.lastNumber});
     if(ctx.serials) {
       for(const counter of ctx.council.slice(2))
@@ -2437,7 +2442,7 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     const reservation = waitRowId ? {reservationId:waitRowId,reservationNo:waitRowId} : {};
     // Free orders still get a receipt, but never touch either balance.
     if (!freeBoothOrder) {
-      tx.update(payerSnap.ref, { balance: Number(payerSnap.data().balance || 0) - amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+      tx.update(payerSnap.ref, { balanceVersion:FieldValue.increment(1), balance: Number(payerSnap.data().balance || 0) - amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
       ctx.total+=amount;
       ctx.lastId=transactionRef.id;
     }
@@ -2541,7 +2546,7 @@ export const correctTopUp = onCall({region:REGION,enforceAppCheck:true,consumeAp
     if (!Number.isSafeInteger(balance) || balance<amount) throw new HttpsError("failed-precondition","회수할 포인트가 잔액을 초과합니다.");
     tx.create(correction,{type:"topup_correction",originalTransactionId:transactionId,uid,amount,memo,
       participantUids:[uid],processedBy:request.auth.uid,createdAt:FieldValue.serverTimestamp()});
-    tx.update(profile.ref,{balance:balance-amount,lastTransactionId:correction.id,updatedAt:FieldValue.serverTimestamp()});
+    tx.update(profile.ref,{balanceVersion:FieldValue.increment(1), balance:balance-amount,lastTransactionId:correction.id,updatedAt:FieldValue.serverTimestamp()});
     return {transactionId:correction.id,alreadyProcessed:false};
   });
 });
@@ -2584,7 +2589,7 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     if (amount > limit) throw new HttpsError("failed-precondition", "수동 충전은 한 번에 최대 " + limit.toLocaleString("ko-KR") + "원까지 가능합니다.");
     const targetRole = targetSnap.data().role;
     if (targetSnap.data().systemMerchant || !canCreditRole(actor.role, targetRole)) throw new HttpsError("permission-denied", "이 등급의 계정에는 충전할 수 없습니다.");
-    tx.update(targetRef, { balance: Number(targetSnap.data().balance || 0) + amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(targetRef, { balanceVersion:FieldValue.increment(1), balance: Number(targetSnap.data().balance || 0) + amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
     tx.create(transactionRef, { type: "adjustment", uid, amount, memo, participantUids: [uid], processedBy: request.auth.uid, createdAt: FieldValue.serverTimestamp() });
     return { ok: true, transactionId: transactionRef.id };
   });

@@ -91,7 +91,7 @@ export async function planMissedRefunds(tx, db, uid) {
     for (const {sale, job, refund, merchant, amount, shop} of refunds) {
       const parties = {payerUid:uid, boothUid:shop, participantUids:[uid,shop]};
       const stamp = FieldValue.serverTimestamp();
-      tx.update(merchant.profile.ref,{balance:FieldValue.increment(-amount),lastTransactionId:refund.id});
+      tx.update(merchant.profile.ref,{balanceVersion:FieldValue.increment(1), balance:FieldValue.increment(-amount),lastTransactionId:refund.id});
       tx.create(refund,{...parties,type:'refund',amount,originalTransactionId:sale.id,cancellationRequestId:sale.id,
         boothName:sale.get('boothName') || '',buyerStudentId:studentId,processedBy:uid,memo:'회원 탈퇴 미수령 환불',createdAt:stamp});
       tx.set(job,{...parties,transactionId:sale.id,kind:'refund',status:'approved',amount,shopUid:shop,
