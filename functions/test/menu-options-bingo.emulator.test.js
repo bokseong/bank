@@ -5,7 +5,7 @@ import {saveFestivalBooth, festivalDesk, getBingoBoard, markBingoFromTransaction
 
 const db = () => getFirestore();
 
-test('menu options are priced by the server and 0-won items are limited to one', async () => {
+test('menu options are priced by the server and the ticket flag is ignored', async () => {
   const id = 'options-test';
   const auth = {uid:'options-rep',token:{email_verified:true,auth_time:1}};
   await db().doc('users/'+auth.uid).set({role:'booth_rep',status:'active',boothSession:{boothId:id,authTime:1}});
@@ -20,10 +20,9 @@ test('menu options are priced by the server and 0-won items are limited to one',
   const desk = (action,fields={}) => festivalDesk.run({auth,data:{action,boothId:id,...fields}});
   const catalog = (await desk('products')).products;
   assert.equal(catalog[0].optionGroups.length,2);
-  // 입장권은 0원으로 저장되고 옵션이 붙지 않는다.
-  assert.equal(catalog[1].price,0);
-  assert.equal(catalog[1].ticket,true);
-  assert.ok(!catalog[1].optionGroups?.length);
+  // 입장권 기능은 없다. 예전 화면이 ticket을 보내도 일반 메뉴로 저장한다.
+  assert.equal(catalog[1].price,900);
+  assert.equal(catalog[1].ticket,undefined);
 
   const line = (choices,quantity=1) => ({index:0,name:tteok.name,price:tteok.price,quantity,choices});
   const {orderId} = await desk('order',{items:[line([[1],[0,1]],2),line([[0]])]});
@@ -34,28 +33,32 @@ test('menu options are priced by the server and 0-won items are limited to one',
   for (const choices of [[[]],[[0,1]],[[0],[5]]]) {
     await assert.rejects(desk('order',{items:[line(choices)]}),{code:'failed-precondition'});
   }
-  const ticketLine = quantity => ({index:1,name:ticket.name,price:0,quantity});
-  await assert.rejects(desk('order',{items:[ticketLine(2)]}),{code:'invalid-argument'});
+  // 0원 상품도 여러 개 담을 수 있다.
+  await saveFestivalBooth.run({auth,data:{id,name:'떡볶이집',products:[tteok,{name:'체험',price:0,description:''}]}});
+  const free = await desk('order',{items:[{index:1,name:'체험',price:0,quantity:3}]});
+  assert.equal((await db().doc('bank/checkout/orders/'+free.orderId).get()).get('amount'),0);
 });
 
-test('bingo cells: one receipt fills every matching cell, refunds clear them, 0-won joins only', async () => {
+test('bingo cells: only paid receipts count, designated booths fill their own cell, refunds clear them', async () => {
   await db().doc('info/site').set({systemOpen:true,paymentsEnabled:true,bingoEnabled:true},{merge:true});
   const booths = [
     {id:'bingo-food',category:'먹거리',merchantUid:'m-food',floor:2},
     {id:'bingo-play',category:'체험',merchantUid:'m-play',floor:3},
     {id:'bingo-donate',category:'기타',merchantUid:'m-donate',floor:2,bingoDonation:true},
+    {id:'bingo-photo',category:'기타',merchantUid:'m-photo',floor:1,bingoSpot:'photo'},
   ];
   for (const booth of booths) await db().doc('info/booths/items/'+booth.id).set(booth);
   const uid = 'bingo-player';
   await db().doc('users/'+uid).set({name:'빙고',role:'member',status:'active',balance:0});
-  // 판을 만들기 전 0원 체험 영수증: 참여 칸만 채운다.
+  // 판을 만들기 전 영수증: 0원은 칸을 채우지 않고, 포토부스 결제는 포토부스 칸만 채운다.
   await db().doc('bank/ledger/transactions/pre-free').set({type:'payment',payerUid:uid,boothUid:'m-play',amount:0});
+  await db().doc('bank/ledger/transactions/pre-photo').set({type:'payment',payerUid:uid,boothUid:'m-photo',amount:1000});
   const {board} = await getBingoBoard.run({auth:{uid,token:{email_verified:true}},data:{}});
   const cell = id => board.cells.find(c => c.id===id);
-  assert.ok(cell('donation') && cell('join-체험') && cell('council-booth'));
+  assert.ok(cell('donation') && cell('spot-photo') && cell('spot-keyring') && cell('council-booth'));
+  assert.ok(!board.cells.some(c => c.join));
+  assert.deepEqual(board.cells.filter(c => c.done).map(c => c.id),['spot-photo']);
   const payCell = board.cells.find(c => c.id.startsWith('pay-'));
-  assert.equal(cell('join-체험').done,true);
-  assert.equal(payCell.done,false);
 
   const ref = db().doc('bingo/state/boards/'+uid);
   const fire = async (id,data) => {
@@ -65,18 +68,38 @@ test('bingo cells: one receipt fills every matching cell, refunds clear them, 0-
   };
   // 기부 부스 결제는 기부 칸만 채운다.
   let done = await fire('tx-donate',{type:'payment',payerUid:uid,boothUid:'m-donate',amount:1000});
-  assert.deepEqual(Object.keys(done).sort(),['donation','join-체험']);
-  // 체험 부스 유료 결제: 결제 칸이 아무 부스나 체험이면 함께 채운다.
+  assert.deepEqual(Object.keys(done).sort(),['donation','spot-photo']);
+  // 0원 결제는 아무 칸도 채우지 않는다.
+  done = await fire('tx-free',{type:'payment',payerUid:uid,boothUid:'m-play',amount:0});
+  assert.deepEqual(Object.keys(done).sort(),['donation','spot-photo']);
+  // 체험 부스 유료 결제는 결제 칸이 '아무 부스'일 때만 채운다.
   done = await fire('tx-play',{type:'payment',payerUid:uid,boothUid:'m-play',amount:2000});
-  const payByPlay = payCell.id==='pay-any' || payCell.id==='pay-체험';
-  assert.equal(!!done[payCell.id],payByPlay);
+  assert.equal(!!done[payCell.id],payCell.id==='pay-any');
   // 환불되면 그 영수증이 채운 칸만 비운다.
   done = await fire('tx-donate-refund',{type:'refund',payerUid:uid,originalTransactionId:'tx-donate',amount:1000});
   assert.equal(done.donation,undefined);
-  assert.ok(done['join-체험']);
+  assert.ok(done['spot-photo']);
   // 환불 뒤 늦게 도착한 결제 알림은 칸을 채우지 않는다.
   await markBingoFromTransaction.run({data:{data:()=>({type:'payment',payerUid:uid,boothUid:'m-donate',amount:1000})},params:{transactionId:'tx-donate'}});
   assert.equal((await ref.get()).get('done').donation,undefined);
+});
+
+test('an admin assigns each bingo spot to one booth', async () => {
+  const admin = {uid:'spot-admin',token:{email_verified:true}};
+  await db().doc('users/'+admin.uid).set({role:'admin1',status:'active'});
+  const items = db().collection('info/booths/items');
+  await items.doc('spot-a').set({name:'A',floor:1,roomId:'zz-spot-a',bingoDonation:true,products:[]});
+  await items.doc('spot-b').set({name:'B',floor:1,roomId:'zz-spot-b',products:[]});
+  const save = (id,roomId,bingoSpot) => saveFestivalBooth.run({auth:admin,data:{id,name:id,roomId,floor:1,products:[],bingoSpot}});
+  await assert.rejects(save('spot-b','zz-spot-b','stage'),{code:'invalid-argument'});
+  await save('spot-b','zz-spot-b','donation');
+  assert.equal((await items.doc('spot-b').get()).get('bingoSpot'),'donation');
+  assert.equal((await items.doc('spot-a').get()).get('bingoDonation'),false);
+  await save('spot-a','zz-spot-a','donation');
+  assert.equal((await items.doc('spot-b').get()).get('bingoSpot'),'');
+  await save('spot-b','zz-spot-b','keyring');
+  assert.equal((await items.doc('spot-a').get()).get('bingoSpot'),'donation');
+  assert.equal((await items.doc('spot-b').get()).get('bingoSpot'),'keyring');
 });
 
 test('boards made before the redesign are rebuilt and keep officer cells', async () => {
@@ -94,8 +117,8 @@ test('boards made before the redesign are rebuilt and keep officer cells', async
   assert.ok(!(await listBingoEntrants.run({auth:admin,data:{}})).rows.some(row => row.uid===uid));
   const {board} = await getBingoBoard.run({auth:{uid,token:{email_verified:true}},data:{}});
   const saved = (await ref.get()).data();
-  assert.equal(saved.version,3);
-  assert.ok(board.cells.some(cell => cell.id==='donation'));
+  assert.equal(saved.version,4);
+  assert.ok(board.cells.some(cell => cell.id==='spot-keyring'));
   assert.ok(!board.cells.some(cell => cell.id==='cat-먹거리'));
   assert.equal(board.cells.find(cell => cell.character==='santa').done,true);
   assert.deepEqual(Object.keys(saved.done),[board.cells.find(cell => cell.character==='santa').id]);
@@ -103,7 +126,7 @@ test('boards made before the redesign are rebuilt and keep officer cells', async
   assert.deepEqual((await getBingoBoard.run({auth:{uid,token:{email_verified:true}},data:{}})).board.cells,board.cells);
 });
 
-test('the 2026 class booth plan creates booths with only an entry ticket and skips taken rooms', async () => {
+test('the 2026 class booth plan creates booths without menus and skips taken rooms', async () => {
   const {CLASS_BOOTHS_2026, classBoothPayload} = await import('../../frontend/js/app/class-booths-2026.js');
   assert.equal(CLASS_BOOTHS_2026.length,16);
   assert.equal(new Set(CLASS_BOOTHS_2026.map(b => b.roomId)).size,16);
@@ -115,8 +138,6 @@ test('the 2026 class booth plan creates booths with only an entry ticket and ski
   assert.equal(booth.name,plan.name);
   assert.equal(booth.category,'먹거리');
   assert.equal(booth.visible,true);
-  assert.equal(booth.products.length,1);
-  assert.equal(booth.products[0].ticket,true);
-  assert.equal(booth.products[0].price,0);
+  assert.deepEqual(booth.products,[]);
   await assert.rejects(saveFestivalBooth.run({auth:admin,data:classBoothPayload(plan)}),{code:'already-exists'});
 });

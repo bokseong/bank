@@ -207,7 +207,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       if (action === 'catalog') return {
         boothName:booth.name, acceptingNow:site.get('festivalEnded')!==true && !paused && site.get('paymentStops')?.[boothId]!==true && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
         menus:catalogProducts(booth.products).map((p,index)=>({id:String(index), productId:p.productId, name:p.name, price:p.price,
-          description:p.description || '', ticket:p.ticket === true, optionGroups:p.optionGroups || [], paused:p.soldOut ? {label:'품절'} : null}))
+          description:p.description || '', optionGroups:p.optionGroups || [], paused:p.soldOut ? {label:'품절'} : null}))
       };
       if (paused) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
     }
@@ -328,13 +328,10 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
         const lineKey = line.index + ':' + priced.key;
         if (lineKeys.has(lineKey)) throw new HttpsError('invalid-argument','상품과 수량을 확인하세요.');
         lineKeys.add(lineKey);
-        // 0원 상품(입장권 등)은 한 번에 1장만 발급한다.
-        if (priced.price === 0 && line.quantity !== 1) throw new HttpsError('invalid-argument','0원 상품은 1개씩만 받을 수 있어요.');
         amount += priced.price * line.quantity;
         quantity += line.quantity;
         return {productId:product.productId,name:priced.name,price:priced.price,quantity:line.quantity,
-          ...(priced.options.length ? {baseName:product.name,options:priced.options} : {}),
-          ...(product.ticket === true ? {ticket:true} : {})};
+          ...(priced.options.length ? {baseName:product.name,options:priced.options} : {})};
       });
       if (booking && (quantity > 30 || amount > 500000)) throw new HttpsError('invalid-argument','한 예약의 수량 또는 금액 한도를 넘었습니다.');
       if (booking && pending.length >= 3) throw new HttpsError('resource-exhausted','미결제 예약은 최대 3건입니다.');
