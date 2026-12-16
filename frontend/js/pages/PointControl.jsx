@@ -6,7 +6,8 @@ import { isAdmin1, canCreditRole, displayRole, roles } from "../app/shared";
 import { useUserList } from "../app/useUserList";
 import { friendlyError, validAmount, won } from "../domain";
 import { collection, getDocs, query, where } from "firebase/firestore";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
 function TopUpCorrection({user,refreshUser}) {
   const [rows,setRows]=useState(null), [selected,setSelected]=useState("");

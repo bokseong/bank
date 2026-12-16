@@ -12,7 +12,8 @@ import { base } from "../app/shared";
 import { settleQrOrder } from "../qr";
 import { Scanner } from "../components/Scanner";
 import { friendlyError, won } from "../domain";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
 export function Pay({ profile, config }) {
   const [invoice, setInvoice] = useState(null),

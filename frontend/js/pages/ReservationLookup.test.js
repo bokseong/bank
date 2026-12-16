@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CouncilWaits, ReservationLookup } from './ReservationLookup';
 import { WaitAlertPanel } from '../components/WaitAlerts';
 
+vi.mock("../firestoreClient", () => ({ db:{} }));
 vi.mock('../firebase',()=>({functions:{}}));
 vi.mock('../app/shared',()=>({base:'/bank/'}));
 

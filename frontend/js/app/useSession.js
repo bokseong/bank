@@ -3,17 +3,15 @@ import { watchMember } from './memberStream';
 import { httpsCallable } from 'firebase/functions';
 import { storeWaitNotificationOwner } from './waitNotificationOwner';
 import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDocFromServer, onSnapshot } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
 import { friendlyError } from "../domain";
-import { auth, db, functions } from "../firebase";
+import { app, auth, functions } from "../firebase";
 import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 
 const initial = { loading: true, user: null, profile: null, config: defaultConfig, error: "" };
-const sdk = {
-  doc, onSnapshot,
-  bootstrap: () => httpsCallable(functions, "initialMemberView", {timeout:5000})().then(r=>r.data),
-};
+// Start the verified member request independently of the Firestore bundle.
+const routeStore = { app };
+const bootstrap = () => httpsCallable(functions, "initialMemberView", {timeout:5000})().then(r=>r.data);
 
 export function useSession({ publicPage = false, withdrawalBusy = false } = {}) {
   const [s, setS] = useState(initial);
@@ -27,7 +25,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
       clear?.();
       if ('caches' in window) storeWaitNotificationOwner(user?.emailVerified ? user.uid : null).catch(()=>{});
       if (!user || !user.emailVerified) {
-        rememberRoute(db);
+        rememberRoute(routeStore);
         setS({ ...initial, loading: false, pendingEmail: user || null });
         return;
       }
@@ -90,11 +88,14 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
           if (active === version) fail(error);
         }
       }
+      const client = import("../firestoreClient");
       if (signupPage) {
-        // Let the signup form finish its own submission before redirecting.
-        profileAccess(db, user.uid, sdk).get(getDocFromServer).then(p => receive(p), fail);
+        client.then(sdk => {
+          if (current()) return profileAccess(sdk.db, user.uid, sdk).get(sdk.getDocFromServer).then(p => receive(p));
+        }).catch(fail);
       } else {
-        stream.current = watchMember(db, user.uid, sdk, receive, fail);
+        client.catch(fail); // Handle download errors even before the connection timer runs.
+        stream.current = watchMember(routeStore, user.uid, {bootstrap, client}, receive, fail);
       }
     });
     return () => { disposed = true; unsubscribe(); clear?.(); };

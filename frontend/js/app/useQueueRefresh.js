@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {doc,onSnapshot} from 'firebase/firestore';
-import {db} from '../firebase';
+import { db } from "../firestoreClient";
 
 export function useQueueRefresh({scope,uid,revision=0,load}){
   const [info,setInfo]=useState({});

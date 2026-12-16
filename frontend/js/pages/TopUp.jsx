@@ -6,7 +6,8 @@ import { httpsCallable } from "firebase/functions";
 import { useEffect, useRef, useState } from "react";
 import { TOPUP_MAX, TOPUP_QUICK_ADDS, TOPUP_STEP, topUpPackages, topUpQueueView } from "../app/topup";
 import { friendlyError, won } from "../domain";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
 export function AutoTopUp({ profile, config }) {
   const [amount, setAmount] = useState(0), [followId, setFollowId] = useState(null), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);

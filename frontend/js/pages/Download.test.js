@@ -5,6 +5,7 @@ import { base } from "../app/shared";
 import { useSession } from "../app/useSession";
 import { DownloadPage } from "./Download";
 
+vi.mock("../firestoreClient", () => ({ db:{} }));
 vi.mock("../firebase", () => ({ auth: {}, db: {}, functions: {} }));
 vi.mock("../app/useSession", () => ({ useSession: vi.fn() }));
 afterEach(() => vi.unstubAllGlobals());

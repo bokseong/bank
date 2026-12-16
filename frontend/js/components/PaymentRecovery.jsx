@@ -1,7 +1,6 @@
 import {useEffect,useState} from 'react';
-import {doc,getDocFromServer} from 'firebase/firestore';
 import {httpsCallable} from 'firebase/functions';
-import {auth,db,functions} from '../firebase';
+import {auth,functions} from '../firebase';
 import {base} from '../app/shared';
 import {outstandingPayments,recoverPayments} from '../app/paymentRecovery';
 
@@ -16,6 +15,8 @@ export function PaymentRecovery({uid}){
         const {data}=await httpsCallable(functions,'getReservationCheckout')({checkoutId:id});
         return data.checkout.status;
       }
+      const {db,doc,getDocFromServer}=await import('../firestoreClient');
+      if (!live || auth.currentUser?.uid!==uid) return;
       const order=await getDocFromServer(doc(db,'bank/checkout/orders',id));
       if(order.get('payerUid')===uid)return order.get('status');
     }

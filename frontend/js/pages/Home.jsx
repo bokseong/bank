@@ -4,13 +4,16 @@ import { RefreshCw, Banknote, Map, CalendarCheck, Sparkles, ClipboardCheck, List
 import { useState, useEffect } from "react";
 import { base, paymentRoles, creditOperatorRoles, isAdmin1, isDepositChecker } from "../app/shared";
 import { isBingoToken } from "../app/bingo";
-import { BingoCard } from "./Bingo";
+import { lazyPage } from "../app/lazyPage";
+import { Suspense } from "react";
 import { parseOrderQr } from "../qr";
 import { detectInstallEnvironment } from "../install";
 import { usePosters } from "../app/posters";
 import { PosterCarousel } from "../components/PosterCarousel";
 import { Scanner } from "../components/Scanner";
 import { won } from "../domain";
+
+const BingoCard = lazyPage(() => import("./Bingo"), "BingoCard");
 
 function HomePosters() {
   const posters=usePosters();
@@ -119,7 +122,7 @@ export function HomeDashboard({ profile, config = {}, live = true, refreshBalanc
         </div>
         {!live && <small role="status">실시간 연결 중입니다. 충전 직후에는 잔액을 새로고침해 주세요.</small>}
       </section>
-      {canPay && config.bingoEnabled !== false && <BingoCard uid={profile.id} />}
+      {canPay && config.bingoEnabled !== false && <Suspense fallback={null}><BingoCard uid={profile.id} /></Suspense>}
       {staffTiles.length > 0 && (
         <section className="home-staff" aria-labelledby="home-staff-title">
           <h2 id="home-staff-title"><ShieldCheck aria-hidden="true" />운영 메뉴<small>권한이 있는 계정에만 보여요</small></h2>

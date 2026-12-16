@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { cellsFromBoard, isBingoToken, lineIndexes, rewardRows, stampText } from "../app/bingo";
 import { base } from "../app/shared";
 import { Scanner } from "../components/Scanner";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
 const parseBingoQr = (text) => {
   if (!isBingoToken(text)) throw new Error("학생회 임원 QR이 아니에요.");
