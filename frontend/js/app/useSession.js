@@ -10,7 +10,10 @@ import { auth, db, functions } from "../firebase";
 import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 
 const initial = { loading: true, user: null, profile: null, config: defaultConfig, error: "" };
-const sdk = { doc, onSnapshot };
+const sdk = {
+  doc, onSnapshot,
+  bootstrap: () => httpsCallable(functions, "initialMemberView", {timeout:5000})().then(r=>r.data),
+};
 
 export function useSession({ publicPage = false, withdrawalBusy = false } = {}) {
   const [s, setS] = useState(initial);

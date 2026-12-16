@@ -89,7 +89,7 @@ function takeGroup(queue) {
   for(const job of queue) {
     const {uid,orderId}=job.input;
     if (group.length>0 && queue[0].input.single) break;
-    if (group.length>=16 || queue[0].work!==job.work || queue[0].input.groupKey!==job.input.groupKey || uids.has(uid) || (orderId && orders.has(orderId))) break;
+    if (group.length>=(queue[0].input.batchLimit ?? 16) || queue[0].work!==job.work || queue[0].input.groupKey!==job.input.groupKey || uids.has(uid) || (orderId && orders.has(orderId))) break;
     group.push(job);
     uids.add(uid);
     if(orderId) orders.add(orderId);

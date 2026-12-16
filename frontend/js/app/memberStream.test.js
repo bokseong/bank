@@ -5,9 +5,10 @@ const snapshot = (value, fromCache = false) => ({
   data: () => value, exists: () => !!value, metadata: { fromCache },
 });
 const active = {status:"active", role:"member", balance:1500};
-function fixture() {
+function fixture(bootstrap) {
   const receive = vi.fn(), fail = vi.fn(), listeners = [];
   const sdk = {
+    bootstrap,
     doc: (_, ...parts) => parts.join("/"),
     onSnapshot(path, options, next, error) {
       expect(options.includeMetadataChanges).toBe(true);
@@ -75,4 +76,57 @@ describe("회원·운영 설정 실시간 구독", () => {
     listeners[1].next(snapshot(active));
     expect(receive).not.toHaveBeenCalled();
   });
+});
+
+describe("initial member view", () => {
+  const first={member:{...active,uid:'member-1'},profileId:'2101',site:{systemOpen:true}};
+  it("displays a verified response first and continues to follow balance changes",async()=>{
+    const {stream,receive,listeners}=fixture(async()=>first);
+    await Promise.resolve();
+    expect(receive.mock.lastCall[0].data()).toEqual(first.member);
+    await vi.waitFor(()=>expect(listeners.length).toBeGreaterThan(0));
+    const route=listeners.find(l=>l.path.includes('_directory'));
+    route.next(snapshot({profileId:'2101'}));
+    listeners.find(l=>l.path==='users/2101').next(snapshot({...active,balance:3000}));
+    listeners.find(l=>l.path==='info/site').next(snapshot({systemOpen:false}));
+    expect(receive.mock.lastCall[0].data().balance).toBe(3000);
+    expect(receive.mock.lastCall[1].data().systemOpen).toBe(false);
+    stream.stop();
+  });
+  it("ignores another UID, missing bootstrap and a stopped session",async()=>{
+    for(const load of [async()=>({...first,member:{...active,uid:'other'}}),async()=>null,async()=>{throw Error('offline')}]){
+      const {stream,receive,listeners}=fixture(load);
+      await Promise.resolve();
+      expect(receive).not.toHaveBeenCalled();
+      expect(listeners).toHaveLength(1);
+      stream.stop();
+    }
+    const {stream,receive,listeners}=fixture(async()=>first);
+    stream.stop();
+    await Promise.resolve();
+    expect(receive).not.toHaveBeenCalled();
+    expect(listeners).toHaveLength(0);
+  });
+});
+
+it('falls back on timeout without overwriting a live snapshot and cancels delayed listeners',async()=>{
+  vi.useFakeTimers();
+  try {
+    let finish;
+    const {stream,listeners,receive}=fixture(()=>new Promise(resolve=>{finish=resolve;}));
+    await vi.advanceTimersByTimeAsync(1500);
+    listeners[0].next(snapshot({profileId:'2101'}));
+    listeners[1].next(snapshot(active));
+    listeners[2].next(snapshot({systemOpen:true}));
+    finish({member:{...active,uid:'member-1'},profileId:'2101',site:{systemOpen:false}});
+    await Promise.resolve();
+    expect(receive).toHaveBeenCalledOnce();
+    stream.stop();
+    const next=fixture(async()=>({member:{...active,uid:'member-1'},profileId:'2101',site:{}}));
+    await Promise.resolve();
+    next.stream.stop();
+    await vi.advanceTimersByTimeAsync(31000);
+    expect(next.listeners).toHaveLength(0);
+    expect(next.fail).not.toHaveBeenCalled();
+  } finally {vi.useRealTimers();}
 });

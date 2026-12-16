@@ -49,14 +49,25 @@ function checkSale(sale,context,actorUid) {
 // Share an in-flight result only after each caller passes authorization.
 // The durable job and transaction still guard concurrent workers on other instances.
 const active = new Map();
+// Coalesce concurrent preflight lookups, never reuse a result across turns.
+// The committing transaction always re-reads every authorization document.
+const bursts=new WeakMap();
+function preflight(db) {
+  if (!bursts.has(db)) {
+    bursts.set(db,groupedReads(db));
+    setImmediate(()=>bursts.delete(db));
+  }
+  return bursts.get(db);
+}
 export async function approveRefund(db,auth,boothId,saleId) {
   const ref=refundQueueRef(db,saleId);
   const item={actorUid:auth.uid,boothId,authTime:auth.token.auth_time ?? null,
     keyHash:auth.token.passkeyLogin ? fingerprint(auth.token.passkeyLogin) : null};
+  const reader=preflight(db);
   const [context,original,prior]=await Promise.all([
-    checkActor(db,{get:ref=>ref.get()},item),
-    db.doc('bank/ledger/transactions/'+saleId).get(),
-    db.doc('bank/ledger/cancellationRequests/'+saleId).get()
+    checkActor(db,reader,item),
+    reader.get(db.doc('bank/ledger/transactions/'+saleId)),
+    reader.get(db.doc('bank/ledger/cancellationRequests/'+saleId))
   ]);
   checkSession(context.actor,auth);
   const sale=original.data();
@@ -104,8 +115,12 @@ function groupedReads(tx) {
     const entries=pending;
     pending=[];
     try {
-      const docs=await tx.getAll(...entries.map(e=>e.ref));
-      entries.forEach((e,i)=>e.resolve(docs[i]));
+      const chunks=[];
+      for(let i=0;i<entries.length;i+=128) chunks.push(entries.slice(i,i+128));
+      await Promise.all(chunks.map(async group=>{
+        const docs=await tx.getAll(...group.map(e=>e.ref));
+        group.forEach((e,i)=>e.resolve(docs[i]));
+      }));
     } catch(error) { entries.forEach(e=>e.reject(error)); }
   }
   function get(ref){
@@ -186,7 +201,7 @@ async function commitGroup(jobs) {
 async function submit(db,ref,item) {
   try {
     return await inOrder(db,'payment:'+item.merchant,commitGroup,
-      {db,ref,item,uid:item.payer,orderId:ref.id,groupKey:item.boothId},25000);
+      {db,ref,item,uid:item.payer,orderId:ref.id,groupKey:item.boothId,batchLimit:32},25000);
   } catch(error) {
     const retry=(transient(error) || !(error instanceof HttpsError)) && item.attempt<5 && Date.now()-item.createdAt<10*60000;
     await db.runTransaction(async tx=>{
