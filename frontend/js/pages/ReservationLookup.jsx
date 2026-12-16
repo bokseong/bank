@@ -1,3 +1,4 @@
+import "../../css/wait-tickets.css";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { useActionProgress } from "../app/useActionProgress";
 import { useEffect, useState } from 'react';

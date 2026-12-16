@@ -1,0 +1,32 @@
+/* 포인트 충전: 단계 표시 + 1,000원 단위 금액 조절(디자인 캔버스 시안 D) */
+.topup-steps{display:flex;gap:6px;margin:0 0 16px;padding:0;list-style:none;font-size:13px;font-weight:700}
+.topup-steps li{flex:1;padding:8px 0;text-align:center;border-radius:10px;background:var(--color-primary-soft);color:var(--color-text-muted)}
+.topup-steps li.on{background:var(--color-primary);color:var(--color-on-primary)}
+.topup-picker{display:flex;flex-direction:column;gap:16px;margin:0 0 14px;padding:20px 16px;border:1px solid var(--color-border-soft);border-radius:16px}
+.topup-picker h2{margin:0;font-size:15px;font-weight:700;text-align:center}
+.topup-stepper{display:flex;align-items:center;gap:8px}
+.topup-stepper button{flex:none;width:56px;height:56px;padding:0;border-radius:16px;font-size:30px;line-height:1}
+.shell .topup-stepper .topup-step-down{background:var(--color-surface);border:1px solid var(--color-border);color:var(--color-primary)}
+.topup-stepper output{flex:1;min-width:0;text-align:center;white-space:nowrap;font-size:30px;font-weight:800;color:var(--color-primary);letter-spacing:-1px}
+.topup-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.shell .topup-quick button{height:44px;padding:0;border-radius:12px;border:1px solid var(--color-border);background:var(--color-bg);color:var(--color-text);font-size:14px}
+.topup-limits{display:flex;justify-content:space-between;margin:0;padding-top:12px;border-top:1px dashed var(--color-border-soft);font-size:13px;color:var(--color-text-muted)}
+.topup-picker button:disabled,.topup-submit:disabled{opacity:.35;cursor:default}
+.auto-topup .topup-submit{width:100%;height:54px;margin:0;border-radius:14px;font-size:17px;font-weight:800}
+.shell .topup-policy{font-size:clamp(1.0625rem,4.5vw,1.1875rem);line-height:1.65;word-break:keep-all;overflow-wrap:anywhere}
+.shell .topup-policy h2{font-size:1.375rem;font-weight:800;margin:0 0 12px}
+.shell .topup-policy p{margin:0;font-size:inherit;line-height:inherit}
+.shell .topup-policy p+p{margin-top:8px}
+.shell .topup-policy strong{font-weight:800;color:#b4232c}
+.shell .topup-policy p:last-child{border-top:1px solid var(--color-border-soft);padding-top:12px;margin-top:14px}
+.dark-theme .shell .topup-policy strong{color:#ff979f}
+/* 충전 단계 화면(대기·송금 안내·결과): 금액 고르기와 같은 자리에 바꿔 보여 준다. */
+.auto-topup .topup-order{max-width:none}
+.topup-order h2{margin:4px 0 8px;font-size:22px}
+.topup-order>p{margin:0 0 8px;line-height:1.6;color:var(--color-text-muted)}
+.topup-order .topup-amount{margin:12px 0 4px}
+.auto-topup .topup-actions{margin:16px 0 12px}
+.auto-topup .topup-actions button{flex:1;margin:0;min-height:48px;padding:10px 6px;white-space:nowrap}
+.topup-order .topup-submit{margin-top:16px}
+.shell .auto-topup .topup-cancel{display:block;width:100%;min-height:48px;margin:4px 0 0;background:none;border:0;color:var(--color-danger);font-weight:700;text-decoration:underline}
+.shell .auto-topup .topup-test{display:block;width:100%;min-height:48px;margin:10px 0 0;border:1px dashed var(--color-border);border-radius:14px;background:var(--color-surface);color:var(--color-text-muted);font-weight:700}

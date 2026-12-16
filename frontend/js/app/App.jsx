@@ -14,7 +14,6 @@ import SchoolLogo from "../logo";
 import { navigateBackFromAdmin } from "./adminNavigation";
 import { Auth } from "../pages/Auth";
 import { HomeDashboard } from "../pages/Home";
-import { AccountWaitNotifications } from "../components/WaitAlerts";
 
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
@@ -22,6 +21,7 @@ import { useSession } from "./useSession";
 import { guideHref } from "./guide";
 
 // Only fetch these screens once the session and access checks allow them.
+const AccountWaitNotifications = lazyPage(() => import("../components/WaitAlerts"), "AccountWaitNotifications");
 const ReservationLookup = lazyPage(() => import("../pages/ReservationLookup"), "ReservationLookup");
 const BoothManager = lazyPage(() => import("../pages/BoothManager"), "BoothManager");
 const Bingo = lazyPage(() => import("../pages/Bingo"), "Bingo");
@@ -206,7 +206,9 @@ export function AuthenticatedApp() {
       <main className="content">
         {!shopMode && paymentRoles.includes(profile.role) && <PaymentRecovery uid={user.uid} key={user.uid} />}
         {!shopMode && paymentRoles.includes(profile.role) && ["index.html","settings.html"].includes(page) &&
-          <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />}
+          <React.Suspense fallback={null}>
+            <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />
+          </React.Suspense>}
         <React.Suspense fallback={<div role="status" className="loading">불러오는 중…</div>}>
           {content}
         </React.Suspense>
