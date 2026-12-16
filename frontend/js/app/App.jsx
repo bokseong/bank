@@ -16,23 +16,39 @@ import SiteFooter from "../footer";
 import { detectInstallEnvironment } from "../install";
 import SchoolLogo from "../logo";
 import { About } from "../pages/About";
-import { Admin, navigateBackFromAdmin } from "../pages/Admin";
+import { navigateBackFromAdmin } from "./adminNavigation";
 import { Signup } from "../pages/Signup";
 import { Auth } from "../pages/Auth";
-import { DepositReview } from "../pages/DepositReview";
 import { DownloadPage } from "../pages/Download";
 import { HomeDashboard } from "../pages/Home";
-import { Pay } from "../pages/Pay";
-import { PointControl } from "../pages/PointControl";
-import { UserSettings } from "../pages/Settings";
 import { AccountWaitNotifications } from "../components/WaitAlerts";
 
-import { AutoTopUp } from "../pages/TopUp";
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
 import { VerifyEmail } from "../pages/VerifyEmail";
 import { useSession } from "./useSession";
 import { guideHref } from "./guide";
+
+// Only fetch these screens once the session and access checks allow them.
+function lazyPage(load, name) {
+  return React.lazy(async () => {
+    try {
+      const module = await load();
+      return { default: module[name] };
+    } catch {
+      return { default: () => <section className="panel" role="alert">
+        <p>화면을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.</p>
+        <button onClick={() => location.reload()}>다시 불러오기</button>
+      </section> };
+    }
+  });
+}
+const Admin = lazyPage(() => import("../pages/Admin"), "Admin");
+const PointControl = lazyPage(() => import("../pages/PointControl"), "PointControl");
+const DepositReview = lazyPage(() => import("../pages/DepositReview"), "DepositReview");
+const UserSettings = lazyPage(() => import("../pages/Settings"), "UserSettings");
+const AutoTopUp = lazyPage(() => import("../pages/TopUp"), "AutoTopUp");
+const Pay = lazyPage(() => import("../pages/Pay"), "Pay");
 
 export function App() {
   useEffect(() => {
@@ -202,7 +218,9 @@ export function AuthenticatedApp() {
         {!shopMode && paymentRoles.includes(profile.role) && <PaymentRecovery uid={user.uid} key={user.uid} />}
         {!shopMode && paymentRoles.includes(profile.role) && ["index.html","settings.html"].includes(page) &&
           <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />}
-        {content}
+        <React.Suspense fallback={<div role="status" className="loading">불러오는 중…</div>}>
+          {content}
+        </React.Suspense>
       </main>
     </div>
   );

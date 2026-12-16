@@ -1,3 +1,4 @@
+import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
 import { AppreciationManager } from "../components/AppreciationManager";
 import { reports } from "../app/record-csv";
 import { RecordDownload } from "../components/RecordDownload";
@@ -7,7 +8,7 @@ import { collection, getCountFromServer, getDocs, query, where } from "firebase/
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { base, displayRole, isAdmin1, isProtectedAccount, navigateBackWithAnimation, normalizeRole, roles } from "../app/shared";
+import { base, displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
 import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
 import { CollectorRegistration } from "../components/CollectorRegistration";
 import { HistoryList } from "../components/HistoryList";
@@ -353,11 +354,6 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
 
 // 관리 첫 화면(시안 B '할 일 먼저'). 메뉴를 누르면 주소 끝(#settings 등)이 바뀌어
 // 휴대폰의 뒤로 가기로 첫 화면에 돌아올 수 있다.
-const adminViews = {
-  appreciation: "응모권 관리",
-  banners: "홈 배너 관리", collector: "입금 수집기 등록", settings: "운영 설정", council: "학생회 예약 정산", recovery: "결제 처리 확인",
-  accounts: "계정과 등급", booths: "부스 담당자 지정", history: "전체 결제 내역", audit: "감사 로그", records: "기록 다운로드",
-};
 const operationSwitches = [
   ["systemOpen", "사이트 운영"],
   ["paymentsEnabled", "결제"],
@@ -371,10 +367,6 @@ const operationSwitches = [
 const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", reservationsEnabled: "온라인 예약", topupEnabled: "충전", autoTopupEnabled: "자동 충전", newTopupsEnabled: "신규 접수", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
 const roleOptions = ["member", "teacher", "booth_rep", "admin2", "admin3", "deposit_checker", "admin1"];
 
-function currentView() {
-  const key = typeof window === "undefined" ? "" : window.location.hash.slice(1);
-  return adminViews[key] ? key : "";
-}
 function useAdminView() {
   const [view, setView] = useState(currentView);
   useEffect(() => {
@@ -383,16 +375,6 @@ function useAdminView() {
     return () => window.removeEventListener("hashchange", sync);
   }, []);
   return view;
-}
-export function navigateBackFromAdmin() {
-  if (!currentView()) return navigateBackWithAnimation();
-  if (window.history.state?.adminView && window.history.length > 1) {
-    window.history.back();
-    return;
-  }
-  // A direct link has no admin menu entry to go back to.
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 function operationSummary(config) {
