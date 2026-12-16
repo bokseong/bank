@@ -6,7 +6,7 @@ import {processOrderPayment} from '../../functions/bank/index.js';
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
 assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(localhost|127\.0\.0\.1):/);
 const db = getFirestore(initializeApp({projectId:process.env.GCLOUD_PROJECT}, 'load-test'));
-const count = Number(process.argv[2] || 300);
+const count = Number(process.argv[2] || 400);
 assert.ok(Number.isInteger(count) && count >= 100 && count <= 500 && count % 100 === 0);
 const payers = count / 20;
 let batch = db.batch();
