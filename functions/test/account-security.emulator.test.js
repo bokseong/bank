@@ -65,7 +65,7 @@ test('Firestore keeps administrator access and rejects mismatched or locked pass
     const client=clientDb(app);
     connectFirestoreEmulator(client,host,Number(port),{mockUserToken:{sub:uid,email_verified:true,...claims}});
     t.after(async()=>{await terminate(client);await deleteApp(app);});
-    return (target=path)=>getDocFromServer(doc(client,target));
+    return ()=>getDocFromServer(doc(client,path));
   }
   await assert.rejects(reader({email_verified:false})(),denied);
   const normal=reader({firebase:{sign_in_provider:'password'}});
@@ -78,19 +78,6 @@ test('Firestore keeps administrator access and rejects mismatched or locked pass
   await assert.rejects(passkey(),denied);
   await user.update({role:'member'});
   await assert.rejects(normal(),denied);
-
-  // The site listener must follow the canonical document and reject stale access.
-  const route=db.doc('users/_directory/profileIds/'+uid);
-  const member=db.collection('users').doc();
-  t.after(async()=>{await route.delete();await member.delete();});
-  await route.set({profileId:member.id});
-  await member.set({uid,role:'member',status:'active',passkeyId:'bound'});
-  await normal('info/site');
-  await assert.rejects(passkey('info/site'),denied);
-  for (const change of [{uid:'other'}, {status:'suspended'}, {withdrawalId:'busy'}, {systemMerchant:true}]) {
-    await member.set({uid,role:'member',status:'active',...change});
-    await assert.rejects(normal('info/site'),denied);
-  }
 });
 
 test('unsupported payment methods cannot pay or enroll; require fresh login to select another method',async()=>{

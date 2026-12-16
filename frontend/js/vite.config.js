@@ -7,32 +7,12 @@ import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'no
 const root=fileURLToPath(new URL('..',import.meta.url));
 const pages=['index','signup','bingo','bingo-officer','wallet','booth-management','reservations','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
 const appBase='/bank/';
-// Let the browser fetch only the requested route while authentication runs.
-// Preloading does not evaluate the module or mount a protected screen.
-const routeModules = new Map(Object.entries({
-  'topup.html':'TopUp', 'payment.html':'Pay', 'history.html':'HistoryList',
-  'settings.html':'Settings', 'reservations.html':'ReservationLookup',
-  'admin.html':'Admin', 'deposit.html':'DepositReview', 'points.html':'PointControl',
-  'booth-management.html':'BoothManager', 'booth.html':'BoothManager',
-  'about.html':'About', 'download.html':'Download', 'signup.html':'Signup',
-}));
-function preloadRoute(html, name, bundle, base) {
-  const target = routeModules.get(name);
-  if (!target) return html;
-  const chunk = Object.values(bundle).find(item => item.type === 'chunk' && item.name === target);
-  if (!chunk) return html; // A shared module may already be in the entry bundle.
-  const links = [`<link rel="modulepreload" crossorigin href="${base}${chunk.fileName}">`];
-  for (const css of chunk.viteMetadata?.importedCss ?? []) {
-    links.push(`<link rel="preload" as="style" crossorigin href="${base}${css}">`);
-  }
-  return html.replace('</head>', links.join('') + '</head>');
-}
 // GitHub Pages also serves the unbundled festival and reservation pages.
 // Add the same policy to every generated HTML file, before any resource tags.
 const securityHead = {
   name: 'pages-security',
   apply: 'build',
-  writeBundle({dir}, bundle) {
+  writeBundle({dir}) {
     const policy = [
       "default-src 'self'",
       "base-uri 'self'",
@@ -54,15 +34,13 @@ const securityHead = {
     const tags = `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="strict-origin-when-cross-origin">${portrait}<link rel="stylesheet" href="${appBase}update-notice.css"><script defer src="${appBase}update-notice.js" data-release="${version}"></script>`;
     for (const name of readdirSync(dir, {recursive:true}).filter(file=>file.endsWith('.html'))) {
       const path = resolve(dir, name);
-      const html = preloadRoute(readFileSync(path, 'utf8'), name, bundle, appBase);
+      const html = readFileSync(path, 'utf8');
       if (!/<head>/i.test(html) || /<script\b(?![^>]*\bsrc\s*=)[^>]*>/i.test(html)) {
         throw new Error(`Check security policy and inline scripts in ${name}`);
       }
       const manifest = /<link\b[^>]*rel=["']manifest["']/i.test(html) ? '' : `<link rel="manifest" href="${appBase}manifest.webmanifest">`;
       writeFileSync(path, html.replace(/<head>(\s*<meta charset=[^>]+>)?/i, head=>head+tags+manifest+
-        '<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>'+
-        '<link rel="preconnect" href="https://asia-northeast3-hs-bokseong.cloudfunctions.net" crossorigin>'+
-        '<link rel="preconnect" href="https://firebaseappcheck.googleapis.com" crossorigin>'));
+        '<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>'));
     }
   },
 };
@@ -111,12 +89,12 @@ const previewBase=appBase+'preview/';
 const previewStatic={
   name:'preview-static',
   apply:(_config,{command,mode})=>command==='build'&&mode==='preview',
-  writeBundle({dir}, bundle){
+  writeBundle({dir}){
     cpSync(mockDir+'public/',resolve(dir,'js/dev-mock/public/'),{recursive:true});
     cpSync(mockDir+'booth.js',resolve(dir,'js/dev-mock/booth.js'));
     for(const name of readdirSync(dir,{recursive:true}).filter(file=>file.endsWith('.html'))){
       const path=resolve(dir,name);
-      let html=preloadRoute(readFileSync(path,'utf8'), name, bundle, previewBase);
+      let html=readFileSync(path,'utf8');
       if(/^(reservation|festival|guide)[\\/][\w-]+\.html$/.test(name))html=html.replace(/<head>/i,`<head>${mockImportMap(previewBase)}`);
       writeFileSync(path,html.replace(/<head>/i,`<head><meta name="robots" content="noindex"><link rel="stylesheet" href="${previewBase}portrait.css"><script defer src="${previewBase}portrait.js"></script>`));
     }
@@ -147,4 +125,4 @@ const devMock={
     });
   },
 };
-export default defineConfig(({mode})=>({root,base:mode==='preview'?previewBase:appBase,plugins:[passwordWorker,publicFolderIndex,react(),pwaHead,devMock,previewStatic,...(mode==='preview'?[]:[securityHead])],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:mode==='preview'?'../dist/preview':'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom','react-dom/client'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}}));
+export default defineConfig(({mode})=>({root,base:mode==='preview'?previewBase:appBase,plugins:[passwordWorker,publicFolderIndex,react(),pwaHead,devMock,previewStatic,...(mode==='preview'?[]:[securityHead])],server:{host:true,allowedHosts:['.app.github.dev']},build:{outDir:mode==='preview'?'../dist/preview':'../dist',emptyOutDir:true,rollupOptions:{input:Object.fromEntries(pages.map(name=>[name,resolve(root,`${name}.html`)])),output:{manualChunks:{react:['react','react-dom'],zxing:['@zxing/browser'],'firebase-core':['firebase/app'],'firebase-auth':['firebase/auth'],'firebase-firestore':['firebase/firestore'],'firebase-functions':['firebase/functions'],'firebase-app-check':['firebase/app-check'],'firebase-analytics':['firebase/analytics']}}}},test:{environment:'node',include:['js/**/*.test.js']}}));

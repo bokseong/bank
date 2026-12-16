@@ -1,4 +1,3 @@
-import "../../css/admin.css";
 import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
 import { AppreciationManager } from "../components/AppreciationManager";
 import { reports } from "../app/record-csv";

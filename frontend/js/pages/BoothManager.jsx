@@ -1,4 +1,3 @@
-import "../../css/booth-manager.css";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { withProgress } from "../../public/action-progress.js";
 import { useActionProgress } from "../app/useActionProgress";
