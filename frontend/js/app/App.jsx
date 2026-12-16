@@ -16,23 +16,39 @@ import SiteFooter from "../footer";
 import { detectInstallEnvironment } from "../install";
 import SchoolLogo from "../logo";
 import { About } from "../pages/About";
-import { Admin, navigateBackFromAdmin } from "../pages/Admin";
+import { navigateBackFromAdmin } from "./adminNavigation";
 import { Signup } from "../pages/Signup";
 import { Auth } from "../pages/Auth";
-import { DepositReview } from "../pages/DepositReview";
 import { DownloadPage } from "../pages/Download";
 import { HomeDashboard } from "../pages/Home";
-import { Pay } from "../pages/Pay";
-import { PointControl } from "../pages/PointControl";
-import { UserSettings } from "../pages/Settings";
 import { AccountWaitNotifications } from "../components/WaitAlerts";
 
-import { AutoTopUp } from "../pages/TopUp";
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
 import { VerifyEmail } from "../pages/VerifyEmail";
 import { useSession } from "./useSession";
 import { guideHref } from "./guide";
+
+// Only fetch these screens once the session and access checks allow them.
+function lazyPage(load, name) {
+  return React.lazy(async () => {
+    try {
+      const module = await load();
+      return { default: module[name] };
+    } catch {
+      return { default: () => <section className="panel" role="alert">
+        <p>화면을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.</p>
+        <button onClick={() => location.reload()}>다시 불러오기</button>
+      </section> };
+    }
+  });
+}
+const Admin = lazyPage(() => import("../pages/Admin"), "Admin");
+const PointControl = lazyPage(() => import("../pages/PointControl"), "PointControl");
+const DepositReview = lazyPage(() => import("../pages/DepositReview"), "DepositReview");
+const UserSettings = lazyPage(() => import("../pages/Settings"), "UserSettings");
+const AutoTopUp = lazyPage(() => import("../pages/TopUp"), "AutoTopUp");
+const Pay = lazyPage(() => import("../pages/Pay"), "Pay");
 
 export function App() {
   useEffect(() => {
@@ -129,7 +145,7 @@ export function AuthenticatedApp() {
       : <AccessDenied />;
   } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
   // 부스 관리: 1관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
-  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || (profile.role === 'admin2' && profile.workBooth)
+  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || profile.role === 'admin2'
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
   else if (page === "bingo-officer.html") content = creditOperatorRoles.includes(profile.role) ? <BingoOfficer profile={profile} /> : <AccessDenied />;
@@ -171,7 +187,7 @@ export function AuthenticatedApp() {
       ) : <TopBar
         side={<><HelpLink href={helpHref} /><Inbox key={user.uid} uid={user.uid} announcement={config.announcement} /></>}
         title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
-        onBack={page === "admin.html" && isAdmin1(profile) ? navigateBackFromAdmin : undefined}
+        onBack={page === "admin.html" && (isAdmin1(profile) || profile.role === "admin2") ? navigateBackFromAdmin : undefined}
       />}
       {config.festivalEnded && <div role="status" className="announcement">축제가 종료되어 신규 충전·예약·결제가 중지됐습니다.</div>}
       {config.announcement && (
@@ -202,7 +218,9 @@ export function AuthenticatedApp() {
         {!shopMode && paymentRoles.includes(profile.role) && <PaymentRecovery uid={user.uid} key={user.uid} />}
         {!shopMode && paymentRoles.includes(profile.role) && ["index.html","settings.html"].includes(page) &&
           <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />}
-        {content}
+        <React.Suspense fallback={<div role="status" className="loading">불러오는 중…</div>}>
+          {content}
+        </React.Suspense>
       </main>
     </div>
   );

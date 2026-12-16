@@ -25,8 +25,8 @@ export function BannerManager() {
   async function refresh() {
     setBusy(true);setError("");
     try {
-      const [current,places]=await Promise.all([call({action:"manage"}),httpsCallable(functions,"listManagedFestivalBooths")()]);
-      setList(current.data);setBooths(places.data.booths);
+      const current=await call({action:"manage"});
+      setList(current.data);setBooths(current.data.booths || []);
       if(list && current.data.version!==list.version && form.id) {
         setForm(blank);
       }

@@ -471,7 +471,7 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .top-bar-help small { font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: -0.2px; }
 
 /* Reserve space for both the fixed menu and the cart, including iOS safe areas. */
-.customer-page.with-shortcuts {
+:is(.customer-page,.admin-page).with-shortcuts {
   --nav-height: calc(58px + env(safe-area-inset-bottom));
   --cart-height: 0px;
 }
@@ -490,8 +490,8 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .reservation-shortcuts a:is(:hover,:focus-visible) { background: var(--accent-soft); }
 .reservation-shortcuts a[aria-current] { color: var(--on-accent); background: var(--accent); }
 .customer-page.with-shortcuts .cart-bar { bottom: var(--nav-height); padding-bottom: 10px; }
-.customer-page.with-shortcuts .site-footer { padding-bottom: calc(var(--nav-height) + var(--cart-height) + 32px); }
-.customer-page.with-shortcuts :is(.toast,.floating-back) { bottom: calc(var(--nav-height) + var(--cart-height) + 16px); }
+:is(.customer-page,.admin-page).with-shortcuts .site-footer { padding-bottom: calc(var(--nav-height) + var(--cart-height) + 32px); }
+:is(.customer-page,.admin-page).with-shortcuts :is(.toast,.floating-back) { bottom: calc(var(--nav-height) + var(--cart-height) + 16px); }
 .customer-page.with-shortcuts .ticket__top { flex-wrap: wrap; gap: 6px 12px; }
 #reservation-no { font-size: clamp(19px, 5vw, 26px); overflow-wrap: anywhere; }
 

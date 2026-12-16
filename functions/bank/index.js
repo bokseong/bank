@@ -1,5 +1,6 @@
 // Set global options before any transitive import can register a function.
 import './runtime.js';
+import { retryRefunds } from './refund-queue.js';
 import {operationalCall,reserveScan,checkServiceHealth} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
 import {exportRecords} from './export-records.js';
@@ -276,6 +277,48 @@ async function deliverReservationCallback(checkoutRef) {
     return false;
   }
 }
+// Share a single read timestamp for a burst of first views. Never cache balances,
+// accept a client-supplied target, or send the other participants' snapshots.
+let initialReads=[];
+async function readInitialViews(batch) {
+  try {
+    const {site,profiles}=await db.runTransaction(async tx=>{
+      const uids=[...new Set(batch.map(entry=>entry.auth.uid))];
+      const [site,...routes]=await tx.getAll(db.doc('info/site'),...uids.map(uid=>routeRef(db,uid)));
+      const ids=routes.map((route,i)=>route.get('profileId') || uids[i]);
+      const docs=await tx.getAll(...[...new Set(ids)].map(id=>db.collection('users').doc(id)));
+      const byId=new Map(docs.map(doc=>[doc.id,doc]));
+      return {site:site.data() ?? null,profiles:new Map(uids.map((uid,i)=>[uid,byId.get(ids[i])]))};
+    },{readOnly:true});
+    for (const {auth,resolve,reject} of batch) {
+      try {
+        const profile=profiles.get(auth.uid);
+        const member=profile?.data();
+        if (member?.status!=='active' || member.systemMerchant || member.withdrawalId != null ||
+            (member.uid ?? profile.id)!==auth.uid) {
+          resolve(null);
+          continue;
+        }
+        checkSession(member,auth);
+        resolve({profileId:profile.id,member,site});
+      } catch(error) { reject(error); }
+    }
+  } catch(error) { for (const entry of batch) entry.reject(error); }
+}
+
+export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},request=>{
+  requireSignedIn(request);
+  return new Promise((resolve,reject)=>{
+    const batch=initialReads;
+    batch.push({auth:request.auth,resolve,reject});
+    if (batch.length===1) setImmediate(()=>{
+      if (initialReads===batch) initialReads=[];
+      void readInitialViews(batch);
+    });
+    if (batch.length===32) initialReads=[];
+  });
+});
+
 // 학생 식별번호는 Admin SDK 트랜잭션에서만 등록한다. 레지스트리와 기존 사용자
 // 조회를 함께 확인해 동시 가입과 과거 계정 모두에서 중복 학번을 막는다.
 export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
@@ -303,18 +346,20 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
     throw new HttpsError("failed-precondition", "이용약관과 개인정보 수집·이용에 동의해야 합니다.");
   }
 
+  // Legacy profiles may predate the registry. Do the compatibility lookup
+  // outside the write transaction. All current writers claim the same registry
+  // document atomically, including student number changes.
+  const legacy = isTeacher ? null : await db.collection("users")
+    .where("studentId", "==", studentId).select("uid").limit(1).get();
   const result = await db.runTransaction(async (tx) => {
     const uid = request.auth.uid;
-    const existingRef = await profileRef(db, uid, tx);
+    const existing = await readProfile(db, uid, tx);
     const userRef = db.collection("users").doc(profileId(uid, {studentId, isTeacher}));
-    if ((await tx.get(existingRef)).exists) return { state: "existing" };
+    if (existing.exists) return { state: "existing" };
     if (!isTeacher) {
       const registry = db.doc(`users/_directory/studentIds/${studentId}`);
-      const [registered, legacy] = await Promise.all([
-        tx.get(registry),
-        tx.get(db.collection("users").where("studentId", "==", studentId).limit(1)),
-      ]);
-      if ((registered.exists && registered.get("uid") !== request.auth.uid) || !legacy.empty) {
+      const [registered, target] = await tx.getAll(registry, userRef);
+      if ((registered.exists && registered.get("uid") !== uid) || target.exists || !legacy.empty) {
         throw new HttpsError("already-exists", "이미 등록된 학번입니다. 다른 학번을 입력해 주세요.");
       }
       if (!registered.exists) tx.create(registry, {uid: request.auth.uid, createdAt: FieldValue.serverTimestamp()});
@@ -983,10 +1028,16 @@ export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: 
     const data = item.data();
     return data.callbackState === "delivering" ? (data.callbackLeaseUntil?.toMillis?.() || 0) <= Date.now() : (data.callbackNextRetryAt?.toMillis?.() || 0) <= Date.now();
   }).sort((a, b) => (a.data().callbackNextRetryAt?.toMillis?.() || 0) - (b.data().callbackNextRetryAt?.toMillis?.() || 0)).slice(0, 100);
-  for (const item of due) {
-    await deliverReservationCallback(item.ref);
-  }
-  logger.info("reservation callback retry completed", { retried: due.length });
+  const [recovery, callbacks] = await Promise.allSettled([
+    retryRefunds(db),
+    (async () => {
+      for (const item of due) await deliverReservationCallback(item.ref);
+    })()
+  ]);
+  if (callbacks.status === 'rejected') throw callbacks.reason;
+  if (recovery.status === 'rejected') throw recovery.reason;
+  const refunds = recovery.value;
+  logger.info("reservation callback retry completed", { retried: due.length, refunds });
 });
 
 export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }, async request => {
@@ -1155,7 +1206,7 @@ async function finishReservationRefund(job) {
 
 export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  await requireActiveRole(request, paymentRoles);
+  const actor = await requireActiveRole(request, paymentRoles);
   const transactionId = String(request.data?.transactionId || "").trim();
   const kind = request.data?.kind === "refund" ? "refund" : "cancellation";
   // Preserve the original server receipt time even if the transaction retries.
@@ -1163,17 +1214,16 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
   if (!transactionId || transactionId.length > 160) throw new HttpsError("invalid-argument", "결제 기록을 찾을 수 없습니다.");
   const requestRef = db.doc(`bank/ledger/cancellationRequests/${transactionId}`), paymentRef = db.doc(`bank/ledger/transactions/${transactionId}`), configRef = db.doc("info/site");
   const result = await db.runTransaction(async (tx) => {
-    const [existing, paymentSnap, configSnap] = await Promise.all([tx.get(requestRef), tx.get(paymentRef), tx.get(configRef)]);
+    const [existing, paymentSnap, configSnap] = await tx.getAll(requestRef, paymentRef, configRef);
     if (configSnap.exists && configSnap.data().refundEnabled === false) throw new HttpsError("failed-precondition", "환불·결제 취소 기능이 현재 중지되어 있습니다.");
     if (existing.exists) throw new HttpsError("already-exists", "이 결제 건에는 이미 환불 또는 결제 취소 요청이 있습니다.");
     if (!paymentSnap.exists || paymentSnap.data().type !== "payment") throw new HttpsError("not-found", "환불할 수 없는 결제 기록입니다.");
     const payment = paymentSnap.data(), isPayer = payment.payerUid === request.auth.uid, isShop = payment.boothUid === request.auth.uid;
     if (!isPayer && !isShop) throw new HttpsError("permission-denied", "결제 당사자만 요청할 수 있습니다.");
     if (payment.amount === 0) throw new HttpsError("failed-precondition", "0원 결제는 환불하거나 결제를 취소할 수 없습니다.");
-    const merchant = await readProfile(db, payment.boothUid, tx);
     const order = payment.orderId ? await tx.get(db.collection('bank/checkout/orders').doc(payment.orderId)) : null;
     await rejectMissedRefund(tx, db, payment, order, undefined, requestedAt.toMillis());
-    let boothId = order?.get('festivalBoothId') || merchant.get('settlementBoothId');
+    let boothId = order?.get('festivalBoothId') || (await readProfile(db, payment.boothUid, tx)).get('settlementBoothId');
     if (!boothId) {
       const match=await tx.get(db.collection('info/booths/items').where('merchantUid','==',payment.boothUid).limit(1));
       boothId=match.docs[0]?.id;
@@ -1182,7 +1232,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
     tx.create(requestRef, { ...(boothId ? {boothId} : {}), transactionId, kind, requesterUid: request.auth.uid, shopUid: payment.boothUid, shopName: String(payment.boothName || "상점"), payerUid: payment.payerUid, amount: Number(payment.amount), memo: String(payment.memo || "").slice(0, 120), participantUids: [payment.payerUid, payment.boothUid], payerConsent: isPayer, shopConsent: isShop, status: "awaiting_consent", createdAt: requestedAt });
     return { status: "awaiting_consent", kind };
   });
-  await safeRtdbLog(`audit/transactions/reversals/${transactionId}`, { event: "requested", uid: request.auth.uid, kind, at: Date.now() });
+  await safeRtdbLog(`audit/transactions/reversals/${transactionId}`, { event: "requested", uid: request.auth.uid, actorName:actor.name || null, kind, at: Date.now() });
   return result;
 });
 
@@ -2250,7 +2300,7 @@ async function payGroup(jobs) {
         tx.set(counter.ref,{value:(counter.get('value')||0)+ctx.serials},{merge:true});
     }
     return results;
-  },{maxAttempts:9});
+  },{maxAttempts:4});
 }
 
 async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,boothId,source}) {
@@ -2265,6 +2315,7 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     }
     if (order.shopUid === request.auth.uid || order.status !== "pending" || !(order.expiresAt?.toMillis?.() > Date.now())) throw new HttpsError("failed-precondition", "주문 QR이 만료되었거나 사용할 수 없습니다.");
     const payerSnap=ctx.user(request.auth.uid), shopSnap=ctx.shop, configSnap=ctx.site;
+    checkSession(payerSnap.data(),request.auth);
     if (payerSnap.get('withdrawalId') || !paymentRoles.includes(normalizeRole(payerSnap.data()?.role)) || hasBoothSession(payerSnap.data(), request.auth)) throw new HttpsError("permission-denied", "일반 모드에서 결제하세요.");
     if (order.source === "kiosk") throw new HttpsError("failed-precondition","운영이 종료된 키오스크 주문입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
@@ -2341,16 +2392,52 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
 }
 
 export const listVisibleMembers = onCall({region:REGION,enforceAppCheck:true}, async request => {
-  const actor = await requireActiveRole(request, creditOperatorRoles);
-  const role = normalizeRole(actor.role);
-  const targets = ['member','student','teacher','booth_rep','class_rep','deposit_checker','admin3'];
-  if (role === 'admin2') targets.push('admin2','field_admin');
-  const members = db.collection('users');
-  const visible = role === 'admin1' ? members : members.where('role','in',targets);
-  const result = await visible.select('name','studentId','role','systemMerchant').get();
+  await requireActiveRole(request, ['admin1']);
+  const result = await db.collection('users').select('name','studentId','role','systemMerchant').get();
   return {members:result.docs.filter(doc => !doc.get('systemMerchant')).map(doc => ({
     name:doc.get('name') || '', studentId:doc.get('studentId') || '', role:normalizeRole(doc.get('role'))
   })).sort((a,b)=>a.studentId.localeCompare(b.studentId,'ko'))};
+});
+
+// Appreciation counts are independent of bingo, payments and drawing entries.
+function appreciationStudent(snap, operator) {
+  const user = snap.data();
+  if (!user || user.status !== 'active' || user.withdrawalId || user.systemMerchant || user.isTeacher ||
+      !/^\d{1,10}$/.test(user.studentId || '') ||
+      !['member','booth_rep','admin1','admin2','admin3','deposit_checker'].includes(normalizeRole(user.role)) ||
+      (operator.role === 'admin2' && normalizeRole(user.role) === 'admin1')) return null;
+  const count = user.appreciationCount ?? 0;
+  if (!Number.isSafeInteger(count) || count < 0) throw new HttpsError('failed-precondition','기존 수량을 확인해 주세요.');
+  return {uid:user.uid || snap.id, name:user.name || '', studentId:String(user.studentId), count};
+}
+
+export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,consumeAppCheckToken:true}, async request => {
+  rejectReplayedAppCheck(request);
+  const roles = ['admin1','admin2'];
+  const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
+  if (action === 'search') {
+    const operator = await requireActiveRole(request,roles);
+    const text = typeof term === 'string' ? term.trim() : '';
+    if (!text || text.length > 30) throw new HttpsError('invalid-argument','학번이나 이름을 입력하세요.');
+    const matches = await db.collection('users').where(/^\d+$/.test(text) ? 'studentId' : 'name','==',text)
+      .select('uid','name','studentId','status','withdrawalId','role','isTeacher','systemMerchant','appreciationCount').get();
+    return {students:matches.docs.map(doc=>appreciationStudent(doc,operator)).filter(Boolean)
+      .sort((a,b)=>a.studentId.localeCompare(b.studentId))};
+  }
+  if (action !== 'add' || typeof uid !== 'string' || !uid || uid.includes('/') || uid.length > 128 ||
+      !Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(expected) || expected < 0 ||
+      !Number.isSafeInteger(expected + quantity)) throw new HttpsError('invalid-argument','대상과 추가 수량을 확인해 주세요.');
+  return db.runTransaction(async tx => {
+    const operator = await requireActiveRole(request,roles,tx);
+    const snap = await readProfile(db,uid,tx);
+    const student = appreciationStudent(snap,operator);
+    if (!student || student.studentId !== studentId || student.name !== name || student.count !== expected)
+      throw new HttpsError('failed-precondition','학생 정보 또는 수량이 변경되었습니다. 다시 검색해 주세요.');
+    const count = expected + quantity;
+    tx.update(snap.ref,{appreciationCount:count,appreciationUpdatedBy:request.auth.uid,
+      appreciationUpdatedAt:FieldValue.serverTimestamp()});
+    return {count};
+  });
 });
 
 export const findTopupRecipients = onCall({ region: REGION, enforceAppCheck: true }, async request => {

@@ -19,7 +19,7 @@ function staffEntry(profile) {
   const allowed = canOpenCouncil(profile);
   entry.classList.toggle('hidden', !allowed);
   document.querySelector('#staff-login-link')?.classList.toggle('hidden', allowed || Boolean(profile));
-  if (allowed) document.querySelector('#staff-entry-label').textContent = '1급 관리자로 로그인됨';
+  if (allowed) document.querySelector('#staff-entry-label').textContent = ['admin','admin1'].includes(profile.role) ? '1급 관리자로 로그인됨' : '2급 관리자로 로그인됨';
 }
 
 onAuthStateChanged(auth, (user) => {
@@ -30,7 +30,8 @@ onAuthStateChanged(auth, (user) => {
   let profile, authTime, config;
   const render = () => {
     if (version !== authRevision) return;
-    const current = nav?.classList.contains('reservation-shortcuts') && !new URLSearchParams(location.search).has('booth') ? 'reservation/' : null;
+    const current = nav?.dataset.current ??
+      (nav?.classList.contains('reservation-shortcuts') && !new URLSearchParams(location.search).has('booth') ? 'reservation/' : null);
     renderShortcuts(nav, config && authTime != null ? shortcutProfile(profile,authTime) : null, config, current);
   };
   render();

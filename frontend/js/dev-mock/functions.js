@@ -56,9 +56,6 @@ const HANDLERS = {
   },
   updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
   releaseStudentId: ({ uid }) => { Object.assign(DB[`users/${uid}`], { studentId: "", status: "suspended" }); return { ok: true }; },
-  listVisibleMembers: () => ({members:Object.entries(DB).filter(([path,u])=>path.startsWith('users/') &&
-    !u.systemMerchant && (ROLE==='admin1' || u.role!=='admin1' && (ROLE==='admin2' || u.role!=='admin2')))
-    .map(([,u])=>({name:u.name,studentId:u.studentId,role:u.role}))}),
   findTopupRecipients: ({ term }) => ({
     users: Object.entries(DB)
       .filter(([path, user]) => path.startsWith("users/") && user.status === "active"

@@ -49,12 +49,7 @@ async function loadBooths(profile) {
     return { admin: !!data.admin, categories: data.categories || [], booths: role === 'admin1' ? [...booths, COUNCIL] : booths };
   }
   if (role === 'booth_rep') return { admin: false, categories: [], booths: (await desk('choices')).booths || [] };
-  if (role === 'admin2' && profile.workBooth) {
-    if (profile.workBooth === 'council') return { admin: false, categories: [], booths: [COUNCIL] };
-    const data = await call('listFestivalBooths');
-    const booth = (data.booths || []).find((b) => b.id === profile.workBooth) || { id: profile.workBooth, name: '근무 부스' };
-    return { admin: false, categories: [], booths: [booth] };
-  }
+  if (role === 'admin2') return { admin: false, categories: [], booths: [COUNCIL] };
   return { admin: false, categories: [], booths: [] };
 }
 
@@ -108,7 +103,7 @@ export function BoothManager({ profile }) {
   const council = boothId === 'council' && !creating;
   const scope = role === 'admin1' ? 'admin'
     : role === 'booth_rep' ? (session?.boothId === boothId ? 'manager' : 'locked')
-    : role === 'admin2' && profile.workBooth === boothId ? 'worker' : null;
+    : role === 'admin2' && boothId === 'council' ? 'worker' : null;
   const canPick = (role === 'admin1' || role === 'booth_rep') && !session && data.booths.length > 1;
   return (
     <section className="bm">
@@ -929,13 +924,13 @@ function SalesTab({ boothId, requests, revision }) {
     setBusy(true); setMessage('');
     try {
       const result = await desk(decline?'declineRefund':'refund',{boothId,saleId:row.id});
-      setMessage(({processing:'승인했습니다. 거래 내역에서 최종 결과를 확인하세요.',already_refunded:'이미 환불된 결제입니다.',declined:'요청을 거절했어요.',refunded:'환불했어요.'})[result.status]);
+      setMessage(({queued:'승인 요청이 저장됐습니다. 자동 재시도 후 거래 내역에서 결과를 확인하세요.',processing:'승인했습니다. 거래 내역에서 최종 결과를 확인하세요.',already_refunded:'이미 환불된 결제입니다.',declined:'요청을 거절했어요.',refunded:'환불했어요.'})[result.status]);
       await load();
     } catch(error) {setMessage(friendlyError(error));} finally {setBusy(false);}
   }
   const refundList = requests.length>0 && <section><h3>환불 요청</h3><ul className="bm-sales">{requests.map(r=><li key={r.id}>
     <span>{r.studentId || '학번 없음'} · {r.memo} · {won(r.amount)}</span>
-    <button disabled={busy} onClick={()=>refund(r)}>승인</button><button disabled={busy} onClick={()=>refund(r,true)}>거절</button>
+    {r.queued ? <small>승인 처리 중</small> : <><button disabled={busy} onClick={()=>refund(r)}>승인</button><button disabled={busy} onClick={()=>refund(r,true)}>거절</button></>}
   </li>)}</ul></section>;
   if (boothId==='council') return <div className="bm-card">
     {refundList || <p>처리할 환불 요청이 없습니다.</p>}
@@ -958,7 +953,7 @@ function SalesTab({ boothId, requests, revision }) {
           : <ul className="bm-sales">
             {sales.rows.map((r) => {
               const {blocked,remaining}=refundWindow(r,r.refundStatus,now);
-              const state=r.refundStatus==='declined'?'환불 거절':blocked || remaining || (r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type);
+              const state=r.refundStatus==='queued'?'승인 처리 중':r.refundStatus==='declined'?'환불 거절':blocked || remaining || (r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type);
               return (
               <li key={r.id}>
                 <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {state}</small></span>

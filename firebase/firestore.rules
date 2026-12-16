@@ -93,13 +93,16 @@ service cloud.firestore {
     }
     match /reservation/{boothId}/signals/queue {
       allow get: if admin1() ||
-        (roleIs(['admin2','field_admin']) && me().data.get('workBooth','') == boothId) ||
+        (roleIs(['admin2','field_admin']) && boothId == 'council') ||
         (roleIs(['booth_rep','class_rep']) && me().data.boothSession.boothId == boothId &&
           me().data.boothSession.authTime == request.auth.token.auth_time &&
           request.auth.uid in get(/databases/$(database)/documents/info/booths/items/$(boothId)).data.managerUids);
     }
-    match /reservation/council/settings/{doc} { allow read: if admin1(); }
-    match /reservation/council/tickets/{id} { allow read: if admin1(); }
+    match /reservation/council/settings/{doc} {
+      allow read: if admin1();
+      allow get: if doc == 'event' && roleIs(['admin2','field_admin']);
+    }
+    match /reservation/council/tickets/{id} { allow read: if roleIs(['admin','admin1','admin2','field_admin']); }
     match /reservation/council/staffProfiles/{uid} { allow get: if admin1(); }
     // 학생회를 찾아라 빙고: 본인 판만 읽고, 쓰기는 Cloud Functions만 한다.
     match /bingo/state/boards/{uid} { allow get: if activeUser() && request.auth.uid == uid; allow write: if false; }

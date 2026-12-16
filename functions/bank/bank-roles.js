@@ -42,7 +42,7 @@ export function boothStaffScope(user, auth, booth, boothId) {
   if (user.status !== 'active') return null;
   const role = normalizeRole(user.role);
   if (role === 'admin1') return 'admin';
-  if (role === 'admin2' && user.workBooth === boothId) return 'worker';
+  if (role === 'admin2' && boothId === 'council') return 'worker';
   if (role === 'booth_rep' && hasBoothSession(user, auth) &&
       user.boothSession.boothId === boothId && booth?.managerUids?.includes(auth.uid)) return 'manager';
   return null;

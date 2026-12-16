@@ -1,10 +1,11 @@
 import {describe,expect,it,vi} from 'vitest';
-import {profileAccess,canOpenCouncil} from '../../public/profile-access.js';
+import {profileAccess,canOpenCouncil,rememberRoute} from '../../public/profile-access.js';
 
 describe('예약 운영실의 실시간 권한',()=>{
-  it('활성 1급 관리자에게만 운영실을 표시한다',()=>{
+  it('활성 1·2급 관리자에게만 운영실을 표시한다',()=>{
     for (const role of ['member','teacher','booth_rep','admin3','admin2','field_admin','admin1','admin']) {
-      expect(canOpenCouncil({role,status:'active'})).toBe(['admin1','admin'].includes(role));
+      expect(canOpenCouncil({role,status:'active'})).toBe(['admin1','admin','admin2','field_admin'].includes(role));
+      expect(canOpenCouncil({role,status:'active'},'settings')).toBe(['admin1','admin'].includes(role));
       expect(canOpenCouncil({role,status:'suspended'})).toBe(false);
     }
     expect(canOpenCouncil({role:'admin1',status:'active',systemMerchant:true})).toBe(false);
@@ -39,4 +40,35 @@ describe('예약 운영실의 실시간 권한',()=>{
     expect(receive).toHaveBeenCalledOnce();
     expect(fail).toHaveBeenCalledOnce();
   });
+});
+
+it('confirms a speculative route before delivering any profile and discards stale hints',()=>{
+  const data=new Map(), calls=[];
+  vi.stubGlobal('sessionStorage',{getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)});
+  try {
+    const db={app:{options:{projectId:'test'}}};
+    const sdk={doc:(_, ...parts)=>parts.join('/'),onSnapshot(path,opts,next,error){
+      const stop=vi.fn();calls.push({path,next,error,stop});return stop;
+    }};
+    const receive=vi.fn(),fail=vi.fn();
+    rememberRoute(db,'demo','1234');
+    const stop=profileAccess(db,'demo',sdk).watch(receive,fail);
+    calls[0].next({data:()=>({role:'member'})});
+    expect(receive).not.toHaveBeenCalled();
+    calls[1].next({data:()=>({profileId:'admin1-1234'})});
+    expect(calls[0].stop).toHaveBeenCalledOnce();
+    expect(calls[2].path).toBe('users/admin1-1234');
+    expect(receive).not.toHaveBeenCalled();
+    stop();
+    const end=profileAccess(db,'demo',sdk).watch(receive,fail);
+    expect(calls[3].path).toBe('users/admin1-1234');
+    calls[3].next({data:()=>({role:'admin1'})});
+    expect(receive).not.toHaveBeenCalled();
+    calls[4].next({data:()=>({profileId:'admin1-1234'})});
+    expect(receive).toHaveBeenCalledOnce();
+    end();
+    profileAccess(db,'other',sdk).watch(receive,fail)();
+    expect(calls[5].path).toBe('users/_directory/profileIds/other');
+    expect(data.size).toBe(0);
+  } finally { vi.unstubAllGlobals(); }
 });

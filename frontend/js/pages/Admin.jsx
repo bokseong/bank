@@ -1,13 +1,14 @@
+import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
+import { AppreciationManager } from "../components/AppreciationManager";
 import { reports } from "../app/record-csv";
 import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
-import { withProgress } from "../../public/action-progress.js";
 import { BannerManager } from "../components/BannerManager";
 import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { base, displayRole, isAdmin1, isProtectedAccount, navigateBackWithAnimation, normalizeRole, roles } from "../app/shared";
+import { base, displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
 import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
 import { CollectorRegistration } from "../components/CollectorRegistration";
 import { HistoryList } from "../components/HistoryList";
@@ -353,10 +354,6 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
 
 // 관리 첫 화면(시안 B '할 일 먼저'). 메뉴를 누르면 주소 끝(#settings 등)이 바뀌어
 // 휴대폰의 뒤로 가기로 첫 화면에 돌아올 수 있다.
-const adminViews = {
-  banners: "홈 배너 관리", collector: "입금 수집기 등록", settings: "운영 설정", council: "학생회 예약 정산", recovery: "결제 처리 확인",
-  accounts: "계정과 등급", booths: "부스 담당자 지정", history: "전체 결제 내역", audit: "감사 로그", records: "기록 다운로드",
-};
 const operationSwitches = [
   ["systemOpen", "사이트 운영"],
   ["paymentsEnabled", "결제"],
@@ -370,10 +367,6 @@ const operationSwitches = [
 const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", reservationsEnabled: "온라인 예약", topupEnabled: "충전", autoTopupEnabled: "자동 충전", newTopupsEnabled: "신규 접수", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
 const roleOptions = ["member", "teacher", "booth_rep", "admin2", "admin3", "deposit_checker", "admin1"];
 
-function currentView() {
-  const key = typeof window === "undefined" ? "" : window.location.hash.slice(1);
-  return adminViews[key] ? key : "";
-}
 function useAdminView() {
   const [view, setView] = useState(currentView);
   useEffect(() => {
@@ -382,16 +375,6 @@ function useAdminView() {
     return () => window.removeEventListener("hashchange", sync);
   }, []);
   return view;
-}
-export function navigateBackFromAdmin() {
-  if (!currentView()) return navigateBackWithAnimation();
-  if (window.history.state?.adminView && window.history.length > 1) {
-    window.history.back();
-    return;
-  }
-  // A direct link has no admin menu entry to go back to.
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 function operationSummary(config) {
@@ -550,6 +533,7 @@ function AdminHome({ config, onOpen }) {
     <BoothPaymentControl config={config} booths={booths} />
     <h2 className="adm-group">운영</h2>
     <div className="adm-list" role="group" aria-label="운영 메뉴">
+      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
       <MenuLink to="banners" title={adminViews.banners} note="GitHub 파일명·순서·노출 시간·부스 연결" onOpen={onOpen} />
       <MenuLink to="settings" title="운영 설정" note={operationSummary(config)} onOpen={onOpen} />
       <MenuLink to="council" title="학생회 예약 정산" note={council ? `보유 ${won(council.studentCouncilBalance)} · ${council.reservationPaymentCount}건` : "누적 결제와 보유 포인트"} onOpen={onOpen} />
@@ -558,6 +542,7 @@ function AdminHome({ config, onOpen }) {
     </div>
     <h2 className="adm-group">사람과 부스</h2>
     <div className="adm-list" role="group" aria-label="계정 메뉴">
+      <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={onOpen} />
       <MenuLink to="accounts" title="계정과 등급" note={counts ? `${counts.total}명 · 활성 ${counts.active}명` : "등급 변경·계정 정지"} onOpen={onOpen} />
       <MenuLink href={base + "booth-management.html"} title="부스 운영 설정" note="부스 정보·상품·예약·현장 결제·매출 관리" />
       <MenuLink to="booths" title="부스 담당자 지정" note={people ? `부스 대표 ${reps.length}명` : "반·특수실 부스 연결"} onOpen={onOpen} />
@@ -655,13 +640,8 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
 
 export function Admin({ config, profile }) {
   const [form, setForm] = useState(config),
-    [msg, setMsg] = useState(""),
-    [directory, setDirectory] = useState(null);
+    [msg, setMsg] = useState("");
   const view = useAdminView();
-  async function showDirectory() {
-    try { setDirectory((await httpsCallable(functions,'listVisibleMembers')({})).data.members); }
-    catch (error) { setMsg(friendlyError(error)); }
-  }
   const canManage = isAdmin1(profile);
   // 계정 목록은 '계정과 등급'·'부스 담당자 지정'을 열 때만 읽는다.
   const onError = () => setMsg("계정 목록을 불러올 수 없습니다.");
@@ -723,12 +703,20 @@ export function Admin({ config, profile }) {
     } catch (e) { setMsg(friendlyError(e)); }
   }
 
+  const canOperate = canManage || normalizeRole(profile.role) === "admin2";
+  if (["appreciation","banners"].includes(view) && canOperate) return <>
+    <div className="adm-sub">
+      <button type="button" className="plain adm-back" onClick={navigateBackFromAdmin}>‹ 관리</button>
+      <h2>{adminViews[view]}</h2>
+    </div>
+    {view === "banners" ? <BannerManager /> : <AppreciationManager />}
+  </>;
   if (!canManage) return <>
+    {canOperate && <div className="adm-list">
+      <MenuLink to="banners" title={adminViews.banners} note="GitHub 파일명·순서·노출 시간·부스 연결" onOpen={open} />
+      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
+      <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={open} /></div>}
     <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.collectorPaused ? "수집기 점검으로 신규 접수 중지" : config.autoTopupEnabled && config.newTopupsEnabled !== false ? "허용" : "중지"}</dd></div></dl></section>
-    <section className="panel"><h3>회원 조회</h3>
-      <button type="button" className="secondary" onClick={() => withProgress("회원 목록을 불러오고 있어요", showDirectory)}>회원 목록 조회</button>
-      {directory && <ul>{directory.map((u,i)=><li key={i}>{u.studentId} {u.name} · {roles[displayRole(u)] || u.role}</li>)}</ul>}
-    </section>
     {msg && <p className="notice">{msg}</p>}
   </>;
 
@@ -748,7 +736,7 @@ export function Admin({ config, profile }) {
       {view === "history" && <HistoryList admin />}
       {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} releaseStudentId={releaseStudentId} />}
       {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
-      {view === "banners" && <BannerManager />}
+
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
         <CollectorStopLink config={config} />
         <div className="toggle-grid">

@@ -9,7 +9,7 @@ const lanes = new Map();
 const pools = new Map();
 async function limitedDrain(db,resource,key,jobs) {
   const kind=resource.split(':')[0];
-  const limit=kind==='deposit'?12:kind==='topup'?4:0;
+  const limit=kind==='deposit'?12:kind==='topup'?4:kind==='payment'?12:0;
   const ref=db.doc('bank/internal/admissionLeases/'+key);
   if (!limit) return drain(ref,key,jobs);
   if(!pools.has(kind)) pools.set(kind,{running:0,waiting:[]});
@@ -88,7 +88,8 @@ function takeGroup(queue) {
   const group=[], uids=new Set(), orders=new Set();
   for(const job of queue) {
     const {uid,orderId}=job.input;
-    if (group.length>=16 || queue[0].work!==job.work || queue[0].input.groupKey!==job.input.groupKey || uids.has(uid) || (orderId && orders.has(orderId))) break;
+    if (group.length>0 && queue[0].input.single) break;
+    if (group.length>=(queue[0].input.batchLimit ?? 16) || queue[0].work!==job.work || queue[0].input.groupKey!==job.input.groupKey || uids.has(uid) || (orderId && orders.has(orderId))) break;
     group.push(job);
     uids.add(uid);
     if(orderId) orders.add(orderId);
