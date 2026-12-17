@@ -80,6 +80,31 @@ describe("회원·운영 설정 실시간 구독", () => {
 
 describe("initial member view", () => {
   const first={member:{...active,uid:'member-1'},profileId:'2101',site:{systemOpen:true}};
+  it("keeps both burst checks but publishes only wallet changes, including equal-value transactions",async()=>{
+    vi.useFakeTimers();
+    try {
+      const wallet={uid:'member-1',balance:active.balance,balanceVersion:0,lastTransactionId:null};
+      const load=vi.fn().mockResolvedValueOnce({...first,connectionBurst:true})
+        .mockResolvedValue({profileId:'2101',wallet});
+      const {stream,receive,listeners}=fixture(load);
+      await vi.advanceTimersByTimeAsync(2650);
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(receive).toHaveBeenCalledOnce();
+      expect(await stream.refresh()).toBe(true);
+      expect(receive).toHaveBeenCalledOnce();
+      load.mockResolvedValueOnce({profileId:'2101',wallet:{...wallet,balanceVersion:1,lastTransactionId:'free'}});
+      expect(await stream.refresh()).toBe(true);
+      expect(receive.mock.lastCall[0].data().lastTransactionId).toBe('free');
+      expect(receive.mock.lastCall[2]).toBe(false);
+      await vi.advanceTimersByTimeAsync(1700);
+      listeners[0].next(snapshot({...first.member,role:'teacher'}));
+      listeners[1].next(snapshot({systemOpen:false}));
+      expect(receive.mock.lastCall[0].data()).toMatchObject({role:'teacher',lastTransactionId:'free'});
+      expect(receive.mock.lastCall[1].data().systemOpen).toBe(false);
+      stream.stop();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("keeps newer wallet data across late snapshots without pinning permissions or blocking debits", async () => {
     vi.useFakeTimers();
     try {
@@ -446,22 +471,26 @@ it('renders the server view before the SDK loads and cancels deferred listeners 
   } finally {vi.useRealTimers();}
 });
 
-it('attaches once when the fallback and direct lookup both wait for the client',async()=>{
+it.each(['verified','invalid','paused','logout'])('chooses a single route when the SDK loads after fallback (%s)',async mode=>{
   vi.useFakeTimers();
   try {
     let load, respond;
     const client=new Promise(resolve=>{load=resolve;});
+    const waits=vi.spyOn(client,'then');
     const bootstrap=()=>new Promise(resolve=>{respond=resolve;});
     const onSnapshot=vi.fn(()=>vi.fn()), receive=vi.fn();
     const stream=watchMember({},'member-1',{client,bootstrap},receive,vi.fn());
     await vi.advanceTimersByTimeAsync(1600);
-    respond({profileId:'2101',member:{...active,uid:'member-1'},site:{}});
+    respond({profileId:mode==='invalid'?'bad/path':'2101',member:{...active,uid:'member-1'},site:{}});
     await vi.advanceTimersByTimeAsync(650);
+    if (mode==='paused') stream.pauseSite(true);
+    if (mode==='logout') stream.stop();
     load({db:{},doc:(_, ...parts)=>parts.join('/'),onSnapshot});
     await Promise.resolve();
     expect(receive).toHaveBeenCalledOnce();
-    expect(onSnapshot).toHaveBeenCalledOnce();
-    expect(onSnapshot.mock.calls[0][0]).toBe('users/_directory/profileIds/member-1');
+    expect(waits).toHaveBeenCalledOnce();
+    const paths=mode==='logout'?[]:['users/_directory/profileIds/member-1'];
+    expect(onSnapshot.mock.calls.map(args=>args[0])).toEqual(paths);
     stream.stop();
   } finally {vi.useRealTimers();}
 });
