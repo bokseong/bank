@@ -11,7 +11,7 @@ export const creditOperatorRoles = Object.freeze(['admin1', 'admin2', 'admin3'])
 export function canCreditRole(actor, recipient) {
   const operator = normalizeRole(actor);
   const target = normalizeRole(recipient);
-  return creditOperatorRoles.includes(operator) &&
+  return operator === "admin1" &&
     (['member', 'teacher', 'booth_rep'].includes(target) ||
      (operator === 'admin1' && creditOperatorRoles.includes(target)));
 }

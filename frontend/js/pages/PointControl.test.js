@@ -11,13 +11,18 @@ it.each([["admin1",true],["admin2",false],["admin3",false]])(
   (role,visible)=>{
     const markup=renderToStaticMarkup(React.createElement(PointControl,{profile:{id:"demo",role},config:{topupEnabled:true}}));
     expect(markup.includes("충전 정정")).toBe(visible);
+    if (!visible) {
+      expect(markup).not.toContain("충전 확인 및 저장");
+      expect(markup).not.toContain("combobox");
+      return;
+    }
     expect(markup).toContain("충전 확인 및 저장");
     expect(markup).toContain("학번 또는 이름 검색");
     expect(markup.match(/role="combobox"/g)).toHaveLength(1);
     expect(markup).not.toMatch(/id="recipient-search"[^>]+(?:inputMode="numeric"|maxLength="4")/i);
     expect(markup).not.toContain("<select");
     expect(markup).toMatch(/<button disabled="">충전 확인 및 저장/);
-    expect(markup).toContain(role==="admin1" ? "50,000원" : "40,000원");
+    expect(markup).toContain("50,000원");
   }
 );
 

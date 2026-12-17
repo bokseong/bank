@@ -55,7 +55,7 @@ export function VerifyEmail({ user }) {
   return <main className="auth"><section className="auth-card">
     <h1>이메일 인증</h1>
     <p><strong style={{overflowWrap:"anywhere"}}>{user.email}</strong> 주소로 받은 링크를 열고 이 화면에서 인증을 확인해 주세요.</p>
-    <p role="status">{busy ? "처리 중입니다…" : message}</p>
+    {(busy || message) && <p role="status">{busy ? "처리 중입니다…" : message}</p>}
     <button disabled={busy} onClick={() => run("check")}>인증 완료 확인</button>
     <button disabled={busy || seconds > 0} onClick={() => run("send")}>
       인증 메일 다시 보내기{seconds > 0 ? " (" + seconds + "초)" : ""}

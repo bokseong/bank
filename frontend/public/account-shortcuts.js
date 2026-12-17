@@ -11,7 +11,7 @@ export function accountLinks(profile, config) {
       ["history.html", "History", "내역"], contact];
   }
   if (["admin1", "admin2", "admin3"].includes(profile.role)) {
-    return [home, ["admin.html", "ShieldCheck", "관리"], ["points.html", "Banknote", "충전"],
+    return [home, ["admin.html", "ShieldCheck", "관리"], ...(profile.role === "admin1" ? [["points.html", "Banknote", "충전"]] : []),
       ["history.html", "History", "거래"], ["settings.html", "Settings", "설정"]];
   }
   if (profile.role === "deposit_checker") {

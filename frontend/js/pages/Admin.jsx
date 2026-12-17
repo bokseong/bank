@@ -369,6 +369,30 @@ const operationSwitches = [
 const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", reservationsEnabled: "온라인 예약", topupEnabled: "충전", autoTopupEnabled: "자동 충전", newTopupsEnabled: "신규 접수", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
 const roleOptions = ["member", "teacher", "booth_rep", "admin2", "admin3", "deposit_checker", "admin1"];
 
+function CouncilReserverList() {
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function load() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await httpsCallable(functions, "listCouncilReservers")();
+      setRows(result.data.reservations);
+    } catch (e) {
+      setRows(null);
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="panel"><h2>학생회 부스 예약자</h2>
+    <button type="button" disabled={busy} onClick={load}>{busy ? "조회 중…" : "예약자 조회"}</button>
+    {error && <p role="alert">{error}</p>}
+    {rows && (rows.length ? <ul>{rows.map(row => <li key={row.number}>{row.number} · {row.studentId} {row.name}</li>)}</ul> : <p>현재 대기 중인 예약자가 없습니다.</p>)}
+  </section>;
+}
+
 function useAdminView() {
   const [view, setView] = useState(currentView);
   useEffect(() => {
@@ -665,7 +689,7 @@ export function Admin({ config, profile }) {
     if (role === current || (current === "teacher" && role !== "member")) return;
     if (role === "teacher" && !window.confirm("교사로 변경하면 회원으로만 되돌릴 수 있습니다. 계속할까요?")) return;
     // 목록을 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
-    const warning = ["admin2", "admin3"].includes(role) ? "\n2·3급 관리자는 일반회원·부스 대표에게 포인트를 충전할 수 있습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
+    const warning = ["admin2", "admin3"].includes(role) ? "\n2·3급 관리자는 수동 충전을 할 수 없습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
     if (!window.confirm(`${u.name || "이 계정"}의 권한을 ${roles[current] || current}에서 ${roles[role]}(으)로 변경합니까?${warning}`)) return;
     try {
       await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role, status: u.status === "suspended" ? "suspended" : "active" });
@@ -714,11 +738,13 @@ export function Admin({ config, profile }) {
     {view === "banners" ? <BannerManager /> : <AppreciationManager />}
   </>;
   if (!canManage) return <>
+    <CouncilReserverList />
+    {normalizeRole(profile.role) === 'admin3' && <MenuLink href={base + 'bingo-officer.html'} title="학생회를 찾아라 QR 관리" note="내 QR 활동 시작·중지 및 팀 설정" />}
     {canOperate && <div className="adm-list">
       <MenuLink to="banners" title={adminViews.banners} note="GitHub 파일명·순서·노출 시간·부스 연결" onOpen={open} />
       <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
-      <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={open} /></div>}
-    <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.collectorPaused ? "수집기 점검으로 신규 접수 중지" : config.autoTopupEnabled && config.newTopupsEnabled !== false ? "허용" : "중지"}</dd></div></dl></section>
+      <MenuLink to="appreciation" title="응모권 관리" note="예약자 응모권 조회·추가" onOpen={open} /></div>}
+    <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 현황과 학생회 부스 예약자를 조회할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.collectorPaused ? "수집기 점검으로 신규 접수 중지" : config.autoTopupEnabled && config.newTopupsEnabled !== false ? "허용" : "중지"}</dd></div></dl></section>
     {msg && <p className="notice">{msg}</p>}
   </>;
 

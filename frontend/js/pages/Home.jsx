@@ -77,7 +77,7 @@ export function HomeDashboard({ profile, config = {}, live = true, refreshBalanc
   const destinations = isAdmin1(profile)
     ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 입금 알림과 충전 요청을 확인합니다.", staff: true }, { href: "history.html", icon: History, title: "거래 내역", description: "전체 결제 기록을 조회합니다." }, { href: "admin.html", icon: ShieldCheck, title: "관리자 페이지", description: "계정 권한, 가입 승인과 운영 설정을 관리합니다.", staff: true }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "대상 계정을 선택해 포인트를 충전합니다.", staff: true }, { href: "settings.html", icon: UserRound, title: "설정", description: "내 계정 정보를 확인합니다." }]
     : ["admin2", "admin3"].includes(profile.role)
-      ? [{ href: "history.html", icon: History, title: "거래 내역", description: "본인이 참여한 거래를 조회합니다." }, { href: "points.html", icon: Banknote, title: "회원 포인트 충전", description: "일반회원·부스 대표에게 포인트를 충전합니다.", staff: true }, { href: "settings.html", icon: UserRound, title: "설정", description: "내 계정 정보를 확인합니다." }]
+      ? [{ href: "history.html", icon: History, title: "거래 내역", description: "본인이 참여한 거래를 조회합니다." }, { href: "settings.html", icon: UserRound, title: "설정", description: "내 계정 정보를 확인합니다." }]
       : isDepositChecker(profile)
         ? [{ href: "deposit.html", icon: ClipboardCheck, title: "입금 확인", description: "은행 거래내역을 대조하여 보류 충전을 확정합니다.", staff: true }, { href: "settings.html", icon: UserRound, title: "설정", description: "내 계정 정보를 확인합니다." }]
         : [

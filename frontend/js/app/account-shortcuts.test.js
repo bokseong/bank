@@ -9,7 +9,7 @@ it('홈과 부스 지도는 계정에 맞는 충전 및 조회 경로를 사용�
   for (const role of autoTopupRoles)
     expect(paths(role)).toEqual(['index.html', 'reservation/', 'topup.html', 'history.html', 'about.html#contact']);
   for (const role of creditOperatorRoles)
-    expect(paths(role)).toEqual(['index.html', 'admin.html', 'points.html', 'history.html', 'settings.html']);
+    expect(paths(role)).toEqual(['index.html', 'admin.html', ...(role === 'admin1' ? ['points.html'] : []), 'history.html', 'settings.html']);
   expect(paths('deposit_checker')).toEqual(['index.html', 'deposit.html', 'settings.html']);
 });
 

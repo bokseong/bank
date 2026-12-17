@@ -2483,7 +2483,13 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
     if (!text || text.length > 30) throw new HttpsError('invalid-argument','학번이나 이름을 입력하세요.');
     const matches = await db.collection('users').where(/^\d+$/.test(text) ? 'studentId' : 'name','==',text)
       .select('uid','name','studentId','status','withdrawalId','role','isTeacher','systemMerchant','appreciationCount').get();
-    return {students:matches.docs.map(doc=>appreciationStudent(doc,operator)).filter(Boolean)
+    let students = matches.docs.map(doc => appreciationStudent(doc, operator)).filter(Boolean);
+    if (operator.role === 'admin2') {
+      const tickets = await db.collection('reservation/council/tickets').where(/^\d+$/.test(text) ? 'studentIdNormalized' : 'studentName','==',text).select('customerUid','currentStatus').get();
+      const reserved = new Set(tickets.docs.filter(doc => councilWaitingStates.includes(doc.get('currentStatus'))).map(doc => doc.get('customerUid')));
+      students = students.filter(student => reserved.has(student.uid));
+    }
+    return {students:students
       .sort((a,b)=>a.studentId.localeCompare(b.studentId))};
   }
   if (action !== 'add' || typeof uid !== 'string' || !uid || uid.includes('/') || uid.length > 128 ||
@@ -2492,6 +2498,11 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
   return db.runTransaction(async tx => {
     const operator = await requireActiveRole(request,roles,tx);
     const snap = await readProfile(db,uid,tx);
+    if (operator.role === 'admin2') {
+      const tickets = await tx.get(db.collection('reservation/council/tickets').where('customerUid','==',uid).select('currentStatus'));
+      if (!tickets.docs.some(doc => councilWaitingStates.includes(doc.get('currentStatus'))))
+        throw new HttpsError('permission-denied','현재 예약자만 선택할 수 있습니다.');
+    }
     const student = appreciationStudent(snap,operator);
     if (!student || student.studentId !== studentId || student.name !== name || student.count !== expected)
       throw new HttpsError('failed-precondition','학생 정보 또는 수량이 변경되었습니다. 다시 검색해 주세요.');
@@ -2502,8 +2513,22 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
   });
 });
 
+const councilWaitingStates = ['waiting','called','held','preparing','ready'];
+function councilWaitingTickets() {
+  return db.collection('reservation/council/tickets').where('currentStatus','in',councilWaitingStates);
+}
+
+export const listCouncilReservers = onCall({region: REGION, enforceAppCheck: true}, async request => {
+  await requireActiveRole(request, ['admin1', 'admin2', 'admin3']);
+  const tickets = await councilWaitingTickets()
+    .select('studentName', 'studentIdNormalized').get();
+  return { reservations: tickets.docs.map(doc => ({
+    number: doc.id, name: doc.get('studentName') || '', studentId: doc.get('studentIdNormalized') || ''
+  })) };
+});
+
 export const findTopupRecipients = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  const actor = await requireActiveRole(request, ["admin2", "admin3"]);
+  const actor = await requireActiveRole(request, ["admin1"]);
   const term = String(request.data?.term || "").trim();
   if (term.length > 20) throw new HttpsError("invalid-argument", "이름 또는 학번을 확인하세요.");
   let recipients = db.collection("users").where("status", "==", "active");
@@ -2574,7 +2599,7 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     assertProfileOwner(targetSnap, uid);
     const targetRef = targetSnap.ref;
     const actor = actorSnap.data();
-    if (actor?.status !== "active" || !creditOperatorRoles.includes(normalizeRole(actor.role))) {
+    if (actor?.status !== "active" || normalizeRole(actor.role) !== "admin1") {
       throw new HttpsError("permission-denied", "충전 권한이 없습니다.");
     }
     checkSession(actor,request.auth);
@@ -2586,7 +2611,7 @@ export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true,
     if (!targetSnap.exists || targetSnap.get("withdrawalId") || targetSnap.data().status !== "active") throw new HttpsError("not-found", "충전할 수 없는 계정입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
     if (config.festivalEnded === true || config.systemOpen === false || config.topupEnabled === false) throw new HttpsError("failed-precondition", "현재 충전이 중지되었습니다.");
-    const limit = Math.min(normalizeRole(actor.role) === "admin1" ? 50000 : 40000, Number(config.maxTopupAmount ?? 50000));
+    const limit = Math.min(50000, Number(config.maxTopupAmount ?? 50000));
     if (!Number.isSafeInteger(limit) || limit < 1) throw new HttpsError("failed-precondition", "충전 한도 설정을 확인하세요.");
     if (amount > limit) throw new HttpsError("failed-precondition", "수동 충전은 한 번에 최대 " + limit.toLocaleString("ko-KR") + "원까지 가능합니다.");
     const targetRole = targetSnap.data().role;
@@ -2962,6 +2987,16 @@ async function bingoOfficerState(uid, officer) {
 }
 
 // 임원 화면: 캐릭터·소속·활동 여부를 바꾸고, 30초마다 새 QR을 받는다.
+export const setOfficerQrReception = onCall({region: REGION, enforceAppCheck: true}, async request => {
+  const enabled = request.data?.enabled;
+  if (typeof enabled !== 'boolean') throw new HttpsError('invalid-argument','접수 상태를 확인하세요.');
+  await db.runTransaction(async tx => {
+    await requireActiveRole(request,['admin1','admin3'],tx);
+    tx.set(db.doc('info/site'), {officerQrEnabled:enabled, updatedBy:request.auth.uid, updatedAt:FieldValue.serverTimestamp()}, {merge:true});
+  });
+  return {enabled};
+});
+
 export const getBingoOfficerQr = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, creditOperatorRoles);
   const snap = await bingoOfficerRef(request.auth.uid).get();
@@ -3001,6 +3036,9 @@ export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true 
   const meetRef = bingoOfficerRef(parsed.uid).collection("meets").doc(request.auth.uid);
   const result = await db.runTransaction(async (tx) => {
     const [boardSnap, meetSnap] = await Promise.all([tx.get(ref), tx.get(meetRef)]);
+    const site = await tx.get(db.doc('info/site'));
+    if (site.get('officerQrEnabled') === false || site.get('bingoEnabled') === false)
+      throw new HttpsError('failed-precondition','학생회를 찾아라 QR 접수가 중지됐습니다.');
     const board = boardSnap.data();
     const cell = board.cells.find((item) => item.character === officer.character);
     const { done, newly, summary } = applyBingoMarks(board, cell ? [cell.id] : [], `officer:${parsed.uid}`);

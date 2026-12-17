@@ -85,11 +85,16 @@ test('manual top-ups use the current operator grade and the lower site ceiling',
   let total=0;
   for(const [role,limit] of [['admin1',50000],['admin2',40000],['admin3',40000]]){
     await actor.set({role,status:'active'});
+    if(role !== 'admin1'){
+      await assert.rejects(credit(1),{code:'permission-denied'});
+      continue;
+    }
     await credit(limit);
     await assert.rejects(credit(limit+1),{code:'failed-precondition',message:/수동 충전/});
     total+=limit;
     assert.equal((await member.get()).get('balance'),total);
   }
+  await actor.set({role:'admin1',status:'active'});
   await site.update({maxTopupAmount:30000});
   await assert.rejects(credit(30001),{code:'failed-precondition'});
 });

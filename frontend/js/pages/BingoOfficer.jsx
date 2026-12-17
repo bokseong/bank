@@ -33,7 +33,7 @@ function Entrants() {
   );
 }
 
-export function BingoOfficer({ profile }) {
+export function BingoOfficer({ profile, config }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -75,23 +75,38 @@ export function BingoOfficer({ profile }) {
     }
   };
 
+  async function setReception(enabled) {
+    setSaving(true);
+    setError("");
+    try {
+      await httpsCallable(functions, "setOfficerQrReception")({ enabled });
+    } catch (e) {
+      setError(e.message || "접수 상태를 변경하지 못했습니다.");
+    } finally {
+      setSaving(false);
+    }
+  }
   if (!state) return error ? <p className="error">{error}</p> : <div className="loading-inline">불러오는 중…</div>;
   const characters = state.characters || {};
   const current = characters[state.character];
   return (
     <section className="bingo-officer">
+      {["admin1","admin3"].includes(profile.role) && <label>
+        <input type="checkbox" role="switch" checked={config.officerQrEnabled !== false} disabled={saving}
+          onChange={e => setReception(e.target.checked)} /> 학생회를 찾아라 전체 QR 접수
+      </label>}
       <span className="bingo-chip">{current ? `${current.emoji} ${current.name}` : "캐릭터를 골라 주세요"}</span>
       <h2>{state.active ? "활동 중" : "쉬는 중"}</h2>
       <p className="bingo-officer-sub">{state.active ? "학생이 이 화면의 QR을 찍게 해 주세요" : "아래에서 활동을 켜면 QR이 나타나요"}</p>
-      <div className={`bingo-qr${state.active && state.token ? "" : " off"}`}>
-        {state.active && state.token ? (
+      <div className={`bingo-qr${config.officerQrEnabled !== false && state.active && state.token ? "" : " off"}`}>
+        {config.officerQrEnabled !== false && state.active && state.token ? (
           <>
             <QRCodeSVG value={state.token} size={204} level="H" title="학생회 빙고 QR" />
             <span className="bingo-qr-center" aria-hidden="true">{current?.emoji}</span>
           </>
         ) : <span className="bingo-qr-off">QR 꺼짐</span>}
       </div>
-      {state.active && state.token && (
+      {config.officerQrEnabled !== false && state.active && state.token && (
         <div className="bingo-timer" aria-live="off">
           <div className="bingo-timer-bar"><i style={{ width: `${(left / WINDOW_SECONDS) * 100}%` }} /></div>
           <span><b>{left}</b>초 후 새 QR로 바뀌어요</span>

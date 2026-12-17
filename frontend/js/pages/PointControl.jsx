@@ -147,24 +147,10 @@ export function PointControl({ profile, config }) {
   const [form, setForm] = useState({ uid: "", amount: "", memo: "" }),
     [msg, setMsg] = useState("");
   const fullAccess = isAdmin1(profile);
-  const manualLimit = Math.min(fullAccess ? 50000 : 40000, Number(config?.maxTopupAmount ?? 50000));
-  const [matches, setMatches] = useState([]);
-  const [lookingUp, setLookingUp] = useState(false);
+  const manualLimit = Math.min(50000, Number(config?.maxTopupAmount ?? 50000));
   const sending = useRef(false);
   const [submitting,setSubmitting] = useState(false);
-  const [reloadCount, setReloadCount] = useState(0);
   const { users, loading, reload, refreshUser } = useUserList(fullAccess, "name", () => setMsg("계정 목록을 불러올 수 없습니다."));
-  useEffect(() => {
-    if (fullAccess) return;
-    let active = true;
-    setMatches([]);
-    setLookingUp(true);
-    httpsCallable(functions, "findTopupRecipients")()
-      .then(({ data }) => { if (active) setMatches(data.users); })
-      .catch(error => { if (active) setMsg(friendlyError(error)); })
-      .finally(() => { if (active) setLookingUp(false); });
-    return () => { active = false; };
-  }, [profile.id, fullAccess, reloadCount]);
   async function adjust(e) {
     e.preventDefault();
     if (sending.current) return;
@@ -188,16 +174,16 @@ export function PointControl({ profile, config }) {
       setMsg("포인트 조절을 기록했습니다.");
     } catch (e) { setMsg(friendlyError(e)); } finally { sending.current=false; setSubmitting(false); }
   }
-  const eligible = fullAccess ? users.filter(u => u.status === "active" && !u.systemMerchant && canCreditRole(profile.role, u.role)) : matches;
+  const eligible = users.filter(u => u.status === "active" && !u.systemMerchant && canCreditRole(profile.role, u.role));
   const recipient = eligible.find(u => u.id === form.uid);
-  const listLoading = fullAccess ? loading : lookingUp;
+  const listLoading = loading;
   useActionProgress(listLoading || submitting, submitting ? "포인트를 충전하고 있어요" : "회원 목록을 불러오고 있어요");
-  return <><section className="panel point-control"><h2>포인트 충전</h2><p>{fullAccess ? "1급 관리자는 일반회원·교사·부스 대표·관리자에게 충전할 수 있습니다." : "2·3급 관리자는 활성 상태인 일반회원·교사·부스 대표에게 충전할 수 있습니다."} 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
+  if (!fullAccess) return <p role="alert">수동 충전은 1급 관리자만 사용할 수 있습니다.</p>;
+  return <><section className="panel point-control"><h2>포인트 충전</h2><p>1급 관리자는 일반회원·교사·부스 대표·관리자에게 충전할 수 있습니다. 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
     <button type="button" className="secondary" onClick={() => {
       setMsg("");
       setForm(current => ({ ...current, uid: "" }));
-      if (fullAccess) void reload();
-      else setReloadCount(count => count + 1);
+      void reload();
     }} disabled={listLoading || submitting}><RefreshCw /> {listLoading ? "불러오는 중…" : "계정 목록 새로고침"}</button>
     <RecipientPicker users={eligible} selected={recipient} disabled={listLoading || submitting}
       onSelect={uid => { setMsg(""); setForm(current => ({ ...current, uid })); }} />

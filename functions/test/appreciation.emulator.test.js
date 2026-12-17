@@ -17,8 +17,9 @@ test('student appreciation counts are role restricted, cumulative and independen
   const target=db.doc('users/'+student);
   const bingo=db.doc('bingo/state/boards/'+student);
   await bingo.set({tickets:2});
+  await db.doc('reservation/council/tickets/thanks-reserved').set({customerUid:student,studentName:'같은이름',studentIdNormalized:'9103',currentStatus:'waiting'});
   const rows=(await call(actor,search)).students;
-  assert.equal(rows.length,4);
+  assert.deepEqual(rows.map(row=>row.uid),[student]);
   assert.equal((await call('thanks-admin1',search)).students.length,5);
   const data={action:'add',uid:student,studentId:'9103',name:'같은이름',quantity:2,expected:0};
   for(const role of users.slice(2)) for(const request of [search,data])

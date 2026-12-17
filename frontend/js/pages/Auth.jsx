@@ -18,6 +18,8 @@ export function Auth() {
     [otherBusy, setBusy] = useState(false),
     [passkeyBusy, setPasskeyBusy] = useState(false),
     [error, setError] = useState("");
+  const [emailBusy, setEmailBusy] = useState(false);
+  useActionProgress(emailBusy, "비밀번호 확인 및 로그인·회원가입 처리 중입니다.");
   const passkeyLock = useRef(false);
   const busy = otherBusy || passkeyBusy;
   useActionProgress(passkeyBusy, "패스키로 로그인하는 중입니다. 인증 창이 열리면 본인 인증을 진행해 주세요.");
@@ -28,6 +30,7 @@ export function Auth() {
     const address = email.trim();
     if (!address || !password) return setError("이메일과 비밀번호를 입력하세요.");
     setBusy(true);
+    setEmailBusy(true);
     setError("");
     try {
       try {
@@ -56,6 +59,7 @@ export function Auth() {
       }
     } finally {
       setBusy(false);
+      setEmailBusy(false);
     }
   }
   async function passkey() {
