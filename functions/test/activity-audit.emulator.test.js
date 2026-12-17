@@ -106,7 +106,7 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
     const cleanup=db.batch();
     for(let i=0;i<202;i++) cleanup.delete(db.doc('bank/ledger/transactions/csv-'+i));
     cleanup.delete(db.doc('bank/ledger/transactions/zz-csv-sale'));
-    cleanup.delete(db.doc('users/_directory/studentIds/99992'));
+    cleanup.delete(db.doc('users/_directory/studentIds/9792'));
     await cleanup.commit();
   });
   const batch=db.batch();
@@ -121,8 +121,8 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   assert.equal(sale.amount,0);
   assert.equal(sale.privateToken,undefined);
   assert.ok(sale.at>0);
-  await db.doc('users/_directory/studentIds/99992').set({uid:'csv-person'});
-  const params={minimal:true,studentId:'99992',boothId:'council',from:'2020-01-01'};
+  await db.doc('users/_directory/studentIds/9792').set({uid:'csv-person'});
+  const params={minimal:true,studentId:'9792',boothId:'council',from:'2020-01-01'};
   let preview=await read('sales',null,undefined,params);
   const filtered=[...preview.rows];
   while(preview.next){preview=await read('sales',preview.next);filtered.push(...preview.rows);}

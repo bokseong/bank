@@ -1,7 +1,5 @@
 export function normalizeStudentId(input) {
-  const digits = String(input ?? '').replace(/\D/g, '');
-  let normalized = digits;
-  if (digits.length === 5) normalized = `${digits[0]}${digits[2]}${digits.slice(3)}`;
+  const normalized = String(input ?? '').trim();
   if (!/^[1-3][1-8]\d{2}$/.test(normalized)) throw new Error('학번은 학년 1–3, 반 1–8인 4자리 형식이어야 합니다.');
   return normalized;
 }

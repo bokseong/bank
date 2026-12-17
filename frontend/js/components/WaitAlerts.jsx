@@ -89,11 +89,11 @@ function Switch({on, label, disabled, onChange}) {
 function boothNote(booth) {
   if (booth.status === 'held') return '보류 중';
   const now = booth.status === 'ready' ? '준비 완료' : booth.ahead === 0 ? '곧 차례' : Number.isInteger(booth.ahead) ? `앞에 ${booth.ahead}팀` : '';
-  const when = booth.batchSize > 1 ? `${booth.batchSize}팀·1팀 남으면 알림` : '1팀 남으면 알림';
+  const when = '1팀 남으면 알림';
   return [now, when].filter(Boolean).join(' · ');
 }
 
-// 차례 알림 설정(시안 C). 알림 시점은 고르지 않는다: 부스가 정한 팀 수, 1팀 전, 내 차례에 온다.
+// 차례 알림 설정(시안 C). 알림 시점은 고르지 않는다: 1팀 전과 내 차례에 온다.
 // - 맨 위 스위치 하나가 '이 휴대폰 연결'과 '알림 켜기'를 함께 한다.
 // - booths가 있으면(내 대기 현황) 기다리는 부스마다 켜고 끌 수 있다.
 export function WaitAlertPanel({uid, config, onSave, booths = null}) {
@@ -177,7 +177,7 @@ export function WaitAlertPanel({uid, config, onSave, booths = null}) {
     </div>
     {needsHomeScreen
       ? <p className="wa-note"><strong>아이폰·아이패드 알림 안내</strong> · 홈 화면에 추가한 아이콘으로 열어야 알림이 와요. <a href={base + 'download.html'}>홈 화면에 추가하는 방법</a></p>
-      : <p className="wa-note">켜면 이 휴대폰에서 알림 허용을 물어봐요. 부스가 정한 때와 내 차례, 자동 충전 입금 기한이 끝날 때 알려 드려요.</p>}
+      : <p className="wa-note">켜면 이 휴대폰에서 알림 허용을 물어봐요. 앞에 1팀 남았을 때와 내 차례, 자동 충전 입금 기한이 끝날 때 알려 드려요.</p>}
 
     {enabled && !on && !checking && <button type="button" className="plain wa-help" disabled={busy} onClick={disableAll}>모든 기기에서 차례 알림 끄기</button>}
 

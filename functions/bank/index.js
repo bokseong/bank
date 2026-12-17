@@ -148,7 +148,7 @@ function profileName(value) {
 }
 function profileStudentId(value) {
   const studentId = String(value || "").trim();
-  if (!/^\d{1,10}$/.test(studentId)) throw new HttpsError("invalid-argument", "학번은 숫자 1~10자리로 입력해 주세요.");
+  if (!/^\d{4}$/.test(studentId)) throw new HttpsError("invalid-argument", "학번은 숫자 4자리로 입력해 주세요.");
   return studentId;
 }
 function safeSenderName(value) { return String(value || "").replace(/[\r\n]/g, " ").trim().slice(0, 40); }
@@ -649,7 +649,9 @@ export const releaseStudentId = onCall({ region: REGION, enforceAppCheck: true, 
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1"]);
   const uid = String(request.data?.uid || "").trim();
-  const studentId = profileStudentId(request.data?.studentId);
+  // An administrator may still need to release a legacy number already attached to a profile.
+  const studentId = String(request.data?.studentId ?? '').trim();
+  if (!/^\d{1,10}$/.test(studentId)) throw new HttpsError("invalid-argument", "기존 학번을 확인해 주세요.");
   if (!uid || uid.length > 160 || uid.includes("/") || uid === request.auth.uid) throw new HttpsError("invalid-argument", "다른 사용자 계정만 처리할 수 있습니다.");
   await db.runTransaction(async (tx) => {
     await requireActiveRole(request, ["admin1"], tx);
@@ -2688,9 +2690,6 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) || (!requestedId && !admin)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
   const name = String(input.name || '').trim(), description = String(input.description || '').trim();
   if (!name || name.length > 60 || description.length > 500 || !Array.isArray(input.products) || input.products.length > 30) throw new HttpsError('invalid-argument', '부스 정보나 상품 개수를 확인하세요.');
-  if (input.batchSize !== undefined && (!Number.isSafeInteger(input.batchSize) || input.batchSize < 1)) {
-    throw new HttpsError('invalid-argument', '한 번에 처리하는 팀 수는 1 이상의 정수로 입력하세요.');
-  }
   // Older clients omit category when editing another field.
   const category = input.category;
   if (category !== undefined && category !== '' && !festivalCategories.includes(category)) {
@@ -2762,7 +2761,8 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       settings.acceptIssuedQr = input.acceptIssuedQr;
     }
     if (shortcutUrl !== undefined) settings.shortcutUrl = shortcutUrl;
-    if (input.batchSize !== undefined) settings.batchSize = input.batchSize;
+    // Drop the retired field when saving a legacy booth, even from a cached client.
+    if (old && Object.hasOwn(old, 'batchSize')) settings.batchSize = FieldValue.delete();
     if (category !== undefined) {
       const selected = publicBoothCategory(category);
       // Keep historical categories for existing bingo cards until the booth changes category.
@@ -2778,7 +2778,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
 export { archiveFinishedTickets } from './ticket-archive.js';
 export { festivalDesk } from './festival-desk.js';
 
-export { waitAlertSettings, classWaitChanged, boothBatchSizeChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyRefundDeclined, notifyBoothRefund, notifyBoothDeparture } from './wait-alerts.js';
+export { waitAlertSettings, classWaitChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyRefundDeclined, notifyBoothRefund, notifyBoothDeparture } from './wait-alerts.js';
 
 export {festivalBanners,bannerPublication} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';

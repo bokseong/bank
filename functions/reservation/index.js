@@ -6,7 +6,7 @@ import { getDatabase } from 'firebase-admin/database';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
-import { normalizeStudentId, normalizeName, normalizeReservationAccessCode, csvRows, koreaDate, PAUSE_REASONS, pauseLabel, activePauses } from './lib.js';
+import { normalizeName, normalizeReservationAccessCode, csvRows, koreaDate, PAUSE_REASONS, pauseLabel, activePauses } from './lib.js';
 import { MENU_ITEMS, availableMenuItems, findMenu } from './menu.js';
 
 if (!getApps().length) {
@@ -687,7 +687,7 @@ export const lookupReservation = checkedCall(async (request) => {
   let recoveryCode;
   try {
     studentId = user.studentId ? String(request.data?.studentId || '').trim() : '';
-    if (studentId && !/^\d{1,10}$/.test(studentId)) throw new Error('학번은 숫자 1~10자리로 입력해 주세요.');
+    if (user.studentId && !/^\d{4}$/.test(studentId)) throw new Error('학번은 숫자 4자리로 입력해 주세요.');
     studentName = String(request.data?.studentName || '').trim();
     if (!studentName || studentName.length > 20) throw new Error('이름은 1~20자로 입력해 주세요.');
     recoveryCode = normalizeReservationAccessCode(request.data?.recoveryCode);
