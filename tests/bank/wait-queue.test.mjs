@@ -31,15 +31,12 @@ test('알림 시점은 1팀 전·내 차례·부스가 정한 팀 수뿐이다',
   assert.deepEqual(dueTimes(2,6,[]),[]);
   assert.deepEqual(dueTimes(1,null,[]),[1]);
 });
-test('반 부스의 회차당 팀 수에서 한 번만 준비 알림을 보낸다',()=>{
-  assert.deepEqual(dueTimes(6,7,[],5),[]);
-  assert.deepEqual(dueTimes(5,6,[],5),[5]);
-  assert.deepEqual(dueTimes(5,5,[5],5),[]);
-  assert.deepEqual(dueTimes(4,6,[],5),[5]);
+test('예전 회차 설정과 발송 기록이 있어도 1팀 전과 내 차례에만 알린다',()=>{
+  assert.deepEqual(dueTimes(5,6,[],5),[]);
+  assert.deepEqual(dueTimes(4,6,[],5),[]);
   assert.deepEqual(dueTimes(1,2,[5],5),[1]);
   assert.deepEqual(dueTimes(0,1,[5,1],5),[0]);
-  assert.deepEqual(dueTimes(1,2,[],1),[1]);
-  assert.deepEqual(dueTimes(5,6,[],null),[]);
+  assert.deepEqual(dueTimes(0,0,[5,1,0]),[]);
 });
 
 test('전체 설정 상속 및 부스별 예외',()=>{

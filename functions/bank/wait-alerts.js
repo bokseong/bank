@@ -106,7 +106,7 @@ async function evaluate(row, observed) {
     const stateDoc=await tx.get(ref);
     const state=stateDoc.data() || {};
     if (state.observed > observed) return;
-    const due=dueTimes(row.ahead,state.ahead,state.sent || [],row.batchSize);
+    const due=dueTimes(row.ahead,state.ahead,state.sent || []);
     if (!due.length && state.ahead === row.ahead) return;
     tx.set(ref,{observed,ahead:row.ahead,sent:[...(state.sent || []),...due]});
     if (due.length) {
@@ -153,11 +153,6 @@ async function queueChanged(event,boothId) {
   for(let i=0;i<affected.length;i+=25) await Promise.all(affected.slice(i,i+25).map(r=>evaluate(r,r.observed)));
 }
 export const classWaitChanged=onDocumentWritten({region,retry:true,document:'reservation/{boothId}/tickets/{id}'},e=>e.params.boothId==='council' ? null : queueChanged(e,e.params.boothId));
-export const boothBatchSizeChanged=onDocumentWritten({region,retry:true,document:'info/booths/items/{boothId}'},async event=>{
-  if (!event.data.after.exists || (event.data.before.get('batchSize') ?? 1) === (event.data.after.get('batchSize') ?? 1)) return;
-  const rows=await activeLine(getFirestore(),event.params.boothId);
-  for (let i=0;i<rows.length;i+=25) await Promise.all(rows.slice(i,i+25).map(row=>evaluate(row,row.observed)));
-});
 export const councilWaitChanged=onDocumentWritten({region,retry:true,document:'reservation/council/tickets/{id}'},e=>queueChanged(e,'council'));
 export const waitPreferencesChanged=onDocumentWritten({region,retry:true,document:'reservation/_alerts/waitAlertSettings/{uid}'},async e=>{
   const rows=await ownWaits(getFirestore(),getFirestore(),e.params.uid);
@@ -179,10 +174,8 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
     message = {booth:reservation.boothName,status:job.status,number:reservation.reservationNo || reservation.number};
   } else {
     const row=source.find(r=>r.id===job.rowId && r.uid===job.uid);
-    const batchReminder = row?.batchSize > 1 && job.threshold === row.batchSize;
-    const stillTimely = row && (row.ahead === job.ahead || (batchReminder && row.ahead > 1 && row.ahead < job.ahead));
-    if (!stillTimely || !alertThresholds(row.batchSize).includes(job.threshold)) return;
-    message = {booth:row.booth,ahead:row.ahead,batchReminder};
+    if (!row || row.ahead !== job.ahead || !alertThresholds().includes(job.threshold)) return;
+    message = {booth:row.booth,ahead:row.ahead};
   }
   const text=job.status ? {preparing:'예약 준비 중입니다.',ready:'준비가 완료되었습니다. 부스에서 수령해 주세요.',picked_up:'수령이 완료되었습니다.'}[job.status]
     : message.ahead===0?'내 차례입니다.':'앞에 '+message.ahead+'팀이 남았습니다.';

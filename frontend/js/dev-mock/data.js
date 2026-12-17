@@ -26,7 +26,7 @@ export const DB = {
     bankAccountLabel: "학생회 운영 계좌", bankAccountNumber: "3333-01-1234567",
   },
   [`users/${ME}`]: {
-    name: ROLE === "shop" ? "2학년 3반 떡볶이" : "김도영", studentId: ROLE === "teacher" ? "" : "20317", isTeacher: ROLE === "teacher",
+    name: ROLE === "shop" ? "2학년 3반 떡볶이" : "김도영", studentId: ROLE === "teacher" ? "" : "2317", isTeacher: ROLE === "teacher",
     role: ROLE, status: "active", balance: 12500, createdAt: ago(9000),
     // 2급 관리자는 학생회 부스 현장 담당으로 배정된 상태로 보여 준다.
     ...(ROLE === "admin2" ? { workBooth: "council" } : {}),
@@ -40,7 +40,7 @@ const people = [
   ["1학년 1반 슬러시", "shop"], ["윤지호", "deposit_checker"], ["장예린", "member"], ["임시우", "member"], ["한유나", "member"], ["오태윤", "booth_rep"], ["서지안", "admin3"],
 ];
 people.forEach(([name, role], i) => {
-  DB[`users/u${i}`] = { name, studentId: String(10101 + i * 7), role, status: i === 9 ? "suspended" : "active", balance: (i * 3700) % 20000, createdAt: ago(8000 - i * 300) };
+  DB[`users/u${i}`] = { name, studentId: String(1101 + i * 7), role, status: i === 9 ? "suspended" : "active", balance: (i * 3700) % 20000, createdAt: ago(8000 - i * 300) };
 });
 DB["users/teacher1"] = { name: "송하늘", studentId: "", role: "teacher", isTeacher: true, status: "active", balance: 5000, createdAt: ago(7000) };
 
@@ -64,7 +64,7 @@ const order = (id, name, studentId, requestedPoints, subsidy, minutesLeft, exten
   id, name, studentId, requestedPoints, transferAmount: requestedPoints - subsidy, subsidyAmount: subsidy, status: "pending",
   createdAt: now - 60000, expiresAt: now + minutesLeft * 60000, extensionCount,
 });
-const pending = [order("o1", "이서연", "10108", 10000, 27, 1), order("o2", "최지우", "10122", 5000, 19, 0.5, 1)];
+const pending = [order("o1", "이서연", "1108", 10000, 27, 1), order("o2", "최지우", "1122", 5000, 19, 0.5, 1)];
 
 let mockDeadline;
 export const CALLS = {
@@ -87,5 +87,5 @@ export const CALLS = {
   listActivityLogs: { rows: [] },
   listPaymentRecovery: { rows: [] },
   listPaymentAudit: { rows: [] },
-  listProfileChangeRequests: { requests: [{ id: "u3", currentName: "최지우", currentStudentId: "10122", requestedName: "최지유", requestedStudentId: "10122", createdAt: now - 3600000 }] },
+  listProfileChangeRequests: { requests: [{ id: "u3", currentName: "최지우", currentStudentId: "1122", requestedName: "최지유", requestedStudentId: "1122", createdAt: now - 3600000 }] },
 };

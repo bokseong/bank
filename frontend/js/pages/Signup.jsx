@@ -1,3 +1,4 @@
+import { StudentIdInput } from "../components/StudentIdInput";
 import { signOut } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { useState } from "react";
@@ -62,7 +63,7 @@ export function Signup({ uid }) {
       {type && <fieldset disabled={busy}>
         <legend>가입 정보</legend>
         <label>이름<input required autoComplete="name" maxLength={20} value={name} onChange={e => setName(e.target.value)} /></label>
-        {!isTeacher && <label>학번<input required inputMode="numeric" pattern="[0-9]{1,10}" maxLength={10} value={studentId} onChange={e => setStudentId(e.target.value)} /></label>}
+        {!isTeacher && <label>학번<StudentIdInput required value={studentId} onChange={setStudentId} /></label>}
         <p><a href={base + "about.html"} target="_blank" rel="noopener noreferrer">이용약관 및 개인정보 수집·이용 안내 보기 (새 탭)</a></p>
         <label className="signup-option"><input required type="checkbox" name="terms" />이용약관에 동의합니다.</label>
         <label className="signup-option"><input required type="checkbox" name="privacy" />개인정보 수집·이용에 동의합니다.</label>

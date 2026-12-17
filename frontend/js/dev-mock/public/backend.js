@@ -38,21 +38,21 @@ function initialState() {
       reservationStartAt: ago(120), reservationEndAt: later(240), noShowGraceSeconds: 60, noShowListSeconds: 600, maxHoldCount: 2,
     },
     reservations: [
-      reservation(1, "10312", "김복성", [{ ...TTEOK, quantity: 2 }], "picked_up", { pickupAt: ago(30) }),
-      reservation(2, "20105", "이서연", [{ ...TEST1, quantity: 1 }], "cancelled", { cancelMemo: "본인 취소" }),
-      reservation(3, "20211", "박도윤", [{ ...TTEOK, quantity: 1 }, { ...TEST2, quantity: 1 }], "ready", { cookingStartedAt: ago(8), cookingCompletedAt: ago(1) }),
-      reservation(4, "30108", "최하린", [{ ...TEST2, quantity: 1 }], "preparing", { cookingStartedAt: ago(4) }),
-      reservation(5, "10225", "정민준", [{ ...TTEOK, quantity: 3 }], "waiting", { paymentMethod: "onsite", paymentStatus: "unpaid", paymentTransactionId: null }),
-      reservation(6, "20317", "김도영", [{ ...TEST1, quantity: 2 }], "waiting"),
-      reservation(7, "30214", "윤지아", [{ ...TTEOK, quantity: 1 }], "held", { holdCount: 1 }),
-      reservation(8, "10101", "한예준", [{ ...TEST1, quantity: 1 }], "no_show", { missedAt: ago(12) }),
+      reservation(1, "1312", "김복성", [{ ...TTEOK, quantity: 2 }], "picked_up", { pickupAt: ago(30) }),
+      reservation(2, "2105", "이서연", [{ ...TEST1, quantity: 1 }], "cancelled", { cancelMemo: "본인 취소" }),
+      reservation(3, "2211", "박도윤", [{ ...TTEOK, quantity: 1 }, { ...TEST2, quantity: 1 }], "ready", { cookingStartedAt: ago(8), cookingCompletedAt: ago(1) }),
+      reservation(4, "3108", "최하린", [{ ...TEST2, quantity: 1 }], "preparing", { cookingStartedAt: ago(4) }),
+      reservation(5, "1225", "정민준", [{ ...TTEOK, quantity: 3 }], "waiting", { paymentMethod: "onsite", paymentStatus: "unpaid", paymentTransactionId: null }),
+      reservation(6, "2317", "김도영", [{ ...TEST1, quantity: 2 }], "waiting"),
+      reservation(7, "3214", "윤지아", [{ ...TTEOK, quantity: 1 }], "held", { holdCount: 1 }),
+      reservation(8, "1101", "한예준", [{ ...TEST1, quantity: 1 }], "no_show", { missedAt: ago(12) }),
       // 대기열이 10팀을 넘을 때의 화면을 보려고 대기 팀을 더 둔다.
-      reservation(9, "10404", "오하은", [{ ...TTEOK, quantity: 1 }], "waiting"),
-      reservation(10, "20509", "서지호", [{ ...TEST1, quantity: 2 }], "waiting"),
-      reservation(11, "30302", "강유나", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
-      reservation(12, "10611", "임태윤", [{ ...TTEOK, quantity: 1 }], "waiting"),
-      reservation(13, "20720", "신채원", [{ ...TEST1, quantity: 2 }], "waiting"),
-      reservation(14, "30815", "조현우", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
+      reservation(9, "1404", "오하은", [{ ...TTEOK, quantity: 1 }], "waiting"),
+      reservation(10, "2509", "서지호", [{ ...TEST1, quantity: 2 }], "waiting"),
+      reservation(11, "3302", "강유나", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
+      reservation(12, "1611", "임태윤", [{ ...TTEOK, quantity: 1 }], "waiting"),
+      reservation(13, "2720", "신채원", [{ ...TEST1, quantity: 2 }], "waiting"),
+      reservation(14, "3815", "조현우", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
       reservation(15, "10918", "배수아", [{ ...TTEOK, quantity: 1 }], "waiting"),
       reservation(16, "21002", "홍시우", [{ ...TEST1, quantity: 2 }], "waiting"),
     ],
@@ -123,7 +123,7 @@ const handlers = {
       pause: pub(pauses.all), breakActive: Boolean(pauses.all) || s.breakActive, breakReason: pauses.all ? pub(pauses.all).label : s.breakReason, breakPlannedEndAt: pauses.all ? pauses.all.until : s.breakPlannedEndAt,
       menus: MENUS.filter((m) => m.available !== false).map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: pub(pauses[id]) })) };
   },
-  createReservation({ items = [], studentId = "20317", studentName = "김도영", customerToken, paymentMethod }, state) {
+  createReservation({ items = [], studentId = "2317", studentName = "김도영", customerToken, paymentMethod }, state) {
     if (!state.settings.acceptingReservations) throw fail("failed-precondition", "현재 새 예약 접수가 중지되었습니다.");
     state.seq += 1;
     const order = items.map((item) => { const menu = MENUS.find((m) => m.id === item.menuId) || {}; return { menuId: item.menuId, name: menu.name || item.menuId, price: Number(menu.price || 0), quantity: Number(item.quantity) }; });
@@ -146,7 +146,7 @@ const handlers = {
   lookupReservation({ studentId = "", studentName = "", recoveryCode = "" }, state) {
     const code = String(recoveryCode).replace(/[\s-]/g, "").toUpperCase();
     const found = state.reservations.filter((r) => r.studentName === String(studentName).trim() && r.studentIdNormalized === String(studentId).trim() && r.recoveryCode === code);
-    if (!found.length) throw fail("not-found", "일치하는 예약이 없습니다. 미리보기 예시: 학번 20317 · 이름 김도영 · 코드 MOCK-0006-AAAA-BBBB");
+    if (!found.length) throw fail("not-found", "일치하는 예약이 없습니다. 미리보기 예시: 학번 2317 · 이름 김도영 · 코드 MOCK-0006-AAAA-BBBB");
     const list = found.map((item) => withTeamsAhead(state, item));
     return { reservation: list[list.length - 1], reservations: list };
   },

@@ -791,7 +791,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
   const [form, setForm] = useState(() => ({
     name: booth.name || '', category: booth.category || categories[0] || '기타', description: booth.description || '', shortcutUrl: booth.shortcutUrl || '',
     products: (booth.products || []).map(menuForm),
-    batchSize: String(booth.batchSize ?? 1), acceptIssuedQr: booth.acceptIssuedQr !== false, visible: !!booth.visible, bingoSpot: booth.bingoSpot || (booth.bingoDonation === true ? 'donation' : ''), room: roomValue(booth),
+    acceptIssuedQr: booth.acceptIssuedQr !== false, visible: !!booth.visible, bingoSpot: booth.bingoSpot || (booth.bingoDonation === true ? 'donation' : ''), room: roomValue(booth),
   }));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -810,7 +810,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
       const products = form.products.map(menuPayload);
       const settings = {
         ...(creating ? {} : { id: booth.id }), name: form.name.trim(), category: form.category, shortcutUrl: form.shortcutUrl.trim(), description: form.description.trim(),
-        products, batchSize: Number(form.batchSize), acceptIssuedQr: form.acceptIssuedQr,
+        products, acceptIssuedQr: form.acceptIssuedQr,
         // 휴식 상태는 부스 카드의 휴식 버튼으로만 바꾼다. 저장할 때는 지금 값을 그대로 보낸다.
         breakActive: booth.breakActive === true,
         floor: Number(floorText), roomId, visible: form.visible,
@@ -858,8 +858,6 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
       </div>
       <div className="bm-card">
         <h3>예약·결제 설정</h3>
-        <label className="bm-field">한 번에 입장·처리하는 팀 수<input required type="number" inputMode="numeric" min="1" step="1" value={form.batchSize} onChange={(e) => set({ batchSize: e.target.value })} /></label>
-        <p className="bm-sub">5팀으로 정하면 앞에 5팀이 남았을 때 대기 알림을 보내요.</p>
         <label className="bm-switch">
           <span><b>먼저 발급한 QR 받기</b><small>휴식 전에 발급한 QR을 허용합니다. 품절 상품은 결제할 수 없습니다.</small></span>
           <input type="checkbox" role="switch" checked={form.acceptIssuedQr} onChange={(e) => set({ acceptIssuedQr: e.target.checked })} />

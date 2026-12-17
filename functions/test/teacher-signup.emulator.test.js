@@ -31,7 +31,12 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
   await requestProfileChange.run({auth:{uid:'teacher-a',token:{email_verified:true}},data:{name:'새 이름'}});
   assert.equal((await signup('teacher-a',{isTeacher:true})).state,'existing');
   await assert.rejects(signup('student-a',{}),{code:'invalid-argument'});
+  for (const studentId of ['123','10101','12a4']) {
+    await assert.rejects(signup('student-a',{studentId}),{code:'invalid-argument'});
+  }
   await signup('student-a',{studentId:'1234'});
+  await assert.rejects(requestProfileChange.run({auth:{uid:'student-a',token:{email_verified:true}},
+    data:{name:'학생',studentId:'10101'}}),{code:'invalid-argument'});
   await assert.rejects(signup('student-b',{studentId:'1234'}),{code:'already-exists'});
   assert.equal((await db.doc('users/1234').get()).get('role'),'member');
   const operator = {auth:{uid:'role-editor',token:{email_verified:true,}},data:{uid:'student-a',status:'active'}};
@@ -66,7 +71,7 @@ test('parallel signups keep one owner per number and protect legacy profiles', a
     auth:{uid,token:{email_verified:true}},
     data:{studentId,name:'학생',termsAccepted:true,privacyAccepted:true}
   });
-  const ids=Array.from({length:24},(_,i)=>String(710000+i));
+  const ids=Array.from({length:24},(_,i)=>String(7100+i));
   const legacy=db.doc('users/old-student-test');
   t.after(async()=>{
     const cleanup=db.batch();
@@ -79,8 +84,8 @@ test('parallel signups keep one owner per number and protect legacy profiles', a
     }
     await cleanup.commit();
   });
-  await legacy.set({studentId:'719999',role:'member',status:'active'});
-  await assert.rejects(signup('legacy-conflict','719999'),{code:'already-exists'});
+  await legacy.set({studentId:'7199',role:'member',status:'active'});
+  await assert.rejects(signup('legacy-conflict','7199'),{code:'already-exists'});
   const results=await Promise.allSettled([
     ...ids.map(id=>signup('signup-a-'+id,id)),
     signup('signup-b-'+ids[0],ids[0])

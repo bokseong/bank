@@ -1,3 +1,4 @@
+import { StudentIdInput } from "../components/StudentIdInput";
 import { EmailAuthProvider, deleteUser, initializeRecaptchaConfig, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { checkPassword } from "../../public/password-defense.js";
@@ -21,7 +22,7 @@ export function ProfileChangeRequestForm({ profile }) {
     try {
       await httpsCallable(functions, "requestProfileChange", { limitedUseAppCheckTokens: true })({
         name: form.name.trim(),
-        studentId: form.studentId.replace(/\D/g, ""),
+        studentId: form.studentId,
       });
       setOpen(false);
       setMsg("정보 수정 요청을 보냈습니다. 1급 관리자 승인 후 반영됩니다.");
@@ -37,7 +38,7 @@ export function ProfileChangeRequestForm({ profile }) {
     {!open && <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(true)}>정보 수정 요청</button>}
     {open && <form onSubmit={submit} className="profile-change-form">
       <label>이름<input required maxLength="20" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-      {!profile.isTeacher && <label>학번<input required inputMode="numeric" maxLength="10" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value.replace(/\D/g, "") })} /></label>}
+      {!profile.isTeacher && <label>학번<StudentIdInput required value={form.studentId} onChange={studentId => setForm({ ...form, studentId })} /></label>}
       <button disabled={busy}>{busy ? "요청 전송 중…" : "관리자 승인 요청"}</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => { setOpen(false); setForm({ name: profile.name || "", studentId: profile.studentId || "" }); }}>취소</button>
     </form>}

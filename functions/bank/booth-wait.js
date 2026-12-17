@@ -111,14 +111,10 @@ export async function reconcileBoothRefund(tx, db, saleId, sale, request) {
 export async function activeLine(db, boothId) {
   const council = boothId === 'council';
   const collection = council ? db.collection('reservation/council/tickets') : db.doc('reservation/' + boothId).collection('tickets');
-  const [snap, booth] = await Promise.all([
-    collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates.filter(state=>state!=='held') : classStates).get(),
-    council ? null : db.doc('info/booths/items/'+boothId).get()
-  ]);
-  const batchSize = council ? null : booth.get('batchSize') ?? 1;
+  const snap = await collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates.filter(state=>state!=='held') : classStates).get();
   return snap.docs.map(doc => {
     const r = doc.data();
-    return {id:doc.id, boothId, batchSize, observed:snap.readTime.toMillis(), uid:council ? r.customerUid : r.uid, booth:council ? '학생회 부스' : r.boothName,
+    return {id:doc.id, boothId, observed:snap.readTime.toMillis(), uid:council ? r.customerUid : r.uid, booth:council ? '학생회 부스' : r.boothName,
       number:council ? r.reservationNo : r.number, order:council ? r.queueOrder : r.number,
       status:council ? r.currentStatus : r.status};
   }).sort((a,b)=>a.order-b.order || a.id.localeCompare(b.id)).map((row,ahead)=>({...row,ahead}));
@@ -146,7 +142,6 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
     ]);
     return {id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
       reservationNo:r.reservationNo || null, number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status, free:r.free === true, ...(r.menu ? {menu:r.menu} : {}),
-      batchSize:isCouncil ? null : place?.get('batchSize') ?? 1,
       observed:count.readTime.toMillis(), location:place?.get('floor') ? place.get('floor')+'층' : ''};
   }));
   return rows.filter(Boolean).sort((a,b)=>(a.ahead ?? Infinity)-(b.ahead ?? Infinity) || a.booth.localeCompare(b.booth));
