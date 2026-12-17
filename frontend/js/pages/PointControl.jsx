@@ -44,7 +44,7 @@ function TopUpCorrection({user,refreshUser}) {
   }
   return <section className="panel point-control">
     <h2>충전 정정</h2>
-    <p>위에서 학번을 검색해 선택하세요. 원거래당 한 번만 전액 또는 일부를 회수할 수 있습니다. 계좌로 돈이 이체되지는 않습니다.</p>
+    <p>위에서 학번이나 이름으로 검색해 선택하세요. 원거래당 한 번만 전액 또는 일부를 회수할 수 있습니다. 계좌로 돈이 이체되지는 않습니다.</p>
     <button type="button" className="secondary" disabled={!user || busy} onClick={load}>{user ? user.name+"님 " : ""}충전 내역 조회</button>
     {rows && (rows.length ? <form onSubmit={correct}>
       <label>원래 충전 거래<select required disabled={busy} value={selected} onChange={e=>{setSelected(e.target.value);setMessage("");setAmount("");setReason("");}}>
@@ -62,14 +62,28 @@ function TopUpCorrection({user,refreshUser}) {
   </section>;
 }
 
+export function searchRecipients(users, term) {
+  const query = term.trim().toLowerCase();
+  if (!query) return [];
+  const byNumber = /^\d+$/.test(query);
+  const compareId = (a, b) => String(a.studentId || "").localeCompare(String(b.studentId || ""));
+  return users.filter(user => byNumber
+    ? /^\d{4}$/.test(user.studentId) && String(user.studentId).startsWith(query)
+    : (user.name || "").toLowerCase().includes(query))
+    .sort(byNumber ? compareId : (a, b) => a.name.localeCompare(b.name, "ko") || compareId(a, b));
+}
+
+function recipientLabel(user) {
+  return `${user.studentId || "학번 없음"} · ${user.name || "이름 미등록"}`;
+}
+
 function RecipientPicker({ users, selected, onSelect, disabled }) {
   const [term, setTerm] = useState("");
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(-1);
   const list = useRef(null);
-  const results = term ? users.filter(u => /^\d{4}$/.test(u.studentId) && String(u.studentId).startsWith(term))
-    .sort((a, b) => String(a.studentId).localeCompare(String(b.studentId))) : [];
-  const expanded = open && !!term && !disabled;
+  const results = searchRecipients(users, term);
+  const expanded = open && !!term.trim() && !disabled;
   const active = expanded ? results[index] : null;
   useEffect(() => {
     if (active) list.current?.children[index]?.scrollIntoView({ block: "nearest" });
@@ -102,30 +116,29 @@ function RecipientPicker({ users, selected, onSelect, disabled }) {
   }
 
   return <div className="recipient-picker">
-    <label htmlFor="recipient-search">학번 검색</label>
-    <input id="recipient-search" role="combobox" autoComplete="off" inputMode="numeric"
+    <label htmlFor="recipient-search">학번 또는 이름 검색</label>
+    <input id="recipient-search" role="combobox" autoComplete="off"
       aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? "recipient-options" : undefined}
       aria-activedescendant={active ? "recipient-" + index : undefined}
-      placeholder="학번 4자리 입력" disabled={disabled} required
-      value={selected ? selected.studentId + " · " + selected.name : term}
-      maxLength={selected ? undefined : 4}
+      placeholder="예: 1101 또는 홍길동" disabled={disabled} required
+      value={selected ? recipientLabel(selected) : term}
       onFocus={e => { if (selected) e.target.select(); else setOpen(true); }}
       onClick={e => { if (selected) e.currentTarget.select(); else setOpen(true); }}
       onBlur={close} onKeyDown={handleKey}
       onChange={e => {
         onSelect("");
-        setTerm(e.target.value.replace(/\D/g, "").slice(0, 4));
+        setTerm(e.target.value);
         setIndex(-1);
         setOpen(true);
       }} />
     {expanded && <div className="recipient-dropdown">
-      <ul id="recipient-options" role="listbox" aria-label="학번 검색 결과" ref={list}>
+      <ul id="recipient-options" role="listbox" aria-label="충전 대상 검색 결과" ref={list}>
         {results.map((user, i) => <li key={user.id} role="option" id={"recipient-" + i}
           aria-selected={active === user} onMouseDown={e => e.preventDefault()} onClick={() => choose(user)}>
-          <strong>{user.studentId}</strong> {user.name}
+          <strong>{user.studentId || "학번 없음"}</strong> {user.name || "이름 미등록"}
         </li>)}
       </ul>
-      {!results.length && <div role="status">일치하는 학번이 없습니다.</div>}
+      {!results.length && <div role="status">일치하는 회원이 없습니다.</div>}
     </div>}
   </div>;
 }
@@ -160,7 +173,7 @@ export function PointControl({ profile, config }) {
     if (amount > manualLimit) return setMsg("수동 충전은 한 번에 최대 " + won(manualLimit) + "까지 가능합니다.");
     if (!recipient || !amount) return setMsg("대상과 올바른 충전 금액을 입력하세요.");
     try {
-      if (!window.confirm(`${recipient.studentId} · ${recipient.name}에게 ${won(amount)}을 충전합니까?`)) return;
+      if (!window.confirm(`${recipientLabel(recipient)}에게 ${won(amount)}을 충전합니까?`)) return;
       if (!profile || config?.festivalEnded || !config?.topupEnabled) throw new Error("현재 포인트 충전이 중지되어 있습니다.");
       sending.current = true;
       setSubmitting(true);
@@ -179,7 +192,7 @@ export function PointControl({ profile, config }) {
   const recipient = eligible.find(u => u.id === form.uid);
   const listLoading = fullAccess ? loading : lookingUp;
   useActionProgress(listLoading || submitting, submitting ? "포인트를 충전하고 있어요" : "회원 목록을 불러오고 있어요");
-  return <><section className="panel point-control"><h2>포인트 충전</h2><p>{fullAccess ? "1급 관리자는 학번이 있는 일반회원·부스 대표·관리자에게 충전할 수 있습니다." : "2·3급 관리자는 학번이 있는 활성 일반회원과 부스 대표에게 충전할 수 있습니다."} 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
+  return <><section className="panel point-control"><h2>포인트 충전</h2><p>{fullAccess ? "1급 관리자는 일반회원·교사·부스 대표·관리자에게 충전할 수 있습니다." : "2·3급 관리자는 활성 상태인 일반회원·교사·부스 대표에게 충전할 수 있습니다."} 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
     <button type="button" className="secondary" onClick={() => {
       setMsg("");
       setForm(current => ({ ...current, uid: "" }));
