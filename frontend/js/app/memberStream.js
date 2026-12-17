@@ -98,6 +98,10 @@ export function watchMember(db, uid, sdk, receive, fail) {
       const base = profile?.data() ?? lastView?.member;
       if (!base) return false;
       const {balance, balanceVersion = 0, lastTransactionId = null} = data;
+      // A wallet-only check cannot change permissions, settings or live status.
+      // Keep checking on schedule without rebuilding the same session each time.
+      if (fresh.wallet && wallet && balance === wallet.balance &&
+          balanceVersion === wallet.balanceVersion && lastTransactionId === wallet.lastTransactionId) return true;
       const member = full && !fresh.wallet && !profile ? data : {...base,balance,balanceVersion,lastTransactionId};
       refreshed = ordered(snapshot(member));
       if (lastView) lastView = {...lastView, member:refreshed.data()};
@@ -190,11 +194,20 @@ export function watchMember(db, uid, sdk, receive, fail) {
     }, fail, () => cached('profile'));
   }
 
-  // A slow SDK download must not delay the first view. The timeout fallback
-  // and the direct path share the same import and attach at most one listener.
-  function connect(start) {
+  // The first connection owns the SDK wait. A late bootstrap can still
+  // render the initial view, but must not start a second connection timer.
+  let connecting = false;
+  function connect() {
+    if (stopped || stopProfile || connecting) return;
+    clearTimeout(timer);
+    // Use only the route verified before this attempt, never a storage hint.
+    const id = lastView?.profileId;
+    const start = typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+      ? () => direct(id) : listen;
     if (!sdk.client) return start();
+    connecting = true;
     sdk.client.then(client => {
+      connecting = false;
       if (stopped || stopProfile) return;
       db = client.db;
       sdk = {...sdk, doc:client.doc, onSnapshot:client.onSnapshot};
@@ -206,7 +219,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
   async function initial() {
     let view;
     try { view = await sdk.bootstrap(); }
-    catch { connect(listen); return; }
+    catch { connect(); return; }
     if (stopped || profile) return;
     const member = view?.member;
     if (!paused && member?.status === "active" && !member.systemMerchant &&
@@ -222,12 +235,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
       clearTimeout(timer);
       // Stagger connection setup when a crowd signs in at once. A fallback
       // already in progress must stay attached and has priority once it emits.
-      if (!stopProfile) {
-        // Only the authenticated callable can supply a direct route. Session
-        // storage alone never authorizes a profile or a site read.
-        const id = view.profileId;
-        const start = typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
-          ? () => direct(id) : listen;
+      if (!stopProfile && !connecting) {
         // Keep the old short jitter when talking to a server without the hint.
         // Defer to the next task even at zero so receive() can render first.
         if (busy) {
@@ -237,7 +245,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
           const deadline = Date.now() + 5400;
           const open = () => {
             readyToConnect = undefined;
-            connect(start);
+            connect();
           };
           timer = setTimeout(open, 5400);
           readyToConnect = () => {
@@ -246,19 +254,19 @@ export function watchMember(db, uid, sdk, receive, fail) {
             timer = setTimeout(open, Math.min(minimumDelay + Math.random()*1500, Math.max(0, deadline-Date.now())));
           };
         } else {
-          timer = setTimeout(() => connect(start), view.connectionBurst === false ? 0 : 80 + Math.random()*520);
+          timer = setTimeout(connect, view.connectionBurst === false ? 0 : 80 + Math.random()*520);
         }
       }
       liveDeadline = setTimeout(checkSlowConnection, 30000);
       receive(ordered(snapshot(member)), initialSite);
       return;
     }
-    connect(listen);
+    connect();
   }
   if (sdk.bootstrap) {
-    timer = setTimeout(() => connect(listen), 1500);
+    timer = setTimeout(connect, 1500);
     void initial();
-  } else connect(listen);
+  } else connect();
 
   return {
     refresh:manualRefresh,
