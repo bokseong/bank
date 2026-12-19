@@ -30,9 +30,12 @@ export async function deliverMail({kind, email, link, template, loops, zoho, fro
   } catch { /* The same Firebase link can be safely delivered by either sender. */ }
   warn('auth_mail_loops_fallback', {kind,status});
   const [subject, instruction] = messages[kind];
-  const response = await post('https://cpaas.zoho.com/v1.1/email','Zoho-enczapikey '+zoho.replace(/^Zoho-enczapikey\s+/i,''), {
-    from:{address:from,name:'복성페이'}, to:[{email_address:{address:email}}], subject,
-    textbody:instruction+'\n\n'+link, track_clicks:false, track_opens:false
+  const useTemplate = kind === 'verify';
+  const response = await post('https://cpaas.zoho.com/v1.1/email'+(useTemplate ? '/template' : ''),'Zoho-enczapikey '+zoho.replace(/^Zoho-enczapikey\s+/i,''), {
+    from:{address:from,name:'복성페이'}, to:[{email_address:{address:email}}],
+    ...(useTemplate ? {template_alias:'bokseong-email-verification',merge_info:{verificationLink:link}}
+      : {subject,textbody:instruction+'\n\n'+link}),
+    track_clicks:false, track_opens:false
   });
   if (!response.ok) throw new Error('mail_delivery_failed');
   return 'zoho';
