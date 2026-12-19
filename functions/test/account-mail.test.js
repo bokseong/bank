@@ -20,12 +20,11 @@ for (const kind of ['verify','reset']) {
     let calls=0;
     assert.equal(await deliverMail({...options,kind},async(url,req)=>{
       if (++calls===1) return new Response(null,{status:503});
-      assert.equal(url,'https://cpaas.zoho.com/v1.1/email'+(kind==='verify'?'/template':''));
+      assert.equal(url,'https://cpaas.zoho.com/v1.1/email/template');
       const payload=JSON.parse(req.body);
-      if(kind==='verify'){
-        assert.equal(payload.template_alias,'bokseong-email-verification');
-        assert.equal(payload.merge_info.verificationLink,options.link);
-      } else assert.ok(payload.textbody.includes(options.link));
+      assert.equal(payload.from.name,'순천복성고 학생회');
+      assert.equal(payload.template_alias,kind==='verify'?'bokseong-email-verification':'bokseong-password-reset');
+      assert.deepEqual(payload.merge_info,kind==='verify'?{verificationLink:options.link}:{resetLink:options.link});
       return Response.json({message:'OK'});
     }),'zoho');
     assert.equal(calls,2);

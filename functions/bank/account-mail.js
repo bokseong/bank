@@ -10,31 +10,25 @@ const zohoToken = defineSecret('ZOHO_MAIL_TOKEN');
 const verifyTemplate = defineString('LOOPS_VERIFY_TEMPLATE_ID', {default:'cmxs8onz402gs0k0iwn66aqx4'});
 const resetTemplate = defineString('LOOPS_RESET_TEMPLATE_ID', {default:'cmxujt7vb0hz90kzpxxr1iam2'});
 const sender = defineString('ZOHO_AUTH_FROM', {default:'verification.auth@bank.bshs.r-e.kr'});
-const messages = {
-  verify: ['복성페이 이메일 인증', '아래 링크를 열어 이메일 인증을 완료한 뒤 복성페이 화면으로 돌아와 주세요.'],
-  reset: ['복성페이 비밀번호 재설정', '아래 링크를 열어 새 비밀번호를 설정해 주세요. 직접 요청하지 않았다면 이 메일을 무시해 주세요.']
-};
-
 export async function deliverMail({kind, email, link, template, loops, zoho, from}, send = fetch) {
   const post = (url, authorization, payload) => send(url, {
     method: 'POST', headers: {Authorization: authorization, 'Content-Type': 'application/json'},
     body: JSON.stringify(payload), signal: AbortSignal.timeout(8000), redirect: 'error'
   });
+  const linkVariables = {[kind === 'verify' ? 'verificationLink' : 'resetLink']: link};
   let status = 'network';
   try {
     const response = await post('https://app.loops.so/api/v1/transactional', 'Bearer '+loops, {
-      transactionalId: template, email, addToAudience: false, dataVariables: {[kind === 'verify' ? 'verificationLink' : 'resetLink']:link}
+      transactionalId: template, email, addToAudience: false, dataVariables: linkVariables
     });
     status = response.status;
     if (response.ok && (await response.json()).success === true) return 'loops';
   } catch { /* The same Firebase link can be safely delivered by either sender. */ }
   warn('auth_mail_loops_fallback', {kind,status});
-  const [subject, instruction] = messages[kind];
-  const useTemplate = kind === 'verify';
-  const response = await post('https://cpaas.zoho.com/v1.1/email'+(useTemplate ? '/template' : ''),'Zoho-enczapikey '+zoho.replace(/^Zoho-enczapikey\s+/i,''), {
-    from:{address:from,name:'복성페이'}, to:[{email_address:{address:email}}],
-    ...(useTemplate ? {template_alias:'bokseong-email-verification',merge_info:{verificationLink:link}}
-      : {subject,textbody:instruction+'\n\n'+link}),
+  const response = await post('https://cpaas.zoho.com/v1.1/email/template','Zoho-enczapikey '+zoho.replace(/^Zoho-enczapikey\s+/i,''), {
+    from:{address:from,name:'순천복성고 학생회'}, to:[{email_address:{address:email}}],
+    template_alias: kind === 'verify' ? 'bokseong-email-verification' : 'bokseong-password-reset',
+    merge_info: linkVariables,
     track_clicks:false, track_opens:false
   });
   if (!response.ok) throw new Error('mail_delivery_failed');
