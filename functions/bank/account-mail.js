@@ -10,6 +10,20 @@ const zohoToken = defineSecret('ZOHO_MAIL_TOKEN');
 const verifyTemplate = defineString('LOOPS_VERIFY_TEMPLATE_ID', {default:'cmxs8onz402gs0k0iwn66aqx4'});
 const resetTemplate = defineString('LOOPS_RESET_TEMPLATE_ID', {default:'cmxujt7vb0hz90kzpxxr1iam2'});
 const sender = defineString('ZOHO_AUTH_FROM', {default:'verification.auth@bank.bshs.r-e.kr'});
+
+export function accountActionLink(kind, firebaseLink) {
+  const source = new URL(firebaseLink).searchParams;
+  const mode = source.get('mode');
+  const code = source.get('oobCode');
+  if (!code || !mode || ({verify:'verifyEmail', reset:'resetPassword'})[kind] !== mode) {
+    throw new Error('unexpected_email_action');
+  }
+  // Fragments keep the one-time code out of GitHub Pages requests.
+  const page = new URL('https://bokseong.github.io/bank/account-action.html');
+  page.hash = new URLSearchParams({mode, oobCode:code}).toString();
+  return page.href;
+}
+
 export async function deliverMail({kind, email, link, template, loops, zoho, from}, send = fetch) {
   const post = (url, authorization, payload) => send(url, {
     method: 'POST', headers: {Authorization: authorization, 'Content-Type': 'application/json'},
@@ -76,7 +90,8 @@ export const sendAccountEmail = onCall({region:'asia-northeast3', enforceAppChec
   const retryAfterMs = await reserve(kind,email.toLowerCase(),req.rawRequest.ip);
   if (retryAfterMs) return kind === 'reset' ? {ok:true} : {ok:false,retryAfterMs};
   try {
-    const link = kind === 'verify' ? await auth.generateEmailVerificationLink(email) : await auth.generatePasswordResetLink(email);
+    const firebaseLink = kind === 'verify' ? await auth.generateEmailVerificationLink(email) : await auth.generatePasswordResetLink(email);
+    const link = accountActionLink(kind, firebaseLink);
     const provider = await deliverMail({kind,email,link,template:(kind==='verify'?verifyTemplate:resetTemplate).value(),
       loops:loopsKey.value(),zoho:zohoToken.value(),from:sender.value()});
     info('auth_mail_provider_accepted', {kind, provider});
