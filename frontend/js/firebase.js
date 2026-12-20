@@ -21,5 +21,7 @@ function scheduleAnalytics() {
   if (window.requestIdleCallback) window.requestIdleCallback(startAnalytics, {timeout:3000});
   else setTimeout(startAnalytics, 1000);
 }
-if (document.readyState === 'complete') scheduleAnalytics();
-else window.addEventListener('load', scheduleAnalytics, {once:true});
+if (!location.pathname.endsWith('/account-action.html')) {
+  if (document.readyState === 'complete') scheduleAnalytics();
+  else window.addEventListener('load', scheduleAnalytics, {once:true});
+}
