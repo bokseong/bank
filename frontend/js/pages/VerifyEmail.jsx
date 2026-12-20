@@ -37,7 +37,7 @@ export function VerifyEmail({ user }) {
       setSeconds(Math.ceil(remaining / 1000));
       setMessage("인증 메일을 보냈습니다. 메일이 보이지 않으면 스팸함도 확인해 주세요.");
     } catch (error) {
-      setMessage(error.code === "auth/too-many-requests"
+      setMessage(error.code === "functions/resource-exhausted"
         ? "요청이 많습니다. 잠시 후 다시 시도해 주세요."
         : "메일 발송 또는 인증 확인에 실패했습니다. 연결을 확인하고 다시 시도해 주세요.");
     } finally {
@@ -61,6 +61,6 @@ export function VerifyEmail({ user }) {
     <button disabled={busy || seconds > 0} onClick={() => run("send")}>
       인증 메일 다시 보내기{seconds > 0 ? " (" + seconds + "초)" : ""}
     </button>
-    <button className="auth-link" disabled={busy} onClick={() => signOut(auth)}>로그아웃하고 다른 계정 사용</button>
+    <button className="secondary" disabled={busy} onClick={() => signOut(auth)}>로그아웃하고 다른 계정 사용</button>
   </section></main>;
 }
