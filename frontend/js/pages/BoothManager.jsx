@@ -260,12 +260,13 @@ function LeaveBoothMode() {
 
 function BoothWorkspace({ booth, council, creating, scope, rooms, categories, admin, onChanged }) {
   const full = scope === 'admin' || scope === 'manager';
+  const canRefund = full || (council && scope === 'worker');
   const tabs = creating ? [['info', '부스 정보']]
-    : council ? [['sell', '현장 결제'], ['queue', '예약'], ...(full ? [['sales','환불 요청']] : [])]
+    : council ? [['sell', '현장 결제'], ['queue', '예약'], ...(canRefund ? [['sales','환불 요청']] : [])]
     : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
     : [['sell', '현장 결제'], ['queue', '예약']];
   const openSettings = admin && !council && location.pathname.endsWith('/booth-management.html');
-  const showRefunds=full && !creating && location.hash==='#refunds' &&
+  const showRefunds=canRefund && !creating && location.hash==='#refunds' &&
     new URLSearchParams(location.search).get('booth')===booth.id;
   const [tab, setTab] = useState(showRefunds ? 'sales' : openSettings ? 'info' : tabs[0][0]);
   const [requests, setRequests] = useState([]);
@@ -273,7 +274,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     setRequests([]); setInboxMessage('');
-    if (creating || !full) return;
+    if (creating || !canRefund) return;
     let current = true, generation = 0;
     const stop = onSnapshot(doc(db,'info','booths','items',booth.id,'staff','refunds'), async () => {
       const token = ++generation;
@@ -283,11 +284,11 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
       } catch (error) { if (current) setInboxMessage(friendlyError(error)); }
     }, error=>setInboxMessage(friendlyError(error)));
     return () => {current=false; stop();};
-  },[booth.id,creating,council,full]);
+  },[booth.id,creating,canRefund]);
   return (
     <>
       {!creating && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council} onChanged={onChanged} />}
-      {council && scope === 'admin' && (
+      {council && canRefund && (
         <a className="bm-card bm-link-card" href={base + 'reservation/admin.html'}>
           <span><b>학생회 예약 운영실 열기</b><small>대기 줄·보류·노쇼·메뉴·운영 중단을 관리해요</small></span><span aria-hidden="true">›</span>
         </a>
@@ -301,7 +302,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
           ))}
         </div>
       )}
-      {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} />}
+      {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} canSetQr={full} />}
       {tab === 'queue' && <QueueTab boothId={booth.id} council={council} scope={scope} />}
       {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} rooms={rooms} categories={categories} onSaved={onChanged} />}
       {tab === 'sales' && <SalesTab boothId={booth.id} requests={requests} revision={revision} />}
@@ -359,7 +360,7 @@ function BoothHeader({ booth, council, rooms, canRest, onChanged }) {
   );
 }
 
-function SellTab({ boothId, council, canStock }) {
+function SellTab({ boothId, council, canStock, canSetQr }) {
   const [enabled, setEnabled] = useState(null);
   const [products, setProducts] = useState(null);
   const [cart, setCart] = useState([]);
@@ -421,8 +422,8 @@ function SellTab({ boothId, council, canStock }) {
     <div className="bm-panel">
       <div className="bm-card">
         <label className="bm-switch">
-          <span><b>현장 QR 결제</b><small>끄면 이미 발급한 QR도 결제가 안 돼요</small></span>
-          <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === null || busy}
+          <span><b>현장 QR 결제</b><small>{canSetQr ? '끄면 이미 발급한 QR도 결제가 안 돼요' : '설정은 1급 관리자가 변경할 수 있어요'}</small></span>
+          <input type="checkbox" role="switch" checked={enabled === true} disabled={!canSetQr || enabled === null || busy}
             onChange={(e) => { const next = e.target.checked; run(async () => { const r = await desk('setOnsiteQrEnabled', { boothId, enabled: next }); setEnabled(r.enabled); setQr(null); }); }} />
         </label>
         {settingsError && <p className="bm-message" role="status">QR 설정을 불러오지 못했어요. {settingsError}</p>}
@@ -538,9 +539,9 @@ function QueueTab({ boothId, council, scope }) {
   const [, tick] = useState(0);
   const sync=useQueueRefresh({scope:boothId,load:loadQueue});
   useActionProgress(Object.keys(busy).length > 0 || (rows === null && !sync.stale && !message), rows === null ? "예약 목록을 불러오고 있어요" : "예약 상태를 변경하고 있어요");
-  const canDecide = scope !== 'worker';
+  const canDecide = council || scope !== 'worker';
   // 학생회 기록은 학생회 예약 서버의 운영 기록을 쓰고, 1관리자만 볼 수 있다.
-  const showHistory = !council || scope === 'admin';
+  const showHistory = !council || scope === 'admin' || scope === 'worker';
   async function loadQueue(current) {
     const result=await desk('queue',{boothId});
     if(!current())return;

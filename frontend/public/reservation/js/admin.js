@@ -18,10 +18,10 @@ let profile = null;
 let reservations = [];
 async function readHistory() {
   const uid = auth.currentUser?.uid;
-  if (!uid || profile?.role !== 'admin') return null;
+  if (!uid || !['admin','staff'].includes(profile?.role)) return null;
   try {
     const result = await httpsCallable(functions, 'recentReservationHistory')();
-    return auth.currentUser?.uid === uid && profile?.role === 'admin' ? result.data.rows : null;
+    return auth.currentUser?.uid === uid && ['admin','staff'].includes(profile?.role) ? result.data.rows : null;
   } catch (error) { showToast(friendlyError(error), 5000); return null; }
 }
 let unsubscribers = [];
@@ -40,7 +40,7 @@ function loadAdmin(verifiedProfile) {
   qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자 · 1급' : '1급 관리자') : '2급 관리자';
   qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '학생회 부스 예약을 조회하고 수령·보류·미수령을 처리합니다.';
   show(qs('#settings-link'), isAdmin1);
-  qsa('.admin-only-control').forEach((element) => show(element, isAdmin1));
+  show(qs('.booth-more'), isAdmin1);
   if (!isAdmin1) BOARD_HELP.queue = '앞 ' + PROCESS_WINDOW + '팀은 순서 없이 처리할 수 있습니다.';
   subscribeData();
   void syncMissedClock();
@@ -255,7 +255,7 @@ function renderSettings() {
 }
 
 qsa('[data-tab]').forEach((button) => button.addEventListener('click', () => {
-  if (button.dataset.tab === 'booth' && profile?.role !== 'admin') return;
+  if (button.dataset.tab === 'booth' && !['admin','staff'].includes(profile?.role)) return;
   qsa('[data-tab]').forEach((item) => item.classList.toggle('active', item === button));
   qsa('[data-panel]').forEach((panel) => show(panel, panel.dataset.panel === button.dataset.tab));
 }));

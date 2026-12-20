@@ -10,6 +10,7 @@ it.each([["admin1",true],["admin2",false],["admin3",false]])(
   "%s 충전 정정 메뉴 표시 여부",
   (role,visible)=>{
     const markup=renderToStaticMarkup(React.createElement(PointControl,{profile:{id:"demo",role},config:{topupEnabled:true}}));
+    if (!visible) { expect(markup).toBe(""); return; }
     expect(markup.includes("충전 정정")).toBe(visible);
     expect(markup).toContain("충전 확인 및 저장");
     expect(markup).toContain("학번 또는 이름 검색");
@@ -17,7 +18,7 @@ it.each([["admin1",true],["admin2",false],["admin3",false]])(
     expect(markup).not.toMatch(/id="recipient-search"[^>]+(?:inputMode="numeric"|maxLength="4")/i);
     expect(markup).not.toContain("<select");
     expect(markup).toMatch(/<button disabled="">충전 확인 및 저장/);
-    expect(markup).toContain(role==="admin1" ? "50,000원" : "40,000원");
+    expect(markup).toContain("50,000원");
   }
 );
 

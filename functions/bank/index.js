@@ -25,7 +25,7 @@ import { assertProfileOwner, readProfile, profileRef, routeRef, profileId, reloc
 import { onInit } from 'firebase-functions/v2';
 import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, reservationCode, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
-import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
+import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
 import crypto from "node:crypto";
 import { getApp, initializeApp } from "firebase-admin/app";
 import { assessPassword } from './password-defense.js';
@@ -764,6 +764,14 @@ function normalizeOperationalConfig(input) {
 }
 export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
+  if (typeof request.data?.bingoEnabled === 'boolean') {
+    const bingoEnabled = request.data.bingoEnabled;
+    await db.runTransaction(async tx => {
+      await requireActiveRole(request, bingoOperatorRoles, tx);
+      tx.set(db.doc('info/site'), {bingoEnabled, updatedBy:request.auth.uid, updatedAt:FieldValue.serverTimestamp()}, {merge:true});
+    });
+    return {ok:true, bingoEnabled};
+  }
   await requireActiveRole(request, ["admin1", "admin"]);
   if(typeof request.data?.festivalEnded==='boolean'){
     const festivalEnded=request.data.festivalEnded;
@@ -2475,7 +2483,7 @@ function appreciationStudent(snap, operator) {
 
 export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,consumeAppCheckToken:true}, async request => {
   rejectReplayedAppCheck(request);
-  const roles = ['admin1','admin2'];
+  const roles = ['admin1'];
   const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
   if (action === 'search') {
     const operator = await requireActiveRole(request,roles);
@@ -2503,7 +2511,7 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
 });
 
 export const findTopupRecipients = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  const actor = await requireActiveRole(request, ["admin2", "admin3"]);
+  const actor = await requireActiveRole(request, creditOperatorRoles);
   const term = String(request.data?.term || "").trim();
   if (term.length > 20) throw new HttpsError("invalid-argument", "이름 또는 학번을 확인하세요.");
   let recipients = db.collection("users").where("status", "==", "active");
@@ -2620,8 +2628,7 @@ function applyCredit(tx,{auth,uid,amount,memo,transactionRef},actorSnap,targetSn
     if (!targetSnap.exists || targetSnap.get("withdrawalId") || targetSnap.data().status !== "active") throw new HttpsError("not-found", "충전할 수 없는 계정입니다.");
     const config = configSnap.exists ? configSnap.data() : {};
     if (config.festivalEnded === true || config.systemOpen === false || config.topupEnabled === false) throw new HttpsError("failed-precondition", "현재 충전이 중지되었습니다.");
-    const limit = Math.min(normalizeRole(actor.role) === "admin1" ? 50000 : 40000, Number(config.maxTopupAmount ?? 50000));
-    if (!Number.isSafeInteger(limit) || limit < 1) throw new HttpsError("failed-precondition", "충전 한도 설정을 확인하세요.");
+    const limit = 50000;
     if (amount > limit) throw new HttpsError("failed-precondition", "수동 충전은 한 번에 최대 " + limit.toLocaleString("ko-KR") + "원까지 가능합니다.");
     const targetRole = targetSnap.data().role;
     if (targetSnap.data().systemMerchant || !canCreditRole(actor.role, targetRole)) throw new HttpsError("permission-denied", "이 등급의 계정에는 충전할 수 없습니다.");
@@ -2771,13 +2778,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
         if (spot && !BINGO_SPOT_KEYS.includes(spot)) throw new HttpsError('invalid-argument', '빙고 칸을 목록에서 고르세요.');
         settings.bingoSpot = spot;
         settings.bingoDonation = false;
-        if (spot) {
-          const [same, legacy] = await Promise.all([
-            tx.get(booths.where('bingoSpot','==',spot)),
-            spot === 'donation' ? tx.get(booths.where('bingoDonation','==',true)) : null,
-          ]);
-          [...same.docs, ...(legacy?.docs || [])].filter(doc => doc.id !== id).forEach(doc => clearSpot.push(doc.ref));
-        }
+        clearSpot.push(...await bingoSpotConflicts(tx, booths, spot, id));
       }
       if (roomId !== old?.roomId || floor !== old?.floor) {
         const locationId = boothProfileId(location);
@@ -2996,13 +2997,40 @@ async function bingoOfficerState(uid, officer) {
 
 // 임원 화면: 캐릭터·소속·활동 여부를 바꾸고, 30초마다 새 QR을 받는다.
 export const getBingoOfficerQr = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, creditOperatorRoles);
+  await requireActiveRole(request, bingoOperatorRoles);
   const snap = await bingoOfficerRef(request.auth.uid).get();
   return bingoOfficerState(request.auth.uid, snap.data());
 });
 
+async function bingoSpotConflicts(tx, booths, spot, id) {
+  if (!spot) return [];
+  const [same, legacy] = await Promise.all([
+    tx.get(booths.where('bingoSpot','==',spot)),
+    spot === 'donation' ? tx.get(booths.where('bingoDonation','==',true)) : null,
+  ]);
+  return [...new Map([...same.docs,...(legacy?.docs || [])].filter(doc=>doc.id!==id).map(doc=>[doc.id,doc.ref])).values()];
+}
+
 export const setBingoOfficer = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  const profile = await requireActiveRole(request, creditOperatorRoles);
+  const profile = await requireActiveRole(request, bingoOperatorRoles);
+  const booths = db.collection('info/booths/items');
+  if (request.data?.action === 'listSpots') {
+    const rows = await booths.select('name','bingoSpot','bingoDonation').get();
+    return {booths:rows.docs.map(doc=>({id:doc.id,name:doc.get('name') || doc.id,spot:doc.get('bingoSpot') || (doc.get('bingoDonation') ? 'donation' : '')}))};
+  }
+  if (request.data?.action === 'assignSpot') {
+    const {id,spot} = request.data;
+    if (typeof id!=='string' || !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id) || (spot!=='' && !BINGO_SPOT_KEYS.includes(spot)))
+      throw new HttpsError('invalid-argument','부스와 빙고 칸을 확인하세요.');
+    await db.runTransaction(async tx=>{
+      await requireActiveRole(request,bingoOperatorRoles,tx);
+      const booth=await tx.get(booths.doc(id));
+      if (!booth.exists) throw new HttpsError('not-found','부스가 없습니다.');
+      for (const ref of await bingoSpotConflicts(tx,booths,spot,id)) tx.update(ref,{bingoSpot:'',bingoDonation:false});
+      tx.update(booth.ref,{bingoSpot:spot,bingoDonation:false,updatedBy:request.auth.uid,updatedAt:FieldValue.serverTimestamp()});
+    });
+    return {ok:true};
+  }
   const character = String(request.data?.character || "");
   const team = String(request.data?.team || "").trim().slice(0, 20);
   const active = request.data?.active === true;
@@ -3024,6 +3052,9 @@ export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true 
   if (parsed.uid === request.auth.uid) throw new HttpsError("failed-precondition", "내 QR은 찍을 수 없어요.");
   const officerSnap = await bingoOfficerRef(parsed.uid).get();
   const officer = officerSnap.data();
+  const issuer = await readProfile(db, parsed.uid);
+  if (!bingoOperatorRoles.includes(normalizeRole(issuer.get('role'))) || issuer.get('status') !== 'active' || issuer.get('withdrawalId'))
+    throw new HttpsError("failed-precondition", "운영 권한이 있는 임원의 QR을 확인하세요.");
   if (!officer?.active) throw new HttpsError("failed-precondition", "지금은 쉬는 중인 임원이에요.");
   if (!verifyBingoToken(officer.seed, parsed)) throw new HttpsError("deadline-exceeded", "QR이 만료되었어요. 임원에게 새 QR을 보여 달라고 해 주세요.");
   const character = BINGO_CHARACTERS[officer.character];
@@ -3046,7 +3077,7 @@ export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true 
 
 // 추첨용 응모 명단(1급 관리자).
 export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, ["admin1"]);
+  await requireActiveRole(request, bingoOperatorRoles);
   const snapshot = await db.collection("bingo/state/boards").where("tickets", ">", 0).limit(2000).get();
   // 옛 구성 판은 다시 열어 새 판이 만들어져야 명단에 들어간다.
   const rows = snapshot.docs.filter(currentBingoBoard).map((doc) => {

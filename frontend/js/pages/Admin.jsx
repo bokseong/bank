@@ -665,7 +665,7 @@ export function Admin({ config, profile }) {
     if (role === current || (current === "teacher" && role !== "member")) return;
     if (role === "teacher" && !window.confirm("교사로 변경하면 회원으로만 되돌릴 수 있습니다. 계속할까요?")) return;
     // 목록을 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
-    const warning = ["admin2", "admin3"].includes(role) ? "\n2·3급 관리자는 일반회원·부스 대표에게 포인트를 충전할 수 있습니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
+    const warning = ["admin2", "admin3"].includes(role) ? "\n2급은 학생회 부스 운영, 3급은 학생회를 찾아라 운영을 담당합니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
     if (!window.confirm(`${u.name || "이 계정"}의 권한을 ${roles[current] || current}에서 ${roles[role]}(으)로 변경합니까?${warning}`)) return;
     try {
       await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role, status: u.status === "suspended" ? "suspended" : "active" });
@@ -705,22 +705,19 @@ export function Admin({ config, profile }) {
     } catch (e) { setMsg(friendlyError(e)); }
   }
 
-  const canOperate = canManage || normalizeRole(profile.role) === "admin2";
-  if (["appreciation","banners"].includes(view) && canOperate) return <>
+  if (["appreciation","banners"].includes(view) && canManage) return <>
     <div className="adm-sub">
       <button type="button" className="plain adm-back" onClick={navigateBackFromAdmin}>‹ 관리</button>
       <h2>{adminViews[view]}</h2>
     </div>
     {view === "banners" ? <BannerManager /> : <AppreciationManager />}
   </>;
-  if (!canManage) return <>
-    {canOperate && <div className="adm-list">
-      <MenuLink to="banners" title={adminViews.banners} note="GitHub 파일명·순서·노출 시간·부스 연결" onOpen={open} />
-      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
-      <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={open} /></div>}
-    <section className="panel admin-readonly"><h2>사이트 운영 현황</h2><p className="hint">2·3급 관리자는 운영 설정을 조회하고 충전 메뉴에서 학생 계정에 충전할 수 있습니다.</p><dl><div><dt>복성페이 이름</dt><dd>{config.festivalName}</dd></div><div><dt>사이트 운영</dt><dd>{config.systemOpen ? "허용" : "중지"}</dd></div><div><dt>결제</dt><dd>{config.paymentsEnabled ? "허용" : "중지"}</dd></div><div><dt>충전 신청</dt><dd>{config.topupEnabled ? "허용" : "중지"}</dd></div><div><dt>은행 알림 자동 충전</dt><dd>{config.collectorPaused ? "수집기 점검으로 신규 접수 중지" : config.autoTopupEnabled && config.newTopupsEnabled !== false ? "허용" : "중지"}</dd></div></dl></section>
-    {msg && <p className="notice">{msg}</p>}
-  </>;
+  if (!canManage) return <div className="adm-list">
+    {normalizeRole(profile.role) === "admin2" ? <>
+      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약·수령·접수 중지 관리" />
+      <MenuLink href={base + "booth-management.html?booth=council#refunds"} title="학생회 부스 현장 운영" note="현장 결제 QR·환불 요청 관리" />
+    </> : <MenuLink href={base + "bingo-officer.html"} title="학생회를 찾아라" note="행사 운영·임원 QR·응모 명단" />}
+  </div>;
 
   if (!view) return <AdminHome config={config} onOpen={open} />;
   return (

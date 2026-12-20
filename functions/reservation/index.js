@@ -351,7 +351,7 @@ async function logAdminRead(admin, collection) {
 }
 
 export const recentReservationHistory=checkedCall(async request=>{
-  const admin=await getProfile(request,'admin');
+  const admin=await getProfile(request,'field');
   const rows=await historyRows('events',null,50);
   await logAdminRead(admin,'reservation_history');
   const ids=[...new Set(rows.filter(r=>r.undoable).map(r=>r.reservationId))];
@@ -761,13 +761,11 @@ export const staffAction = checkedCall(async (request) => {
   const reservationId = String(request.data?.reservationId || '');
   const action = String(request.data?.action || '');
   if (!['pickup', 'no_show', 'hold', 'cancel'].includes(action)) throw new HttpsError('invalid-argument', '지원하지 않는 처리입니다.');
-  if (profile.role !== 'admin' && action === 'cancel') throw new HttpsError('permission-denied', '취소 처리는 1급 관리자만 가능합니다.');
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
   await db.runTransaction(async (transaction) => {
     const latest = await bankIdentity(request,transaction);
-    if (!['admin','admin1','admin2','field_admin'].includes(latest.role) ||
-        (action === 'cancel' && !['admin','admin1'].includes(latest.role))) {
+    if (!['admin','admin1','admin2','field_admin'].includes(latest.role)) {
       throw new HttpsError('permission-denied','예약 처리 권한이 없습니다.');
     }
     const operationRef = db.doc(`reservation/council/operations/${operationId}`);
@@ -884,7 +882,7 @@ export const archivePickup = onDocumentCreated({
 });
 
 export const undoReservationEvent = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin');
+  const profile = await getProfile(request, 'field');
   const eventId = String(request.data?.eventId || '');
   const operationId = parseOperationId(request.data?.operationId);
   const eventNo = await allocateNumber('reservationEvent', 'H');
@@ -940,7 +938,7 @@ export const updateSettings = checkedCall(async (request) => {
 
 // 운영실 설정 탭: 공지, 접수 중지(부스 전체 또는 메뉴별, 시간 지정 또는 영구)
 export const manageBooth = checkedCall(async (request) => {
-  const profile = await getProfile(request, 'admin');
+  const profile = await getProfile(request, 'field');
   const data = request.data || {};
   parseOperationId(data.operationId);
   const action = String(data.action || '');

@@ -73,7 +73,7 @@ test('bank retries, expired unpaid transfers, booth QR policy and withdrawal',as
   for(const ref of [user,device,prefs]) assert.equal((await ref.get()).exists,false);
 });
 
-test('manual top-ups use the current operator grade and the lower site ceiling',async t=>{
+test('only grade one can credit up to 50000 points independently of the automatic deposit ceiling',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore(), site=db.doc('info/site'), before=await site.get();
@@ -82,14 +82,13 @@ test('manual top-ups use the current operator grade and the lower site ceiling',
   await site.set({systemOpen:true,topupEnabled:true,maxTopupAmount:100000});
   await member.set({status:'active',role:'member',balance:0});
   const credit=amount=>run(adjustUserBalance,actor.id,{uid:member.id,amount,operationId:randomUUID()});
-  let total=0;
-  for(const [role,limit] of [['admin1',50000],['admin2',40000],['admin3',40000]]){
+  for (const role of ['admin2','admin3']) {
     await actor.set({role,status:'active'});
-    await credit(limit);
-    await assert.rejects(credit(limit+1),{code:'failed-precondition',message:/수동 충전/});
-    total+=limit;
-    assert.equal((await member.get()).get('balance'),total);
+    await assert.rejects(credit(1),{code:'permission-denied'});
   }
+  await actor.set({role:'admin1',status:'active'});
   await site.update({maxTopupAmount:30000});
-  await assert.rejects(credit(30001),{code:'failed-precondition'});
+  await credit(50000);
+  await assert.rejects(credit(50001),{code:'failed-precondition'});
+  assert.equal((await member.get()).get('balance'),50000);
 });

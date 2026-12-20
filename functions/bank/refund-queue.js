@@ -34,7 +34,7 @@ async function checkActor(db,reader,item) {
   })}};
   checkSession(actor,auth);
   const scope=boothStaffScope(actor,auth,booth,boothId);
-  if (scope!=='admin' && (council || scope!=='manager')) deny();
+  if (scope!=='admin' && (council ? scope!=='worker' : scope!=='manager')) deny();
   return {actor,booth,council};
 }
 

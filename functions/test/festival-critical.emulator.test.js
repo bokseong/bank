@@ -134,14 +134,14 @@ test('site shutdown prevents manual credits and new council bookings even during
   await toggle('closing-admin',true);
   assert.equal((await run(getPublicSettings,uid)).acceptingNow,false);
   await assert.rejects(run(createReservation,uid,{customerToken:'a'.repeat(64),operationId:randomUUID(),menuId:'odeng'}),{code:'failed-precondition'});
-  await assert.rejects(run(adjustUserBalance,admin,{uid,amount:100,memo:'test',operationId:randomUUID()}),{code:'failed-precondition'});
+  await assert.rejects(run(adjustUserBalance,'closing-admin',{uid,amount:100,memo:'test',operationId:randomUUID()}),{code:'failed-precondition'});
   await assert.rejects(create(uid),{code:'failed-precondition'});
   await toggle('closing-admin',false);
   assert.equal((await run(getPublicSettings,uid)).acceptingNow,true);
   await config.update({systemOpen:false});
   assert.equal((await run(getPublicSettings,uid)).acceptingNow,false);
   await assert.rejects(run(createReservation,uid,{customerToken:'a'.repeat(64),operationId:randomUUID(),menuId:'odeng'}),{code:'failed-precondition'});
-  await assert.rejects(run(adjustUserBalance,admin,{uid,amount:100,memo:'test',operationId:randomUUID()}),{code:'failed-precondition'});
+  await assert.rejects(run(adjustUserBalance,'closing-admin',{uid,amount:100,memo:'test',operationId:randomUUID()}),{code:'failed-precondition'});
   await assert.rejects(create(uid),{code:'failed-precondition'});
   assert.equal((await user(uid).get()).get('balance'),0);
 });

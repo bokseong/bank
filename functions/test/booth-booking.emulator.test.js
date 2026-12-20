@@ -118,9 +118,9 @@ test('council onsite QR obeys the booth switch and settles as one council ticket
     staff.set({name:'담당',role:'field_admin',workBooth:'council',status:'active'}),
   ]);
   const call=(fn,uid,data)=>fn.run({auth:{uid,token:{email_verified:true,auth_time:1}},data});
-  const toggle=enabled=>call(festivalDesk,staff.id,{action:'setOnsiteQrEnabled',boothId:'council',enabled});
   const admin=db.collection('users').doc();
   await admin.set({name:'관리자',role:'admin1',status:'active'});
+  const toggle=enabled=>call(festivalDesk,admin.id,{action:'setOnsiteQrEnabled',boothId:'council',enabled});
   const issue=(uid=staff.id)=>call(issueCouncilOnsiteOrder,uid,{items:[{menuId:'tteokbokki',quantity:1}]});
   await toggle(false);
   await assert.rejects(issue,{code:'failed-precondition'});

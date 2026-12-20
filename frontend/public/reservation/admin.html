@@ -21,7 +21,7 @@
 
     <section id="admin-view" class="hidden" hidden>
       <header class="staff-header"><div><span id="admin-role-label" class="eyebrow">관리자</span><h1>예약 운영실</h1><p id="admin-scope-label" class="section-help"></p></div><div class="header-actions"><a id="settings-link" class="button button--secondary hidden" href="./settings.html">설정 페이지</a></div></header>
-      <nav class="tabs" aria-label="관리 메뉴"><button data-tab="operations" class="active">운영</button><button data-tab="overview">예약 조회</button><button data-tab="booth" class="admin-only-control">설정</button></nav>
+      <nav class="tabs" aria-label="관리 메뉴"><button data-tab="operations" class="active">운영</button><button data-tab="overview">예약 조회</button><button data-tab="booth">접수 운영</button></nav>
 
       <section data-panel="operations">
         <div id="admin-break-notice" class="notice notice--break hidden"></div>
@@ -30,7 +30,7 @@
             <button type="button" role="tab" class="board-switch__btn active" data-board="queue" aria-selected="true">대기열 <b id="admin-queue-count">0</b></button>
             <button type="button" role="tab" class="board-switch__btn" data-board="held" aria-selected="false">보류 <b id="admin-held-count">0</b></button>
             <button type="button" role="tab" class="board-switch__btn" data-board="no_show" aria-selected="false">미수령 <b id="admin-no-show-count">0</b></button>
-            <button type="button" role="tab" class="board-switch__btn admin-only-control" data-board="history" aria-selected="false">최근 기록</button>
+            <button type="button" role="tab" class="board-switch__btn" data-board="history" aria-selected="false">최근 기록</button>
           </div>
           <p id="board-help" class="section-help">앞 10팀은 순서 없이 처리 · 누른 뒤 5초 안에 되돌리기</p>
           <div id="admin-queue-list" class="q-list"></div>

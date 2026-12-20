@@ -228,7 +228,8 @@ export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'ba
     await notifyPersonal(db,request.ref,uid,'refund-request',name,'새 환불 요청이 있습니다.',link,{boothId,refund:true});
   }
   if(!sent) {
-    const admins=await db.collection('users').where('role','in',['admin1','admin']).get();
+    const roles=boothId==='council' ? ['admin1','admin','admin2','field_admin'] : ['admin1','admin'];
+    const admins=await db.collection('users').where('role','in',roles).get();
     for(const admin of admins.docs) {
       const uid=admin.get('uid') || admin.id;
       if(uid!==request.get('payerUid') && admin.get('status')==='active')
@@ -314,7 +315,8 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
         if(message.refund) {
           if((await tx.get(ref)).get('status')!=='awaiting_consent') return false;
           if(message.adminOnly) {
-            if(normalizeRole(user.get('role'))!=='admin1') return false;
+            const role=normalizeRole(user.get('role'));
+            if(role!=='admin1' && !(role==='admin2' && message.boothId==='council')) return false;
           } else if(normalizeRole(user.get('role'))!=='booth_rep' ||
               !(await tx.get(db.doc('info/booths/items/'+message.boothId))).get('managerUids')?.includes(uid)) return false;
         }

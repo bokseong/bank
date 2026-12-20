@@ -59,7 +59,7 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
   assert.equal((await db.doc('users/_directory/studentIds/2345').get()).get('uid'),'student-a');
   assert.equal((await db.doc('users/_directory/studentIds/1234').get()).exists,false);
   assert.ok(paymentRoles.includes('teacher') && autoTopupRoles.includes('teacher'));
-  assert.ok(canCreditRole('admin3','teacher'));
+  assert.ok(canCreditRole('admin1','teacher'));
   assert.equal(canCreditRole('teacher','member'),false);
 });
 

@@ -48,7 +48,7 @@ export function applyTextScale(value) {
 
 export const isRootAdmin = async user => !!user?.emailVerified && await isRootUid(user.uid);
 
-export { paymentRoles, autoTopupRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank/bank-roles.js";
+export { paymentRoles, autoTopupRoles, adminRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank/bank-roles.js";
 
 export const isAdmin1 = (profile) => profile?.role === "admin1";
 

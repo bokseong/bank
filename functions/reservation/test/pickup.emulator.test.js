@@ -13,7 +13,8 @@ test('council staff can complete the first reservation without cooking steps', a
   const reservations = db.collection('reservation/council/tickets');
   const req={auth:{uid:'operator',token:{email_verified:true}},data:{}};
   assert.equal((await getStaffSession.run(req)).profile.role,'staff');
-  for (const fn of [manageBooth,updateSettings]) await assert.rejects(fn.run(req),{code:'permission-denied'});
+  await assert.rejects(updateSettings.run(req),{code:'permission-denied'});
+  await manageBooth.run({...req,data:{operationId:randomUUID(),action:'notice',notice:'테스트'}});
   const states = ['waiting','preparing','ready'];
   for (const [index, state] of states.entries()) {
     await reservations.doc(state).set({currentStatus:state, queueOrder:index+1, reservationNo:state});
@@ -26,7 +27,8 @@ test('council staff can complete the first reservation without cooking steps', a
   await reservations.doc('later').set({currentStatus:'waiting',queueOrder:100,reservationNo:'later'});
   for (let n=4; n<=10; n++) await reservations.doc('team'+n).set({currentStatus:'waiting',queueOrder:n});
   await assert.rejects(run('later','pickup'), {code:'failed-precondition'});
-  await assert.rejects(run('waiting','cancel'), {code:'permission-denied'});
+  await run('team5','cancel');
+  assert.equal((await reservations.doc('team5').get()).get('currentStatus'),'cancelled');
   await run('team4','hold');
   assert.equal((await reservations.doc('team4').get()).get('currentStatus'),'held');
   await run('team4','no_show');

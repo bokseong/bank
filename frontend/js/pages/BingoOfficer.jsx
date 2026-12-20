@@ -5,7 +5,29 @@ import { functions } from "../firebase";
 
 const WINDOW_SECONDS = 30;
 
-// 1급 관리자용 추첨 명단.
+function BingoSpots() {
+  const [booths,setBooths]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function load(id,spot) {
+    setBusy(true); setError('');
+    try {
+      const manage=httpsCallable(functions,'setBingoOfficer');
+      if (id) await manage({action:'assignSpot',id,spot});
+      const {data}=await manage({action:'listSpots'});
+      setBooths(data.booths);
+    } catch (e) { setError(e.message || '빙고 칸을 불러오지 못했어요.'); }
+    finally { setBusy(false); }
+  }
+  return <section className="bingo-panel"><h3>부스별 빙고 칸</h3>
+    <button type="button" disabled={busy} onClick={()=>load()}>부스 목록 불러오기</button>
+    {booths?.length===0 && <p>등록된 부스가 없습니다.</p>}
+    {booths?.map(b=><label key={b.id}>{b.name}<select disabled={busy} value={b.spot} onChange={e=>load(b.id,e.target.value)}>
+      <option value="">지정 안 함</option><option value="donation">기부 부스</option><option value="photo">학생회 포토부스</option><option value="keyring">새해소원 부적 키링</option>
+    </select></label>)}
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
 function Entrants() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -33,7 +55,7 @@ function Entrants() {
   );
 }
 
-export function BingoOfficer({ profile }) {
+export function BingoOfficer({ config }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -120,7 +142,15 @@ export function BingoOfficer({ profile }) {
         <small>캐릭터를 바꾸거나 활동을 끄면 예전 QR은 바로 못 쓰게 돼요.</small>
       </div>
       {error && <p className="error">{error}</p>}
-      {profile.role === "admin1" && <Entrants />}
+      <button type="button" disabled={saving} onClick={async () => {
+        setSaving(true);
+        try {
+          await httpsCallable(functions, 'saveOperationalConfig', {limitedUseAppCheckTokens:true})({bingoEnabled:config.bingoEnabled === false});
+        } catch (e) { setError(e.message || '행사 상태를 변경하지 못했어요.'); }
+        finally { setSaving(false); }
+      }}>{config.bingoEnabled === false ? '학생회를 찾아라 시작' : '학생회를 찾아라 중지'}</button>
+      <BingoSpots />
+      <Entrants />
     </section>
   );
 }
