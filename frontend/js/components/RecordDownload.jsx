@@ -1,3 +1,4 @@
+import { StudentIdInput } from "./StudentIdInput";
 import {useState,useRef,useEffect} from 'react';
 import {httpsCallable} from 'firebase/functions';
 import {EmailAuthProvider,initializeRecaptchaConfig,reauthenticateWithCredential,reauthenticateWithPopup} from 'firebase/auth';
@@ -100,7 +101,7 @@ export function RecordDownload(){
     <label>시작일<input type="date" disabled={locked} value={from} onChange={e=>change('from',e.target.value)}/></label>
     <label>종료일<input type="date" disabled={locked} value={to} min={from} onChange={e=>change('to',e.target.value)}/></label>
     <p className="hint">한국 시각 기준으로 종료일을 포함합니다. 순매출은 기간 내 결제액에서 같은 기간의 환불·취소액을 뺀 값입니다.</p>
-    <label>학번 (선택)<input disabled={locked} inputMode="numeric" pattern="[0-9]{1,10}" maxLength={10} value={studentId} onChange={e=>change('studentId',e.target.value.trim())}/></label>
+    <label>학번 (선택)<StudentIdInput disabled={locked} value={studentId} onChange={id=>change('studentId',id)} /></label>
     <label>부스 ID (선택)<input disabled={locked} placeholder="예시 booth-3124 또는 council" maxLength={128} value={boothId} onChange={e=>change('boothId',e.target.value.trim())}/></label>
     <p className="hint">빈 조건은 전체를 조회합니다. 학번과 부스는 현재 연결 기준이며 식별 정보가 없는 기록은 필터에서 제외됩니다.</p>
     <label className="switch-row"><b>개인정보 최소화 (선택)</b><input type="checkbox" checked={minimal} disabled={locked} onChange={e=>change('minimal',e.target.checked)}/></label>

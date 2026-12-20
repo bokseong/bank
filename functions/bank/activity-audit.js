@@ -47,7 +47,7 @@ function details(data,fields,booth) {
       }));
       continue;
     }
-    const boothFields = ['name','description','onsiteQrEnabled','batchSize','acceptIssuedQr'];
+    const boothFields = ['name','description','onsiteQrEnabled','acceptIssuedQr'];
     if (!allowedValues.has(field) && !(booth && boothFields.includes(field))) continue;
     const value = data[field];
     if (typeof value === 'boolean' || Number.isFinite(value)) values[field] = value;

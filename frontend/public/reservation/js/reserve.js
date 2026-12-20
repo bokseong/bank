@@ -6,7 +6,7 @@ import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { reservationHours, watchReservationHours, qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast } from './shared.js?v=20261211-window';
 import { availableMenuItems, findMenu, formatPrice } from './menu.js';
-import { emptyChoices, hasOptions, isSingleFree, lineKey, lineName, linePrice, missingRequired, optionGroupsOf, startsFrom, toggleChoice } from './menu-options.js?v=20261215-options';
+import { emptyChoices, hasOptions, lineKey, lineName, linePrice, missingRequired, optionGroupsOf, startsFrom, toggleChoice } from './menu-options.js?v=20261216-noticket';
 
 const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
 const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1:' + bankAuth.currentUser?.uid;
@@ -171,12 +171,10 @@ function renderMenus() {
       ? `<span class="menu-row__paused">${escapeHtml(menu.paused.label)}<small>${menu.paused.until ? escapeHtml(pauseUntilText(menu.paused.until)) : '잠시 멈춤'}</small></span>`
       : hasOptions(menu)
       ? `<button type="button" class="stepper__add" data-pick="${id}" aria-label="${name} 옵션 고르고 담기">+ 담기${quantity ? ` <b class="stepper__badge">${quantity}</b>` : ''}</button>`
-      : isSingleFree(menu)
-      ? `<button type="button" class="stepper__select${quantity ? ' on' : ''}" data-toggle="${id}" aria-pressed="${quantity ? 'true' : 'false'}">${quantity ? '선택됨' : '선택'}</button>`
       : quantity
       ? `<button type="button" class="stepper__button" data-minus="${plain}" aria-label="${name} 하나 빼기">−</button><output class="stepper__count" aria-label="${name} ${quantity}개">${quantity}</output><button type="button" class="stepper__button" data-plus="${plain}" aria-label="${name} 하나 더 담기">+</button>`
       : `<button type="button" class="stepper__add" data-add="${id}" aria-label="${name} 담기">+ 담기</button>`;
-    const price = isSingleFree(menu) ? '0원 · 1장씩' : formatPrice(menu.price) + (startsFrom(menu) ? '부터' : '');
+    const price = formatPrice(menu.price) + (startsFrom(menu) ? '부터' : '');
     const lines = hasOptions(menu) ? orderItems().filter((item) => item.id === menu.id).map((item) => {
       const key = escapeHtml(item.key), label = escapeHtml(item.label);
       return `<li><span>${label}<small>${formatPrice(item.unitPrice)}</small></span><span class="stepper"><button type="button" class="stepper__button" data-minus="${key}" aria-label="${label} 하나 빼기">−</button><output class="stepper__count">${item.quantity}</output><button type="button" class="stepper__button" data-plus="${key}" aria-label="${label} 하나 더 담기">+</button></span></li>`;
@@ -207,8 +205,7 @@ function changeQuantity(key, delta) {
   if (!line) return;
   const menu = availableMenus.find((item) => item.id === line.id);
   if (!menu || menu.paused) return;
-  const cap = isSingleFree(menu) || linePrice(menu, line.choices) === 0 ? 1 : 10;
-  const next = Math.max(0, Math.min(cap, line.quantity + delta));
+  const next = Math.max(0, Math.min(10, line.quantity + delta));
   if (delta > 0 && orderItems().reduce((sum, item) => sum + item.quantity, 0) >= 30) {
     showToast('한 예약에는 최대 10종류, 총 30개까지 담을 수 있어요.');
     return;
@@ -281,15 +278,10 @@ qs('#menu-options').addEventListener('click', (event) => {
   const minus = event.target.closest('[data-minus]');
   const add = event.target.closest('[data-add]');
   const pick = event.target.closest('[data-pick]');
-  const toggle = event.target.closest('[data-toggle]');
   if (plus) changeQuantity(plus.dataset.plus, 1);
   if (minus) changeQuantity(minus.dataset.minus, -1);
   if (add) addLine(add.dataset.add);
   if (pick) openOptionSheet(pick.dataset.pick);
-  if (toggle) {
-    const key = lineKey(toggle.dataset.toggle, []);
-    if (selectedItems.has(key)) changeQuantity(key, -1); else addLine(toggle.dataset.toggle);
-  }
 });
 
 // 아래 바 왼쪽 ← 버튼: 2단계에서는 메뉴 선택으로, 1단계에서는 들어온 화면으로 돌아간다.

@@ -38,21 +38,21 @@ function initialState() {
       reservationStartAt: ago(120), reservationEndAt: later(240), noShowGraceSeconds: 60, noShowListSeconds: 600, maxHoldCount: 2,
     },
     reservations: [
-      reservation(1, "10312", "김복성", [{ ...TTEOK, quantity: 2 }], "picked_up", { pickupAt: ago(30) }),
-      reservation(2, "20105", "이서연", [{ ...TEST1, quantity: 1 }], "cancelled", { cancelMemo: "본인 취소" }),
-      reservation(3, "20211", "박도윤", [{ ...TTEOK, quantity: 1 }, { ...TEST2, quantity: 1 }], "ready", { cookingStartedAt: ago(8), cookingCompletedAt: ago(1) }),
-      reservation(4, "30108", "최하린", [{ ...TEST2, quantity: 1 }], "preparing", { cookingStartedAt: ago(4) }),
-      reservation(5, "10225", "정민준", [{ ...TTEOK, quantity: 3 }], "waiting", { paymentMethod: "onsite", paymentStatus: "unpaid", paymentTransactionId: null }),
-      reservation(6, "20317", "김도영", [{ ...TEST1, quantity: 2 }], "waiting"),
-      reservation(7, "30214", "윤지아", [{ ...TTEOK, quantity: 1 }], "held", { holdCount: 1 }),
-      reservation(8, "10101", "한예준", [{ ...TEST1, quantity: 1 }], "no_show", { missedAt: ago(12) }),
+      reservation(1, "1312", "김복성", [{ ...TTEOK, quantity: 2 }], "picked_up", { pickupAt: ago(30) }),
+      reservation(2, "2105", "이서연", [{ ...TEST1, quantity: 1 }], "cancelled", { cancelMemo: "본인 취소" }),
+      reservation(3, "2211", "박도윤", [{ ...TTEOK, quantity: 1 }, { ...TEST2, quantity: 1 }], "ready", { cookingStartedAt: ago(8), cookingCompletedAt: ago(1) }),
+      reservation(4, "3108", "최하린", [{ ...TEST2, quantity: 1 }], "preparing", { cookingStartedAt: ago(4) }),
+      reservation(5, "1225", "정민준", [{ ...TTEOK, quantity: 3 }], "waiting", { paymentMethod: "onsite", paymentStatus: "unpaid", paymentTransactionId: null }),
+      reservation(6, "2317", "김도영", [{ ...TEST1, quantity: 2 }], "waiting"),
+      reservation(7, "3214", "윤지아", [{ ...TTEOK, quantity: 1 }], "held", { holdCount: 1 }),
+      reservation(8, "1101", "한예준", [{ ...TEST1, quantity: 1 }], "no_show", { missedAt: ago(12) }),
       // 대기열이 10팀을 넘을 때의 화면을 보려고 대기 팀을 더 둔다.
-      reservation(9, "10404", "오하은", [{ ...TTEOK, quantity: 1 }], "waiting"),
-      reservation(10, "20509", "서지호", [{ ...TEST1, quantity: 2 }], "waiting"),
-      reservation(11, "30302", "강유나", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
-      reservation(12, "10611", "임태윤", [{ ...TTEOK, quantity: 1 }], "waiting"),
-      reservation(13, "20720", "신채원", [{ ...TEST1, quantity: 2 }], "waiting"),
-      reservation(14, "30815", "조현우", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
+      reservation(9, "1404", "오하은", [{ ...TTEOK, quantity: 1 }], "waiting"),
+      reservation(10, "2509", "서지호", [{ ...TEST1, quantity: 2 }], "waiting"),
+      reservation(11, "3302", "강유나", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
+      reservation(12, "1611", "임태윤", [{ ...TTEOK, quantity: 1 }], "waiting"),
+      reservation(13, "2720", "신채원", [{ ...TEST1, quantity: 2 }], "waiting"),
+      reservation(14, "3815", "조현우", [{ ...TEST2, quantity: 1 }, { ...TEST1, quantity: 1 }], "waiting"),
       reservation(15, "10918", "배수아", [{ ...TTEOK, quantity: 1 }], "waiting"),
       reservation(16, "21002", "홍시우", [{ ...TEST1, quantity: 2 }], "waiting"),
     ],
@@ -70,7 +70,7 @@ function initialState() {
       { id: "tteok-23", name: "2학년 3반 떡볶이", floor: 1, roomId: "av", visible: true, breakActive: false, description: "매콤달콤 떡볶이와 어묵을 팝니다.", products: [{ name: "떡볶이", price: 3000, description: "1인분", optionGroups: [
         { name: "맵기", multi: false, required: true, options: [{ name: "순한맛", extra: 0 }, { name: "보통맛", extra: 0 }, { name: "매운맛", extra: 0 }] },
         { name: "토핑 추가", multi: true, required: false, options: [{ name: "치즈", extra: 500 }, { name: "삶은 달걀", extra: 500 }, { name: "어묵", extra: 300 }] },
-      ] }, { name: "어묵", price: 1000, description: "2꼬치" }, { name: "포토존 입장권", price: 0, description: "", ticket: true }], managerUids: ["mock-member"] },
+      ] }, { name: "어묵", price: 1000, description: "2꼬치" }], managerUids: ["mock-member"] },
       { id: "escape", name: "과학동아리 방탈출", floor: 1, roomId: "steam", visible: true, breakActive: true, description: "10분 안에 탈출하세요.", products: [{ name: "참가권", price: 2000, description: "" }], managerUids: [] },
       { id: "photo", name: "포토존", floor: 1, roomId: "club1", visible: true, breakActive: false, description: "즉석 사진 인화", products: [], managerUids: [] },
       { id: "cafe-11", name: "1학년 1반 카페", floor: 2, roomId: "c1-1", visible: true, breakActive: false, description: "", products: [{ name: "아이스티", price: 1500, description: "" }], managerUids: [] },
@@ -105,10 +105,10 @@ function addEvent(state, type, item, extra = {}) {
   state.eventSeq += 1;
   state.events.unshift({ id: `e${state.eventSeq}`, eventNo: `H-${String(state.eventSeq).padStart(3, "0")}`, reservationNo: item?.reservationNo || "", type, occurredAt: new Date().toISOString(), actorNameSnapshot: ROLE === "admin" ? "학생회장" : "학생회 조리팀", undoable: false, ...extra });
 }
-const festivalCategories = ['전시', '체험', '먹거리', '기타'];
+const festivalCategories = ['체험', '먹거리', '기타'];
 const mockBoothCategory = booth => ({
   ...booth,
-  category:booth.category === '게임' ? '체험' : festivalCategories.includes(booth.category) ? booth.category : '기타',
+  category:booth.category === '게임' ? '체험' : booth.category === '전시' ? '기타' : festivalCategories.includes(booth.category) ? booth.category : '기타',
 });
 const profile = () => ({ uid: `mock-${ROLE}`, name: ROLE === "admin" ? "학생회장" : ROLE === "staff" ? "학생회 조리팀" : "부스 담당자", email: `${ROLE}@example.com`, role: ROLE, active: true, absoluteAdmin: false });
 const needAdmin = () => { if (ROLE !== "admin") throw fail("permission-denied", "1급 관리자만 할 수 있습니다."); };
@@ -123,7 +123,7 @@ const handlers = {
       pause: pub(pauses.all), breakActive: Boolean(pauses.all) || s.breakActive, breakReason: pauses.all ? pub(pauses.all).label : s.breakReason, breakPlannedEndAt: pauses.all ? pauses.all.until : s.breakPlannedEndAt,
       menus: MENUS.filter((m) => m.available !== false).map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: pub(pauses[id]) })) };
   },
-  createReservation({ items = [], studentId = "20317", studentName = "김도영", customerToken, paymentMethod }, state) {
+  createReservation({ items = [], studentId = "2317", studentName = "김도영", customerToken, paymentMethod }, state) {
     if (!state.settings.acceptingReservations) throw fail("failed-precondition", "현재 새 예약 접수가 중지되었습니다.");
     state.seq += 1;
     const order = items.map((item) => { const menu = MENUS.find((m) => m.id === item.menuId) || {}; return { menuId: item.menuId, name: menu.name || item.menuId, price: Number(menu.price || 0), quantity: Number(item.quantity) }; });
@@ -146,7 +146,7 @@ const handlers = {
   lookupReservation({ studentId = "", studentName = "", recoveryCode = "" }, state) {
     const code = String(recoveryCode).replace(/[\s-]/g, "").toUpperCase();
     const found = state.reservations.filter((r) => r.studentName === String(studentName).trim() && r.studentIdNormalized === String(studentId).trim() && r.recoveryCode === code);
-    if (!found.length) throw fail("not-found", "일치하는 예약이 없습니다. 미리보기 예시: 학번 20317 · 이름 김도영 · 코드 MOCK-0006-AAAA-BBBB");
+    if (!found.length) throw fail("not-found", "일치하는 예약이 없습니다. 미리보기 예시: 학번 2317 · 이름 김도영 · 코드 MOCK-0006-AAAA-BBBB");
     const list = found.map((item) => withTeamsAhead(state, item));
     return { reservation: list[list.length - 1], reservations: list };
   },
@@ -214,7 +214,7 @@ const handlers = {
     const booth = state.booths.find((b) => b.id === boothId);
     if (!booth) throw fail("not-found", "부스를 찾을 수 없습니다.");
     if (action === "catalog") return { boothName: booth.name, acceptingNow: !booth.breakActive,
-      menus: booth.products.map((p, index) => ({ id: String(index), productId: `p${index}`, name: p.name, price: p.price, description: p.description || "", ticket: p.ticket === true, optionGroups: p.optionGroups || [], paused: null })) };
+      menus: booth.products.map((p, index) => ({ id: String(index), productId: `p${index}`, name: p.name, price: p.price, description: p.description || "", optionGroups: p.optionGroups || [], paused: null })) };
     if (action === "reserve") return { orderId: "mockOrder0000001", shopId: "mockShop00000001", expiresAt: Date.now() + 300000 };
     throw fail("unimplemented", "미리보기에서 지원하지 않는 기능입니다.");
   },

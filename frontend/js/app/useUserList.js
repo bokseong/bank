@@ -2,7 +2,7 @@ import { isRootUid } from "./shared";
 import { profileAccess } from '../../public/profile-access.js';
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, onSnapshot, startAfter, where } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
-import { db } from "../firebase";
+import { db } from "../firestoreClient";
 
 // 사용자 목록은 실시간 구독 대신 필요할 때 한 번만 읽는다.
 // 축제 중에는 잔액이 계속 바뀌어 전체 구독 시 결제마다 관리자 화면에 읽기 비용이 발생한다.

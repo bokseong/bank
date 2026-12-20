@@ -108,7 +108,7 @@ async function enqueue(db,ref,item) {
 }
 
 // Group document reads by transaction round. Never cache across retries.
-function groupedReads(tx) {
+export function groupedReads(tx) {
   const cache=new Map();
   let pending=[];
   async function flush(){
@@ -165,7 +165,7 @@ async function plan(read,db,{ref,item}) {
         return;
       }
       for (const update of updates) tx.update(update.ref,update.data);
-      tx.update(p.ref,{balance:FieldValue.increment(item.amount),lastTransactionId:refund.id});
+      tx.update(p.ref,{balanceVersion:FieldValue.increment(1), balance:FieldValue.increment(item.amount),lastTransactionId:refund.id});
       tx.set(job,{transactionId:saleId,kind:existing?.kind||'refund',shopUid:item.merchant,payerUid:item.payer,
         amount:item.amount,participantUids:[item.payer,item.merchant],status:'approved',reversalTransactionId:refund.id,
         shopConsent:true,consentedBy:item.actorUid,resolvedAt:now,createdAt:existing?.createdAt||now},{merge:true});
@@ -187,7 +187,7 @@ async function commitGroup(jobs) {
       const merchant=plans.find(p=>p.merchant).merchant;
       if (!Number.isSafeInteger(amount) || amount>merchant.get('balance')) invalid('부스 환불 잔액을 확인하세요.');
       const last=plans.filter(p=>p.refund).at(-1);
-      tx.update(merchant.ref,{balance:FieldValue.increment(-amount),...(last && {lastTransactionId:last.refund.id})});
+      tx.update(merchant.ref,{balanceVersion:FieldValue.increment(1), balance:FieldValue.increment(-amount),...(last && {lastTransactionId:last.refund.id})});
       tx.set(inbox(db,item.boothId),{updatedAt:FieldValue.serverTimestamp()},{merge:true});
     }
     return plans.map((p,i)=>{

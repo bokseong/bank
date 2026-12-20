@@ -6,7 +6,8 @@ import { isAdmin1, canCreditRole, displayRole, roles } from "../app/shared";
 import { useUserList } from "../app/useUserList";
 import { friendlyError, validAmount, won } from "../domain";
 import { collection, getDocs, query, where } from "firebase/firestore";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
 function TopUpCorrection({user,refreshUser}) {
   const [rows,setRows]=useState(null), [selected,setSelected]=useState("");
@@ -43,7 +44,7 @@ function TopUpCorrection({user,refreshUser}) {
   }
   return <section className="panel point-control">
     <h2>충전 정정</h2>
-    <p>위에서 대상 계정을 선택하세요. 원거래당 한 번만 전액 또는 일부를 회수할 수 있습니다. 계좌로 돈이 이체되지는 않습니다.</p>
+    <p>위에서 학번이나 이름으로 검색해 선택하세요. 원거래당 한 번만 전액 또는 일부를 회수할 수 있습니다. 계좌로 돈이 이체되지는 않습니다.</p>
     <button type="button" className="secondary" disabled={!user || busy} onClick={load}>{user ? user.name+"님 " : ""}충전 내역 조회</button>
     {rows && (rows.length ? <form onSubmit={correct}>
       <label>원래 충전 거래<select required disabled={busy} value={selected} onChange={e=>{setSelected(e.target.value);setMessage("");setAmount("");setReason("");}}>
@@ -61,9 +62,89 @@ function TopUpCorrection({user,refreshUser}) {
   </section>;
 }
 
+export function searchRecipients(users, term) {
+  const query = term.trim().toLowerCase();
+  if (!query) return [];
+  const byNumber = /^\d+$/.test(query);
+  const compareId = (a, b) => String(a.studentId || "").localeCompare(String(b.studentId || ""));
+  return users.filter(user => byNumber
+    ? /^\d{4}$/.test(user.studentId) && String(user.studentId).startsWith(query)
+    : (user.name || "").toLowerCase().includes(query))
+    .sort(byNumber ? compareId : (a, b) => a.name.localeCompare(b.name, "ko") || compareId(a, b));
+}
+
+function recipientLabel(user) {
+  return `${user.studentId || "학번 없음"} · ${user.name || "이름 미등록"}`;
+}
+
+function RecipientPicker({ users, selected, onSelect, disabled }) {
+  const [term, setTerm] = useState("");
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(-1);
+  const list = useRef(null);
+  const results = searchRecipients(users, term);
+  const expanded = open && !!term.trim() && !disabled;
+  const active = expanded ? results[index] : null;
+  useEffect(() => {
+    if (active) list.current?.children[index]?.scrollIntoView({ block: "nearest" });
+    else if (list.current) list.current.scrollTop = 0;
+  }, [active, index]);
+
+  function close() {
+    setOpen(false);
+    setIndex(-1);
+  }
+  function choose(user) {
+    onSelect(user.id);
+    setTerm("");
+    close();
+  }
+  function handleKey(e) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape") close();
+    if (e.key === "Enter" && !selected) {
+      e.preventDefault();
+      if (active) choose(active);
+      else setOpen(true);
+    }
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && results.length) {
+      e.preventDefault();
+      setOpen(true);
+      setIndex(e.key === "ArrowDown" ? Math.min(index + 1, results.length - 1)
+        : index < 0 ? results.length - 1 : Math.max(0, index - 1));
+    }
+  }
+
+  return <div className="recipient-picker">
+    <label htmlFor="recipient-search">학번 또는 이름 검색</label>
+    <input id="recipient-search" role="combobox" autoComplete="off"
+      aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? "recipient-options" : undefined}
+      aria-activedescendant={active ? "recipient-" + index : undefined}
+      placeholder="예: 1101 또는 홍길동" disabled={disabled} required
+      value={selected ? recipientLabel(selected) : term}
+      onFocus={e => { if (selected) e.target.select(); else setOpen(true); }}
+      onClick={e => { if (selected) e.currentTarget.select(); else setOpen(true); }}
+      onBlur={close} onKeyDown={handleKey}
+      onChange={e => {
+        onSelect("");
+        setTerm(e.target.value);
+        setIndex(-1);
+        setOpen(true);
+      }} />
+    {expanded && <div className="recipient-dropdown">
+      <ul id="recipient-options" role="listbox" aria-label="충전 대상 검색 결과" ref={list}>
+        {results.map((user, i) => <li key={user.id} role="option" id={"recipient-" + i}
+          aria-selected={active === user} onMouseDown={e => e.preventDefault()} onClick={() => choose(user)}>
+          <strong>{user.studentId || "학번 없음"}</strong> {user.name || "이름 미등록"}
+        </li>)}
+      </ul>
+      {!results.length && <div role="status">일치하는 회원이 없습니다.</div>}
+    </div>}
+  </div>;
+}
+
 export function PointControl({ profile, config }) {
   const [form, setForm] = useState({ uid: "", amount: "", memo: "" }),
-    [search, setSearch] = useState(""),
     [msg, setMsg] = useState("");
   const fullAccess = isAdmin1(profile);
   const manualLimit = Math.min(fullAccess ? 50000 : 40000, Number(config?.maxTopupAmount ?? 50000));
@@ -88,11 +169,11 @@ export function PointControl({ profile, config }) {
     e.preventDefault();
     if (sending.current) return;
     const amount = validAmount(form.amount);
-    const recipient = visibleUsers.find(u => u.id === form.uid);
+    if (listLoading) return;
     if (amount > manualLimit) return setMsg("수동 충전은 한 번에 최대 " + won(manualLimit) + "까지 가능합니다.");
     if (!recipient || !amount) return setMsg("대상과 올바른 충전 금액을 입력하세요.");
     try {
-      if (!window.confirm(`${recipient.name || "선택한 사용자"}에게 ${won(amount)}을 충전합니까?`)) return;
+      if (!window.confirm(`${recipientLabel(recipient)}에게 ${won(amount)}을 충전합니까?`)) return;
       if (!profile || config?.festivalEnded || !config?.topupEnabled) throw new Error("현재 포인트 충전이 중지되어 있습니다.");
       sending.current = true;
       setSubmitting(true);
@@ -108,24 +189,23 @@ export function PointControl({ profile, config }) {
     } catch (e) { setMsg(friendlyError(e)); } finally { sending.current=false; setSubmitting(false); }
   }
   const eligible = fullAccess ? users.filter(u => u.status === "active" && !u.systemMerchant && canCreditRole(profile.role, u.role)) : matches;
-  const visibleUsers = eligible.filter(u => `${u.name || ""} ${u.studentId || ""}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const recipient = eligible.find(u => u.id === form.uid);
   const listLoading = fullAccess ? loading : lookingUp;
   useActionProgress(listLoading || submitting, submitting ? "포인트를 충전하고 있어요" : "회원 목록을 불러오고 있어요");
-  return <><section className="panel point-control"><h2>포인트 충전</h2><p>{fullAccess ? "1급 관리자는 일반회원·교사·부스 대표·관리자 계정에 충전할 수 있습니다." : "2·3급 관리자는 활성 상태인 일반회원·교사·부스 대표에게 충전할 수 있습니다."} 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
+  return <><section className="panel point-control"><h2>포인트 충전</h2><p>{fullAccess ? "1급 관리자는 일반회원·교사·부스 대표·관리자에게 충전할 수 있습니다." : "2·3급 관리자는 활성 상태인 일반회원·교사·부스 대표에게 충전할 수 있습니다."} 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
     <button type="button" className="secondary" onClick={() => {
       setMsg("");
+      setForm(current => ({ ...current, uid: "" }));
       if (fullAccess) void reload();
       else setReloadCount(count => count + 1);
-    }} disabled={listLoading}><RefreshCw /> {listLoading ? "불러오는 중…" : "계정 목록 새로고침"}</button>
-    <label>이름·학번 검색<input value={search} onChange={(e) => {
-      setSearch(e.target.value);
-      setForm({ ...form, uid: "" });
-    }} placeholder="예: 홍길동 또는 10101" /></label>
-    <label>대상 계정<select required value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })}><option value="">선택하세요</option>{visibleUsers.map((u) => <option key={u.id} value={u.id}>{u.name} · {u.studentId || "학번 없음"}{fullAccess && ` · ${roles[displayRole(u)] || u.role} · ${won(u.balance)}`}</option>)}</select></label>
+    }} disabled={listLoading || submitting}><RefreshCw /> {listLoading ? "불러오는 중…" : "계정 목록 새로고침"}</button>
+    <RecipientPicker users={eligible} selected={recipient} disabled={listLoading || submitting}
+      onSelect={uid => { setMsg(""); setForm(current => ({ ...current, uid })); }} />
+    {fullAccess && recipient && <small>{roles[displayRole(recipient)] || recipient.role} · {won(recipient.balance)}</small>}
     <label>충전 금액 · 1회 최대 {won(manualLimit)}<input required inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, "") })} placeholder="예: 1000" /></label>
     <label>사유<input maxLength="80" value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="예: 환전소 수기 정산" /></label>
-    <button disabled={submitting || config.festivalEnded}>충전 확인 및 저장</button>
+    <button disabled={!recipient || listLoading || submitting || config.festivalEnded}>충전 확인 및 저장</button>
   </form>{msg && <p className="notice">{msg}</p>}</section>
-  {fullAccess && <TopUpCorrection key={form.uid} user={visibleUsers.find(u=>u.id===form.uid)} refreshUser={refreshUser} />}
+  {fullAccess && <TopUpCorrection key={form.uid} user={recipient} refreshUser={refreshUser} />}
   </>;
 }

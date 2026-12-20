@@ -21,7 +21,7 @@ function filters(data){
   const {report,from='',to='',studentId='',boothId=''}=data;
   if(!Object.hasOwn(types,report) && ![...logs,'all','reads'].includes(report)) fail('기록 종류를 선택하세요.');
   if(![from,to,studentId,boothId].every(v=>typeof v==='string') ||
-    (studentId && !/^\d{1,10}$/.test(studentId)) || (boothId && !/^[\w-]{1,128}$/.test(boothId)) ||
+    (studentId && !/^\d{4}$/.test(studentId)) || (boothId && !/^[\w-]{1,128}$/.test(boothId)) ||
     (from && to && from>to)) fail('조회 조건을 확인하세요.');
   day(from);day(to);
   return {report,from,to,studentId,boothId,minimal:data.minimal===true};

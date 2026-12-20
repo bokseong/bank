@@ -12,9 +12,10 @@ import { base } from "../app/shared";
 import { settleQrOrder } from "../qr";
 import { Scanner } from "../components/Scanner";
 import { friendlyError, won } from "../domain";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
-export function Pay({ profile, config }) {
+export function Pay({ profile, config, refreshBalance }) {
   const [invoice, setInvoice] = useState(null),
     [reservationCheckout, setReservationCheckout] = useState(null),
     [scanning, setScanning] = useState(false),
@@ -146,8 +147,7 @@ export function Pay({ profile, config }) {
     let submitted=false;
     if (pending.current || checking || uncertain || payable?.status!=="pending") return;
     if (busy || !payable || config.festivalEnded || !config.paymentsEnabled || (timedOrder && expiresAt <= serverTime())) return;
-    // The council endpoint checks a committed payment before checking the current balance.
-    if (!reservationCheckout && payable.amount > profile.balance) return setMsg("잔액이 부족합니다.");
+    // A recent credit may still be in transit. Both transactions check the live balance.
     setBusy(true);
     setMsg("");
     try {
@@ -184,6 +184,7 @@ export function Pay({ profile, config }) {
       });
       trackPayment(profile.id,'qr',invoice.id,false);
       if (["boothReservation", "councilOnsite"].includes(invoice.source) || (invoice.festivalBoothId && invoice.amount === 0)) { location.assign(base + "reservations.html"); return; }
+      if (invoice.amount > 0) void refreshBalance?.();
       setInvoice(null);
       setMsg("결제가 완료되었습니다.");
     } catch (e) {

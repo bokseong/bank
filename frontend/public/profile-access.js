@@ -27,7 +27,7 @@ export function profileAccess(db, uid, {doc, onSnapshot}) {
   const profile = snapshot => doc(db, 'users', snapshot.data()?.profileId || uid);
   return {
     async get(read) { return read(profile(await read(route))); },
-    watch(onProfile, onError) {
+    watch(onProfile, onError, onCached) {
       let stopProfile, currentId, generation = 0, stopped = false;
       // An untrusted hint only overlaps reads. Never publish before both
       // snapshots have been confirmed by the server for this session.
@@ -38,7 +38,11 @@ export function profileAccess(db, uid, {doc, onSnapshot}) {
         const active = ++generation;
         stopProfile?.();
         stopProfile = onSnapshot(doc(db, 'users', id), {includeMetadataChanges:true}, value => {
-          if (active !== generation || value.metadata?.fromCache) return;
+          if (active !== generation) return;
+          if (value.metadata?.fromCache) {
+            if (confirmed === id) onCached?.();
+            return;
+          }
           if (confirmed === id) onProfile(value);
           else buffered = value;
         }, error => {

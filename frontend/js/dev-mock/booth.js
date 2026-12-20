@@ -2,11 +2,11 @@
 // 부스 대표(또는 1관리자)는 주소에 ?role=booth_rep&mode=booth 를 붙이면 '부스 모드'로 들어간 상태로 보인다.
 import { ROLE } from "./public/role.js";
 
-const CATEGORIES = ["먹거리", "체험", "게임", "판매", "전시", "공연", "기부", "기타"];
+const CATEGORIES = ["체험", "먹거리", "기타"];
 const booths = {
   "tteok-23": {
     id: "tteok-23", name: "2학년 3반 떡볶이", floor: 3, roomId: "c2-3", category: "먹거리", visible: true, managerUids: ["me"],
-    description: "국물 떡볶이와 순대를 팔아요", shortcutUrl: "", batchSize: 3, acceptIssuedQr: true, onsiteQrEnabled: true,
+    description: "국물 떡볶이와 순대를 팔아요", shortcutUrl: "", acceptIssuedQr: true, onsiteQrEnabled: true,
     products: [
       { name: "떡볶이", price: 3000, description: "매콤달콤 1인분", optionGroups: [
         { name: "맵기", multi: false, required: true, options: [{ name: "순한맛", extra: 0 }, { name: "보통맛", extra: 0 }, { name: "매운맛", extra: 0 }] },
@@ -15,12 +15,11 @@ const booths = {
       { name: "순대", price: 3500, description: "" },
       { name: "어묵", price: 1000, description: "2꼬치", soldOut: true },
       { name: "음료", price: 1500, description: "" },
-      { name: "포토존 입장권", price: 0, description: "", ticket: true },
     ],
   },
   "cafe-11": {
     id: "cafe-11", name: "1학년 1반 카페", floor: 2, roomId: "c1-1", category: "먹거리", visible: false, managerUids: [],
-    description: "", shortcutUrl: "", batchSize: 1, acceptIssuedQr: true, onsiteQrEnabled: true,
+    description: "", shortcutUrl: "", acceptIssuedQr: true, onsiteQrEnabled: true,
     products: [{ name: "아이스티", price: 1500, description: "" }],
   },
 };
@@ -60,9 +59,9 @@ const nextOf = { waiting: "picked_up", preparing: "ready", ready: "picked_up" };
 // 내 대기 현황(개인 화면)에 보이는 예약. ?waits=none 이면 빈 화면을 본다.
 const ownRows = [
   { id: "c1", boothId: "council", booth: "학생회 부스", number: "council-0017", menu: "떡볶이", ahead: 3, status: "waiting" },
-  { id: "w1", boothId: "tteok-23", booth: "2학년 3반 떡볶이", number: 14, menu: "떡볶이 1 · 음료 1", ahead: 0, status: "waiting", batchSize: 1, location: "3층" },
-  { id: "w2", boothId: "cafe-11", booth: "1학년 1반 카페", number: 8, menu: "아이스티", ahead: 5, status: "waiting", batchSize: 2, location: "2층", free: true },
-  { id: "w3", boothId: "haunted-22", booth: "2학년 2반 귀신의 집", number: 21, status: "ready", ahead: 0, batchSize: 4, location: "3층" },
+  { id: "w1", boothId: "tteok-23", booth: "2학년 3반 떡볶이", number: 14, menu: "떡볶이 1 · 음료 1", ahead: 0, status: "waiting", location: "3층" },
+  { id: "w2", boothId: "cafe-11", booth: "1학년 1반 카페", number: 8, menu: "아이스티", ahead: 5, status: "waiting", location: "2층", free: true },
+  { id: "w3", boothId: "haunted-22", booth: "2학년 2반 귀신의 집", number: 21, status: "ready", ahead: 0, location: "3층" },
   { id: "o1", boothId: "tteok-23", booth: "2학년 3반 떡볶이", menu: "순대 1", shopId: "shop-tteok", status: "payment_pending" },
   { id: "d1", boothId: "cafe-11", booth: "1학년 1반 카페", number: 3, status: "picked_up" },
 ];
@@ -125,6 +124,9 @@ export const BOOTH_HANDLERS = {
     return { ok: true, boothId: id };
   },
   saveFestivalBooth: (input) => {
+    if (!input.id && Object.values(booths).some((b) => b.floor === input.floor && b.roomId === input.roomId)) {
+      throw Object.assign(new Error("이 장소에 이미 부스가 있습니다."), { code: "functions/already-exists" });
+    }
     const id = input.id || `booth-${input.floor}${String(Object.keys(booths).length + 1).padStart(2, "0")}`;
     booths[id] = { ...(booths[id] || { managerUids: [], onsiteQrEnabled: true }), ...input, id };
     return { ok: true, boothId: id };

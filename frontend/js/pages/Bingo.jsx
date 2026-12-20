@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { cellsFromBoard, isBingoToken, lineIndexes, rewardRows, stampText } from "../app/bingo";
 import { base } from "../app/shared";
 import { Scanner } from "../components/Scanner";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
 const parseBingoQr = (text) => {
   if (!isBingoToken(text)) throw new Error("학생회 임원 QR이 아니에요.");
@@ -158,7 +159,7 @@ export function Bingo({ profile }) {
       </div>
       <div className="bingo-panel bingo-hint">
         <span aria-hidden="true">💡</span>
-        <span>학생회 임원은 모자·머리띠·망토를 하고 축제 곳곳에 있어요. 마주치면 임원 폰에 뜬 QR을 찍어 주세요. 결제 칸은 결제하면, 참여 칸은 체험·전시 부스에서 입장권을 받거나 결제하면, 기부 칸은 2층 기부 부스에서 기부하면, 학생회 부스 칸은 학생회 부스에서 음식을 받으면 저절로 채워져요. 환불하면 그 칸은 다시 비워져요.</span>
+        <span>학생회 임원은 모자·머리띠·망토를 하고 축제 곳곳에 있어요. 마주치면 임원 폰에 뜬 QR을 찍어 주세요. 결제 칸은 칸에 적힌 부스(아무 부스 또는 반 먹거리 부스)에서, 포토부스·부적 키링·기부 칸은 그 부스에서 결제하면 채워지고, 학생회 부스 칸은 학생회 부스에서 음식을 받으면 채워져요. 0원 결제는 칸을 채우지 않아요. 환불하면 그 칸은 다시 비워져요.</span>
       </div>
       <button type="button" className="bingo-scan" onClick={() => setScanning(true)}><QrCode aria-hidden="true" />학생회 QR 찍기</button>
       <p className="bingo-foot">추첨은 점심시간에 1층 가온 중앙정원에서 해요</p>

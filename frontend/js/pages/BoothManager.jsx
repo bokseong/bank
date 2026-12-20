@@ -1,3 +1,4 @@
+import "../../css/booth-manager.css";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { withProgress } from "../../public/action-progress.js";
 import { useActionProgress } from "../app/useActionProgress";
@@ -16,15 +17,19 @@ import { httpsCallable } from 'firebase/functions';
 import { checkPassword } from '../../public/password-defense.js';
 import { QRCodeSVG } from 'qrcode.react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { auth, functions, db } from '../firebase';
+import { auth, functions } from "../firebase";
+import { db } from "../firestoreClient";
 import { base, googleProvider, githubProvider } from '../app/shared';
 import { friendlyError } from '../domain';
 import { makePaymentUrl } from '../qr';
 import OptionSheet from '../components/OptionSheet.jsx';
-import { hasOptions, isSingleFree, lineKey, lineName, linePrice, startsFrom } from '../app/menu-options.js';
+import { CLASS_BOOTHS_2026, classBoothPayload } from '../app/class-booths-2026.js';
+import { hasOptions, lineKey, lineName, linePrice, startsFrom } from '../app/menu-options.js';
 
 const call = async (name, data, options) => (await httpsCallable(functions, name, options)(data)).data;
 const desk = (action, data = {}) => call('festivalDesk', { action, ...data });
+// 서버 BINGO_SPOTS(functions/bank/bingo-board.js)와 같은 값.
+const BINGO_SPOT_OPTIONS = [['donation', '기부 부스'], ['photo', '학생회 포토부스'], ['keyring', '새해소원 부적 키링']];
 const won = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
 const COUNCIL = { id: 'council', name: '학생회 부스', floor: 1, roomId: 'training', category: '학생회' };
 const QR_SECONDS = 180;
@@ -114,6 +119,7 @@ export function BoothManager({ profile }) {
           onPick={(id) => { setCreating(false); setBoothId(id); setMessage(''); }} onCreate={() => { setCreating(true); setMessage(''); }} onCancel={() => { setCreating(false); setMessage(''); }} />
       )}
       {message && <p className="bm-message" role="status">{message}</p>}
+      {data.admin && !session && !creating && <ClassBoothImport booths={data.booths} onDone={() => refreshBooths()} />}
       {booth && scope === 'locked' && <EnterBoothMode boothId={boothId} boothName={booth.name} />}
       {booth && scope && scope !== 'locked' && (
         <BoothWorkspace key={(creating ? 'new' : boothId) + scope} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
@@ -123,6 +129,42 @@ export function BoothManager({ profile }) {
       {booth && role === 'admin1' && !session && !creating && !council && <AdminBoothMode key={boothId} boothId={boothId} boothName={booth.name} />}
       {session && <LeaveBoothMode />}
     </section>
+  );
+}
+
+// 2026 반별 부스(1·2학년 16곳)를 한 번에 만든다. 이미 부스가 있는 교실은 건너뛴다.
+// 메뉴는 넣지 않고 0원 입장권만 넣는다. 다 만들어지면 이 카드는 사라진다.
+function ClassBoothImport({ booths, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  useActionProgress(busy, '반별 부스를 만들고 있어요');
+  const missing = CLASS_BOOTHS_2026.filter((plan) => !booths.some((b) => b.floor === plan.floor && b.roomId === plan.roomId));
+  if (!missing.length && !result) return null;
+  async function run() {
+    if (!window.confirm(`반별 부스 ${missing.length}곳을 지도에 공개된 상태로 만들어요. 메뉴는 부스 대표가 넣어요.`)) return;
+    setBusy(true); setResult('');
+    let made = 0, skipped = 0;
+    const failed = [];
+    for (const plan of missing) {
+      try {
+        await call('saveFestivalBooth', classBoothPayload(plan), { limitedUseAppCheckTokens: true });
+        made += 1;
+      } catch (error) {
+        if (error?.code === 'functions/already-exists') skipped += 1;
+        else failed.push(plan.name);
+      }
+    }
+    setBusy(false);
+    setResult(`${made}곳을 만들었어요.` + (skipped ? ` 이미 있는 ${skipped}곳은 건너뛰었어요.` : '') + (failed.length ? ` 만들지 못한 부스: ${failed.join(', ')}. 다시 눌러 주세요.` : ''));
+    onDone();
+  }
+  return (
+    <div className="bm-card bm-card--admin">
+      <h3>2026 반별 부스</h3>
+      {missing.length > 0 && <p className="bm-sub">기획서 최종 정리대로 1·2학년 교실에 부스 {missing.length}곳을 만들어요. 메뉴는 부스 대표가 넣어요.</p>}
+      {missing.length > 0 && <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" disabled={busy} onClick={run}>{busy ? '만드는 중…' : `반별 부스 ${missing.length}곳 만들기`}</button>}
+      {result && <p className="bm-message" role="status">{result}</p>}
+    </div>
   );
 }
 
@@ -362,7 +404,7 @@ function SellTab({ boothId, council, canStock }) {
     const p = products[index], key = lineKey(index, choices);
     setCart((prev) => {
       const found = prev.find((line) => line.key === key);
-      if (found) return prev.map((line) => line === found ? { ...line, quantity: isSingleFree(p) ? 1 : Math.min(99, line.quantity + 1) } : line);
+      if (found) return prev.map((line) => line === found ? { ...line, quantity: Math.min(99, line.quantity + 1) } : line);
       return [...prev, { key, index, productId: p.productId, name: p.name, price: p.price, unitPrice: linePrice(p, choices), label: lineName(p, choices), choices, quantity: 1 }];
     });
   }
@@ -404,11 +446,6 @@ function SellTab({ boothId, council, canStock }) {
                 {!p.soldOut && p.price >= 0 && (hasOptions(p) && !council ? (
                   <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm bm-pick" disabled={enabled === false} onClick={() => setPicking(index)}>
                     + 담기{countOf(index) > 0 && <b>{countOf(index)}</b>}
-                  </button>
-                ) : isSingleFree(p) && !council ? (
-                  <button type="button" aria-pressed={countOf(index) > 0} className={`plain bm-btn bm-btn--sm bm-select${countOf(index) > 0 ? ' on' : ''}`} disabled={enabled === false}
-                    onClick={() => countOf(index) > 0 ? stepLine(plainKey(index), -1) : addLine(index)}>
-                    {countOf(index) > 0 ? '선택됨' : '선택'}
                   </button>
                 ) : (
                   <span className="bm-stepper" aria-label={`${p.name} 수량`}>
@@ -669,15 +706,14 @@ function QueueTab({ boothId, council, scope }) {
 
 // 부스 정보 탭의 메뉴 한 개(펼치면 편집). 입력값은 문자열로 들고 있다가 저장할 때 숫자로 바꾼다.
 const menuForm = (p) => ({
-  productId: p.productId, name: p.name || '', price: p.ticket ? '0' : String(p.price ?? ''), description: p.description || '', ticket: p.ticket === true,
+  productId: p.productId, name: p.name || '', price: String(p.price ?? ''), description: p.description || '',
   optionGroups: (p.optionGroups || []).map((g) => ({ name: g.name, multi: g.multi === true, required: g.required === true, options: g.options.map((o) => ({ name: o.name, extra: String(o.extra ?? 0) })) })),
 });
 const emptyGroup = () => ({ name: '', multi: false, required: false, options: [{ name: '', extra: '0' }] });
 const wholeWon = (value, max) => /^\d+$/.test(String(value).trim()) && Number(value) <= max;
 function menuProblem(p) {
   if (!p.name.trim()) return '이름을 적어 주세요.';
-  if (!p.ticket && !wholeWon(p.price, 1000000)) return '가격을 0~1,000,000원 사이 숫자로 적어 주세요.';
-  if (p.ticket) return '';
+  if (!wholeWon(p.price, 1000000)) return '가격을 0~1,000,000원 사이 숫자로 적어 주세요.';
   for (const g of p.optionGroups) {
     if (!g.name.trim()) return '옵션 묶음 이름을 적어 주세요.';
     if (!g.options.length) return `${g.name}에 항목을 하나 이상 넣어 주세요.`;
@@ -687,12 +723,10 @@ function menuProblem(p) {
   return '';
 }
 const menuPayload = (p) => ({
-  productId: p.productId ?? null, name: p.name.trim(), price: p.ticket ? 0 : Number(p.price), description: p.description.trim(),
-  ...(p.ticket ? { ticket: true } : {}),
-  ...(!p.ticket && p.optionGroups.length ? { optionGroups: p.optionGroups.map((g) => ({ name: g.name.trim(), multi: g.multi, required: g.required, options: g.options.map((o) => ({ name: o.name.trim(), extra: Number(o.extra || 0) })) })) } : {}),
+  productId: p.productId ?? null, name: p.name.trim(), price: Number(p.price), description: p.description.trim(),
+  ...(p.optionGroups.length ? { optionGroups: p.optionGroups.map((g) => ({ name: g.name.trim(), multi: g.multi, required: g.required, options: g.options.map((o) => ({ name: o.name.trim(), extra: Number(o.extra || 0) })) })) } : {}),
 });
-const menuChips = (p) => p.ticket ? [{ text: '입장권 · 1장씩', ticket: true }]
-  : p.optionGroups.length ? p.optionGroups.map((g) => ({ text: [g.name || '이름 없는 옵션', g.multi ? '복수 선택' : '하나 선택', g.required && '필수'].filter(Boolean).join(' · ') }))
+const menuChips = (p) => p.optionGroups.length ? p.optionGroups.map((g) => ({ text: [g.name || '이름 없는 옵션', g.multi ? '복수 선택' : '하나 선택', g.required && '필수'].filter(Boolean).join(' · ') }))
   : [{ text: '옵션 없음', none: true }];
 
 function MenuEditor({ menu, index, open, onToggle, onChange, onDelete }) {
@@ -703,8 +737,8 @@ function MenuEditor({ menu, index, open, onToggle, onChange, onDelete }) {
     <section className={`bm-menu${open ? ' open' : ''}`}>
       <button type="button" className="plain bm-menu__head" aria-expanded={open} onClick={onToggle}>
         <span className="bm-menu__title">
-          <span><b>{title}</b><small>{menu.ticket ? '0원' : menu.price !== '' ? won(menu.price) : ''}</small></span>
-          {!open && <span className="bm-menu__chips">{menuChips(menu).map((c, i) => <em key={i} className={c.ticket ? 'ticket' : c.none ? 'none' : ''}>{c.text}</em>)}</span>}
+          <span><b>{title}</b><small>{menu.price !== '' ? won(menu.price) : ''}</small></span>
+          {!open && <span className="bm-menu__chips">{menuChips(menu).map((c, i) => <em key={i} className={c.none ? 'none' : ''}>{c.text}</em>)}</span>}
         </span>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
@@ -713,43 +747,35 @@ function MenuEditor({ menu, index, open, onToggle, onChange, onDelete }) {
           <div className="bm-menu__row">
             <input aria-label="메뉴 이름" placeholder="메뉴 이름" maxLength={60} value={menu.name} onChange={(e) => onChange({ name: e.target.value })} />
             <input aria-label="가격(원)" placeholder="가격(원)" className="bm-menu__price" type="number" inputMode="numeric" min="0" max="1000000" step="1"
-              value={menu.ticket ? '0' : menu.price} disabled={menu.ticket} onChange={(e) => onChange({ price: e.target.value })} />
+              value={menu.price} onChange={(e) => onChange({ price: e.target.value })} />
           </div>
           <input aria-label="설명" placeholder="설명 (선택)" maxLength={200} value={menu.description} onChange={(e) => onChange({ description: e.target.value })} />
-          <label className="bm-switch bm-menu__ticket">
-            <span><b>입장권(0원)으로 쓰기</b></span>
-            <input type="checkbox" role="switch" checked={menu.ticket} onChange={(e) => onChange({ ticket: e.target.checked, ...(e.target.checked ? { price: '0' } : {}) })} />
-          </label>
-          {menu.ticket ? <p className="bm-sub">손님은 수량 대신 선택만 하고 1장씩 받아요. 옵션은 붙지 않아요.</p> : (
-            <>
-              {menu.optionGroups.map((g, gi) => (
-                <div key={gi} className="bm-optgroup">
-                  <div className="bm-optgroup__head">
-                    <input aria-label="옵션 묶음 이름" placeholder="옵션 묶음 이름 (예: 맵기)" maxLength={30} value={g.name} onChange={(e) => setGroup(gi, { name: e.target.value })} />
-                    <button type="button" className="plain bm-icon-btn" aria-label={`${g.name || '옵션 묶음'} 삭제`} onClick={() => onChange({ optionGroups: menu.optionGroups.filter((_, i) => i !== gi) })}>
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
-                    </button>
-                  </div>
-                  <div className="bm-optgroup__flags">
-                    <label className="bm-check"><input type="checkbox" checked={g.multi} onChange={(e) => setGroup(gi, { multi: e.target.checked })} />복수 선택</label>
-                    <label className="bm-check"><input type="checkbox" checked={g.required} onChange={(e) => setGroup(gi, { required: e.target.checked })} />필수 선택</label>
-                  </div>
-                  {g.options.map((o, oi) => (
-                    <div key={oi} className="bm-optrow">
-                      <input aria-label="항목 이름" placeholder="항목 (예: 보통맛)" maxLength={30} value={o.name} onChange={(e) => setOption(gi, oi, { name: e.target.value })} />
-                      <label className="bm-optrow__extra"><span aria-hidden="true">+</span><input aria-label={`${o.name || '항목'} 추가금(원)`} type="number" inputMode="numeric" min="0" max="100000" step="1" value={o.extra} onChange={(e) => setOption(gi, oi, { extra: e.target.value })} /></label>
-                      <button type="button" className="plain bm-icon-btn" aria-label={`${o.name || '항목'} 삭제`} disabled={g.options.length <= 1}
-                        onClick={() => setGroup(gi, { options: g.options.filter((_, i) => i !== oi) })}>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                      </button>
-                    </div>
-                  ))}
-                  <button type="button" className="plain bm-textbtn" disabled={g.options.length >= 10} onClick={() => setGroup(gi, { options: [...g.options, { name: '', extra: '0' }] })}>+ 항목 추가</button>
+          {menu.optionGroups.map((g, gi) => (
+            <div key={gi} className="bm-optgroup">
+              <div className="bm-optgroup__head">
+                <input aria-label="옵션 묶음 이름" placeholder="옵션 묶음 이름 (예: 맵기)" maxLength={30} value={g.name} onChange={(e) => setGroup(gi, { name: e.target.value })} />
+                <button type="button" className="plain bm-icon-btn" aria-label={`${g.name || '옵션 묶음'} 삭제`} onClick={() => onChange({ optionGroups: menu.optionGroups.filter((_, i) => i !== gi) })}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                </button>
+              </div>
+              <div className="bm-optgroup__flags">
+                <label className="bm-check"><input type="checkbox" checked={g.multi} onChange={(e) => setGroup(gi, { multi: e.target.checked })} />복수 선택</label>
+                <label className="bm-check"><input type="checkbox" checked={g.required} onChange={(e) => setGroup(gi, { required: e.target.checked })} />필수 선택</label>
+              </div>
+              {g.options.map((o, oi) => (
+                <div key={oi} className="bm-optrow">
+                  <input aria-label="항목 이름" placeholder="항목 (예: 보통맛)" maxLength={30} value={o.name} onChange={(e) => setOption(gi, oi, { name: e.target.value })} />
+                  <label className="bm-optrow__extra"><span aria-hidden="true">+</span><input aria-label={`${o.name || '항목'} 추가금(원)`} type="number" inputMode="numeric" min="0" max="100000" step="1" value={o.extra} onChange={(e) => setOption(gi, oi, { extra: e.target.value })} /></label>
+                  <button type="button" className="plain bm-icon-btn" aria-label={`${o.name || '항목'} 삭제`} disabled={g.options.length <= 1}
+                    onClick={() => setGroup(gi, { options: g.options.filter((_, i) => i !== oi) })}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  </button>
                 </div>
               ))}
-              <button type="button" className="plain bm-textbtn bm-optgroup__add" disabled={menu.optionGroups.length >= 5} onClick={() => onChange({ optionGroups: [...menu.optionGroups, emptyGroup()] })}>+ 옵션 묶음 추가</button>
-            </>
-          )}
+              <button type="button" className="plain bm-textbtn" disabled={g.options.length >= 10} onClick={() => setGroup(gi, { options: [...g.options, { name: '', extra: '0' }] })}>+ 항목 추가</button>
+            </div>
+          ))}
+          <button type="button" className="plain bm-textbtn bm-optgroup__add" disabled={menu.optionGroups.length >= 5} onClick={() => onChange({ optionGroups: [...menu.optionGroups, emptyGroup()] })}>+ 옵션 묶음 추가</button>
           <div className="bm-menu__actions">
             <button type="button" className="plain bm-btn bm-btn--danger" onClick={onDelete}>삭제</button>
             <button type="submit" className="plain bm-btn bm-btn--primary">저장하기</button>
@@ -765,7 +791,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
   const [form, setForm] = useState(() => ({
     name: booth.name || '', category: booth.category || categories[0] || '기타', description: booth.description || '', shortcutUrl: booth.shortcutUrl || '',
     products: (booth.products || []).map(menuForm),
-    batchSize: String(booth.batchSize ?? 1), acceptIssuedQr: booth.acceptIssuedQr !== false, visible: !!booth.visible, bingoDonation: booth.bingoDonation === true, room: roomValue(booth),
+    acceptIssuedQr: booth.acceptIssuedQr !== false, visible: !!booth.visible, bingoSpot: booth.bingoSpot || (booth.bingoDonation === true ? 'donation' : ''), room: roomValue(booth),
   }));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -784,11 +810,11 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
       const products = form.products.map(menuPayload);
       const settings = {
         ...(creating ? {} : { id: booth.id }), name: form.name.trim(), category: form.category, shortcutUrl: form.shortcutUrl.trim(), description: form.description.trim(),
-        products, batchSize: Number(form.batchSize), acceptIssuedQr: form.acceptIssuedQr,
+        products, acceptIssuedQr: form.acceptIssuedQr,
         // 휴식 상태는 부스 카드의 휴식 버튼으로만 바꾼다. 저장할 때는 지금 값을 그대로 보낸다.
         breakActive: booth.breakActive === true,
         floor: Number(floorText), roomId, visible: form.visible,
-        ...(admin ? { bingoDonation: form.bingoDonation } : {}),
+        ...(admin ? { bingoSpot: form.bingoSpot } : {}),
       };
       const result = await call('saveFestivalBooth', settings, { limitedUseAppCheckTokens: true });
       setMessage('저장했어요.');
@@ -807,7 +833,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
           <b>{form.name || '부스 이름'}</b>
           <small>{[floorText && `${floorText}층`, roomName(rooms, { roomId, floor: Number(floorText) }), form.category].filter(Boolean).join(' · ')}</small>
           {form.description && <p>{form.description}</p>}
-          {form.products.filter((p) => p.name).length > 0 && <ul>{form.products.filter((p) => p.name).map((p, i) => <li key={i}>{p.name} · {p.ticket ? '입장권' : won(p.price)}</li>)}</ul>}
+          {form.products.filter((p) => p.name).length > 0 && <ul>{form.products.filter((p) => p.name).map((p, i) => <li key={i}>{p.name} · {won(p.price)}</li>)}</ul>}
         </div>
       </div>
       <div className="bm-card">
@@ -832,8 +858,6 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
       </div>
       <div className="bm-card">
         <h3>예약·결제 설정</h3>
-        <label className="bm-field">한 번에 입장·처리하는 팀 수<input required type="number" inputMode="numeric" min="1" step="1" value={form.batchSize} onChange={(e) => set({ batchSize: e.target.value })} /></label>
-        <p className="bm-sub">5팀으로 정하면 앞에 5팀이 남았을 때 대기 알림을 보내요.</p>
         <label className="bm-switch">
           <span><b>먼저 발급한 QR 받기</b><small>휴식 전에 발급한 QR을 허용합니다. 품절 상품은 결제할 수 없습니다.</small></span>
           <input type="checkbox" role="switch" checked={form.acceptIssuedQr} onChange={(e) => set({ acceptIssuedQr: e.target.checked })} />
@@ -850,10 +874,11 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
             <span><b>지도에 공개</b><small>끄면 손님 지도와 목록에서 숨겨요</small></span>
             <input type="checkbox" role="switch" checked={form.visible} onChange={(e) => set({ visible: e.target.checked })} />
           </label>
-          <label className="bm-switch">
-            <span><b>빙고 기부 부스</b><small>이 부스에서 결제하면 빙고 '기부' 칸이 채워져요. 한 곳만 지정돼요.</small></span>
-            <input type="checkbox" role="switch" checked={form.bingoDonation} onChange={(e) => set({ bingoDonation: e.target.checked })} />
-          </label>
+          <label className="bm-field">빙고 칸<select value={form.bingoSpot} onChange={(e) => set({ bingoSpot: e.target.value })}>
+            <option value="">지정 안 함</option>
+            {BINGO_SPOT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+          <p className="bm-sub">이 부스에서 결제하면 고른 빙고 칸이 채워져요. 칸마다 한 곳만 지정돼요.</p>
           <a className="bm-inline-link" href={base + 'admin.html#booths'}>부스 담당자 지정 ›</a>
         </div>
       )}

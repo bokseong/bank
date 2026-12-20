@@ -1,48 +1,37 @@
 import {PaymentRecovery} from '../components/PaymentRecovery';
 import { useActionProgress } from "./useActionProgress";
-import { ReservationLookup } from '../pages/ReservationLookup';
-import { BoothManager } from '../pages/BoothManager';
 import { signOut } from "firebase/auth";
 import { CircleHelp, LogOut, ShieldCheck } from "lucide-react";
 import React, { useEffect } from "react";
+import { lazyPage } from "./lazyPage";
 import { AccessDenied } from "../components/AccessDenied";
 import { Inbox } from "../components/Inbox";
 import { TopBar } from "../components/TopBar";
-import { Bingo } from "../pages/Bingo";
-import { BingoOfficer } from "../pages/BingoOfficer";
-import { HistoryList, PaymentAuditList } from "../components/HistoryList";
 import { auth } from "../firebase";
 import SiteFooter from "../footer";
 import { detectInstallEnvironment } from "../install";
 import SchoolLogo from "../logo";
-import { About } from "../pages/About";
 import { navigateBackFromAdmin } from "./adminNavigation";
-import { Signup } from "../pages/Signup";
 import { Auth } from "../pages/Auth";
-import { DownloadPage } from "../pages/Download";
 import { HomeDashboard } from "../pages/Home";
-import { AccountWaitNotifications } from "../components/WaitAlerts";
 
 import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
-import { VerifyEmail } from "../pages/VerifyEmail";
 import { useSession } from "./useSession";
 import { guideHref } from "./guide";
 
 // Only fetch these screens once the session and access checks allow them.
-function lazyPage(load, name) {
-  return React.lazy(async () => {
-    try {
-      const module = await load();
-      return { default: module[name] };
-    } catch {
-      return { default: () => <section className="panel" role="alert">
-        <p>화면을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.</p>
-        <button onClick={() => location.reload()}>다시 불러오기</button>
-      </section> };
-    }
-  });
-}
+const AccountWaitNotifications = lazyPage(() => import("../components/WaitAlerts"), "AccountWaitNotifications");
+const ReservationLookup = lazyPage(() => import("../pages/ReservationLookup"), "ReservationLookup");
+const BoothManager = lazyPage(() => import("../pages/BoothManager"), "BoothManager");
+const Bingo = lazyPage(() => import("../pages/Bingo"), "Bingo");
+const BingoOfficer = lazyPage(() => import("../pages/BingoOfficer"), "BingoOfficer");
+const HistoryList = lazyPage(() => import("../components/HistoryList"), "HistoryList");
+const PaymentAuditList = lazyPage(() => import("../components/HistoryList"), "PaymentAuditList");
+const About = lazyPage(() => import("../pages/About"), "About");
+const DownloadPage = lazyPage(() => import("../pages/Download"), "DownloadPage");
+const Signup = lazyPage(() => import("../pages/Signup"), "Signup");
+const VerifyEmail = lazyPage(() => import("../pages/VerifyEmail"), "VerifyEmail");
 const Admin = lazyPage(() => import("../pages/Admin"), "Admin");
 const PointControl = lazyPage(() => import("../pages/PointControl"), "PointControl");
 const DepositReview = lazyPage(() => import("../pages/DepositReview"), "DepositReview");
@@ -87,7 +76,7 @@ function WithTopBar({ page, children }) {
 
 export function AuthenticatedApp() {
   const [withdrawalBusy, setWithdrawalBusy] = React.useState(false);
-  const { loading, user, pendingEmail, profile, config, error } = useSession({withdrawalBusy});
+  const { loading, user, pendingEmail, profile, config, error, live, refreshBalance } = useSession({withdrawalBusy});
   const page = location.pathname.split("/").pop() || "index.html";
   useActionProgress(loading, page === "index.html" ? "홈을 불러오고 있어요" : "화면을 불러오고 있어요");
   useEffect(() => {
@@ -143,7 +132,7 @@ export function AuthenticatedApp() {
     content = page === "index.html"
       ? <BoothManager key={profile.boothSession.boothId} profile={profile} />
       : <AccessDenied />;
-  } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} />;
+  } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} live={live} refreshBalance={refreshBalance} />;
   // 부스 관리: 1관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
   else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || profile.role === 'admin2'
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
@@ -156,10 +145,10 @@ export function AuthenticatedApp() {
   else if (page === "settings.html") content = <UserSettings key={user.uid} profile={profile} onWithdrawalBusy={setWithdrawalBusy} />;
   else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin key={profile.id + profile.role} config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
-  else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp key={profile.id} profile={profile} config={config} /> : <AccessDenied />;
+  else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp refreshBalance={refreshBalance} key={profile.id} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview key={profile.id + profile.role} fullAccess={isAdmin1(profile)} /> : <AccessDenied />;
   else if (page === "payment.html" && paymentRoles.includes(profile.role))
-    content = <Pay profile={profile} config={config} />;
+    content = <Pay refreshBalance={refreshBalance} profile={profile} config={config} />;
   else content = <AccessDenied />;
   const tabs = accountShortcuts(profile, config);
   const helpHref = `${base}${guideHref(page, profile.role, { shopMode })}`;
@@ -217,7 +206,9 @@ export function AuthenticatedApp() {
       <main className="content">
         {!shopMode && paymentRoles.includes(profile.role) && <PaymentRecovery uid={user.uid} key={user.uid} />}
         {!shopMode && paymentRoles.includes(profile.role) && ["index.html","settings.html"].includes(page) &&
-          <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />}
+          <React.Suspense fallback={null}>
+            <AccountWaitNotifications key={user.uid} uid={user.uid} settingsPage={page === "settings.html"} />
+          </React.Suspense>}
         <React.Suspense fallback={<div role="status" className="loading">불러오는 중…</div>}>
           {content}
         </React.Suspense>
@@ -249,7 +240,7 @@ export function Root() {
 
   return (
     <>
-      <App />
+      <React.Suspense fallback={<div role="status" className="loading">불러오는 중…</div>}><App /></React.Suspense>
       <SiteFooter />
     </>
   );

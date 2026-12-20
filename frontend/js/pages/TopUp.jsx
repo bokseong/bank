@@ -1,3 +1,4 @@
+import "../../css/topup.css";
 import { useActionProgress } from "../app/useActionProgress";
 import { withProgress } from "../../public/action-progress.js";
 import { useServerTimer } from "../app/serverTime";
@@ -6,9 +7,10 @@ import { httpsCallable } from "firebase/functions";
 import { useEffect, useRef, useState } from "react";
 import { TOPUP_MAX, TOPUP_QUICK_ADDS, TOPUP_STEP, topUpPackages, topUpQueueView } from "../app/topup";
 import { friendlyError, won } from "../domain";
-import { db, functions } from "../firebase";
+import { functions } from "../firebase";
+import { db } from "../firestoreClient";
 
-export function AutoTopUp({ profile, config }) {
+export function AutoTopUp({ profile, config, refreshBalance }) {
   const [amount, setAmount] = useState(0), [followId, setFollowId] = useState(null), [order, setOrder] = useState(null), [queue, setQueue] = useState(null), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const checking = useRef(false);
@@ -19,6 +21,12 @@ export function AutoTopUp({ profile, config }) {
   const deadline=order?.expiresAt?.toMillis?.();
   const now=useServerTimer(!!queue || order?.status==="pending" || restoring);
   const autoClaim=useRef(false);
+  const syncedOrder = useRef(null);
+  useEffect(() => {
+    if (order?.status !== "paid" || !order.id || order.id !== followId || syncedOrder.current === order.id) return;
+    syncedOrder.current = order.id;
+    if (!order.transactionId || order.transactionId !== profile.lastTransactionId) void refreshBalance?.();
+  }, [order, followId, profile.lastTransactionId, refreshBalance]);
   const offerSeconds=queue?.offerUntil ? Math.max(0,Math.min(30,Math.ceil((queue.offerUntil-now)/1000))) : null;
   useEffect(() => {
     if (!profile?.id) return undefined;

@@ -7,8 +7,8 @@ test('4자리 학번을 그대로 정규화한다', () => {
   assert.equal(normalizeStudentId('2315'), '2315');
 });
 
-test('5자리 학번을 4자리로 정규화한다', () => {
-  assert.equal(normalizeStudentId('20205'), '2205');
+test('5자리 학번과 숫자 이외의 문자를 자동 변환하지 않는다', () => {
+  for (const value of ['20205', '220', '22-05', '2205a']) assert.throws(() => normalizeStudentId(value));
 });
 
 test('허용 범위를 벗어난 학년과 반을 거부한다', () => {

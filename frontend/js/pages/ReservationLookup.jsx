@@ -1,3 +1,4 @@
+import "../../css/wait-tickets.css";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { useActionProgress } from "../app/useActionProgress";
 import { useEffect, useState } from 'react';
@@ -42,7 +43,7 @@ function Badge({ row }) {
 
 // 한 줄: 누르면 안내 문구, 취소, 이 부스 알림 설정이 펼쳐진다.
 function WaitRow({ row, children }) {
-  const sub = [(row.reservationNo || row.number) && '예약 '+numberText(row), row.menu, row.location, row.batchSize > 1 && `${row.batchSize}팀씩 입장`].filter(Boolean).join(' · ');
+  const sub = [(row.reservationNo || row.number) && '예약 '+numberText(row), row.menu, row.location].filter(Boolean).join(' · ');
   return <li><details className="wt-row">
     <summary><Badge row={row}/><span className="wt-row__body"><b>{boothName(row)}</b><small>{sub}</small></span>
       <svg className="wt-row__chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
@@ -143,7 +144,6 @@ export function ReservationLookup({ profile }) {
     }
     const alertBooths = [...byBooth.values()];
     const extras = (row) => <>
-      {row.batchSize > 1 && <p>한 번에 {row.batchSize}팀씩 입장해요. 앞에 {row.batchSize}팀 남았을 때 알려 드려요.</p>}
       {row.free && <button type="button" className="plain wt-btn wt-btn--ghost" disabled={updating} onClick={()=>advance(row,null,'cancelFree')}>무료 예약 취소</button>}
     </>;
     return <section className="wt">
@@ -171,7 +171,7 @@ export function ReservationLookup({ profile }) {
           <span><small>예약 번호</small><b>{numberText(hero)}</b></span>
           {hero.menu && <span className="wt-ticket__menu">{hero.menu}</span>}
         </div>
-        {(hero.free || hero.batchSize > 1) && <details className="wt-ticket__more"><summary>{hero.free ? '예약 안내 · 취소' : '예약 안내'}</summary><div>{extras(hero)}</div></details>}
+        {hero.free && <details className="wt-ticket__more"><summary>예약 안내 · 취소</summary><div>{extras(hero)}</div></details>}
       </section>}
 
       {pending.map((row, index) => <section key={rowKey(row, index)} className="wt-pay">

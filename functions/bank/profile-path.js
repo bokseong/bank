@@ -19,9 +19,13 @@ export async function readProfile(db, uid, tx) {
   const route = await read(routeRef(db, uid));
   const ref = db.collection('users').doc(route.get('profileId') || uid);
   const snap = await read(ref);
+  assertProfileOwner(snap, uid);
+  return snap;
+}
+
+export function assertProfileOwner(snap, uid) {
   if (snap.exists && (snap.get('uid') || snap.id) !== uid)
     throw new HttpsError('failed-precondition', '계정 경로가 다른 사용자와 충돌합니다.');
-  return snap;
 }
 
 export async function profileRef(db, uid, tx) {

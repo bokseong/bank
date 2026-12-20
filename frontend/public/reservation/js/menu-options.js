@@ -4,7 +4,6 @@
 export const optionGroupsOf = (product) => (Array.isArray(product?.optionGroups) ? product.optionGroups : []);
 export const hasOptions = (product) => optionGroupsOf(product).length > 0;
 // 0원 상품(입장권 등)은 수량 대신 선택만 하고 1장씩 받는다.
-export const isSingleFree = (product) => !hasOptions(product) && Number(product?.price) === 0;
 
 export function emptyChoices(product) {
   return optionGroupsOf(product).map(() => []);

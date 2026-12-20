@@ -1,0 +1,70 @@
+/* 관리 첫 화면(시안 B: 처리할 일 먼저 + 묶음 메뉴) */
+.adm{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.adm-state{display:flex;align-items:center;gap:8px;margin:0 4px;font-size:15px;font-weight:800;color:var(--color-primary-dark)}
+.adm-state>span{width:10px;height:10px;border-radius:50%;background:var(--color-primary)}
+.adm-state--off{color:var(--color-danger)}.adm-state--off>span{background:var(--color-danger)}
+.adm-todo{background:var(--color-surface);border-radius:18px;padding:16px 16px 6px;box-shadow:0 4px 14px var(--color-focus-ring)}
+.adm-todo h2{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:18px;font-weight:800}
+.adm-count{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 7px;border-radius:13px;background:var(--color-accent);color:var(--color-accent-text);font-size:14px}
+.adm-empty{margin:4px 0 12px;color:var(--color-text-muted);font-size:15px}
+.adm-req{display:flex;flex-direction:column;gap:8px;padding:12px 0;border-top:1px solid var(--color-border-soft)}
+.adm-req>span,.adm-link>span:first-child{display:flex;flex-direction:column;min-width:0}
+.adm-req b,.adm-link b{font-size:16px}
+.adm-req small,.adm-link small{font-size:14px;color:var(--color-text-muted);overflow-wrap:anywhere}
+.adm-req__actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.adm-req__actions button{min-height:44px;margin:0;font-size:15px;font-weight:800}
+.shell .adm-reject{border:1px solid var(--color-danger);background:var(--color-surface);color:var(--color-danger)}
+.adm-link{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:60px;padding:8px 0;border-top:1px solid var(--color-border-soft);text-decoration:none;color:var(--color-text)}
+.adm-list .adm-link:first-child{border-top:0}
+.adm-link__go{font-size:22px;color:var(--color-text-muted)}
+.adm-group{margin:8px 8px 0;font-size:14px;font-weight:800;color:var(--color-text-muted)}
+.adm-list{background:var(--color-surface);border-radius:16px;padding:0 16px}
+.adm-sub{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:4px}
+.adm-sub h2{margin:0 4px;font-size:22px}
+.shell .adm-back{min-height:44px;padding:0 8px 0 4px;margin:0;border:0;background:transparent;color:var(--color-primary-dark);font-size:15px;font-weight:800}
+.adm-sub+.panel,.adm-sub+.notice{margin-top:12px}
+.adm-acc-list{list-style:none;margin:12px 0 0;padding:0}
+.adm-acc-list li{display:flex;flex-direction:column;gap:8px;padding:12px 0;border-top:1px solid var(--color-border-soft)}
+.adm-acc__head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.adm-acc__head>span:first-child{display:flex;flex-direction:column;min-width:0}
+.adm-acc__head small{color:var(--color-text-muted);font-size:14px}
+.adm-acc__actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.adm-acc__actions select{margin:0;min-height:44px}
+.adm-acc__actions button{min-height:44px;margin:0;white-space:nowrap}
+.adm-acc__actions .adm-acc__release{grid-column:1/-1}
+.adm-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:0}
+.adm-search input{margin:0;min-height:48px}
+.shell .adm-search button{min-height:48px;margin:0;width:auto;padding:0 18px}
+.adm-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.adm-accounts .adm-filter{width:100%;min-height:48px;margin:12px 0 0}
+.shell .adm-chip{min-height:44px;margin:0;padding:0 14px;border:1px solid var(--color-border);border-radius:22px;background:var(--color-surface);color:var(--color-text);font-size:15px;font-weight:700}
+.shell .adm-chip.is-on{border-color:var(--color-primary);background:var(--color-primary);color:var(--color-on-primary)}
+.adm-acc-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;font-size:14px;font-weight:700;color:var(--color-text-muted)}
+.shell .adm-refresh{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0;padding:0 6px;border:0;background:transparent;color:var(--color-primary-dark);font-size:14px;font-weight:800}
+.adm-refresh svg{width:16px}
+.adm-add-rep{margin:4px 0 18px;padding:14px;border-radius:14px;background:var(--color-primary-soft)}
+.adm-add-rep h3{margin:0 0 10px;font-size:16px}
+.adm-add-rep .adm-acc-list li{border-color:var(--color-border)}
+.shell .adm-promote{min-height:44px;margin:0;width:auto;padding:0 14px;white-space:nowrap}
+.admin-settings .toggle-grid{grid-template-columns:1fr;margin-top:0}
+.collector-registration textarea{display:block;width:100%;margin-top:7px;padding:13px;border:1px solid var(--color-border-soft);border-radius:var(--radius-button);background:#fff;font:inherit;line-height:1.5;overflow-wrap:anywhere;resize:vertical;outline:none}
+html.dark-theme .collector-registration textarea{background:#111;color:#ededed;border-color:#4a4a4a}
+.shell .collector-registration textarea:focus{border-color:var(--color-primary);box-shadow:0 0 0 3px #1f63d633}
+.collector-banks{min-width:0;margin:18px 0 12px;padding:0;border:0}
+.collector-banks legend{padding:0;font-size:14px;font-weight:700}
+.collector-banks label{display:flex;align-items:center;gap:10px;margin:0;min-height:44px;cursor:pointer}
+.collector-banks input[type=checkbox]{width:20px;height:20px;flex:none;margin:0;padding:0;accent-color:var(--color-primary)}
+.collector-banks .collector-all{border-bottom:1px solid var(--color-border-soft);font-weight:800}
+.collector-banks+details summary{cursor:pointer;font-size:14px;color:var(--color-primary-dark);font-weight:600}
+.shell .adm-more{width:100%;min-height:48px;margin-top:12px}
+.adm-booths__title{margin:4px 0 0;font-size:17px}
+.adm-filter{margin:12px 0 0;min-height:48px}
+.adm-booths .booth-assignment{display:flex;flex-direction:column;gap:8px;padding:14px 0;border-top:1px solid var(--color-border-soft)}
+.adm-booths .booth-assignment:first-of-type{margin-top:8px}
+.adm-booths .booth-assignment label{margin:0}
+.adm-rep__head{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
+.shell .adm-edit{min-height:44px;margin:0;padding:0 12px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);color:var(--color-primary-dark);font-size:14px;font-weight:800;white-space:nowrap}
+.adm-rep__booth{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;color:var(--color-text-muted)}
+.adm-rep__booth button{width:auto;min-height:44px;margin:0;padding:0 14px}
+.adm-rep__form{display:flex;flex-direction:column;gap:10px}
+.adm-rep__form>button{min-height:48px;margin:0}

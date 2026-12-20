@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyChoices, isSingleFree, lineKey, lineName, linePrice, missingRequired, startsFrom, toggleChoice } from './menu-options.js';
+import { emptyChoices, lineKey, lineName, linePrice, missingRequired, startsFrom, toggleChoice } from './menu-options.js';
 import { normalizeOptionGroups, priceLine } from '../../../functions/bank/booth-products.js';
 
 const tteok = {
@@ -43,10 +43,5 @@ describe('메뉴 옵션', () => {
       .toEqual([{ name: '맵기', multi: false, required: true, options: [{ name: '순한맛', extra: 0 }] }]);
     expect(() => normalizeOptionGroups([{ name: '토핑', options: [{ name: '치즈', extra: -1 }] }])).toThrow();
     expect(() => normalizeOptionGroups([{ name: '토핑', options: [] }])).toThrow();
-  });
-
-  it('옵션 없는 0원 상품은 선택만 한다', () => {
-    expect(isSingleFree({ name: '입장권', price: 0 })).toBe(true);
-    expect(isSingleFree({ name: '떡볶이', price: 2000 })).toBe(false);
   });
 });
