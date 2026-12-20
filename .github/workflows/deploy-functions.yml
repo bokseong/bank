@@ -91,6 +91,13 @@ jobs:
       - name: Enable warm instances for this deployment
         if: github.event_name == 'workflow_dispatch' && inputs.festival_warm
         run: touch functions/bank/festival-warm.flag
+      - name: Configure public account mail template settings
+        run: |
+          cat >> functions/.env.hs-bokseong <<'EOF'
+          LOOPS_VERIFY_TEMPLATE_ID=cmxs8onz402gs0k0iwn66aqx4
+          LOOPS_RESET_TEMPLATE_ID=cmxujt7vb0hz90kzpxxr1iam2
+          ZOHO_AUTH_FROM=verification.auth@bank.bshs.r-e.kr
+          EOF
       - name: Deploy Functions
         run: ./node_modules/.bin/firebase deploy --only functions --project hs-bokseong --non-interactive
       - name: Verify function identities and invocation policies
