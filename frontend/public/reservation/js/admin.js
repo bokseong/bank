@@ -41,7 +41,6 @@ function loadAdmin(verifiedProfile) {
   qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '학생회 부스 예약을 조회하고 수령·보류·미수령을 처리합니다.';
   show(qs('#settings-link'), isAdmin1);
   show(qs('.booth-more'), isAdmin1);
-  if (!isAdmin1) BOARD_HELP.queue = '앞 ' + PROCESS_WINDOW + '팀은 순서 없이 처리할 수 있습니다.';
   subscribeData();
   void syncMissedClock();
 }
@@ -115,10 +114,10 @@ function queueRow(item, { position = null, actions = [] } = {}) {
 let boardView = 'queue';
 let historyRows = null;
 const BOARD_HELP = {
-  queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리 · 잘못 누르면 최근 기록에서 되돌리기`,
+  queue: `앞 ${PROCESS_WINDOW}팀은 순서 없이 처리할 수 있습니다. 수령 완료는 되돌릴 수 없습니다. 다른 처리는 최근 기록에 ‘되돌리기’ 버튼이 있을 때만 취소할 수 있습니다.`,
   held: '보류한 팀은 줄에서 빠져 여기 모여요 · 와서 받으면 수령',
   no_show: '미수령 처리한 팀 · 남은 시간 안에 오면 수령으로 바꿀 수 있어요',
-  history: '최근 처리 기록 · 되돌리기는 가장 최근 기록만 돼요'
+  history: '예약별 마지막 처리에 ‘되돌리기’ 버튼이 있을 때만 취소할 수 있습니다. 수령 완료는 되돌릴 수 없습니다.'
 };
 
 let serverAnchor=null, clockPending=false;
