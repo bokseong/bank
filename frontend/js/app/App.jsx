@@ -89,7 +89,7 @@ export function AuthenticatedApp() {
   const [withdrawalBusy, setWithdrawalBusy] = React.useState(false);
   const { loading, user, pendingEmail, profile, config, error } = useSession({withdrawalBusy});
   const page = location.pathname.split("/").pop() || "index.html";
-  useActionProgress(loading && page === "index.html", "홈을 불러오고 있어요");
+  useActionProgress(loading, page === "index.html" ? "홈을 불러오고 있어요" : "화면을 불러오고 있어요");
   useEffect(() => {
     if (!loading && user && profile && page === "index.html") {
       window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));
