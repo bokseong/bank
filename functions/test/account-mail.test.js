@@ -1,8 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deliverMail} from '../bank/account-mail.js';
+import {accountActionLink, deliverMail} from '../bank/account-mail.js';
 
 const options={email:'student@example.test',link:'https://example.test/fixture',template:'test',loops:'local',zoho:'local',from:'portal@example.test'};
+for (const [kind, mode] of [['verify','verifyEmail'], ['reset','resetPassword']]) {
+  test(kind+' links carry only the action and intact code in the site fragment',()=>{
+    const source = new URL('https://hs-bokseong.firebaseapp.com/__/auth/action');
+    source.search = new URLSearchParams({mode, oobCode:'test+/=', apiKey:'ignored', continueUrl:'https://example.test'});
+    const result = new URL(accountActionLink(kind,source));
+    assert.equal(result.origin+result.pathname,'https://bokseong.github.io/bank/account-action.html');
+    assert.equal(result.search,'');
+    assert.deepEqual([...new URLSearchParams(result.hash.slice(1))],[['mode',mode],['oobCode','test+/=']]);
+  });
+}
+test('incomplete or mismatched actions are never sent',()=>{
+  assert.throws(()=>accountActionLink('verify','https://example.test/?mode=verifyEmail'), /unexpected_email_action/);
+  assert.throws(()=>accountActionLink('reset','https://example.test/?mode=verifyEmail&oobCode=fixture'), /unexpected_email_action/);
+});
 for (const kind of ['verify','reset']) {
   test(kind+' uses its published variable and keeps the recipient out of the audience',async()=>{
     const calls=[];
