@@ -31,7 +31,7 @@ export const festivalBanners=onCall({region,enforceAppCheck:true},async ({auth,d
       if(!auth?.uid) throw new HttpsError('unauthenticated','로그인하세요.');
       const user=(await readProfile(db,auth.uid,tx)).data();
       checkSession(user,auth);
-      if(user?.status!=='active' || user.withdrawalId || user.systemMerchant || !['admin1','admin2'].includes(normalizeRole(user.role)))
+      if(user?.status!=='active' || user.withdrawalId || user.systemMerchant || normalizeRole(user.role)!=='admin1')
         throw new HttpsError('permission-denied','1·2급 관리자만 배너를 관리할 수 있습니다.');
     }
     const state=await tx.get(meta);

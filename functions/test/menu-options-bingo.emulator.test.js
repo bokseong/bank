@@ -5,6 +5,30 @@ import {saveFestivalBooth, festivalDesk, getBingoBoard, markBingoFromTransaction
 
 const db = () => getFirestore();
 
+test('grade three manages the event without changing booth or site settings', async t => {
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const {setBingoOfficer,getBingoOfficerQr,listBingoEntrants,saveOperationalConfig}=await import('../bank/index.js');
+  const site=db().doc('info/site'), before=await site.get();
+  const booth=db().doc('info/booths/items/bingo-scope-test');
+  t.after(async()=>{await booth.delete(); if(before.exists) await site.set(before.data()); else await site.delete();});
+  await booth.set({name:'기존 이름',products:[]});
+  await site.set({systemOpen:true,bingoEnabled:true},{merge:true});
+  const call=(fn,role,data={})=>fn.run({auth:{uid:'scope-'+role,token:{email_verified:true}},data});
+  for (const role of ['admin2','admin3']) await db().doc('users/scope-'+role).set({role,status:'active'});
+  for (const [fn,data] of [[getBingoOfficerQr,{}],[listBingoEntrants,{}],[saveOperationalConfig,{bingoEnabled:false}],[setBingoOfficer,{action:'listSpots'}]])
+    await assert.rejects(call(fn,'admin2',data),{code:'permission-denied'});
+  await call(saveOperationalConfig,'admin3',{bingoEnabled:false,config:{systemOpen:false}});
+  assert.equal((await site.get()).get('systemOpen'),true);
+  assert.equal((await site.get()).get('bingoEnabled'),false);
+  await call(getBingoOfficerQr,'admin3');
+  await call(listBingoEntrants,'admin3');
+  await call(setBingoOfficer,'admin3',{action:'assignSpot',spot:'photo',id:booth.id,name:'변경 금지'});
+  assert.equal((await booth.get()).get('name'),'기존 이름');
+  assert.equal((await booth.get()).get('bingoSpot'),'photo');
+  await assert.rejects(call(saveOperationalConfig,'admin3',{festivalEnded:true}),{code:'permission-denied'});
+});
+
 test('menu options are priced by the server and the ticket flag is ignored', async () => {
   const id = 'options-test';
   const auth = {uid:'options-rep',token:{email_verified:true,auth_time:1}};

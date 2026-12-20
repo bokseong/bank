@@ -26,7 +26,7 @@ test('banner admin, order, times, visibility, booth links, publication and delet
   const list=()=>run(festivalBanners,b,{action:'list'}).then(r=>r.items);
   await seed('banner-third','admin3');
   await assert.rejects(run(festivalBanners,'banner-third',{action:'manage'}),{code:'permission-denied'});
-  assert.ok((await run(festivalBanners,b,{action:'manage'})).items);
+  await assert.rejects(run(festivalBanners,b,{action:'manage'}),{code:'permission-denied'});
   const root=db.doc('info/banners');
   const boothId='banner-booth';
   await db.doc('info/booths/items/'+boothId).set({name:'Test'});
@@ -35,7 +35,8 @@ test('banner admin, order, times, visibility, booth links, publication and delet
   await assert.rejects(call({...data,boothId:'missing'}),{code:'invalid-argument'});
   await assert.rejects(call({...data,filename:'not-an-image'}),{code:'invalid-argument'});
   await assert.rejects(call({...data,start:500,end:400}),{code:'invalid-argument'});
-  await run(festivalBanners,b,data);
+  await assert.rejects(run(festivalBanners,b,data),{code:'permission-denied'});
+  await call(data);
   await assert.rejects(call(data),{code:'aborted'});
   const id='banner-001';
   assert.equal((await root.collection('items').doc(id).get()).get('filename'),filename);

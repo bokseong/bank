@@ -15,7 +15,7 @@ import { navigateBackFromAdmin } from "./adminNavigation";
 import { Auth } from "../pages/Auth";
 import { HomeDashboard } from "../pages/Home";
 
-import { applyTextScale, autoTopupRoles, paymentRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
+import { applyTextScale, autoTopupRoles, paymentRoles, adminRoles, bingoOperatorRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
 import { useSession } from "./useSession";
 import { guideHref } from "./guide";
@@ -137,13 +137,13 @@ export function AuthenticatedApp() {
   else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || profile.role === 'admin2'
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
-  else if (page === "bingo-officer.html") content = creditOperatorRoles.includes(profile.role) ? <BingoOfficer profile={profile} /> : <AccessDenied />;
+  else if (page === "bingo-officer.html") content = bingoOperatorRoles.includes(profile.role) ? <BingoOfficer config={config} /> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")
     content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={paymentRoles.includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
   else if (page === "settings.html") content = <UserSettings key={user.uid} profile={profile} onWithdrawalBusy={setWithdrawalBusy} />;
-  else if (page === "admin.html") content = creditOperatorRoles.includes(profile.role) ? <Admin key={profile.id + profile.role} config={config} profile={profile} /> : <AccessDenied />;
+  else if (page === "admin.html") content = adminRoles.includes(profile.role) ? <Admin key={profile.id + profile.role} config={config} profile={profile} /> : <AccessDenied />;
   else if (page === "points.html") content = creditOperatorRoles.includes(profile.role) ? <PointControl key={profile.id + profile.role} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "topup.html") content = autoTopupRoles.includes(profile.role) ? <AutoTopUp refreshBalance={refreshBalance} key={profile.id} profile={profile} config={config} /> : <AccessDenied />;
   else if (page === "deposit.html") content = isDepositChecker(profile) || isAdmin1(profile) ? <DepositReview key={profile.id + profile.role} fullAccess={isAdmin1(profile)} /> : <AccessDenied />;

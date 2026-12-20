@@ -6,14 +6,16 @@ export function normalizeRole(role) {
 
 export const paymentRoles = Object.freeze(['member', 'teacher', 'booth_rep', 'admin1', 'admin2', 'admin3']);
 export const autoTopupRoles = Object.freeze(['member', 'teacher', 'booth_rep']);
-export const creditOperatorRoles = Object.freeze(['admin1', 'admin2', 'admin3']);
+export const adminRoles = Object.freeze(['admin1', 'admin2', 'admin3']);
+export const bingoOperatorRoles = Object.freeze(['admin1', 'admin3']);
+export const creditOperatorRoles = Object.freeze(['admin1']);
 
 export function canCreditRole(actor, recipient) {
   const operator = normalizeRole(actor);
   const target = normalizeRole(recipient);
   return creditOperatorRoles.includes(operator) &&
     (['member', 'teacher', 'booth_rep'].includes(target) ||
-     (operator === 'admin1' && creditOperatorRoles.includes(target)));
+     adminRoles.includes(target));
 }
 
 export const ROOT_ADMIN_EMAIL = "github.jwastro09@gmail.com";

@@ -144,6 +144,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       const ref = boothId === 'council' ? db.doc('reservation/council/settings/onsiteQr') : boothRef;
       const enabled = boothId === 'council' ? (await tx.get(ref)).get('onsiteQrEnabled') === true : booth.onsiteQrEnabled !== false;
       if (action === 'onsiteQrSettings') return {enabled};
+      if (role === 'admin2') deny();
       if (typeof input.enabled !== 'boolean') throw new HttpsError('invalid-argument','현장 QR 결제 허용 여부를 선택하세요.');
       tx.set(ref,{onsiteQrEnabled:input.enabled,
         ...(boothId !== 'council' && {updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()})},{merge:true});
@@ -152,7 +153,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     const policyRef=db.doc('reservation/council/settings/event');
     if (boothId === 'council') {
       if (['refundInbox','declineRefund'].includes(action)) {
-        if(role!=='admin1' || user.withdrawalId) deny();
+        if (!boothStaffScope(user, auth, null, boothId) || user.withdrawalId) deny();
         return handleSales(tx,db,auth,input,db.doc('info/booths/items/council'),
           {name:'학생회 부스',merchantUid:'reservation-system'},true);
       }
