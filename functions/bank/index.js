@@ -2990,3 +2990,5 @@ export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: true 
   }).sort((a, b) => b.tickets - a.tickets || String(a.studentId).localeCompare(String(b.studentId)));
   return { rows, totalTickets: rows.reduce((sum, row) => sum + row.tickets, 0), completeCount: rows.filter((row) => row.complete).length };
 });
+
+export { sendAccountEmail } from './account-mail.js';

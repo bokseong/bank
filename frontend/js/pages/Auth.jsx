@@ -1,4 +1,5 @@
-import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
+import { accountEmail } from "../app/accountEmail";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { CalendarCheck, Map, QrCode } from "lucide-react";
 import { useRef, useState } from "react";
 import { useActionProgress } from "../app/useActionProgress";
@@ -91,7 +92,7 @@ export function Auth() {
     setBusy(true);
     setError("");
     try {
-      await sendPasswordResetEmail(auth, resetEmail);
+      await accountEmail("reset", resetEmail);
       setEmail(resetEmail);
       alert("등록된 주소라면 재설정 메일이 전송됩니다. 받은편지함과 스팸함을 확인해 주세요.");
     } catch (e) {

@@ -1,4 +1,5 @@
-import { EmailAuthProvider, deleteUser, initializeRecaptchaConfig, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from "firebase/auth";
+import { accountEmail } from "../app/accountEmail";
+import { EmailAuthProvider, deleteUser, initializeRecaptchaConfig, reauthenticateWithCredential, reauthenticateWithPopup } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { checkPassword } from "../../public/password-defense.js";
 import { useEffect, useState } from "react";
@@ -72,7 +73,7 @@ export function UserSettings({ profile, onWithdrawalBusy }) {
     setBusy(true);
     setMsg("");
     try {
-      await sendPasswordResetEmail(auth, email);
+      await accountEmail("reset", email);
       setMsg(`${email} 주소로 비밀번호 재설정 메일을 보냈습니다. 받은편지함과 스팸함을 확인해 주세요.`);
     } catch (e) {
       setMsg(friendlyError(e));
