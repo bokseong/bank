@@ -1,0 +1,40 @@
+<mjml lang="ko">
+  <mj-head>
+    <mj-title>[복성페이] 비밀번호 재설정 안내</mj-title>
+    <mj-preview>새 비밀번호를 설정한 뒤 복성페이에 로그인해 주세요.</mj-preview>
+    <mj-attributes>
+      <mj-all font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" />
+      <mj-text padding="0" font-size="16px" color="#18284a" line-height="1.7" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body width="564px" background-color="#f4f7ff">
+    <mj-wrapper padding="28px 12px 20px">
+      <mj-section background-color="#123d8a" border-radius="20px 20px 0 0" padding="30px 36px 32px">
+        <mj-column>
+          <mj-text font-size="19px" font-weight="800" line-height="32px">
+            <a href="https://bokseong.github.io/bank/" style="color:#ffffff;text-decoration:none"><img src="https://images.vialoops.com/cmxuk1ato0i320kzva2iht8k0/img/cmxuk1azy0i330kzvcpmpb4a0.png" alt="" width="32" height="32" style="vertical-align:middle;margin-right:10px;border-radius:50%" />복성페이</a>
+          </mj-text>
+          <mj-text padding-top="26px" color="#ffffff" font-size="34px" font-weight="800" line-height="1.28" letter-spacing="-1.4px">
+            새 비밀번호를<br />설정해 주세요<span style="color:#ffc83d">.</span>
+          </mj-text>
+        </mj-column>
+      </mj-section>
+      <mj-section background-color="#ffffff" border-radius="0 0 20px 20px" padding="30px 36px 26px">
+        <mj-column>
+          <mj-text>복성페이 계정의 비밀번호 재설정 요청을 받았습니다.<br />아래 버튼을 눌러 새 비밀번호를 설정해 주세요.</mj-text>
+          <mj-button href="{DATA_VARIABLE:resetLink}" width="100%" padding="22px 0 16px" inner-padding="14px 12px" background-color="#1f63d6" color="#ffffff" border-radius="10px" font-size="17px" font-weight="700" line-height="24px">
+            비밀번호 재설정하기
+          </mj-button>
+          <mj-text container-background-color="#e8f0ff" padding="15px 18px" font-size="15px" color="#123d8a">
+            변경을 마치면 복성페이 로그인 화면에서<br /><strong>새 비밀번호로 로그인</strong>해 주세요.
+          </mj-text>
+          <mj-divider padding="24px 0 17px" border-width="1px" border-color="#dce6f8" />
+          <mj-text font-size="13px" color="#4f6080">재설정 링크는 다른 사람과 공유하지 마세요.<br />직접 요청하지 않았다면 이 메일을 무시해 주세요. 비밀번호는 그대로 유지됩니다.</mj-text>
+        </mj-column>
+      </mj-section>
+      <mj-section padding="17px 0 0">
+        <mj-column><mj-text align="center" font-size="13px" color="#4f6080">복성페이 · 순천복성고등학교 학생회</mj-text></mj-column>
+      </mj-section>
+    </mj-wrapper>
+  </mj-body>
+</mjml>
