@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 const root=fileURLToPath(new URL('..',import.meta.url));
-const pages=['index','signup','bingo','bingo-officer','wallet','booth-management','reservations','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
+const pages=['index','account-action','signup','bingo','bingo-officer','wallet','booth-management','reservations','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
 const appBase='/bank/';
 // Let the browser fetch only the requested route while authentication runs.
 // Preloading does not evaluate the module or mount a protected screen.
