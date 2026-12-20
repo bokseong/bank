@@ -33,3 +33,26 @@ for (const kind of ['verify','reset']) {
 test('reports a double failure without including provider response content',async()=>{
   await assert.rejects(deliverMail({...options,kind:'verify'},async()=>new Response(null,{status:500})),/mail_delivery_failed/);
 });
+
+for (const status of [403, 429]) {
+  test('reset sends once through Zoho when Loops declines with HTTP '+status, async()=>{
+    const calls = [];
+    const provider = await deliverMail({...options, kind:'reset'}, async (url, req)=>{
+      calls.push(url);
+      const payload = JSON.parse(req.body);
+      if (url === 'https://app.loops.so/api/v1/transactional') {
+        assert.deepEqual(payload.dataVariables, {resetLink:options.link});
+        return Response.json({success:false}, {status});
+      }
+      assert.equal(payload.template_alias, 'bokseong-password-reset');
+      assert.deepEqual(payload.merge_info, {resetLink:options.link});
+      assert.deepEqual(payload.to, [{email_address:{address:options.email}}]);
+      return Response.json({message:'OK'});
+    });
+    assert.equal(provider, 'zoho');
+    assert.deepEqual(calls, [
+      'https://app.loops.so/api/v1/transactional',
+      'https://cpaas.zoho.com/v1.1/email/template'
+    ]);
+  });
+}

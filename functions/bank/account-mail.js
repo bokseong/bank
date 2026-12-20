@@ -3,7 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { warn } from 'firebase-functions/logger';
+import { info, warn } from 'firebase-functions/logger';
 
 const loopsKey = defineSecret('LOOPS_API_KEY');
 const zohoToken = defineSecret('ZOHO_MAIL_TOKEN');
@@ -77,8 +77,9 @@ export const sendAccountEmail = onCall({region:'asia-northeast3', enforceAppChec
   if (retryAfterMs) return kind === 'reset' ? {ok:true} : {ok:false,retryAfterMs};
   try {
     const link = kind === 'verify' ? await auth.generateEmailVerificationLink(email) : await auth.generatePasswordResetLink(email);
-    await deliverMail({kind,email,link,template:(kind==='verify'?verifyTemplate:resetTemplate).value(),
+    const provider = await deliverMail({kind,email,link,template:(kind==='verify'?verifyTemplate:resetTemplate).value(),
       loops:loopsKey.value(),zoho:zohoToken.value(),from:sender.value()});
+    info('auth_mail_provider_accepted', {kind, provider});
   } catch (err) {
     if (kind === 'reset' && err.code === 'auth/user-not-found') return {ok:true};
     warn('auth_mail_delivery_failed',{kind});
