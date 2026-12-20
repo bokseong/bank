@@ -1,5 +1,6 @@
+import { accountEmail } from "../app/accountEmail";
 import { useEffect, useRef, useState } from "react";
-import { sendEmailVerification, signOut } from "firebase/auth";
+import { signOut } from "firebase/auth";
 import { auth } from "../firebase";
 
 export function VerifyEmail({ user }) {
@@ -29,7 +30,7 @@ export function VerifyEmail({ user }) {
       try { remaining = Number(sessionStorage.getItem(key)) - Date.now(); } catch {}
       if (!(remaining > 0 && remaining <= 60000)) {
         auth.languageCode = "ko";
-        await sendEmailVerification(user);
+        await accountEmail("verify");
         remaining = 60000;
         try { sessionStorage.setItem(key, String(Date.now() + remaining)); } catch {}
       }
