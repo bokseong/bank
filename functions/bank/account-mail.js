@@ -48,9 +48,10 @@ async function reserve(kind, email, ip) {
     const now = Date.now();
     const next = snaps.map((s,i) => s.exists && s.get('until')>now
       ? {until:s.get('until'), count:s.get('count')+1} : {until:now+rules[i][1],count:1});
-    if (next.some((v,i)=>v.count>rules[i][2])) return false;
+    const retryAfterMs = Math.max(0, ...next.map((v,i) => v.count > rules[i][2] ? v.until - now : 0));
+    if (retryAfterMs) return retryAfterMs;
     next.forEach((v,i)=>tx.set(refs[i],v));
-    return true;
+    return 0;
   });
 }
 
@@ -72,10 +73,8 @@ export const sendAccountEmail = onCall({region:'asia-northeast3', enforceAppChec
     email=String(req.data?.email || '').trim();
     if (email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError('invalid-argument','이메일 주소를 확인하세요.');
   }
-  if (!await reserve(kind,email.toLowerCase(),req.rawRequest.ip)) {
-    if (kind === 'reset') return {ok:true};
-    throw new HttpsError('resource-exhausted','1분 후 다시 시도해 주세요.');
-  }
+  const retryAfterMs = await reserve(kind,email.toLowerCase(),req.rawRequest.ip);
+  if (retryAfterMs) return kind === 'reset' ? {ok:true} : {ok:false,retryAfterMs};
   try {
     const link = kind === 'verify' ? await auth.generateEmailVerificationLink(email) : await auth.generatePasswordResetLink(email);
     await deliverMail({kind,email,link,template:(kind==='verify'?verifyTemplate:resetTemplate).value(),
