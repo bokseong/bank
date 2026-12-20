@@ -10,6 +10,13 @@ export function VerifyEmail({ user }) {
   const running = useRef(false);
   const key = "verificationSent:" + user.uid;
 
+  const deadline = useRef(0);
+  function cooldown(ms) {
+    deadline.current = Date.now() + ms;
+    setSeconds(Math.ceil(ms / 1000));
+    try { localStorage.setItem(key, String(deadline.current)); } catch {}
+  }
+
   async function run(action) {
     if (running.current || auth.currentUser !== user) return;
     running.current = true;
@@ -26,20 +33,29 @@ export function VerifyEmail({ user }) {
         setMessage("아직 인증되지 않았습니다. 메일의 링크를 열고 다시 확인해 주세요.");
         return;
       }
-      let remaining = 0;
-      try { remaining = Number(sessionStorage.getItem(key)) - Date.now(); } catch {}
-      if (!(remaining > 0 && remaining <= 60000)) {
-        auth.languageCode = "ko";
-        await accountEmail("verify");
-        remaining = 60000;
-        try { sessionStorage.setItem(key, String(Date.now() + remaining)); } catch {}
+      let until = deadline.current;
+      try { until = Math.max(until, Number(localStorage.getItem(key)) || 0); } catch {}
+      const remaining = until - Date.now();
+      if (remaining > 0 && remaining <= 60000) {
+        cooldown(remaining);
+        setMessage("받은편지함과 스팸함을 확인해 주세요. 표시된 시간이 지나면 다시 보낼 수 있습니다.");
+        return;
       }
-      setSeconds(Math.ceil(remaining / 1000));
+      const {data} = await accountEmail("verify");
+      if (data.retryAfterMs > 0) {
+        cooldown(data.retryAfterMs);
+        setMessage("최근에 인증 메일을 요청했습니다. 표시된 시간이 지나면 다시 보낼 수 있습니다.");
+        return;
+      }
+      cooldown(60000);
       setMessage("인증 메일을 보냈습니다. 메일이 보이지 않으면 스팸함도 확인해 주세요.");
     } catch (error) {
-      setMessage(error.code === "functions/resource-exhausted"
-        ? "요청이 많습니다. 잠시 후 다시 시도해 주세요."
-        : "메일 발송 또는 인증 확인에 실패했습니다. 연결을 확인하고 다시 시도해 주세요.");
+      if (error.code === "functions/resource-exhausted") {
+        cooldown(60000);
+        setMessage("요청이 많습니다. 표시된 시간이 지나면 다시 시도해 주세요.");
+      } else {
+        setMessage("메일 발송 또는 인증 확인에 실패했습니다. 연결을 확인하고 다시 시도해 주세요.");
+      }
     } finally {
       running.current = false;
       setBusy(false);
@@ -49,7 +65,7 @@ export function VerifyEmail({ user }) {
   useEffect(() => { void run("send"); }, [user]);
   useEffect(() => {
     if (!seconds) return;
-    const timer = setTimeout(() => setSeconds(seconds - 1), 1000);
+    const timer = setTimeout(() => setSeconds(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000))), 1000);
     return () => clearTimeout(timer);
   }, [seconds]);
 
