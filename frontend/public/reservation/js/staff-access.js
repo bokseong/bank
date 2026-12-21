@@ -3,10 +3,21 @@ import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebas
 import { functions } from './firebase.js?v=20261213-session';
 import { auth, db } from './firebase-staff.js?v=20261213-session';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
+import { isAccountSuspended } from '../../account-suspension.js';
 import { profileAccess, canOpenCouncil } from '../../profile-access.js?v=20261213-session';
 import { qs, show, friendlyError } from './shared.js';
 
 const getStaffSession = httpsCallable(functions, 'getStaffSession');
+
+export function showStaffLoginError(error, page) {
+  if (isAccountSuspended(error)) {
+    location.replace('../suspended.html');
+    return;
+  }
+  const box = qs('#' + page + '-login-error');
+  box.textContent = friendlyError(error);
+  show(box, true);
+}
 
 export function watchStaffAccess(page, openPage, clearPage) {
   const login = qs('#' + page + '-login');
@@ -55,6 +66,7 @@ export function watchStaffAccess(page, openPage, clearPage) {
     stopProfile = profileAccess(db,user.uid,{doc,onSnapshot}).watch(async snapshot => {
       if (!current() || snapshot.metadata?.fromCache) return;
       const account = snapshot.data();
+      if (account?.status === 'suspended') return location.replace('../suspended.html');
       if (!canOpenCouncil(account,page)) return deny(new Error(page === 'settings' ? '설정은 1급 관리자만 사용할 수 있습니다.' : '예약 운영실은 1·2급 관리자만 사용할 수 있습니다.'));
       const role = ['admin1','admin'].includes(account.role) ? 'admin' : 'staff';
       if (opened && role !== openedRole) return location.reload();

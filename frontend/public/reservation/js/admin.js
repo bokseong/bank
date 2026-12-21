@@ -1,5 +1,5 @@
 import { withProgress } from '../../action-progress.js';
-import { watchStaffAccess } from './staff-access.js?v=20261213-session';
+import { showStaffLoginError, watchStaffAccess } from './staff-access.js?v=20261213-session';
 import { functions } from './firebase.js?v=20261213-session';
 import { auth, db, signOutReservation } from './firebase-staff.js?v=20261213-session';
 import { staffPasswordLogin } from '../../password-defense.js';
@@ -393,12 +393,12 @@ qs('#admin-queue-list').addEventListener('click', async (event) => {
 qs('#admin-login-form').addEventListener('submit', async (event) => {
   event.preventDefault(); show(qs('#admin-login-error'), false);
   try { await staffPasswordLogin(auth, functions, httpsCallable, signInWithEmailAndPassword, qs('#admin-email'), qs('#admin-password')); }
-  catch (error) { qs('#admin-login-error').textContent = friendlyError(error); show(qs('#admin-login-error'), true); }
+  catch (error) { showStaffLoginError(error, 'admin'); }
 });
 qs('#admin-google-login').addEventListener('click', async () => {
   show(qs('#admin-login-error'), false); setBusy(qs('#admin-google-login'), true, 'Google 로그인 중…');
   try { await signInWithPopup(auth, googleProvider); }
-  catch (error) { qs('#admin-login-error').textContent = friendlyError(error); show(qs('#admin-login-error'), true); }
+  catch (error) { showStaffLoginError(error, 'admin'); }
   finally { setBusy(qs('#admin-google-login'), false); }
 });
 qs('#admin-logout').addEventListener('click', signOutReservation);

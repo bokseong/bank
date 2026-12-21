@@ -4,6 +4,6 @@ import { ME } from "./data.js";
 
 export const app = {};
 // 부스 담당자 모드 전환 화면이 로그인 방식(providerData)을 읽으므로 함께 둔다.
-export const auth = { currentUser: { uid: ME, providerData: [{ providerId: "google.com" }], getIdToken: async () => "mock-token" } };
+export const auth = { authStateReady: async () => {}, currentUser: { uid: ME, providerData: [{ providerId: "google.com" }], getIdToken: async () => "mock-token" } };
 export const db = {};
 export const functions = {};

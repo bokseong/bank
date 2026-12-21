@@ -53,6 +53,7 @@ onAuthStateChanged(auth, (user) => {
   stopProfile = profileAccess(getFirestore(app), user.uid, {doc,onSnapshot}).watch( (snapshot) => {
     if (snapshot.metadata?.fromCache || auth.currentUser?.uid !== user.uid) return;
     profile = snapshot.data();
+    if (profile?.status === 'suspended') return location.replace('../suspended.html');
     render();
     if (nameEl) nameEl.textContent = (profile?.name?.trim() || '사용자') + '님';
     staffEntry(profile);

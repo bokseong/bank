@@ -6,9 +6,14 @@ export const isOperator = profile => privileged.has(normalizeRole(profile?.role)
 export const activeOperator = profile => isOperator(profile) && profile.status === 'active' &&
   !profile.systemMerchant && !profile.withdrawalId;
 
+export function accountSuspendedError() {
+  return new HttpsError('permission-denied', '[ACCOUNT_SUSPENDED] 이용이 정지된 계정입니다.', {reason: 'account_suspended'});
+}
+
 export function checkLoginStatus(profile) {
   // A new account has no profile yet.
-  if (profile && (profile.status === 'suspended' || profile.withdrawalId || profile.systemMerchant))
+  if (profile?.status === 'suspended') throw accountSuspendedError();
+  if (profile?.withdrawalId || profile?.systemMerchant)
     throw new HttpsError('permission-denied','현재 로그인할 수 없는 계정입니다. 운영 본부에 문의하세요.');
 }
 

@@ -6,7 +6,7 @@ import { getApp } from 'firebase-admin/app';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { readProfile } from './profile-path.js';
-import { checkSession } from './operator-auth.js';
+import { accountSuspendedError, checkSession } from './operator-auth.js';
 import { normalizeRole } from './bank-roles.js';
 
 const rpID = 'bokseong.github.io';
@@ -147,17 +147,18 @@ export async function verifyKey(db,auth,data,purpose,issue=async(uid,claims)=>ge
     const [current,req]=await tx.getAll(key,ref);
     const snap=await readProfile(db,record.uid,tx);
     const user=snap.data();
+    if (!valid(req.data(),purpose) || current.get('counter')!==record.counter || user?.passkeyId!==key.id ||
+        current.get('uid')!==record.uid || current.get('handle')!==record.handle) throw failure(generic);
+    if (purpose==='login' && user.status==='suspended') throw accountSuspendedError();
     checkAccount(user);
     if (user.passkeyLockedAt) throw failure(warning);
-    if (!valid(req.data(),purpose) || current.get('counter')!==record.counter || user.passkeyId!==key.id ||
-        current.get('uid')!==record.uid || current.get('handle')!==record.handle) throw failure(generic);
     tx.update(key,{counter:result.authenticationInfo.newCounter});
     tx.delete(ref);
     return user;
   });
   if (purpose!=='login') return {...pending.binding,keyId:key.id};
   const account=await getAuth().getUser(record.uid);
-  if (account.disabled) throw failure(generic);
+  if (account.disabled) throw accountSuspendedError();
   if (!account.emailVerified) throw failure('이메일 인증이 필요합니다. 기존 로그인 방식으로 접속해 인증해 주세요.');
   return {token:await issue(record.uid,{passkeyLogin:key.id,passkeyRole:profile.role})};
 }

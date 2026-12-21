@@ -1,3 +1,4 @@
+import { isAccountSuspended } from "../../public/account-suspension.js";
 import { accountEmail } from "../app/accountEmail";
 import { createUserWithEmailAndPassword, initializeRecaptchaConfig, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { CalendarCheck, Map, QrCode } from "lucide-react";
@@ -51,6 +52,10 @@ export function Auth() {
       await authenticate();
       // On success the session switches screens and unmounts this modal.
     } catch (error) {
+      if (isAccountSuspended(error)) {
+        location.replace('./suspended.html');
+        return;
+      }
       lock.current = false;
       setMethod("");
       if (!["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(error.code)) {
