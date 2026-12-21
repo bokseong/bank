@@ -45,6 +45,12 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   await assert.rejects(desk(admin,'donationIssue',{boothId:bingoOnly.id}),/지정된 기부 부스/);
   await assert.rejects(settings(admin,0,10,99),/변경/);
   await assert.rejects(desk(guest,'donationIssue'),{code:'permission-denied'});
+  const adminQr=await desk(admin,'donationIssue');
+  assert.equal((await desk(admin,'donationState',{token:adminQr.token})).status,'open');
+  await assert.rejects(settings(staff,1,100,10),{code:'permission-denied'});
+  await booth.update({managerUids:[]});
+  await assert.rejects(desk(staff,'donationIssue'),{code:'permission-denied'});
+  await booth.update({managerUids:[staff]});
   const replaced=await issue();
   const first=(await desk(staff,'donationIssue',{previous:replaced})).token;
   await assert.rejects(pay(donor,replaced,100,1,0),/사용/);
