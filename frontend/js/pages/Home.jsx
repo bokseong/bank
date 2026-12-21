@@ -7,6 +7,7 @@ import { isBingoToken } from "../app/bingo";
 import { lazyPage } from "../app/lazyPage";
 import { Suspense } from "react";
 import { parseOrderQr } from "../qr";
+import { parseDonationQr, donationUrl } from "../app/donationQr";
 import { detectInstallEnvironment } from "../install";
 import { usePosters } from "../app/posters";
 import { PosterCarousel } from "../components/PosterCarousel";
@@ -38,7 +39,7 @@ const tileColors = {
 };
 
 // 홈 QR 버튼은 결제 QR과 학생회 빙고 QR을 모두 읽는다.
-const parseHomeQr = (text) => (isBingoToken(text) ? { bingo: String(text).trim() } : parseOrderQr(text));
+const parseHomeQr = (text) => parseDonationQr(text) || (isBingoToken(text) ? { bingo: String(text).trim() } : parseOrderQr(text));
 
 function BalanceRefresh({ refreshBalance }) {
   const [state, setState] = useState("");
@@ -146,6 +147,7 @@ export function HomeDashboard({ profile, config = {}, live = true, refreshBalanc
       {scanning && (
         <div className="qr-modal" role="dialog" aria-modal="true" aria-label="결제 QR 스캔" onClick={(event) => event.target === event.currentTarget && setScanning(false)}>
           <Scanner title="QR 찍기" parse={parseHomeQr} onClose={() => setScanning(false)} onRead={(qr) => {
+            if (qr.token) { location.assign(donationUrl(qr.boothId,qr.token)); return; }
             location.href = qr.bingo
               ? `${base}bingo.html?claim=${encodeURIComponent(qr.bingo)}`
               : `${base}payment.html?orderId=${encodeURIComponent(qr.orderId)}&shopId=${encodeURIComponent(qr.shopId)}`;

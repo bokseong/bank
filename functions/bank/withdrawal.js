@@ -26,7 +26,7 @@ async function cancelTicket(db, ticketRef, uid, attempt, paidOrders) {
       const boothId=ticketRef.parent.parent.id;
       const pointer=await tx.get(ticketRef.parent.parent.collection('customerTickets').doc(uid));
       for (const order of paidOrders) {
-        if (order.get('festivalBoothId')!==boothId || order.get('status')!=='paid' || !order.get('amount')) continue;
+        if (order.get('source')==='onsiteDonation' || order.get('festivalBoothId')!==boothId || order.get('status')!=='paid' || !order.get('amount')) continue;
         const linked=order.get('waitRowId');
         const legacy=!linked && pointer.get('rowId')===ticket.id && ticket.get('source')==='onsite' &&
           order.get('paidAt')?.toMillis() >= ticket.get('createdAt')?.toMillis() && !order.get('bookingUid');

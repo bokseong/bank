@@ -38,6 +38,7 @@ import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
+import {donationSettings,submitDonation} from './onsite-donation.js';
 import { BINGO_BOARD_VERSION, BINGO_CHARACTERS, BINGO_SPOT_KEYS, boardSummary, ticketsFor, refreshCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
@@ -2297,6 +2298,7 @@ export const expireStaleTopUpRequests = onSchedule({
 export const processOrderPayment = operationalCall('processOrderPayment',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true , timeoutSeconds: 120 }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
+  if (request.data?.action==='donate') return submitDonation(db,request);
   const orderId = String(request.data?.orderId || "").trim();
   if (!/^[A-Za-z0-9_-]{10,}$/.test(orderId)) throw new HttpsError("invalid-argument", "주문 QR 정보를 확인할 수 없습니다.");
   const orderRef = db.doc(`bank/checkout/orders/${orderId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
@@ -2491,6 +2493,10 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
   rejectReplayedAppCheck(request);
   const roles = ['admin1'];
   const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
+  if (['donationSettings','saveDonationSettings'].includes(action)) return db.runTransaction(async tx=>{
+    await requireActiveRole(request,roles,tx);
+    return donationSettings(tx,db,request.data,request.auth.uid);
+  });
   if (action === 'search') {
     const operator = await requireActiveRole(request,roles);
     const text = typeof term === 'string' ? term.trim() : '';
@@ -2656,10 +2662,10 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const query = admin ? db.collection('info/booths/items') : db.collection('info/booths/items').where('managerUids', 'array-contains', request.auth.uid);
-  const snapshot = await query.limit(300).get();
+  const [snapshot,donationRule] = await Promise.all([query.limit(300).get(),db.doc('info/donationRewards').get()]);
   if (!admin && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
   if (!admin && snapshot.empty) throw new HttpsError('permission-denied', '배정된 부스가 없습니다.');
-  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
+  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:doc.id===donationRule.get('boothId'), products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
