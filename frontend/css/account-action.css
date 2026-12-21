@@ -37,4 +37,5 @@
   text-decoration: none;
 }
 .account-action form { display: grid; gap: 16px; }
+.account-action #switch-account { margin-block-start: 16px; }
 .account-action form label, .account-action form button { margin: 0; }
