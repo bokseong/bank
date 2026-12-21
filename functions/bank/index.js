@@ -25,7 +25,7 @@ import { assertProfileOwner, readProfile, profileRef, routeRef, profileId, reloc
 import { onInit } from 'firebase-functions/v2';
 import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, reservationCode, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
-import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount, councilCatalogBooths } from "./bank-roles.js";
+import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount, councilCatalogBooths, donationOperatorRoles } from "./bank-roles.js";
 import crypto from "node:crypto";
 import { getApp, initializeApp } from "firebase-admin/app";
 import { assessPassword } from './password-defense.js';
@@ -2668,11 +2668,11 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const booths = db.collection('info/booths/items'), scoped = profile.role === 'admin2';
-  const query = admin ? booths : scoped ? booths.where(FieldPath.documentId(),'in',councilCatalogBooths) : booths.where('managerUids', 'array-contains', request.auth.uid);
+  const query = admin ? booths : scoped ? booths.where(FieldPath.documentId(),'in',[...councilCatalogBooths,'council-donate']) : booths.where('managerUids', 'array-contains', request.auth.uid);
   const snapshot = await query.limit(300).get();
   if (!admin && !scoped && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
   const visible = snapshot.docs.filter(doc => admin || scoped || (doc.id !== 'council-donate' && doc.id === profile.boothSession.boothId));
-  return { admin, categories: festivalCategories, booths: visible.map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:admin && doc.id==='council-donate', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
+  return { admin, categories: festivalCategories, booths: visible.map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:donationOperatorRoles.includes(profile.role) && doc.id==='council-donate', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
@@ -2715,7 +2715,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
       boothRef = existing.docs[0]?.ref || booths.doc(generatedId);
     } else boothRef = booths.doc(requestedId);
     const boothId = boothRef.id;
-    if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스 운영은 1급 관리자 전용입니다.');
+    if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스는 1·2급 관리자가 운영합니다. 별도 담당자를 지정할 수 없습니다.');
     const [booth, user] = await tx.getAll(boothRef,userRef);
     if (!booth.exists && !newRoom) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
     const clear = {};

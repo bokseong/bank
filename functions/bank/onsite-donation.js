@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {HttpsError} from 'firebase-functions/v2/https';
 import {FieldValue,Timestamp} from 'firebase-admin/firestore';
-import {boothStaffScope, hasBoothSession, normalizeRole, paymentRoles} from './bank-roles.js';
+import {donationOperatorRoles, hasBoothSession, normalizeRole, paymentRoles} from './bank-roles.js';
 import {assignSettlement} from './booth-settlement.js';
 import {readProfile} from './profile-path.js';
 import {grantRef,requireApproval} from './payment-security.js';
@@ -81,7 +81,7 @@ function checkDonationBooth(booth, boothId, config, rule) {
 }
 
 export async function handleDonation({tx,db,ref,booth,user,auth,input}) {
-  const operator = boothStaffScope(user,auth,booth,ref.id) === 'admin';
+  const operator = donationOperatorRoles.includes(normalizeRole(user.role));
   const donor = paymentRoles.includes(normalizeRole(user.role)) && !hasBoothSession(user,auth);
   if (user.withdrawalId || user.systemMerchant || (input.action === 'donationInspect' ? !donor : !operator)) {
     throw new HttpsError('permission-denied','기부 접수 권한을 확인하세요.');

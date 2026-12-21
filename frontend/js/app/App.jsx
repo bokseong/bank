@@ -15,7 +15,7 @@ import { navigateBackFromAdmin } from "./adminNavigation";
 import { Auth } from "../pages/Auth";
 import { HomeDashboard } from "../pages/Home";
 
-import { applyTextScale, autoTopupRoles, paymentRoles, adminRoles, bingoOperatorRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
+import { applyTextScale, autoTopupRoles, paymentRoles, donationOperatorRoles, adminRoles, bingoOperatorRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
 import { useSession } from "./useSession";
 import { guideHref } from "./guide";
@@ -140,7 +140,7 @@ export function AuthenticatedApp() {
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
   else if (page === "bingo-officer.html") content = bingoOperatorRoles.includes(profile.role) ? <BingoOfficer config={config} /> : <AccessDenied />;
-  else if (page === "donation-qr.html") content = isAdmin1(profile)
+  else if (page === "donation-qr.html") content = donationOperatorRoles.includes(profile.role)
     ? <DonationDesk key={profile.id} profile={profile} /> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
