@@ -1,10 +1,14 @@
 // Shared by the bank and the standalone reservation pages.
 // Only the two blinded fields may leave the device during this check.
-export async function checkPassword(functions, httpsCallable, email, password) {
-  let worker, timer, leaked;
+export function createPasswordWorker() {
+  const base = location.pathname.startsWith('/bank/preview/') ? '/bank/preview/' : '/bank/';
+  return new Worker(base + 'password-check.worker.js');
+}
+
+export async function checkPassword(functions, httpsCallable, email, password, worker) {
+  let timer, leaked;
   try {
-    const base = location.pathname.startsWith('/bank/preview/') ? '/bank/preview/' : '/bank/';
-    worker = new Worker(base + 'password-check.worker.js');
+    worker ??= createPasswordWorker();
     leaked = await new Promise((resolve, reject) => {
       timer = setTimeout(reject, 18000);
       let sent = false;

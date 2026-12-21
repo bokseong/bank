@@ -213,6 +213,30 @@ describe("initial member view", () => {
     } finally { random.mockRestore(); vi.useRealTimers(); }
   });
 
+  it.each([0, 0.5, 0.9])("opens moderate-burst listeners while a wallet read is pending (%s)", async fraction => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, "random").mockReturnValue(fraction);
+    try {
+      let finish;
+      const load = vi.fn().mockResolvedValueOnce({...first, connectionBurst:true, moderateBurst:true})
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const {stream, listeners, receive} = fixture(load);
+      const opening = 850 + fraction*1500;
+      await vi.advanceTimersByTimeAsync(opening-1);
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(listeners).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(listeners.map(l=>l.path)).toEqual(["users/2101","info/site"]);
+      listeners[0].next(snapshot({...first.member,balance:2400,balanceVersion:2}));
+      listeners[1].next(snapshot(first.site));
+      finish(first);
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(receive.mock.lastCall[0].data().balance).toBe(2400);
+      expect(load).toHaveBeenCalledTimes(2);
+      stream.stop();
+    } finally { random.mockRestore(); vi.useRealTimers(); }
+  });
+
   it.each([0, 0.5, 0.9])("stagger listeners after the second burst check (%s)", async fraction => {
     vi.useFakeTimers();
     const random = vi.spyOn(Math, "random").mockReturnValue(fraction);

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { staffPasswordLogin } from '../../public/password-defense.js';
+import { checkPassword, createPasswordWorker, staffPasswordLogin } from '../../public/password-defense.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -34,6 +34,29 @@ it('only sends blinded fields and authenticates the checked pair once', async ()
   expect(call).toHaveBeenCalledWith({lookupHashPrefix:'prefix',encryptedUserCredentialsHash:'encrypted'});
   expect(signIn).toHaveBeenCalledExactlyOnceWith('auth','test@example.invalid','synthetic');
   expect(field).toEqual({value:'',disabled:false});
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it('prepares a worker without credentials and consumes it once on submission', async () => {
+  const stop = vi.fn();
+  const post = vi.fn();
+  const create = vi.fn();
+  vi.stubGlobal('location', {pathname:'/bank/preview/'});
+  vi.stubGlobal('Worker', class {
+    constructor(url) { create(url); }
+    terminate = stop;
+    postMessage(data) {
+      post(data);
+      this.onmessage({data: data.email
+        ? {lookupHashPrefix:'prefix', encryptedUserCredentialsHash:'blinded'}
+        : {leaked:false}});
+    }
+  });
+  const worker = createPasswordWorker();
+  expect(post).not.toHaveBeenCalled();
+  await checkPassword({}, () => async () => ({data:{}}), 'test@example.invalid', 'synthetic', worker);
+  expect(create).toHaveBeenCalledExactlyOnceWith('/bank/preview/password-check.worker.js');
+  expect(post).toHaveBeenCalledTimes(2);
   expect(stop).toHaveBeenCalledOnce();
 });
 
