@@ -6,7 +6,7 @@ import {festivalDesk,manageAppreciation,processOrderPayment,createPaymentReversa
 test('one-use onsite donations settle once, carry points, and reverse rewards without changing cash awards',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
-  const db=getFirestore(), boothId='onsite-donation-test';
+  const db=getFirestore(), boothId='donation';
   const admin='donation-admin', staff='donation-rep', donor='donation-student', other='donation-teacher', guest='donation-guest';
   const users=db.collection('users'), booth=db.doc('info/booths/items/'+boothId), site=db.doc('info/site'), rule=db.doc('info/donationRewards');
   const previousSite=await site.get(),previousRule=await rule.get();
@@ -16,20 +16,19 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   });
   await rule.delete();
   await site.set({systemOpen:true,paymentsEnabled:true,festivalEnded:false,refundEnabled:true,minPayment:1,maxPayment:10000});
-  await booth.set({floor:2,roomId:'c1-5',name:'시험 기부',managerUids:[staff],bingoSpot:'donation'});
-  // Use a uniquely owned existing settlement for tests sharing an emulator.
-  const rooms=(await import('../booth-room-codes.json',{with:{type:'json'}})).default;
-  const vacant=Object.entries(rooms).find(([key,code])=>key.startsWith('2/') && code);
-  const merchant='donation-test-settlement';
-  await booth.update({floor:2,roomId:vacant[0].split('/')[1],merchantUid:merchant});
-  const merchantDoc=users.doc('booth-'+vacant[1]),oldMerchant=await merchantDoc.get();
+  await booth.set({name:'기부 부스',managerUids:[staff],bingoSpot:'donation'});
+  const merchantDoc=users.doc('booth-donation'),oldMerchant=await merchantDoc.get();
   t.after(async()=>{if(oldMerchant.exists)await merchantDoc.set(oldMerchant.data());else await merchantDoc.delete();});
-  await merchantDoc.set({uid:merchant,systemMerchant:true,role:'settlement',status:'active',balance:0,settlementBoothId:boothId});
-  await db.doc('users/_directory/profileIds/'+merchant).set({profileId:merchantDoc.id});
   for(const [uid,role] of [[admin,'admin1'],[staff,'booth_rep'],[donor,'member'],[other,'teacher'],[guest,'admin3']])
     await users.doc(uid).set({uid,status:'active',role,name:uid,studentId:'4571',balance:5000,...(uid===staff && {boothSession:{authTime:1,boothId}})});
   const call=(fn,uid,data)=>fn.run({auth:{uid,token:{auth_time:1,email_verified:true}},data});
   const desk=(uid,action,fields={})=>call(festivalDesk,uid,{boothId,action,...fields});
+  const fund=uid=>call(manageAppreciation,uid,{action:'donationFund'});
+  const secondAdmin='donation-admin2';
+  await users.doc(secondAdmin).set({uid:secondAdmin,status:'active',role:'admin2'});
+  const initial=await fund(admin);
+  for(const uid of [secondAdmin,guest]) assert.deepEqual(await fund(uid),initial);
+  for(const uid of [staff,donor]) await assert.rejects(fund(uid),{code:'permission-denied'});
   const settings=(uid,v,unit,quantity)=>call(manageAppreciation,uid,{action:'saveDonationSettings',boothId,version:v,unit,quantity});
   const issue=async()=> (await desk(staff,'donationIssue')).token;
   const pay=(uid,token,amount,version,expectedCarry,more={})=>call(processOrderPayment,uid,{action:'donate',boothId,token,amount,version,expectedCarry,...more});
@@ -46,6 +45,8 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   await assert.rejects(settings(admin,0,10,99),/변경/);
   await assert.rejects(desk(guest,'donationIssue'),{code:'permission-denied'});
   const adminQr=await desk(admin,'donationIssue');
+  assert.equal((await merchantDoc.get()).get('settlementBoothId'),boothId);
+  await assert.rejects(desk(donor,'reserve'),/현장 기부 QR/);
   assert.equal((await desk(admin,'donationState',{token:adminQr.token})).status,'open');
   await assert.rejects(settings(staff,1,100,10),{code:'permission-denied'});
   await booth.update({managerUids:[]});
@@ -76,6 +77,7 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   const after=await users.doc(donor).get();
   assert.deepEqual([after.get('balance'),after.get('appreciationCount'),after.get('donationCarryPoints')],[4100,5,400]);
   assert.equal((await merchantDoc.get()).get('balance'),900);
+  assert.deepEqual(await fund(guest),{gross:initial.gross+1500,refunds:initial.refunds+600,net:initial.net+900,count:initial.count+3,refundCount:initial.refundCount+1});
   assert.equal((await desk(donor,'donationInspect',{token:first})).receipt.refunded,true);
   assert.equal((await db.collection('reservation/'+boothId+'/tickets').get()).size,0);
   const expired=await issue();

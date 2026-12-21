@@ -264,10 +264,11 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
   const full = scope === 'admin' || scope === 'manager';
   const canRefund = full || (council && scope === 'worker');
   const tabs = creating ? [['info', '부스 정보']]
+    : booth.id==='donation' ? [['sales','기부 내역']]
     : council ? [['sell', '현장 결제'], ['queue', '예약'], ...(canRefund ? [['sales','환불 요청']] : [])]
     : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
     : [['sell', '현장 결제'], ['queue', '예약']];
-  const openSettings = admin && !council && location.pathname.endsWith('/booth-management.html');
+  const openSettings = admin && !council && booth.id!=='donation' && location.pathname.endsWith('/booth-management.html');
   const showRefunds=canRefund && !creating && location.hash==='#refunds' &&
     new URLSearchParams(location.search).get('booth')===booth.id;
   const [tab, setTab] = useState(showRefunds ? 'sales' : openSettings ? 'info' : tabs[0][0]);
@@ -289,7 +290,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
   },[booth.id,creating,canRefund]);
   return (
     <>
-      {!creating && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council} onChanged={onChanged} />}
+      {!creating && booth.id!=='donation' && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council} onChanged={onChanged} />}
       {council && canRefund && (
         <a className="bm-card bm-link-card" href={base + 'reservation/admin.html'}>
           <span><b>학생회 예약 운영실 열기</b><small>대기 줄·보류·노쇼·메뉴·운영 중단을 관리해요</small></span><span aria-hidden="true">›</span>

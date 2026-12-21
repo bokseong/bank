@@ -92,6 +92,7 @@ export function HomeDashboard({ profile, config = {}, live = true, refreshBalanc
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리", staff: true}] : []),
     ...(bingoOperatorRoles.includes(profile.role) ? [{ href: "bingo-officer.html", icon: Sparkles, title: "내 학생회 QR", staff: true }] : []),
     { href: "festival/", icon: Map, title: "부스 지도" },
+    { href: "donation/", icon: Map, title: "기부 부스 위치" },
     { href: "festival/?view=list", icon: CalendarCheck, title: "예약하기" },
     ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스 예약" }] : []),
     ...(canPay ? [{ href: "reservations.html", icon: ListOrdered, title: "내 대기 현황" }] : []),

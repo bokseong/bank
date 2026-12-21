@@ -1,7 +1,7 @@
 import "../../css/admin.css";
 import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
 import { AppreciationManager } from "../components/AppreciationManager";
-import { DonationRewards } from "../components/DonationRewards";
+import { DonationRewards, DonationFund } from "../components/DonationRewards";
 import { reports } from "../app/record-csv";
 import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
@@ -286,6 +286,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
   const eligible = users.filter(user => user.status === "active" && normalizeRole(user.role) === "booth_rep");
   const merchants = users.filter(u => !u.systemMerchant && normalizeRole(u.role) === "shop");
   function location(booth) {
+    if (booth.id === 'donation') return '전용 기부 부스';
     const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
     return `${booth.floor}층 · ${room?.name || booth.roomId} · ${booth.name}`;
   }
@@ -344,6 +345,8 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
         </div>
         {assigned.map(booth => <div className="adm-rep__booth" key={booth.id}><a className="bm-inline-link" href={base + "booth-management.html?booth=" + encodeURIComponent(booth.id)}>{location(booth)} 설정 ›</a>{formOpen && <button type="button" className="danger" disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button>}</div>)}
         {formOpen && <div className="adm-rep__form">
+          {booths.some(b=>b.id==='donation') && !assigned.some(b=>b.id==='donation') &&
+            <button type="button" disabled={busy} onClick={()=>change('donation',user.id,true)}>기부 부스 담당자로 지정</button>}
           <label>진행 장소<select value={selected.kind || ""} onChange={e => update({ kind: e.target.value })}><option value="">선택하세요</option><option value="class">교실</option><option value="special">특수실</option></select></label>
           {selected.kind && <label>{classroom ? "학년" : "층"}<select value={selected.group || ""} onChange={e => update({ kind: selected.kind, group: e.target.value })}><option value="">선택하세요</option>{groups.map(n => <option key={n} value={n}>{n}{classroom ? "학년" : "층"}</option>)}</select></label>}
           {selected.group && <label>{classroom ? "반" : "특수실"}<select value={selected.roomId || ""} onChange={e => update({ ...selected, roomId: e.target.value, boothId: "" })}><option value="">선택하세요</option>{filtered.map(item => <option key={item.id} value={item.id}>{classroom ? item.id.split("-")[1] + "반" : item.name}</option>)}</select></label>}
@@ -547,6 +550,7 @@ function AdminHome({ config, onOpen }) {
     <div className="adm-list" role="group" aria-label="계정 메뉴">
       <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={onOpen} />
       <MenuLink href={base + "donation-qr.html"} title="기부 QR" note="현장 기부 접수" />
+      <MenuLink to="donationFund" title="기부금 조회" note="포인트 기부 접수액·환불액·순기부금" onOpen={onOpen} />
       <MenuLink to="donationRewards" title={adminViews.donationRewards} note="포인트 기부 단위와 지급 장수" onOpen={onOpen} />
       <MenuLink to="accounts" title="계정과 등급" note={counts ? `${counts.total}명 · 활성 ${counts.active}명` : "등급 변경·계정 정지"} onOpen={onOpen} />
       <MenuLink href={base + "booth-management.html"} title="부스 운영 설정" note="부스 정보·상품·예약·현장 결제·매출 관리" />
@@ -708,6 +712,10 @@ export function Admin({ config, profile }) {
     } catch (e) { setMsg(friendlyError(e)); }
   }
 
+  if (view === "donationFund" && ["admin1","admin2","admin3"].includes(normalizeRole(profile.role))) return <>
+    <div className="adm-sub"><button type="button" className="plain adm-back" onClick={navigateBackFromAdmin}>‹ 관리</button><h2>기부금 조회</h2></div>
+    <DonationFund />
+  </>;
   if (["appreciation","banners","donationRewards"].includes(view) && canManage) return <>
     <div className="adm-sub">
       <button type="button" className="plain adm-back" onClick={navigateBackFromAdmin}>‹ 관리</button>
@@ -716,6 +724,7 @@ export function Admin({ config, profile }) {
     {view === "donationRewards" ? <DonationRewards /> : view === "banners" ? <BannerManager /> : <AppreciationManager />}
   </>;
   if (!canManage) return <div className="adm-list">
+    <MenuLink to="donationFund" title="기부금 조회" note="포인트 기부 접수액·환불액·순기부금" onOpen={open} />
     {normalizeRole(profile.role) === "admin2" ? <>
       <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약·수령·접수 중지 관리" />
       <MenuLink href={base + "booth-management.html?booth=council#refunds"} title="학생회 부스 현장 운영" note="현장 결제 QR·환불 요청 관리" />
