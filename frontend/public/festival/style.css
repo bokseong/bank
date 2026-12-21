@@ -250,6 +250,13 @@ dialog .detail-manage { display: flex; align-items: center; justify-content: cen
 .top-bar-back { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--color-primary-deep); }
 .top-bar-back:active { background: var(--color-primary-soft); }
 .top-bar-back:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.donation-guide { max-width: 38rem; padding: 20px 16px calc(32px + env(safe-area-inset-bottom)); }
+.donation-guide section { padding: clamp(18px, 5vw, 32px); border: 1px solid var(--color-border-soft); border-radius: var(--radius-card); background: var(--color-surface); line-height: 1.6; overflow-wrap: anywhere; }
+.donation-guide h2 { margin: 0 0 16px; font-size: 1.4rem; }
+.donation-guide h3 { margin: 24px 0 8px; padding-top: 18px; border-top: 1px solid var(--color-border-soft); font-size: 1.05rem; }
+.donation-guide p { margin: 12px 0 0; color: var(--color-text-muted); }
+.donation-guide p strong { display: block; color: var(--color-text); }
+.donation-map-link { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 16px; background: var(--color-primary-soft); border-radius: var(--radius-button); color: var(--color-primary-deep); font-weight: 700; text-decoration: none; }
 .top-bar-title { margin: 0; color: var(--color-text); font-size: 17px; font-weight: 800; letter-spacing: -.02em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 층별 배치표로 다시 그린 지도(scripts/assets/festival-map.mjs): 복도·계단·정원·건물 이름 */
 :root { --map-corridor: #f3f6fb; --map-void: #e6eaf1; --map-void-text: #6b7891; --map-stairs: #ffffff; --map-stairs-line: #9aa6ba; --map-garden: #dff1d6; --map-garden-stroke: #7fb069; --map-garden-text: #2f5d1f; --map-label: #18284a; --map-building: #7d8fb3; --map-building-text: #40527a; }

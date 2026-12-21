@@ -140,7 +140,7 @@ export function AuthenticatedApp() {
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
   else if (page === "bingo-officer.html") content = bingoOperatorRoles.includes(profile.role) ? <BingoOfficer config={config} /> : <AccessDenied />;
-  else if (page === "donation-qr.html") content = isAdmin1(profile) || (shopMode && profile.role === "booth_rep")
+  else if (page === "donation-qr.html") content = isAdmin1(profile)
     ? <DonationDesk key={profile.id} profile={profile} /> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;

@@ -94,10 +94,10 @@ export function ReservationLookup({ profile }) {
   const [result, setResult] = useState(null);
 
   useEffect(() => {
-    if (profile.role !== 'admin1') return;
+    if (!['admin1','admin2'].includes(profile.role)) return;
     let current = true;
     httpsCallable(functions, 'festivalDesk')({ action: 'choices' }).then(({ data }) => {
-      if (current) { setChoices(data.booths); setChoiceError(''); }
+      if (current) { setChoices(data.booths.filter(b=>b.id!=='council-donate')); setChoiceError(''); }
     }).catch(() => { if (current) setChoiceError('부스 목록을 불러오지 못했습니다. 새로고침해 주세요.'); });
     return () => { current = false; };
   }, [profile.role]);
@@ -119,7 +119,7 @@ export function ReservationLookup({ profile }) {
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
   const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
   const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;
-  const managingQueue = managerBooth || (profile.role === 'admin1' && scope && scope !== 'council');
+  const managingQueue = managerBooth || (['admin1','admin2'].includes(profile.role) && scope && scope !== 'council');
   const visibleRows = managingQueue && otherRows
     ? [...otherRows.filter(row => row.next), ...otherRows.filter(row => !row.next)]
     : otherRows;
@@ -203,7 +203,7 @@ export function ReservationLookup({ profile }) {
     <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
     {scopePicker}
     {sync.text && <p className="hint" role="status">{sync.text}</p>}
-    {profile.role === 'admin1' && !managerBooth && scope &&
+    {['admin1','admin2'].includes(profile.role) && !managerBooth && scope &&
       <a className="bm-inline-link" href={base + 'booth-management.html?booth=' + encodeURIComponent(scope)}>이 부스 운영 설정 ›</a>}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
     {updateError && <p role="alert">{updateError}</p>}

@@ -25,7 +25,7 @@ import { assertProfileOwner, readProfile, profileRef, routeRef, profileId, reloc
 import { onInit } from 'firebase-functions/v2';
 import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, reservationCode, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
-import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "./bank-roles.js";
+import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount, councilCatalogBooths } from "./bank-roles.js";
 import crypto from "node:crypto";
 import { getApp, initializeApp } from "firebase-admin/app";
 import { assessPassword } from './password-defense.js';
@@ -127,7 +127,7 @@ function rejectReplayedAppCheck(request) {
     throw new HttpsError("unauthenticated", "이미 사용된 보안 토큰입니다. 화면을 새로고침한 뒤 다시 시도해 주세요.");
   }
 }
-const boothManagementRoles = ["admin1", "booth_rep"];
+const boothManagementRoles = ["admin1", "admin2", "booth_rep"];
 async function requireActiveRole(request, acceptedRoles, tx) {
   requireSignedIn(request);
   const profile = await readProfile(db, request.auth.uid, tx);
@@ -2667,11 +2667,12 @@ export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true
 export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
-  const query = admin ? db.collection('info/booths/items') : db.collection('info/booths/items').where('managerUids', 'array-contains', request.auth.uid);
+  const booths = db.collection('info/booths/items'), scoped = profile.role === 'admin2';
+  const query = admin ? booths : scoped ? booths.where(FieldPath.documentId(),'in',councilCatalogBooths) : booths.where('managerUids', 'array-contains', request.auth.uid);
   const snapshot = await query.limit(300).get();
-  if (!admin && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
-  if (!admin && snapshot.empty) throw new HttpsError('permission-denied', '배정된 부스가 없습니다.');
-  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:doc.id==='council-donate', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
+  if (!admin && !scoped && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
+  const visible = snapshot.docs.filter(doc => admin || scoped || (doc.id !== 'council-donate' && doc.id === profile.boothSession.boothId));
+  return { admin, categories: festivalCategories, booths: visible.map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:admin && doc.id==='council-donate', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
@@ -2714,6 +2715,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
       boothRef = existing.docs[0]?.ref || booths.doc(generatedId);
     } else boothRef = booths.doc(requestedId);
     const boothId = boothRef.id;
+    if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스 운영은 1급 관리자 전용입니다.');
     const [booth, user] = await tx.getAll(boothRef,userRef);
     if (!booth.exists && !newRoom) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
     const clear = {};
@@ -2746,6 +2748,8 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const input = request.data || {}, requestedId = String(input.id || '').trim();
+  const scoped = profile.role === 'admin2';
+  if (scoped && !councilCatalogBooths.includes(requestedId)) throw new HttpsError('permission-denied','학생회 사진·키링 부스만 설정할 수 있습니다.');
   if (requestedId==='council-donate') throw new HttpsError('failed-precondition','전용 기부 부스는 일반 부스로 변경할 수 없습니다.');
   if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) || (!requestedId && !admin)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
   const name = String(input.name || '').trim(), description = String(input.description || '').trim();
@@ -2780,14 +2784,18 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const ref = booths.doc(id);
   const productIds = await db.runTransaction(async tx => {
     const current = await tx.get(ref), old = current.data();
-    if (admin) await requireActiveRole(request, ['admin1'], tx);
+    if (scoped) {
+      await requireActiveRole(request,['admin2'],tx);
+      if (!current.exists) throw new HttpsError('not-found','부스를 찾을 수 없습니다.');
+      if (input.bingoSpot !== undefined) throw new HttpsError('permission-denied','빙고 지정은 1급 관리자 전용입니다.');
+    } else if (admin) await requireActiveRole(request, ['admin1'], tx);
     else {
       const actor = (await readProfile(db, request.auth.uid, tx)).data();
       if (actor?.status !== 'active' || normalizeRole(actor.role) !== 'booth_rep' || actor.boothSession?.boothId !== id || actor.boothSession.authTime !== request.auth.token.auth_time) throw new HttpsError('permission-denied', '담당 부스 모드가 필요합니다.');
     }
-    if (!admin && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
-    if (!admin && ['council-photo','council-keyring'].includes(id) && !old.products?.length && products.length)
-      throw new HttpsError('permission-denied','첫 예약 상품과 가격은 1급 관리자가 등록해야 합니다.');
+    if (!admin && !scoped && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
+    if (!admin && !scoped && councilCatalogBooths.includes(id) && !old.products?.length && products.length)
+      throw new HttpsError('permission-denied','첫 예약 상품과 가격은 1·2급 관리자가 등록해야 합니다.');
     if (createInGym && current.exists) return (old.products || []).map(p => p.productId);
     if (!current.exists && requestedId && (sharedRoom || requestedId !== boothProfileId(location))) {
       throw new HttpsError('invalid-argument','부스 ID는 선택한 장소에서 자동으로 정해집니다.');
@@ -2795,7 +2803,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     if (current.exists && !requestedId) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다. 기존 부스를 수정하세요.');
     let settings = {};
     const clearSpot = [];
-    if (admin) {
+    if (admin || scoped) {
       const unplaced=['council-photo','council-keyring'].includes(id) && !floor && !roomId;
       if (!unplaced && (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5)) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
       settings = { ...location, visible: input.visible === true };

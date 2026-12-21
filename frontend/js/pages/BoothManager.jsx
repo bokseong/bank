@@ -9,7 +9,7 @@ import {serverTime,useServerTimer} from "../app/serverTime";
 // - 1관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
 //   부스 대표처럼 한 부스의 부스 모드로 들어가 쓸 수도 있다.
 // - 부스 관리자(booth_rep): 배정된 부스만. '부스 모드'(비밀번호 재로그인)로 들어가야 관리할 수 있다.
-// - 현장 관리자(admin2): 근무 부스의 판매·예약 탭만.
+// - 2급 관리자: 먹거리·사진·키링 부스 운영과 개별 부스 설정.
 // 서버(functions/bank/festival-desk.js, saveFestivalBooth)가 같은 규칙으로 다시 확인한다.
 import { useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
@@ -45,15 +45,14 @@ async function loadProducts(boothId) {
 // 이 계정이 고를 수 있는 부스 목록과(관리 권한이 있으면) 부스 상세.
 async function loadBooths(profile) {
   const { role, boothSession } = profile;
-  if (role === 'admin1' || (role === 'booth_rep' && boothSession)) {
+  if (role === 'admin1' || role === 'admin2' || (role === 'booth_rep' && boothSession)) {
     const data = await call('listManagedFestivalBooths');
     const booths = data.booths || [];
     // 1관리자가 부스 모드로 들어가면 그 부스 하나만 부스 관리자처럼 다룬다.
     if (role === 'admin1' && boothSession) return { admin: false, categories: data.categories || [], booths: booths.filter((b) => b.id === boothSession.boothId) };
-    return { admin: !!data.admin, categories: data.categories || [], booths: role === 'admin1' ? [...booths, COUNCIL] : booths };
+    return { admin: !!data.admin, categories: data.categories || [], booths: role === 'admin2' ? [COUNCIL,...booths] : role === 'admin1' ? [...booths,COUNCIL] : booths };
   }
   if (role === 'booth_rep') return { admin: false, categories: [], booths: (await desk('choices')).booths || [] };
-  if (role === 'admin2') return { admin: false, categories: [], booths: [COUNCIL] };
   return { admin: false, categories: [], booths: [] };
 }
 
@@ -108,8 +107,8 @@ export function BoothManager({ profile }) {
   const council = boothId === 'council' && !creating;
   const scope = role === 'admin1' ? 'admin'
     : role === 'booth_rep' ? (session?.boothId === boothId ? 'manager' : 'locked')
-    : role === 'admin2' && boothId === 'council' ? 'worker' : null;
-  const canPick = (role === 'admin1' || role === 'booth_rep') && !session && data.booths.length > 1;
+    : role === 'admin2' ? (council ? 'worker' : ['council-photo','council-keyring'].includes(boothId) ? 'manager' : null) : null;
+  const canPick = !session && data.booths.length > 1;
   return (
     <section className="bm">
       <h1 className="bm-title">부스 관리</h1>
@@ -126,7 +125,7 @@ export function BoothManager({ profile }) {
         <a className="bm-chip" href={base+'donation-qr.html?booth='+encodeURIComponent(boothId)}>현장 기부 QR</a>}
       {booth && scope && scope !== 'locked' && (
         <BoothWorkspace key={(creating ? 'new' : boothId) + scope} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
-          scope={scope} rooms={rooms} categories={data.categories} admin={data.admin}
+          scope={scope} rooms={rooms} categories={data.categories} admin={data.admin} councilAdmin={role === 'admin2'}
           onChanged={refreshBooths} />
       )}
       {booth && role === 'admin1' && !session && !creating && !council && <AdminBoothMode key={boothId} boothId={boothId} boothName={booth.name} />}
@@ -261,7 +260,7 @@ function LeaveBoothMode() {
     onClick={async () => { setBusy(true); try { await desk('leave'); } finally { location.assign(base + 'index.html'); } }}>부스 모드 나가기 (일반 모드로)</button>;
 }
 
-function BoothWorkspace({ booth, council, creating, scope, rooms, categories, admin, onChanged }) {
+function BoothWorkspace({ booth, council, creating, scope, rooms, categories, admin, councilAdmin, onChanged }) {
   const full = scope === 'admin' || scope === 'manager';
   const canRefund = full || (council && scope === 'worker');
   const tabs = creating ? [['info', '부스 정보']]
@@ -269,7 +268,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
     : council ? [['sell', '현장 결제'], ['queue', '예약'], ...(canRefund ? [['sales','환불 요청']] : [])]
     : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
     : [['sell', '현장 결제'], ['queue', '예약']];
-  const openSettings = admin && !council && booth.id!=='council-donate' && location.pathname.endsWith('/booth-management.html');
+  const openSettings = (admin || councilAdmin) && !council && booth.id!=='council-donate' && location.pathname.endsWith('/booth-management.html');
   const showRefunds=canRefund && !creating && location.hash==='#refunds' &&
     new URLSearchParams(location.search).get('booth')===booth.id;
   const [tab, setTab] = useState(showRefunds ? 'sales' : openSettings ? 'info' : tabs[0][0]);
@@ -306,9 +305,9 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
           ))}
         </div>
       )}
-      {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} canSetQr={full} />}
+      {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} canSetQr={full || councilAdmin} />}
       {tab === 'queue' && <QueueTab boothId={booth.id} council={council} scope={scope} />}
-      {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} rooms={rooms} categories={categories} onSaved={onChanged} />}
+      {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} councilAdmin={councilAdmin} rooms={rooms} categories={categories} onSaved={onChanged} />}
       {tab === 'sales' && <SalesTab boothId={booth.id} requests={requests} revision={revision} />}
     </>
   );
@@ -791,7 +790,7 @@ function MenuEditor({ menu, index, open, onToggle, onChange, onDelete }) {
   );
 }
 
-function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
+function InfoTab({ booth, creating, admin, councilAdmin, rooms, categories, onSaved }) {
   const [creationKey] = useState(() => creating ? crypto.randomUUID() : null);
   const roomValue = (b) => (b.roomId && b.floor ? `${b.floor}:${b.floor === 5 && b.roomId === 'math2' ? 'math1' : b.roomId}` : '');
   const [form, setForm] = useState(() => ({
@@ -870,9 +869,9 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
           <input type="checkbox" role="switch" checked={form.acceptIssuedQr} onChange={(e) => set({ acceptIssuedQr: e.target.checked })} />
         </label>
       </div>
-      {admin && (
+      {(admin || councilAdmin) && (
         <div className="bm-card bm-card--admin">
-          <h3>1급 관리자 전용</h3>
+          <h3>위치·지도 공개 설정</h3>
           <label className="bm-field">위치<select required={!['council-photo','council-keyring'].includes(booth.id)} value={form.room} onChange={(e) => set({ room: e.target.value })}>
             <option value="" disabled>장소를 고르세요</option>
             {rooms.map((r) => <option key={`${r.floor}:${r.id}`} value={`${r.floor}:${r.id}`}>{r.floor}층 {r.name}</option>)}
@@ -882,12 +881,12 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
             <span><b>지도에 공개</b><small>끄면 손님 지도와 목록에서 숨겨요</small></span>
             <input type="checkbox" role="switch" checked={form.visible} onChange={(e) => set({ visible: e.target.checked })} />
           </label>
-          <label className="bm-field">빙고 칸<select value={form.bingoSpot} onChange={(e) => set({ bingoSpot: e.target.value })}>
+          {admin && <><label className="bm-field">빙고 칸<select value={form.bingoSpot} onChange={(e) => set({ bingoSpot: e.target.value })}>
             <option value="">지정 안 함</option>
             {BINGO_SPOT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
           <p className="bm-sub">이 부스에서 결제하면 고른 빙고 칸이 채워져요. 칸마다 한 곳만 지정돼요.</p>
-          <a className="bm-inline-link" href={base + 'admin.html#booths'}>부스 담당자 지정 ›</a>
+          <a className="bm-inline-link" href={base + 'admin.html#booths'}>부스 담당자 지정 ›</a></>}
         </div>
       )}
       {message && <p className="bm-message" role="status">{message}</p>}
