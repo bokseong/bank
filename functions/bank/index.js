@@ -843,7 +843,7 @@ function councilBookingDeadline(settings, now = Date.now()) {
 // Old checkouts used random document IDs and a separate R- serial.
 // An old number is accepted only when it matches the stored ticket.
 function councilNumberMatches(id, number) {
-  if (/^council-\d+$/.test(id)) return /^council-\d{4,}$/.test(id) && number === id;
+  if (/^council-(?:food-)?\d+$/.test(id)) return /^council-(?:food-)?\d{4,}$/.test(id) && number === id;
   return /^R-\d{4,}$/.test(number);
 }
 
@@ -1038,7 +1038,7 @@ async function payCouncilGroup(jobs) {
       total += checkout.amount;
       latest = transactionRef.id;
       tx.update(checkoutRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp(), callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp() });
-      tx.create(transactionRef, { type: "reservation_payment", payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 학생회 부스", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, reservationNo: checkout.reservationNo, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
+      tx.create(transactionRef, { type: "reservation_payment", festivalBoothId:'council-food', payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 학생회 부스", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, reservationNo: checkout.reservationNo, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
       return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
     });
     if(latest){
@@ -1246,6 +1246,7 @@ async function planReversal(tx, {auth, transactionId, kind, requestedAt}) {
   if (!paymentSnap.exists || paymentSnap.data().type !== "payment") throw new HttpsError("not-found", "환불할 수 없는 결제 기록입니다.");
   const payment = paymentSnap.data(), isPayer = payment.payerUid === auth.uid, isShop = payment.boothUid === auth.uid;
   if (!isPayer && !isShop) throw new HttpsError("permission-denied", "결제 당사자만 요청할 수 있습니다.");
+  if (payment.nonRefundable === true) throw new HttpsError('failed-precondition','기부 완료 후에는 환불하거나 취소할 수 없습니다.');
   if (payment.amount === 0) throw new HttpsError("failed-precondition", "0원 결제는 환불하거나 결제를 취소할 수 없습니다.");
   const order = payment.orderId ? await tx.get(db.collection('bank/checkout/orders').doc(payment.orderId)) : null;
   await rejectMissedRefund(tx, db, payment, order, undefined, requestedAt.toMillis());
@@ -1333,6 +1334,7 @@ export const respondPaymentReversal = operationalCall('respondPaymentReversal',{
     }
     const payerRef = await profileRef(db, reversal.payerUid, tx), shopRef = await profileRef(db, reversal.shopUid, tx), originalRef = db.doc(`bank/ledger/transactions/${transactionId}`);
     const [payerSnap, shopSnap, originalSnap] = await Promise.all([tx.get(payerRef), tx.get(shopRef), tx.get(originalRef)]);
+    if (originalSnap.get('nonRefundable') === true) throw new HttpsError('failed-precondition','기부 완료 후에는 환불하거나 취소할 수 없습니다.');
     if (!payerSnap.exists || !shopSnap.exists || !originalSnap.exists || originalSnap.data().type !== "payment") throw new HttpsError("failed-precondition", "결제 당사자 정보를 확인할 수 없습니다.");
     const amount = Number(reversal.amount);
     if (originalSnap.get('amount') !== amount || amount === 0) throw new HttpsError("failed-precondition", "원결제 금액을 확인하세요.");
@@ -2419,9 +2421,9 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
       }
       ctx.serials++;
       const queueOrder = (queue.get("value") || 0) + ctx.serials, number = (serial.get("value") || 0) + ctx.serials;
-      waitRowId=reservationCode('council',number);
+      waitRowId=reservationCode('council-food',number);
       const ticket = db.doc(root+"/tickets/"+waitRowId);
-      tx.create(ticket,{reservationId:waitRowId,reservationNo:waitRowId,studentIdNormalized:payerSnap.get("studentId") || "",
+      tx.create(ticket,{boothId:'council-food',reservationId:waitRowId,reservationNo:waitRowId,studentIdNormalized:payerSnap.get("studentId") || "",
         studentName:payerSnap.get("name") || "",customerUid:request.auth.uid,menuId:order.items[0].menuId,menuName:order.productName,
         menuPrice:amount,items:order.items,itemCount:order.quantity,queueOrder,currentStatus:"waiting",holdCount:0,
         paymentMethod:"onsite",paymentStatus:"paid",paymentTransactionId:transactionRef.id,currentAction:"payment_confirmed",
@@ -2669,7 +2671,7 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
   const snapshot = await query.limit(300).get();
   if (!admin && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
   if (!admin && snapshot.empty) throw new HttpsError('permission-denied', '배정된 부스가 없습니다.');
-  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:doc.id==='donation', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
+  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:doc.id==='council-donate', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
@@ -2743,7 +2745,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const input = request.data || {}, requestedId = String(input.id || '').trim();
-  if (requestedId==='donation') throw new HttpsError('failed-precondition','전용 기부 부스는 일반 부스로 변경할 수 없습니다.');
+  if (requestedId==='council-donate') throw new HttpsError('failed-precondition','전용 기부 부스는 일반 부스로 변경할 수 없습니다.');
   if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) || (!requestedId && !admin)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
   const name = String(input.name || '').trim(), description = String(input.description || '').trim();
   if (!name || name.length > 60 || description.length > 500 || !Array.isArray(input.products) || input.products.length > 30) throw new HttpsError('invalid-argument', '부스 정보나 상품 개수를 확인하세요.');
@@ -2779,6 +2781,8 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       if (actor?.status !== 'active' || normalizeRole(actor.role) !== 'booth_rep' || actor.boothSession?.boothId !== id || actor.boothSession.authTime !== request.auth.token.auth_time) throw new HttpsError('permission-denied', '담당 부스 모드가 필요합니다.');
     }
     if (!admin && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
+    if (!admin && ['council-photo','council-keyring'].includes(id) && !old.products?.length && products.length)
+      throw new HttpsError('permission-denied','첫 예약 상품과 가격은 1급 관리자가 등록해야 합니다.');
     if (!current.exists && requestedId && requestedId !== boothProfileId(location)) {
       throw new HttpsError('invalid-argument','부스 ID는 선택한 장소에서 자동으로 정해집니다.');
     }
@@ -2786,7 +2790,8 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     let settings = {};
     const clearSpot = [];
     if (admin) {
-      if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
+      const unplaced=['council-photo','council-keyring'].includes(id) && !floor && !roomId;
+      if (!unplaced && (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(roomId) || !Number.isInteger(floor) || floor < 1 || floor > 5)) throw new HttpsError('invalid-argument', '위치 또는 담당자 정보를 확인하세요.');
       settings = { ...location, visible: input.visible === true };
       // 빙고 지정 칸(기부·포토부스·부적 키링)마다 부스는 하나뿐이다. 새로 지정하면 다른 부스의 지정은 푼다.
       // 예전 기부 부스 지정(bingoDonation)은 새 값으로 바꾼다.
@@ -2797,7 +2802,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
         settings.bingoDonation = false;
         clearSpot.push(...await bingoSpotConflicts(tx, booths, spot, id));
       }
-      if (roomId !== old?.roomId || floor !== old?.floor) {
+      if (!unplaced && (roomId !== old?.roomId || floor !== old?.floor)) {
         const locationId = boothProfileId(location);
         if (old && /^booth-\d{3,4}$/.test(id) && id !== locationId) {
           throw new HttpsError('failed-precondition','장소로 발급된 부스 ID는 이동할 수 없습니다.');

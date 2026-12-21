@@ -31,6 +31,16 @@
   },
   {
     "floor": 1,
+    "id": "garden",
+    "name": "가온 중앙 정원",
+    "kind": "special",
+    "x": 230,
+    "y": 137,
+    "w": 162,
+    "h": 18
+  },
+  {
+    "floor": 1,
     "id": "club1",
     "name": "동아리실Ⅰ",
     "kind": "special",

@@ -15,23 +15,29 @@ const listDeskChoices = () => httpsCallable(functions, 'festivalDesk')({ action:
 const getCouncilSettings = httpsCallable(functions, 'getPublicSettings');
 // 학생회 부스는 부스 목록(info/booths)이 아니라 예약 시스템에서 운영하므로 1층 연수실에 따로 붙인다.
 const COUNCIL_ROOM = { roomId: 'training', floor: 1 };
-// 가온 중앙정원(1층)은 결제 부스가 아니라 학생회 행사 장소라 지도에 고정으로 안내한다.
+// 정원은 사진 부스와 추첨 행사가 함께 쓰는 장소다.
 const GARDEN = {
-  id: 'garden', floor: 1, name: '가온 중앙정원',
+  id: 'garden', floor: 1, name: '가온 중앙 정원',
   events: [
-    { emoji: '📸', name: '포토부스', when: '축제 내내 운영 · 무료' },
     { emoji: '🎁', name: '빙고 추첨', when: '점심시간 (정확한 시간은 정해지면 알려 드려요)' },
   ],
   keywords: ['포토', '사진', '추첨', '빙고', '경품', '정원'],
 };
 function gardenDetail() {
   $('#detail-body').innerHTML = `<h2>${esc(GARDEN.name)}</h2><p>1층 · 학생회 행사 장소</p><ul class="spot-events">${GARDEN.events.map(e => `<li><span aria-hidden="true">${e.emoji}</span><span><b>${esc(e.name)}</b><small>${esc(e.when)}</small></span></li>`).join('')}</ul>`;
+  for (const booth of booths.filter(b => b.floor === GARDEN.floor && b.roomId === GARDEN.id)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = booth.name + ' 상품·예약 보기';
+    button.onclick = () => detail(booth);
+    $('#detail-body').append(button);
+  }
   $('#detail').showModal();
 }
 async function councilBooth() {
   const s = await getCouncilSettings().then(r => r.data, () => null);
   return {
-    id: 'council', ...COUNCIL_ROOM, name: '학생회 부스', category: '학생회',
+    id: 'council-food', ...COUNCIL_ROOM, name: '학생회 부스', category: '학생회',
     description: [s?.serviceName !== '학생회 부스' && s?.serviceName, s?.waitingTeams ? `대기 ${s.waitingTeams}팀` : ''].filter(Boolean).join(' · '),
     products: (s?.menus || []).map(m => ({ name: [m.emoji, m.name].filter(Boolean).join(' '), price: m.price, description: m.description || '', soldOut: Boolean(m.paused) })),
     breakActive: Boolean(s?.pause), shortcutUrl: ''
@@ -63,7 +69,7 @@ function addBoothBadge(node, number) {
 const canonicalRoom = (id, level) => level === 5 && id === 'math2' ? 'math1' : id;
 const roomName = booth => rooms.find(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor)?.name || booth.roomId;
 function detail(b) {
-  $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${esc(b.floor)}층 · ${esc(roomName(b))}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)}${p.soldOut ? " (재료 소진)" : ""} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<button id="class-reserve" ${canReserve ? "" : "hidden"} ${b.breakActive ? "disabled" : ""}>이 부스 예약하기</button><p id="class-result" role="status"></p>${mode === 'map' ? '' : '<button type="button" id="detail-map">지도에서 위치 보기</button>'}`;
+  $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${b.floor ? esc(b.floor)+'층 · '+esc(roomName(b)) : '장소 미정'}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)}${p.soldOut ? " (재료 소진)" : ""} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<button id="class-reserve" ${canReserve ? "" : "hidden"} ${b.breakActive ? "disabled" : ""}>이 부스 예약하기</button><p id="class-result" role="status"></p>${mode === 'map' || !b.floor ? '' : '<button type="button" id="detail-map">지도에서 위치 보기</button>'}`;
   $('#detail-map')?.addEventListener('click', () => { $('#detail').close(); showOnMap({ type: 'booth', booth: b, floor: b.floor, label: b.name }).catch(showError); });
   if (b.shortcutUrl) {
     const url = URL.canParse(b.shortcutUrl) ? new URL(b.shortcutUrl) : null;
@@ -86,7 +92,7 @@ function detail(b) {
   booking.onclick = () => {
     if (booking.disabled || !canReserve) return;
     const target = new URL('../reservation/reserve.html', location.href);
-    if (b.id !== 'council') target.searchParams.set('booth', b.id);
+    target.searchParams.set('booth', b.id);
     location.assign(target);
   };
   $('#detail').showModal();
@@ -156,9 +162,10 @@ async function renderMap() {
   }
   const garden = floor === GARDEN.floor && $('#map').querySelector('.plain.garden');
   if (garden) {
+    const photo = booths.find(b => b.id === 'council-photo' && b.floor === floor && b.roomId === GARDEN.id);
     garden.classList.add('event-spot'); garden.dataset.room = GARDEN.id;
-    garden.setAttribute('tabindex', '0'); garden.setAttribute('role', 'button'); garden.setAttribute('aria-label', `${GARDEN.name}: ${GARDEN.events.map(e => e.name).join(', ')}`);
-    addBoothBadge(garden, GARDEN.events.map(e => e.emoji).join(''));
+    garden.setAttribute('tabindex', '0'); garden.setAttribute('role', 'button'); garden.setAttribute('aria-label', [GARDEN.name, photo?.name, ...GARDEN.events.map(e => e.name)].filter(Boolean).join(', '));
+    addBoothBadge(garden, (photo ? '📸' : '') + GARDEN.events.map(e => e.emoji).join(''));
     garden.querySelector('.booth-badge')?.setAttribute('class', 'booth-badge spot-badge');
     garden.addEventListener('click', gardenDetail); garden.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gardenDetail(); } });
   }
@@ -245,7 +252,7 @@ function renderList() {
   if (!shown.length) { $('#list').innerHTML = `<p class="list-empty">${booths.length ? '조건에 맞는 부스가 없어요.' : '공개된 부스가 아직 없어요.'}</p>`; return; }
   const groups = new Map();
   for (const item of shown) groups.set(item.b.floor, [...(groups.get(item.b.floor) || []), item]);
-  $('#list').innerHTML = [...groups].map(([level, items]) => `<h2 class="list-floor">${level}층 <span>${items.length}곳</span></h2><ul class="booth-list">${items.map(({ b, menu }) =>
+  $('#list').innerHTML = [...groups].map(([level, items]) => `<h2 class="list-floor">${level ? level+'층' : '장소 미정'} <span>${items.length}곳</span></h2><ul class="booth-list">${items.map(({ b, menu }) =>
     boothRow(b, numbers.get(b.id), [roomName(b), b.category, menu && '메뉴 ' + menu.name].filter(Boolean).join(' · '))).join('')}</ul>`).join('');
 }
 $('#list').onclick = e => { const id = e.target.closest?.('[data-id]')?.dataset.id; const booth = id && booths.find(b => b.id === id); if (booth) detail(booth); };
@@ -425,7 +432,7 @@ function searchMap(query) {
     const hit = matchBooth(b, q);
     if (!hit.any) continue;
     hits.push({ type: 'booth', booth: b, number: numbers.get(b.id), floor: b.floor, label: b.name,
-      meta: `${b.floor}층 ${roomName(b)}${hit.menu && !hit.name ? ' · 메뉴 ' + hit.menu.name : b.category ? ' · ' + b.category : ''}`,
+      meta: `${b.floor ? b.floor+'층 '+roomName(b) : '장소 미정'}${hit.menu && !hit.name ? ' · 메뉴 ' + hit.menu.name : b.category ? ' · ' + b.category : ''}`,
       score: hit.score });
   }
   const boothPlaces = new Set(booths.map(locationKey)), seen = new Set();
@@ -462,6 +469,7 @@ async function chooseHit(hit) {
   await showOnMap(hit);
 }
 async function showOnMap(hit) {
+  if (hit.type==='booth' && !hit.floor) { detail(hit.booth); return; }
   backToMap();
   if (floor !== hit.floor) { floor = hit.floor; await renderMap(); }
   const roomId = hit.type === 'booth' ? canonicalRoom(hit.booth.roomId, hit.booth.floor) : hit.room.id;
@@ -538,7 +546,7 @@ async function reload() {
   document.title = `부스 지도 · ${name}`;
   categories = (data.categories || []).filter(name => typeof name === 'string' && name);
   booths = data.booths || [];
-  if (!booths.some(b => b.id === 'council')) booths.push(council);
+  if (!booths.some(b => b.id === 'council-food')) booths.push(council);
   await renderMap(); renderList();
 }
 // 은행 부스 관리 화면의 '지도에서 보기'는 ?booth=부스id로 열어 그 부스 위치를 바로 보여 준다.
@@ -593,10 +601,10 @@ async function refreshAvailability() {
   const revision = ++availabilityRevision;
   try {
     const boothId = button.dataset.booth;
-    const {data} = boothId === 'council' ? await getCouncilSettings()
+    const {data} = boothId === 'council-food' ? await getCouncilSettings()
       : await httpsCallable(functions,'festivalDesk')({action:'catalog',boothId});
     if (revision !== availabilityRevision || !button.isConnected) return;
-    button.dataset.pause = !data.acceptingNow ? '현재 예약 접수 시간이 아니거나 운영이 중지됐습니다.'
+    button.dataset.pause = data.awaitingProducts ? '관리자가 예약 상품과 가격을 등록하면 접수를 시작합니다.' : !data.acceptingNow ? '현재 예약 접수 시간이 아니거나 운영이 중지됐습니다.'
       : !data.menus?.some(menu=>!menu.paused) ? '지금 예약할 수 있는 상품이 없습니다.' : '';
   } catch {
     if (revision !== availabilityRevision || !button.isConnected) return;
@@ -651,7 +659,7 @@ async function updateManageable(profile, revision) {
   const role = profile?.role === 'class_rep' ? 'booth_rep' : profile?.role;
   if (profile?.status !== 'active') { manageable = new Set(); return; }
   if (role === 'admin1') { manageable = 'all'; return; }
-  if (['admin2','field_admin'].includes(role)) { manageable = new Set(['council']); return; }
+  if (['admin2','field_admin'].includes(role)) { manageable = new Set(['council-food']); return; }
   if (role !== 'booth_rep') { manageable = new Set(); return; }
   await ensureAppCheck();
   const { data } = await listDeskChoices();
