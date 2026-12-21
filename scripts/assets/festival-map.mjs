@@ -33,7 +33,7 @@ function check(plan) {
       const where = `${floor}층 ${i + 1}번째 블록`;
       if (!TYPES.includes(b.t)) throw Error(`${where}: 알 수 없는 종류 ${b.t}`);
       if (![b.x, b.y, b.w, b.h].every(Number.isFinite) || b.w <= 0 || b.h <= 0) throw Error(`${where}: 위치·크기를 확인하세요.`);
-      if (b.t !== 'room') return;
+      if (b.t !== 'room' && b.t !== 'garden') return;
       if (!ROOM_ID.test(b.id || '')) throw Error(`${where}: 방 id는 영문 소문자·숫자·-·_만 쓸 수 있습니다 (${b.id}).`);
       if (!b.name) throw Error(`${where}: 방 이름이 없습니다.`);
       if (!KINDS.includes(b.kind)) throw Error(`${where}: 방 분류를 확인하세요 (${b.kind}).`);
@@ -83,7 +83,7 @@ for (const floor of floors) {
   if (!blocks.length) throw Error(`${floor}층 배치가 비어 있습니다.`);
   writeFileSync(OUT + `floor${floor}.svg`, svgFor(floor, blocks));
   // rooms.json 순서가 부스 번호 순서다: 휴대폰 화면 위(그림 왼쪽)에서 아래로, 같은 줄이면 왼쪽(그림 아래)부터.
-  const ordered = blocks.filter((b) => b.t === 'room').sort((a, b) => a.x - b.x || b.y - a.y);
+  const ordered = blocks.filter((b) => b.t === 'room' || b.t === 'garden').sort((a, b) => a.x - b.x || b.y - a.y);
   rooms.push(...ordered.map((b) => ({ floor, id: b.id, name: b.name, kind: b.kind, x: round(b.x), y: round(b.y), w: round(b.w), h: round(b.h) })));
 }
 writeFileSync(OUT + 'rooms.json', JSON.stringify(rooms, null, 2) + '\n');
