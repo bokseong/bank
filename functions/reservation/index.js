@@ -274,7 +274,7 @@ async function allocatePendingSerials() {
       });
     }, {maxAttempts: 9});
     group.forEach(({resolve}, i) => resolve(start.map((value, index) =>
-      (index ? 'H-' : 'council-') + String(value + i + 1).padStart(4, '0'))));
+      (index ? 'H-' : 'council-food-') + String(value + i + 1).padStart(4, '0'))));
   } catch (error) {
     group.forEach(({reject}) => reject(error));
   } finally {
@@ -418,6 +418,7 @@ export const getPublicSettings = checkedCall(async () => {
   const publicPause = (pause) => pause ? { reason: pause.reason, label: pauseLabel(pause), until: pause.until === null ? null : new Date(pause.until).toISOString() } : null;
   const boothPause = pauses.all || null;
   return {
+    boothId:'council-food',
     pause: publicPause(boothPause),
     waitingTeams: waiting.data().count,
     eventName: settings.eventName,
@@ -522,7 +523,7 @@ export const createReservation = checkedCall(async (request) => {
     const active = paymentMethod === 'onsite' ? await transaction.get(db.collection('reservation/council/tickets').where('currentStatus', 'in', ACTIVE).orderBy('queueOrder')) : null;
     const ref = db.collection('reservation/council/tickets').doc(reservationNo);
     const reservation = {
-      reservationNo, reservationId:ref.id, studentIdNormalized: studentId, studentName,
+      boothId:'council-food', reservationNo, reservationId:ref.id, studentIdNormalized: studentId, studentName,
       // Keep the legacy fields for existing views/exports; menuPrice is now the order total.
       menuId: order.items[0].menuId, menuName: order.menuName, menuPrice: order.totalPrice,
       items: order.items, itemCount: order.itemCount,
@@ -600,7 +601,7 @@ export const confirmBankPayment = onRequest({ ...httpOptions, serviceAccount: pa
       const reservation = snapshot.data();
       if (checkoutId !== reservationId || (reservation.reservationId &&
           (reservation.reservationId !== reservationId || reservation.reservationNo !== reservationId ||
-           input.reservationNo !== reservationId || !/^council-\d{4,}$/.test(reservationId))) ||
+           input.reservationNo !== reservationId || !/^council-(?:food-)?\d{4,}$/.test(reservationId))) ||
           (input.reservationNo != null && input.reservationNo !== reservation.reservationNo))
         throw new HttpsError('failed-precondition','예약 번호가 결제 정보와 일치하지 않습니다.');
       if (reservation.paymentTransactionId === transactionId) return false;

@@ -7,6 +7,27 @@ import {festivalDesk} from '../bank/festival-desk.js';
 import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth} from '../bank/index.js';
 import {readProfile} from '../bank/profile-path.js';
 
+test('photo and keyring open for booking after catalog setup without a room',async()=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), users=db.collection('users');
+  const admin=users.doc(), buyer=users.doc();
+  await admin.set({role:'admin1',status:'active'});
+  await buyer.set({role:'member',name:'회원',status:'active',balance:500});
+  const call=(fn,actor,data)=>fn.run({auth:{uid:actor.id,token:{auth_time:1,email_verified:true}},data});
+  for(const boothId of ['council-photo','council-keyring']){
+    const booth=db.doc('info/booths/items/'+boothId);
+    await booth.set({name:boothId,visible:true,products:[],roomId:'',floor:0});
+    const reserve={action:'reserve',boothId,operationId:'first-booking',items:[{index:0,name:'체험',price:100,quantity:1}]};
+    await assert.rejects(call(festivalDesk,buyer,reserve),/상품과 가격/);
+    await call(saveFestivalBooth,admin,{id:boothId,name:boothId,visible:true,roomId:'',floor:0,products:[{name:'체험',price:100}]});
+    const order=await call(festivalDesk,buyer,reserve);
+    const receipt=await call(processOrderPayment,buyer,{orderId:order.orderId});
+    assert.equal(receipt.reservationNo,boothId+'-0001');
+    assert.equal((await db.doc('reservation/'+boothId+'/tickets/'+receipt.reservationNo).get()).get('uid'),buyer.id);
+  }
+});
+
 test('booth booking snapshots the representative catalog and settles exactly once', async () => {
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
@@ -113,6 +134,7 @@ test('council onsite QR obeys the booth switch and settles as one council ticket
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const {issueCouncilOnsiteOrder} = await import('../reservation/index.js');
   const db=getFirestore(), buyer=db.collection('users').doc(), staff=db.collection('users').doc();
+  await db.doc('reservation/council/settings/event').set({breakActive:false,pauses:{}},{mergeFields:['breakActive','pauses']});
   await Promise.all([
     buyer.set({name:'학생',role:'member',status:'active',balance:20000}),
     staff.set({name:'담당',role:'field_admin',workBooth:'council',status:'active'}),
@@ -139,7 +161,7 @@ test('council onsite QR obeys the booth switch and settles as one council ticket
   await toggle(true);
   const receipts=await Promise.all([pay(),pay()]);
   assert.equal(receipts[0].transactionId,receipts[1].transactionId);
-  assert.match(receipts[0].reservationId,/^council-\d{4,}$/);
+  assert.match(receipts[0].reservationId,/^council-food-\d{4,}$/);
   assert.equal(receipts[1].reservationNo,receipts[0].reservationId);
   const ticket=await db.doc('reservation/council/tickets/'+receipts[0].reservationId).get();
   assert.equal(ticket.get('reservationNo'),ticket.id);

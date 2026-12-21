@@ -39,6 +39,7 @@ async function checkActor(db,reader,item) {
 }
 
 function checkSale(sale,context,actorUid) {
+  if(sale?.nonRefundable===true) invalid('기부 완료 후에는 환불하거나 취소할 수 없습니다.');
   const {booth,council}=context;
   if (sale?.type!==(council?'reservation_payment':'payment') || sale.payerUid===actorUid ||
       !sale.boothUid || !sale.payerUid ||
@@ -145,6 +146,7 @@ async function plan(read,db,{ref,item}) {
   const context=await checkActor(db,read,item);
   const sale=original.data();
   checkSale(sale,context,item.actorUid);
+  if (sale.nonRefundable===true) invalid('기부 완료 후에는 환불하거나 취소할 수 없습니다.');
   if (sale.boothUid!==item.merchant || sale.payerUid!==item.payer || sale.amount!==item.amount) deny();
   if (existing && existing.status!=='awaiting_consent') invalid('이미 처리된 요청입니다.');
   if (existing && (existing.payerUid!==item.payer || existing.shopUid!==item.merchant || existing.amount!==item.amount)) deny();

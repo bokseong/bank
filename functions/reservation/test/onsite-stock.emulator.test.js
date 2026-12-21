@@ -67,7 +67,7 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   const customerToken='b'.repeat(64);
   const {reservation}=await call(createReservation,{customerToken,menuId:'odeng',operationId:randomUUID()});
   const id=reservation.id, data={checkoutId:id};
-  assert.match(id,/^council-\d{4,}$/);
+  assert.match(id,/^council-food-\d{4,}$/);
   assert.equal(reservation.reservationNo,id);
   await call(startReservationPayment,{reservationId:id,customerToken});
   const order=db.doc('bank/checkout/reservationCheckouts/'+id);

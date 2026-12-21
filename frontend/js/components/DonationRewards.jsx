@@ -37,7 +37,7 @@ export function DonationRewards() {
     e.preventDefault();if(busy || version===null)return;
     setBusy(true);setMsg('');
     try{
-      const {data}=await call({action:'saveDonationSettings',boothId:'donation',unit:Number(unit),quantity:Number(qty),version});
+      const {data}=await call({action:'saveDonationSettings',boothId:'council-donate',unit:Number(unit),quantity:Number(qty),version});
       setVersion(data.rule.version);setMsg('기부 응모권 지급 기준을 저장했습니다.');
     }catch(err){setMsg(friendlyError(err));}finally{setBusy(false);}
   }

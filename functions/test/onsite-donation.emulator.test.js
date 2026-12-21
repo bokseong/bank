@@ -6,7 +6,7 @@ import {festivalDesk,manageAppreciation,processOrderPayment,createPaymentReversa
 test('one-use onsite donations settle once, carry points, and reverse rewards without changing cash awards',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
-  const db=getFirestore(), boothId='donation';
+  const db=getFirestore(), boothId='council-donate';
   const admin='donation-admin', staff='donation-rep', donor='donation-student', other='donation-teacher', guest='donation-guest';
   const users=db.collection('users'), booth=db.doc('info/booths/items/'+boothId), site=db.doc('info/site'), rule=db.doc('info/donationRewards');
   const previousSite=await site.get(),previousRule=await rule.get();
@@ -31,7 +31,7 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   for(const uid of [staff,donor]) await assert.rejects(fund(uid),{code:'permission-denied'});
   const settings=(uid,v,unit,quantity)=>call(manageAppreciation,uid,{action:'saveDonationSettings',boothId,version:v,unit,quantity});
   const issue=async()=> (await desk(staff,'donationIssue')).token;
-  const pay=(uid,token,amount,version,expectedCarry,more={})=>call(processOrderPayment,uid,{action:'donate',boothId,token,amount,version,expectedCarry,...more});
+  const pay=(uid,token,amount,version,expectedCarry,more={})=>call(processOrderPayment,uid,{action:'donate',boothId,token,amount,version,expectedCarry,acceptedNoRefund:true,...more});
   await assert.rejects(issue(),/기준/);
   await assert.rejects(settings(guest,0,1000,2),{code:'permission-denied'});
   await settings(admin,0,1000,2);
@@ -57,6 +57,7 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   await assert.rejects(pay(donor,replaced,100,1,0),/사용/);
   await assert.rejects(pay(donor,first,0,1,0));
   await assert.rejects(pay(donor,first,6000,1,0),/부족/);
+  await assert.rejects(pay(donor,first,600,1,0,{acceptedNoRefund:false}),/안내/);
   const a=await Promise.all([pay(donor,first,600,1,0),pay(donor,first,600,1,0)]);
   assert.deepEqual(a[0],a[1]);assert.equal(a[0].carry,600);assert.equal(a[0].tickets,0);
   assert.equal((await desk(staff,'donationState',{token:first})).status,'paid');
@@ -72,6 +73,16 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   const c=await pay(donor,third,300,2,200);
   assert.deepEqual([c.tickets,c.carry],[1,0]);
   assert.equal((await users.doc(donor).get()).get('appreciationCount'),7);
+  const receiptNo=n=>'council-donate-'+String(initial.count+n).padStart(4,'0');
+  assert.deepEqual([a[0].donationNo,b.donationNo,c.donationNo],[1,2,3].map(receiptNo));
+  const saleDoc=db.doc('bank/ledger/transactions/'+a[0].transactionId);
+  assert.equal((await saleDoc.get()).get('donationNo'),receiptNo(1));
+  const merchantHistory=await desk(admin,'sales');
+  assert.ok(merchantHistory.rows.some(r=>r.donationNo===receiptNo(1) && r.nonRefundable));
+  for(const kind of ['refund','cancellation']) await assert.rejects(call(createPaymentReversalRequest,donor,{transactionId:a[0].transactionId,kind}),/환불/);
+  await assert.rejects(desk(staff,'refund',{saleId:a[0].transactionId}),/환불/);
+  // Receipts issued before the no-refund notice keep their original terms.
+  await saleDoc.update({nonRefundable:false});
   await call(createPaymentReversalRequest,donor,{transactionId:a[0].transactionId,kind:'refund'});
   await desk(staff,'refund',{saleId:a[0].transactionId});
   const after=await users.doc(donor).get();

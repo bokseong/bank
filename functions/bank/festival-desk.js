@@ -102,7 +102,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
   if (!auth) deny();
   const db = getFirestore(), input = request.data || {}, action = input.action;
 
-  if (action === 'refund') return approveRefund(db,auth,id(input.boothId),id(input.saleId));
+  if (action === 'refund') return approveRefund(db,auth,(input.boothId==='council-food' ? 'council' : id(input.boothId)),id(input.saleId));
   return db.runTransaction(async tx => {
     const actor = await readProfile(db, auth.uid, tx);
     const who = actor.ref;
@@ -135,7 +135,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       const result = await tx.get(role === 'admin1' ? booths : booths.where('managerUids','array-contains',auth.uid));
       return { booths: result.docs.map(d => ({ id:d.id, name:d.data().name })) };
     }
-    const boothId = id(input.boothId);
+    const boothId = (input.boothId==='council-food' ? 'council' : id(input.boothId));
     if (['onsiteQrSettings','setOnsiteQrEnabled'].includes(action)) {
       const boothRef = db.doc('info/booths/items/'+boothId);
       const booth = (await tx.get(boothRef)).data();
@@ -174,7 +174,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     if (['donationIssue','donationInspect','donationState'].includes(action)) {
       return handleDonation({tx,db,ref,booth,user,auth,input});
     }
-    if (boothId==='donation' && !['challenge','enter','sales','refundInbox','declineRefund'].includes(action))
+    if (boothId==='council-donate' && !['challenge','enter','sales','refundInbox','declineRefund'].includes(action))
       throw new HttpsError('failed-precondition','전용 기부 부스에서는 현장 기부 QR을 이용하세요.');
     if (action === 'linkMerchant') {
       if (role !== 'admin1') deny();
@@ -211,11 +211,13 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       if (session || !paymentRoles.includes(role) || !booth.visible || user.withdrawalId) deny();
       const paused = booth.breakActive || booth.breakUntil > Date.now();
       const site = action === 'catalog' ? await tx.get(db.doc('info/site')) : null;
+      const awaitingProducts=['council-photo','council-keyring'].includes(boothId) && !booth.products?.length;
       if (action === 'catalog') return {
-        boothName:booth.name, acceptingNow:site.get('festivalEnded')!==true && !paused && site.get('paymentStops')?.[boothId]!==true && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
+        awaitingProducts,boothName:booth.name, acceptingNow:!awaitingProducts && site.get('festivalEnded')!==true && !paused && site.get('paymentStops')?.[boothId]!==true && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
         menus:catalogProducts(booth.products).map((p,index)=>({id:String(index), productId:p.productId, name:p.name, price:p.price,
           description:p.description || '', optionGroups:p.optionGroups || [], paused:p.soldOut ? {label:'품절'} : null}))
       };
+      if (awaitingProducts) throw new HttpsError('failed-precondition','관리자가 예약 상품과 가격을 등록하면 접수를 시작합니다.');
       if (paused) throw new HttpsError('failed-precondition','휴식 중인 부스입니다.');
     }
     if (action === 'cancelPending') {
@@ -402,7 +404,7 @@ async function handleSales(tx,db,auth,input,ref,booth,council) {
       const sale = doc.data();
       const [reversal,queued] = sale.type==='payment'
         ? await tx.getAll(requests.doc(doc.id),refundQueueRef(db,doc.id)) : [];
-      return {id:doc.id,amount:sale.amount,type:sale.type,memo:sale.memo || '',studentId:await studentNumber(sale),
+      return {id:doc.id,donationNo:sale.donationNo || null,nonRefundable:sale.nonRefundable===true,amount:sale.amount,type:sale.type,memo:sale.memo || '',studentId:await studentNumber(sale),
         refundStatus:queued?.exists ? 'queued' : reversal?.get('status') || null,
         refundUntil:pickupRefundUntil(sale),
         pickupDeclined:sale.reservationStatus==='picked_up' || reversal?.get('declineReason')==='picked_up',

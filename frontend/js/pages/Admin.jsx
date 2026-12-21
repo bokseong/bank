@@ -286,7 +286,8 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
   const eligible = users.filter(user => user.status === "active" && normalizeRole(user.role) === "booth_rep");
   const merchants = users.filter(u => !u.systemMerchant && normalizeRole(u.role) === "shop");
   function location(booth) {
-    if (booth.id === 'donation') return '전용 기부 부스';
+    if (booth.id === 'council-donate') return '전용 기부 부스';
+    if (!booth.floor) return booth.name+' · 장소 미정';
     const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
     return `${booth.floor}층 · ${room?.name || booth.roomId} · ${booth.name}`;
   }
@@ -345,8 +346,10 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
         </div>
         {assigned.map(booth => <div className="adm-rep__booth" key={booth.id}><a className="bm-inline-link" href={base + "booth-management.html?booth=" + encodeURIComponent(booth.id)}>{location(booth)} 설정 ›</a>{formOpen && <button type="button" className="danger" disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button>}</div>)}
         {formOpen && <div className="adm-rep__form">
-          {booths.some(b=>b.id==='donation') && !assigned.some(b=>b.id==='donation') &&
-            <button type="button" disabled={busy} onClick={()=>change('donation',user.id,true)}>기부 부스 담당자로 지정</button>}
+          {booths.some(b=>b.id==='council-donate') && !assigned.some(b=>b.id==='council-donate') &&
+            <button type="button" disabled={busy} onClick={()=>change('council-donate',user.id,true)}>기부 부스 담당자로 지정</button>}
+          {booths.filter(b=>['council-photo','council-keyring'].includes(b.id) && !assigned.some(a=>a.id===b.id)).map(b=>
+            <button key={b.id} type="button" disabled={busy} onClick={()=>change(b.id,user.id,true)}>{b.name} 담당자로 지정</button>)}
           <label>진행 장소<select value={selected.kind || ""} onChange={e => update({ kind: e.target.value })}><option value="">선택하세요</option><option value="class">교실</option><option value="special">특수실</option></select></label>
           {selected.kind && <label>{classroom ? "학년" : "층"}<select value={selected.group || ""} onChange={e => update({ kind: selected.kind, group: e.target.value })}><option value="">선택하세요</option>{groups.map(n => <option key={n} value={n}>{n}{classroom ? "학년" : "층"}</option>)}</select></label>}
           {selected.group && <label>{classroom ? "반" : "특수실"}<select value={selected.roomId || ""} onChange={e => update({ ...selected, roomId: e.target.value, boothId: "" })}><option value="">선택하세요</option>{filtered.map(item => <option key={item.id} value={item.id}>{classroom ? item.id.split("-")[1] + "반" : item.name}</option>)}</select></label>}

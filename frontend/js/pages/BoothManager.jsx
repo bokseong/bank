@@ -85,7 +85,8 @@ export function BoothManager({ profile }) {
       setData(result);
       setBoothId((previous) => {
         const ids = result.booths.map((b) => b.id);
-        const wanted = [previous, session?.boothId, new URLSearchParams(location.search).get('booth'), profile.workBooth];
+        const requested=new URLSearchParams(location.search).get('booth');
+        const wanted = [previous, session?.boothId, requested==='council-food'?'council':requested, profile.workBooth];
         return wanted.find((id) => id && ids.includes(id)) || ids[0] || '';
       });
     }).catch((error) => { if (current) setMessage(friendlyError(error)); });
@@ -264,11 +265,11 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
   const full = scope === 'admin' || scope === 'manager';
   const canRefund = full || (council && scope === 'worker');
   const tabs = creating ? [['info', '부스 정보']]
-    : booth.id==='donation' ? [['sales','기부 내역']]
+    : booth.id==='council-donate' ? [['sales','기부 내역']]
     : council ? [['sell', '현장 결제'], ['queue', '예약'], ...(canRefund ? [['sales','환불 요청']] : [])]
     : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
     : [['sell', '현장 결제'], ['queue', '예약']];
-  const openSettings = admin && !council && booth.id!=='donation' && location.pathname.endsWith('/booth-management.html');
+  const openSettings = admin && !council && booth.id!=='council-donate' && location.pathname.endsWith('/booth-management.html');
   const showRefunds=canRefund && !creating && location.hash==='#refunds' &&
     new URLSearchParams(location.search).get('booth')===booth.id;
   const [tab, setTab] = useState(showRefunds ? 'sales' : openSettings ? 'info' : tabs[0][0]);
@@ -290,7 +291,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
   },[booth.id,creating,canRefund]);
   return (
     <>
-      {!creating && booth.id!=='donation' && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council} onChanged={onChanged} />}
+      {!creating && booth.id!=='council-donate' && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council} onChanged={onChanged} />}
       {council && canRefund && (
         <a className="bm-card bm-link-card" href={base + 'reservation/admin.html'}>
           <span><b>학생회 예약 운영실 열기</b><small>대기 줄·보류·노쇼·메뉴·운영 중단을 관리해요</small></span><span aria-hidden="true">›</span>
@@ -870,7 +871,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
       {admin && (
         <div className="bm-card bm-card--admin">
           <h3>1급 관리자 전용</h3>
-          <label className="bm-field">위치<select required value={form.room} onChange={(e) => set({ room: e.target.value })}>
+          <label className="bm-field">위치<select required={!['council-photo','council-keyring'].includes(booth.id)} value={form.room} onChange={(e) => set({ room: e.target.value })}>
             <option value="" disabled>장소를 고르세요</option>
             {rooms.map((r) => <option key={`${r.floor}:${r.id}`} value={`${r.floor}:${r.id}`}>{r.floor}층 {r.name}</option>)}
           </select></label>
@@ -947,9 +948,9 @@ function SalesTab({ boothId, requests, revision }) {
               const state=r.refundStatus==='queued'?'승인 처리 중':r.refundStatus==='declined'?'환불 거절':blocked || remaining || (r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type);
               return (
               <li key={r.id}>
-                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.studentId || '학번 없음'} · {state}</small></span>
+                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.donationNo && r.donationNo+' · '}{r.studentId || '학번 없음'} · {r.nonRefundable?'기부 · 환불 불가':state}</small></span>
                 <strong className={reversed(r.type) ? 'minus' : ''}>{reversed(r.type) ? '−' : ''}{won(r.amount)}</strong>
-                {r.type === 'payment' && !blocked && !r.refundStatus && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
+                {r.type === 'payment' && !r.nonRefundable && !blocked && !r.refundStatus && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
               </li>
             );})}
           </ul>}

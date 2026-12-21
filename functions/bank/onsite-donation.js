@@ -58,20 +58,20 @@ function reward(carry,amount,rule) {
 export async function donationSettings(tx,db,input,uid) {
   const ref=rulesRef(db), old=(await tx.get(ref)).data();
   if(input.action==='donationSettings') {
-    return {rule:old || null,booths:[{id:'donation',name:'기부 부스'}]};
+    return {rule:old || null,booths:[{id:'council-donate',name:'기부 부스'}]};
   }
   if(!positive(input.unit) || !positive(input.quantity)) throw new HttpsError('invalid-argument','단위 포인트와 지급 장수는 양의 정수로 입력하세요.');
   if(input.version!==(old?.version || 0)) throw fail('다른 관리자가 기준을 변경했습니다. 다시 열어 주세요.');
-  if(input.boothId && input.boothId!=='donation') throw fail('전용 기부 부스에서만 기부금을 받습니다.');
-  if(old?.unit===input.unit && old.quantity===input.quantity && old.boothId==='donation') return {rule:old};
-  const rule={unit:input.unit,quantity:input.quantity,boothId:'donation',version:(old?.version || 0)+1};
+  if(input.boothId && input.boothId!=='council-donate') throw fail('전용 기부 부스에서만 기부금을 받습니다.');
+  if(old?.unit===input.unit && old.quantity===input.quantity && old.boothId==='council-donate') return {rule:old};
+  const rule={unit:input.unit,quantity:input.quantity,boothId:'council-donate',version:(old?.version || 0)+1};
   tx.set(ref,{...rule,updatedAt:FieldValue.serverTimestamp(),updatedBy:uid});
   return {rule};
 }
 
 function checkDonationBooth(booth, boothId, config, rule) {
   if (!validRule(rule)) throw fail('1급 관리자가 기부 응모권 지급 기준을 먼저 설정하세요.');
-  if (!booth || rule.boothId!==boothId || boothId !== 'donation') {
+  if (!booth || rule.boothId!==boothId || boothId !== 'council-donate') {
     throw new HttpsError('failed-precondition','지정된 기부 부스를 선택하세요.');
   }
   if (config.festivalEnded || config.systemOpen === false || config.paymentStops?.[boothId] ||
@@ -125,6 +125,7 @@ export async function submitDonation(db,request) {
     const session=(await tx.get(qr)).data();
     if (!session || session.boothId!==data.boothId) throw fail('기부 QR을 다시 확인하세요.');
     if (session.status==='paid' && session.payerUid===uid && session.receipt.amount===data.amount) return session.receipt;
+    if(data.acceptedNoRefund!==true) throw fail('화면을 새로고침하고 기부 환불 불가 안내를 확인해 주세요.');
     if (session.status!=='open' || session.expiresAt.toMillis()<=Date.now()) throw fail('이미 사용했거나 만료된 기부 QR입니다.');
     const [site,boothSnap,ruleSnap]=await tx.getAll(db.doc('info/site'),db.collection('info/booths/items').doc(session.boothId),rulesRef(db));
     const config=site.data() || {}, booth=boothSnap.data(), rule=ruleSnap.data();
@@ -148,15 +149,18 @@ export async function submitDonation(db,request) {
     const fund=await donationFund(tx,db);
     requireApproval(tx,proof ? await tx.get(proof) : null,user,uid,order.path,amount);
     recordDonation(tx,db,fund,amount,false);
-    const now=FieldValue.serverTimestamp(), receipt={amount,tickets:accrued.tickets,carry:accrued.carry,transactionId:sale.id};
+    const number=(fund.opening?.count ?? fund.saved.opening.count)+(fund.saved?.count || 0)+1;
+    if(!positive(number)) throw fail('기부 번호를 확인하세요.');
+    const donationNo='council-donate-'+String(number).padStart(4,'0');
+    const now=FieldValue.serverTimestamp(), receipt={donationNo,amount,tickets:accrued.tickets,carry:accrued.carry,transactionId:sale.id};
     const periods=periodsRef(db,uid);
     tx.set(periods.doc(String(rule.version)),{version:rule.version,unit:rule.unit,quantity:rule.quantity,net:FieldValue.increment(amount)},{merge:true});
     tx.update(payer.ref,{balance:user.balance-amount,balanceVersion:FieldValue.increment(1),lastTransactionId:sale.id,updatedAt:now,
       appreciationCount:count+accrued.tickets,donationCarryPoints:accrued.carry});
     tx.update(shop.ref,{balance:FieldValue.increment(amount),balanceVersion:FieldValue.increment(1),lastTransactionId:sale.id,updatedAt:now});
-    tx.create(order,{source:'onsiteDonation',festivalBoothId:session.boothId,shopUid:session.shopUid,shopName:booth.name,payerUid:uid,amount,
+    tx.create(order,{source:'onsiteDonation',donationNo,nonRefundable:true,festivalBoothId:session.boothId,shopUid:session.shopUid,shopName:booth.name,payerUid:uid,amount,
       productName:'현장 기부',status:'paid',createdAt:now,paidAt:now,transactionId:sale.id});
-    tx.create(sale,{type:'payment',source:'onsiteDonation',donationRuleVersion:rule.version,donationTickets:accrued.tickets,
+    tx.create(sale,{type:'payment',source:'onsiteDonation',festivalBoothId:session.boothId,donationNo,nonRefundable:true,donationRuleVersion:rule.version,donationTickets:accrued.tickets,
       amount,payerUid:uid,buyerStudentId:user.studentId || '',boothUid:session.shopUid,boothName:booth.name,memo:'현장 포인트 기부',
       orderId:order.id,participantUids:[uid,session.shopUid],createdAt:now});
     tx.update(qr,{status:'paid',payerUid:uid,receipt});
