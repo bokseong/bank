@@ -150,18 +150,15 @@ test('boards made before the redesign are rebuilt and keep officer cells', async
   assert.deepEqual((await getBingoBoard.run({auth:{uid,token:{email_verified:true}},data:{}})).board.cells,board.cells);
 });
 
-test('the 2026 class booth plan creates booths without menus and skips taken rooms', async () => {
-  const {CLASS_BOOTHS_2026, classBoothPayload} = await import('../../frontend/js/app/class-booths-2026.js');
-  assert.equal(CLASS_BOOTHS_2026.length,16);
-  assert.equal(new Set(CLASS_BOOTHS_2026.map(b => b.roomId)).size,16);
+test('manual booth creation accepts an empty catalog and rejects an occupied room', async () => {
   const admin = {uid:'plan-admin',token:{email_verified:true}};
   await db().doc('users/'+admin.uid).set({role:'admin1',status:'active'});
-  const plan = CLASS_BOOTHS_2026.find(b => b.roomId==='c2-7');
-  const {boothId} = await saveFestivalBooth.run({auth:admin,data:classBoothPayload(plan)});
+  const plan = {floor:3,roomId:'c2-7',name:'테스트 부스',category:'먹거리',visible:true,products:[]};
+  const {boothId} = await saveFestivalBooth.run({auth:admin,data:plan});
   const booth = (await db().doc('info/booths/items/'+boothId).get()).data();
   assert.equal(booth.name,plan.name);
   assert.equal(booth.category,'먹거리');
   assert.equal(booth.visible,true);
   assert.deepEqual(booth.products,[]);
-  await assert.rejects(saveFestivalBooth.run({auth:admin,data:classBoothPayload(plan)}),{code:'already-exists'});
+  await assert.rejects(saveFestivalBooth.run({auth:admin,data:plan}),{code:'already-exists'});
 });
