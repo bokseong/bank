@@ -8,10 +8,10 @@ import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
 import { profileRef, readProfile } from './profile-path.js';
 import { classStates, ownWaits } from './booth-wait.js';
-import { getFirestore, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
+import { getFirestore, FieldPath, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { checkSession } from './operator-auth.js';
-import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge } from './bank-roles.js';
+import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge, councilCatalogBooths } from './bank-roles.js';
 
 const options = { region: 'asia-northeast3', enforceAppCheck: true };
 const processingWindow = 10;
@@ -130,10 +130,12 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       return {rows};
     }
     if (action === 'choices') {
-      if (!['admin1','booth_rep'].includes(role)) deny();
+      if (!['admin1','admin2','booth_rep'].includes(role)) deny();
       const booths = db.collection('info/booths/items');
-      const result = await tx.get(role === 'admin1' ? booths : booths.where('managerUids','array-contains',auth.uid));
-      return { booths: result.docs.map(d => ({ id:d.id, name:d.data().name })) };
+      const query = role === 'admin2' ? booths.where(FieldPath.documentId(),'in',councilCatalogBooths)
+        : role === 'admin1' ? booths : booths.where('managerUids','array-contains',auth.uid);
+      const result = await tx.get(query);
+      return { booths: result.docs.filter(d=>role==='admin1' || d.id!=='council-donate').map(d => ({ id:d.id, name:d.data().name })) };
     }
     const boothId = (input.boothId==='council-food' ? 'council' : id(input.boothId));
     if (['onsiteQrSettings','setOnsiteQrEnabled'].includes(action)) {
@@ -145,7 +147,6 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       const ref = boothId === 'council' ? db.doc('reservation/council/settings/onsiteQr') : boothRef;
       const enabled = boothId === 'council' ? (await tx.get(ref)).get('onsiteQrEnabled') === true : booth.onsiteQrEnabled !== false;
       if (action === 'onsiteQrSettings') return {enabled};
-      if (role === 'admin2') deny();
       if (typeof input.enabled !== 'boolean') throw new HttpsError('invalid-argument','현장 QR 결제 허용 여부를 선택하세요.');
       tx.set(ref,{onsiteQrEnabled:input.enabled,
         ...(boothId !== 'council' && {updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()})},{merge:true});
@@ -174,6 +175,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     if (['donationIssue','donationInspect','donationState'].includes(action)) {
       return handleDonation({tx,db,ref,booth,user,auth,input});
     }
+    if (boothId==='council-donate' && role!=='admin1' && !['reserve','catalog'].includes(action)) deny();
     if (boothId==='council-donate' && !['challenge','enter','sales','refundInbox','declineRefund'].includes(action))
       throw new HttpsError('failed-precondition','전용 기부 부스에서는 현장 기부 QR을 이용하세요.');
     if (action === 'linkMerchant') {

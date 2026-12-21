@@ -8,7 +8,7 @@ import { onCall } from './verified-call.js';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { activeLine, ownWaits, classStates, councilStates } from './booth-wait.js';
 import { alertThresholds, dueTimes, extraTimes, preference } from './wait-policy.js';
-import { normalizeRole, paymentRoles, hasBoothSession } from './bank-roles.js';
+import { normalizeRole, paymentRoles, hasBoothSession, councilCatalogBooths } from './bank-roles.js';
 
 const region = 'asia-northeast3';
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -220,7 +220,7 @@ export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'ba
   const link='booth-management.html?booth='+encodeURIComponent(boothId)+'#refunds';
   const name=boothId==='council'?'학생회 부스':booth.get('name') || '부스 관리';
   let sent=false;
-  for (const uid of boothId==='council'?[]:booth.get('managerUids') || []) {
+  for (const uid of ['council','council-donate'].includes(boothId)?[]:booth.get('managerUids') || []) {
     const user=await readProfile(db,uid);
     if (user.get('status')!=='active' || user.get('withdrawalId') ||
         normalizeRole(user.get('role'))!=='booth_rep' || uid===request.get('payerUid')) continue;
@@ -228,7 +228,7 @@ export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'ba
     await notifyPersonal(db,request.ref,uid,'refund-request',name,'새 환불 요청이 있습니다.',link,{boothId,refund:true});
   }
   if(!sent) {
-    const roles=boothId==='council' ? ['admin1','admin','admin2','field_admin'] : ['admin1','admin'];
+    const roles=boothId==='council' || councilCatalogBooths.includes(boothId) ? ['admin1','admin','admin2','field_admin'] : ['admin1','admin'];
     const admins=await db.collection('users').where('role','in',roles).get();
     for(const admin of admins.docs) {
       const uid=admin.get('uid') || admin.id;
@@ -316,8 +316,8 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
           if((await tx.get(ref)).get('status')!=='awaiting_consent') return false;
           if(message.adminOnly) {
             const role=normalizeRole(user.get('role'));
-            if(role!=='admin1' && !(role==='admin2' && message.boothId==='council')) return false;
-          } else if(normalizeRole(user.get('role'))!=='booth_rep' ||
+            if(role!=='admin1' && !(role==='admin2' && (message.boothId==='council' || councilCatalogBooths.includes(message.boothId)))) return false;
+          } else if(message.boothId==='council-donate' || normalizeRole(user.get('role'))!=='booth_rep' ||
               !(await tx.get(db.doc('info/booths/items/'+message.boothId))).get('managerUids')?.includes(uid)) return false;
         }
       }

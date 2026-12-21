@@ -81,7 +81,7 @@ function checkDonationBooth(booth, boothId, config, rule) {
 }
 
 export async function handleDonation({tx,db,ref,booth,user,auth,input}) {
-  const operator = ['admin','manager'].includes(boothStaffScope(user,auth,booth,ref.id));
+  const operator = boothStaffScope(user,auth,booth,ref.id) === 'admin';
   const donor = paymentRoles.includes(normalizeRole(user.role)) && !hasBoothSession(user,auth);
   if (user.withdrawalId || user.systemMerchant || (input.action === 'donationInspect' ? !donor : !operator)) {
     throw new HttpsError('permission-denied','기부 접수 권한을 확인하세요.');

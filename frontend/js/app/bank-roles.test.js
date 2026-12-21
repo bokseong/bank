@@ -29,9 +29,9 @@ describe('근무 부스와 재인증', () => {
   const booth = {managerUids:['rep']};
   const scope = (changes, room='class-1-2') => boothStaffScope({status:'active', ...changes},auth,booth,room);
   it('2급은 기존 코드도 학생회 부스만 운영하고 3급은 운영할 수 없다', () => {
-    for (const room of ['class-1-2','council']) {
-      expect(scope({role:'field_admin',workBooth:'class-1-2'},room)).toBe(room === 'council' ? 'worker' : null);
-      expect(scope({role:'admin2',workBooth:'class-1-2'},room)).toBe(room === 'council' ? 'worker' : null);
+    for (const [room,expected] of [['class-1-2',null],['council','worker'],['council-photo','manager'],['council-keyring','manager'],['council-donate',null]]) {
+      expect(scope({role:'field_admin',workBooth:'class-1-2'},room)).toBe(expected);
+      expect(scope({role:'admin2',workBooth:'class-1-2'},room)).toBe(expected);
       for (const role of ['admin3','member','deposit_checker']) {
         expect(scope({role,workBooth:room},room)).toBeNull();
       }

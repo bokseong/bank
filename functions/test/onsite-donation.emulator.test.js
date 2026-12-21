@@ -30,7 +30,7 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   for(const uid of [secondAdmin,guest]) assert.deepEqual(await fund(uid),initial);
   for(const uid of [staff,donor]) await assert.rejects(fund(uid),{code:'permission-denied'});
   const settings=(uid,v,unit,quantity)=>call(manageAppreciation,uid,{action:'saveDonationSettings',boothId,version:v,unit,quantity});
-  const issue=async()=> (await desk(staff,'donationIssue')).token;
+  const issue=async()=> (await desk(admin,'donationIssue')).token;
   const pay=(uid,token,amount,version,expectedCarry,more={})=>call(processOrderPayment,uid,{action:'donate',boothId,token,amount,version,expectedCarry,acceptedNoRefund:true,...more});
   await assert.rejects(issue(),/기준/);
   await assert.rejects(settings(guest,0,1000,2),{code:'permission-denied'});
@@ -52,15 +52,19 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   await booth.update({managerUids:[]});
   await assert.rejects(desk(staff,'donationIssue'),{code:'permission-denied'});
   await booth.update({managerUids:[staff]});
+  for(const uid of [staff,secondAdmin,guest]){
+    for(const action of ['donationIssue','sales','challenge','enter'])
+      await assert.rejects(desk(uid,action),{code:'permission-denied'});
+  }
   const replaced=await issue();
-  const first=(await desk(staff,'donationIssue',{previous:replaced})).token;
+  const first=(await desk(admin,'donationIssue',{previous:replaced})).token;
   await assert.rejects(pay(donor,replaced,100,1,0),/사용/);
   await assert.rejects(pay(donor,first,0,1,0));
   await assert.rejects(pay(donor,first,6000,1,0),/부족/);
   await assert.rejects(pay(donor,first,600,1,0,{acceptedNoRefund:false}),/안내/);
   const a=await Promise.all([pay(donor,first,600,1,0),pay(donor,first,600,1,0)]);
   assert.deepEqual(a[0],a[1]);assert.equal(a[0].carry,600);assert.equal(a[0].tickets,0);
-  assert.equal((await desk(staff,'donationState',{token:first})).status,'paid');
+  assert.equal((await desk(admin,'donationState',{token:first})).status,'paid');
   await assert.rejects(pay(other,first,600,1,0),/사용/);
   assert.equal((await desk(donor,'donationInspect',{token:first})).receipt.transactionId,a[0].transactionId);
   await call(manageAppreciation,admin,{action:'add',uid:donor,name:donor,studentId:'4571',quantity:4,expected:0});
@@ -80,11 +84,12 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   const merchantHistory=await desk(admin,'sales');
   assert.ok(merchantHistory.rows.some(r=>r.donationNo===receiptNo(1) && r.nonRefundable));
   for(const kind of ['refund','cancellation']) await assert.rejects(call(createPaymentReversalRequest,donor,{transactionId:a[0].transactionId,kind}),/환불/);
-  await assert.rejects(desk(staff,'refund',{saleId:a[0].transactionId}),/환불/);
+  await assert.rejects(desk(staff,'refund',{saleId:a[0].transactionId}),{code:'permission-denied'});
+  await assert.rejects(desk(admin,'refund',{saleId:a[0].transactionId}),/환불/);
   // Receipts issued before the no-refund notice keep their original terms.
   await saleDoc.update({nonRefundable:false});
   await call(createPaymentReversalRequest,donor,{transactionId:a[0].transactionId,kind:'refund'});
-  await desk(staff,'refund',{saleId:a[0].transactionId});
+  await desk(admin,'refund',{saleId:a[0].transactionId});
   const after=await users.doc(donor).get();
   assert.deepEqual([after.get('balance'),after.get('appreciationCount'),after.get('donationCarryPoints')],[4100,5,400]);
   assert.equal((await merchantDoc.get()).get('balance'),900);

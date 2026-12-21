@@ -71,7 +71,7 @@ const canonicalRoom = (id, level) => level === 5 && id === 'math2' ? 'math1' : i
 const roomName = booth => booth.placeName || rooms.find(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor)?.name || booth.roomId;
 function detail(b) {
   if (b.id === DONATION.id) {
-    $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${b.floor}층 · ${esc(roomName(b))}</p><p>현장에서 일회용 QR로 기부할 수 있습니다.</p><a href="../donation/">기부 방법 보기</a>`;
+    $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${b.floor}층 · ${esc(roomName(b))}</p><p>현장에서 일회용 QR로 기부할 수 있습니다.</p><a class="donation-map-link" href="../donation/">기부 방법 보기</a>`;
     $('#detail').showModal();
     return;
   }
@@ -667,7 +667,7 @@ async function updateManageable(profile, revision) {
   const role = profile?.role === 'class_rep' ? 'booth_rep' : profile?.role;
   if (profile?.status !== 'active') { manageable = new Set(); return; }
   if (role === 'admin1') { manageable = 'all'; return; }
-  if (['admin2','field_admin'].includes(role)) { manageable = new Set(['council-food']); return; }
+  if (['admin2','field_admin'].includes(role)) { manageable = new Set(['council-food','council-photo','council-keyring']); return; }
   if (role !== 'booth_rep') { manageable = new Set(); return; }
   await ensureAppCheck();
   const { data } = await listDeskChoices();

@@ -346,8 +346,6 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
         </div>
         {assigned.map(booth => <div className="adm-rep__booth" key={booth.id}><a className="bm-inline-link" href={base + "booth-management.html?booth=" + encodeURIComponent(booth.id)}>{location(booth)} 설정 ›</a>{formOpen && <button type="button" className="danger" disabled={busy} onClick={() => change(booth.id, user.id, false)}>해제</button>}</div>)}
         {formOpen && <div className="adm-rep__form">
-          {booths.some(b=>b.id==='council-donate') && !assigned.some(b=>b.id==='council-donate') &&
-            <button type="button" disabled={busy} onClick={()=>change('council-donate',user.id,true)}>기부 부스 담당자로 지정</button>}
           {booths.filter(b=>['council-photo','council-keyring'].includes(b.id) && !assigned.some(a=>a.id===b.id)).map(b=>
             <button key={b.id} type="button" disabled={busy} onClick={()=>change(b.id,user.id,true)}>{b.name} 담당자로 지정</button>)}
           <label>진행 장소<select value={selected.kind || ""} onChange={e => update({ kind: e.target.value })}><option value="">선택하세요</option><option value="class">교실</option><option value="special">특수실</option></select></label>
@@ -731,7 +729,7 @@ export function Admin({ config, profile }) {
     <MenuLink to="donationFund" title="기부금 조회" note="포인트 기부 접수액·환불액·순기부금" onOpen={open} />
     {normalizeRole(profile.role) === "admin2" ? <>
       <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약·수령·접수 중지 관리" />
-      <MenuLink href={base + "booth-management.html?booth=council#refunds"} title="학생회 부스 현장 운영" note="현장 결제 QR·환불 요청 관리" />
+      <MenuLink href={base + "booth-management.html?booth=council-food"} title="학생회 부스 관리" note="먹거리·사진·키링 부스 운영 및 설정" />
     </> : <MenuLink href={base + "bingo-officer.html"} title="학생회를 찾아라" note="행사 운영·임원 QR·응모 명단" />}
   </div>;
 
