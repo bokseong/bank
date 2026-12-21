@@ -33,7 +33,7 @@ export function About() {
         </section>
         <section className="info-card" id="contact" style={{scrollMarginTop:"6rem"}}>
           <h2>운영 및 문의 창구</h2>
-          <p>충전·결제 오류와 개인정보 관련 요청은 학생회 기부 부스(운영본부)에서 접수합니다. 방문이 어려우면 아래 연락처로 문의해 주세요. 공개 채팅에는 학번, 계좌번호, 거래 화면을 올리지 마세요. 비밀번호나 인증번호는 운영자에게도 보내지 마세요.</p>
+          <p>충전·결제 오류와 개인정보 관련 요청은 학생회 기부 부스에서 접수합니다. 방문이 어려우면 아래 연락처로 문의해 주세요. 공개 채팅에는 학번, 계좌번호, 거래 화면을 올리지 마세요. 비밀번호나 인증번호는 운영자에게도 보내지 마세요.</p>
           <div dangerouslySetInnerHTML={{ __html: contacts }} />
         </section>
         <section className="legal-grid" aria-label="약관과 개인정보 안내">
