@@ -7,7 +7,7 @@ import {festivalDesk} from '../bank/festival-desk.js';
 import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth} from '../bank/index.js';
 import {readProfile} from '../bank/profile-path.js';
 
-test('photo and keyring open for booking after catalog setup without a room',async()=>{
+test('photo in the garden and keyring without a room open after catalog setup',async()=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore(), users=db.collection('users');
@@ -17,10 +17,11 @@ test('photo and keyring open for booking after catalog setup without a room',asy
   const call=(fn,actor,data)=>fn.run({auth:{uid:actor.id,token:{auth_time:1,email_verified:true}},data});
   for(const boothId of ['council-photo','council-keyring']){
     const booth=db.doc('info/booths/items/'+boothId);
-    await booth.set({name:boothId,visible:true,products:[],roomId:'',floor:0});
+    const location=boothId==='council-photo'?{roomId:'garden',floor:1}:{roomId:'',floor:0};
+    await booth.set({name:boothId,visible:true,products:[],...location});
     const reserve={action:'reserve',boothId,operationId:'first-booking',items:[{index:0,name:'체험',price:100,quantity:1}]};
     await assert.rejects(call(festivalDesk,buyer,reserve),/상품과 가격/);
-    await call(saveFestivalBooth,admin,{id:boothId,name:boothId,visible:true,roomId:'',floor:0,products:[{name:'체험',price:100}]});
+    await call(saveFestivalBooth,admin,{id:boothId,name:boothId,visible:true,...location,products:[{name:'체험',price:100}]});
     const order=await call(festivalDesk,buyer,reserve);
     const receipt=await call(processOrderPayment,buyer,{orderId:order.orderId});
     assert.equal(receipt.reservationNo,boothId+'-0001');

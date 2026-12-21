@@ -80,6 +80,12 @@ test('room codes follow the portrait map from west to east within each building 
       assert.ok(ordinal <= 10);
     }
   }
+  const garden = rooms.find(room => room.floor === 1 && room.id === 'garden');
+  assert.equal(garden?.name,'가온 중앙 정원');
+  const gardenCode = boothProfileId({floor:garden.floor,roomId:garden.id});
+  assert.equal(gardenCode,'booth-140');
+  assert.ok(!seen.has(gardenCode));
+  seen.add(gardenCode);
   assert.equal(seen.size,rooms.length);
 });
 
