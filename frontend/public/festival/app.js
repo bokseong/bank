@@ -632,6 +632,7 @@ onAuthStateChanged(auth, async user => {
   stopBankProfile = profileAccess(db, user.uid, {doc,onSnapshot}).watch(snapshot => {
     if (revision !== authRevision || snapshot.metadata.fromCache) return;
     const data = snapshot.data();
+    if (data?.status === 'suspended') return location.replace('../suspended.html');
     profile = shortcutProfile(data, token.claims.auth_time);
     manageable = new Set();
     const current = ++manageRevision;

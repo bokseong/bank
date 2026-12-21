@@ -36,8 +36,11 @@ test('registration needs existing membership, exposure requires fresh password p
 
 test('first sign-in, normal operator sessions and passkey revocation checks',()=>{
   checkLoginStatus(undefined);
-  for (const user of [{status:'suspended'},{withdrawalId:'pending'},{systemMerchant:true}])
-    assert.throws(()=>checkLoginStatus(user),denied);
+  assert.throws(()=>checkLoginStatus({status:'suspended'}), {
+    ...denied, message:/\[ACCOUNT_SUSPENDED\]/, details:{reason:'account_suspended'}
+  });
+  for (const user of [{withdrawalId:'pending'},{systemMerchant:true}])
+    assert.throws(()=>checkLoginStatus(user), error=>error.code===denied.code && !error.details?.reason);
   for (const role of ['member','teacher','booth_rep','admin','admin1','admin2','field_admin','admin3','deposit_checker']){
     const profile={status:'active',role,passkeyId:'key'};
     const auth={token:{firebase:{sign_in_provider:'password'}}};

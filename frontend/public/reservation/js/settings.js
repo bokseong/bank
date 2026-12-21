@@ -1,4 +1,4 @@
-import { watchStaffAccess } from './staff-access.js?v=20261213-session';
+import { showStaffLoginError, watchStaffAccess } from './staff-access.js?v=20261213-session';
 import { functions } from './firebase.js?v=20261213-session';
 import { auth, db, signOutReservation } from './firebase-staff.js?v=20261213-session';
 import { staffPasswordLogin } from '../../password-defense.js';
@@ -51,8 +51,8 @@ qsa('[data-settings-export]').forEach((button) => button.addEventListener('click
   catch (error) { showToast(friendlyError(error), 5000); } finally { setBusy(button, false); }
 }));
 
-qs('#settings-login-form').addEventListener('submit', async (event) => { event.preventDefault(); show(qs('#settings-login-error'), false); try { await staffPasswordLogin(auth, functions, httpsCallable, signInWithEmailAndPassword, qs('#settings-email'), qs('#settings-password')); } catch (error) { qs('#settings-login-error').textContent = friendlyError(error); show(qs('#settings-login-error'), true); } });
-qs('#settings-google-login').addEventListener('click', async () => { show(qs('#settings-login-error'), false); setBusy(qs('#settings-google-login'), true, 'Google 로그인 중…'); try { await signInWithPopup(auth, googleProvider); } catch (error) { qs('#settings-login-error').textContent = friendlyError(error); show(qs('#settings-login-error'), true); } finally { setBusy(qs('#settings-google-login'), false); } });
+qs('#settings-login-form').addEventListener('submit', async (event) => { event.preventDefault(); show(qs('#settings-login-error'), false); try { await staffPasswordLogin(auth, functions, httpsCallable, signInWithEmailAndPassword, qs('#settings-email'), qs('#settings-password')); } catch (error) { showStaffLoginError(error, 'settings'); } });
+qs('#settings-google-login').addEventListener('click', async () => { show(qs('#settings-login-error'), false); setBusy(qs('#settings-google-login'), true, 'Google 로그인 중…'); try { await signInWithPopup(auth, googleProvider); } catch (error) { showStaffLoginError(error, 'settings'); } finally { setBusy(qs('#settings-google-login'), false); } });
 qs('#settings-logout').addEventListener('click', signOutReservation);
 watchStaffAccess('settings', loadSettingsPage, () => {
   unsubscribers.forEach((unsubscribe) => unsubscribe());

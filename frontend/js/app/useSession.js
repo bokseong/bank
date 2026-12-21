@@ -1,4 +1,5 @@
 import { profileAccess, rememberRoute } from '../../public/profile-access.js';
+import { isAccountSuspended } from '../../public/account-suspension.js';
 import { watchMember } from './memberStream';
 import { httpsCallable } from 'firebase/functions';
 import { storeWaitNotificationOwner } from './waitNotificationOwner';
@@ -40,8 +41,22 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
       };
       function fail(error) {
         if (!current()) return;
+        const endedSession = clear;
         clear();
+        if (!publicPage && isAccountSuspended(error)) {
+          location.replace(base + "suspended.html");
+          return;
+        }
         setS({ ...initial, user, loading: false, error: friendlyError(error) });
+        // The site listener may lose access before the profile listener receives the suspension.
+        if (!publicPage && error?.code === 'permission-denied') {
+          import("../firestoreClient")
+            .then(sdk => profileAccess(sdk.db, user.uid, sdk).get(sdk.getDocFromServer))
+            .then(snapshot => {
+              if (!disposed && clear === endedSession && auth.currentUser?.uid === user.uid &&
+                  snapshot.data()?.status === 'suspended') location.replace(base + "suspended.html");
+            }).catch(() => {});
+        }
       }
       // A listener can wait indefinitely for the first non-cached response offline.
       timer = setTimeout(() => fail(new Error("연결이 지연되고 있습니다. 네트워크를 확인하고 다시 시도하세요.")), 30000);
@@ -50,6 +65,11 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
 
       async function receive(snapshot, site, live = Boolean(snapshot.ref && site?.ref)) {
         if (!current()) return;
+        if (!publicPage && snapshot.data()?.status === 'suspended') {
+          clear();
+          location.replace(base + "suspended.html");
+          return;
+        }
         const active = ++version;
         try {
           const { claims } = await token;
