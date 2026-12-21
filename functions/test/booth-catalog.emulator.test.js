@@ -66,7 +66,7 @@ test('room codes follow the portrait map from west to east within each building 
       const wing = {'본관동':1,'후관동':2,'복성관':3}[building.text];
       const spaces = rooms.filter(room => {
         const x = room.x + room.w/2, y = room.y + room.h/2;
-        return room.floor === Number(floor) && x >= building.x && x <= building.x + building.w &&
+        return room.id !== 'gym' && room.floor === Number(floor) && x >= building.x && x <= building.x + building.w &&
           y >= building.y && y <= building.y + building.h;
       }).sort((a,b) => (a.x+a.w/2)-(b.x+b.w/2) || b.y-a.y);
       let ordinal = 0;
@@ -86,7 +86,9 @@ test('room codes follow the portrait map from west to east within each building 
   assert.equal(gardenCode,'booth-140');
   assert.ok(!seen.has(gardenCode));
   seen.add(gardenCode);
-  assert.equal(seen.size,rooms.length);
+  const gym = rooms.filter(room => room.id === 'gym');
+  assert.deepEqual(gym.map(room => [room.floor,room.name]),[[3,'체육관']]);
+  assert.equal(seen.size+gym.length,rooms.length);
 });
 
 test('new booths use the settlement ID and old booth references remain assignable', async () => {

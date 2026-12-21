@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHmac} from 'node:crypto';
+import {createHmac,randomUUID} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 import {festivalDesk} from '../bank/festival-desk.js';
-import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth} from '../bank/index.js';
+import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth,setFestivalBoothManager} from '../bank/index.js';
 import {readProfile} from '../bank/profile-path.js';
 
-test('photo in the garden and keyring without a room open after catalog setup',async()=>{
+test('photo in the garden and keyring in STEAM open after catalog setup',async(t)=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db=getFirestore(), users=db.collection('users');
@@ -17,7 +17,8 @@ test('photo in the garden and keyring without a room open after catalog setup',a
   const call=(fn,actor,data)=>fn.run({auth:{uid:actor.id,token:{auth_time:1,email_verified:true}},data});
   for(const boothId of ['council-photo','council-keyring']){
     const booth=db.doc('info/booths/items/'+boothId);
-    const location=boothId==='council-photo'?{roomId:'garden',floor:1}:{roomId:'',floor:0};
+    t.after(()=>booth.delete());
+    const location={roomId:boothId==='council-photo'?'garden':'steam',floor:1};
     await booth.set({name:boothId,visible:true,products:[],...location});
     const reserve={action:'reserve',boothId,operationId:'first-booking',items:[{index:0,name:'체험',price:100,quantity:1}]};
     await assert.rejects(call(festivalDesk,buyer,reserve),/상품과 가격/);
@@ -26,6 +27,38 @@ test('photo in the garden and keyring without a room open after catalog setup',a
     const receipt=await call(processOrderPayment,buyer,{orderId:order.orderId});
     assert.equal(receipt.reservationNo,boothId+'-0001');
     assert.equal((await db.doc('reservation/'+boothId+'/tickets/'+receipt.reservationNo).get()).get('uid'),buyer.id);
+  }
+});
+
+test('two gym clubs have separate managers, reservations and settlement balances',async()=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), users=db.collection('users');
+  const admin=users.doc(), buyer=users.doc(), rep=users.doc();
+  await admin.set({role:'admin1',status:'active'});
+  await buyer.set({name:'테스트 회원',role:'member',status:'active',balance:500});
+  await rep.set({role:'booth_rep',status:'active'});
+  const call=(fn,user,data)=>fn.run({auth:{uid:user.id,token:{auth_time:1,email_verified:true}},data});
+  const location={floor:3,roomId:'gym'};
+  const clubs=[100,200].map(price=>({...location,name:'전시 '+price,visible:true,creationKey:randomUUID(),products:[{name:'체험',price}]}));
+  const [first,second,retry]=await Promise.all([clubs[0],clubs[1],clubs[0]].map(input=>call(saveFestivalBooth,admin,input)));
+  assert.notEqual(first.boothId,second.boothId);
+  assert.deepEqual(first,retry);
+  await assert.rejects(call(setFestivalBoothManager,admin,{assigned:true,uid:rep.id,location:{...location,name:'체육관'}}),{code:'failed-precondition'});
+  await call(setFestivalBoothManager,admin,{assigned:true,uid:rep.id,boothId:first.boothId});
+  await rep.update({boothSession:{authTime:1,boothId:first.boothId}});
+  await assert.rejects(call(saveFestivalBooth,rep,{...clubs[1],id:second.boothId}),{code:'permission-denied'});
+  for(const [i,{boothId}] of [first,second].entries()){
+    const item=clubs[i].products[0];
+    const order=await call(festivalDesk,buyer,{action:'reserve',boothId,operationId:'gym-booking-'+i,items:[{...item,index:0,quantity:1}]});
+    const receipt=await call(processOrderPayment,buyer,{orderId:order.orderId});
+    assert.equal(receipt.reservationNo,boothId+'-0001');
+    assert.equal((await db.doc('reservation/'+boothId+'/tickets/'+receipt.reservationNo).get()).get('uid'),buyer.id);
+  }
+  for(const [i,{boothId}] of [first,second].entries()){
+    const settlement=await users.doc('booth-'+boothId).get();
+    assert.equal(settlement.get('settlementBoothId'),boothId);
+    assert.equal(settlement.get('balance'),clubs[i].products[0].price);
   }
 });
 

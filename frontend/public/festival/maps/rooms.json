@@ -191,6 +191,16 @@
   },
   {
     "floor": 3,
+    "id": "gym",
+    "name": "체육관",
+    "kind": "special",
+    "x": 0,
+    "y": 64,
+    "w": 88,
+    "h": 62
+  },
+  {
+    "floor": 3,
     "id": "c2-1",
     "name": "2-1",
     "kind": "class",

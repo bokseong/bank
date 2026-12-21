@@ -20,7 +20,7 @@ import net from "node:net";
 import {cancelWithdrawalReservations} from './withdrawal.js';
 import {withAuditDetails} from './audit-details.js';
 import {festivalCategories, publicBoothCategory} from './booth-categories.js';
-import {assignSettlement, boothProfileId} from './booth-settlement.js';
+import {assignSettlement, boothProfileId, isSharedBoothRoom} from './booth-settlement.js';
 import { assertProfileOwner, readProfile, profileRef, routeRef, profileId, relocateProfile } from './profile-path.js';
 import { onInit } from 'firebase-functions/v2';
 import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
@@ -2702,6 +2702,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     const userRef = await profileRef(db, uid, tx);
     let boothRef;
     if (newRoom) {
+      if (isSharedBoothRoom(newRoom)) throw new HttpsError('failed-precondition','체육관 부스를 먼저 등록한 뒤 담당할 부스를 선택하세요.');
       const generatedId = boothProfileId(newRoom);
       const {roomId,floor} = newRoom;
       const legacyId = /^c[1-3]-[1-8]$/.test(roomId) ? 'class-'+roomId.slice(1) : `room-${floor}-${roomId}`;
@@ -2771,7 +2772,11 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const booths = db.collection('info/booths/items');
   const roomId = String(input.roomId || '').trim(), floor = Number(input.floor);
   const location = {roomId,floor};
-  const id = requestedId || boothProfileId(location);
+  const sharedRoom = isSharedBoothRoom(location);
+  const createInGym = !requestedId && sharedRoom;
+  if (createInGym && (typeof input.creationKey !== 'string' || !/^[a-f0-9-]{36}$/i.test(input.creationKey)))
+    throw new HttpsError('invalid-argument','체육관 부스 등록 화면을 다시 열어 주세요.');
+  const id = requestedId || (sharedRoom ? 'gym-'+sha256(request.auth.uid+'/'+input.creationKey).slice(0,16) : boothProfileId(location));
   const ref = booths.doc(id);
   const productIds = await db.runTransaction(async tx => {
     const current = await tx.get(ref), old = current.data();
@@ -2783,7 +2788,8 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     if (!admin && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
     if (!admin && ['council-photo','council-keyring'].includes(id) && !old.products?.length && products.length)
       throw new HttpsError('permission-denied','첫 예약 상품과 가격은 1급 관리자가 등록해야 합니다.');
-    if (!current.exists && requestedId && requestedId !== boothProfileId(location)) {
+    if (createInGym && current.exists) return (old.products || []).map(p => p.productId);
+    if (!current.exists && requestedId && (sharedRoom || requestedId !== boothProfileId(location))) {
       throw new HttpsError('invalid-argument','부스 ID는 선택한 장소에서 자동으로 정해집니다.');
     }
     if (current.exists && !requestedId) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다. 기존 부스를 수정하세요.');
@@ -2803,12 +2809,14 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
         clearSpot.push(...await bingoSpotConflicts(tx, booths, spot, id));
       }
       if (!unplaced && (roomId !== old?.roomId || floor !== old?.floor)) {
-        const locationId = boothProfileId(location);
+        const locationId = sharedRoom ? null : boothProfileId(location);
         if (old && /^booth-\d{3,4}$/.test(id) && id !== locationId) {
           throw new HttpsError('failed-precondition','장소로 발급된 부스 ID는 이동할 수 없습니다.');
         }
-        const existing = await tx.get(booths.where('floor','==',floor).where('roomId','==',roomId));
-        if (existing.docs.some(booth=>booth.id !== id)) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다.');
+        if (!sharedRoom) {
+          const existing = await tx.get(booths.where('floor','==',floor).where('roomId','==',roomId));
+          if (existing.docs.some(booth=>booth.id !== id)) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다.');
+        }
         if (old?.merchantUid) await assignSettlement(tx, db, ref, {...old,...location});
       }
     }
