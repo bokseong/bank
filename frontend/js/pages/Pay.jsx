@@ -9,13 +9,26 @@ import { authorize } from '../app/accountSecurity';
 import { Camera, QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { base } from "../app/shared";
-import { settleQrOrder } from "../qr";
+import { settleQrOrder, parseOrderQr } from "../qr";
+import {donationUrl,parseDonationQr} from '../app/donationQr';
+import {DonationForm} from './DonationForm';
 import { Scanner } from "../components/Scanner";
 import { friendlyError, won } from "../domain";
 import { functions } from "../firebase";
 import { db } from "../firestoreClient";
 
-export function Pay({ profile, config, refreshBalance }) {
+export function Pay(props) {
+  const [href,setHref]=useState(location.href);
+  useEffect(()=>{
+    const changed=()=>setHref(location.href);
+    window.addEventListener('hashchange',changed);
+    return ()=>window.removeEventListener('hashchange',changed);
+  },[]);
+  const qr=parseDonationQr(href);
+  return qr ? <DonationForm key={qr.token} qr={qr} {...props}/> : <OrderPay {...props}/>;
+}
+
+function OrderPay({ profile, config, refreshBalance }) {
   const [invoice, setInvoice] = useState(null),
     [reservationCheckout, setReservationCheckout] = useState(null),
     [scanning, setScanning] = useState(false),
@@ -230,7 +243,8 @@ export function Pay({ profile, config, refreshBalance }) {
       ) : (
         <>
           {scanning ? (
-            <Scanner onRead={read} onClose={() => setScanning(false)} />
+            <Scanner parse={text=>parseDonationQr(text) || parseOrderQr(text)}
+              onRead={qr=>qr.token ? location.assign(donationUrl(qr.boothId,qr.token)) : read(qr)} onClose={() => setScanning(false)} />
           ) : !invoice && !reservationCheckout ? (
             <div className="scan-start">
               <Camera />

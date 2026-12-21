@@ -121,6 +121,8 @@ export function BoothManager({ profile }) {
       {message && <p className="bm-message" role="status">{message}</p>}
       {data.admin && !session && !creating && <ClassBoothImport booths={data.booths} onDone={() => refreshBooths()} />}
       {booth && scope === 'locked' && <EnterBoothMode boothId={boothId} boothName={booth.name} />}
+      {booth?.donationQrEligible && !creating && ['manager','admin'].includes(scope) &&
+        <a className="bm-chip" href={base+'donation-qr.html?booth='+encodeURIComponent(boothId)}>현장 기부 QR</a>}
       {booth && scope && scope !== 'locked' && (
         <BoothWorkspace key={(creating ? 'new' : boothId) + scope} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
           scope={scope} rooms={rooms} categories={data.categories} admin={data.admin}

@@ -1,4 +1,5 @@
 import {rejectMissedRefund} from './no-show.js';
+import {reverseDonationRewards} from './onsite-donation.js';
 import { FieldValue } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 
@@ -67,6 +68,7 @@ export async function reconcileBoothRefund(tx, db, saleId, sale, request) {
   if (request?.status==='awaiting_consent' && (request.transactionId!==saleId ||
       request.payerUid!==sale.payerUid || request.shopUid!==sale.boothUid || request.amount!==sale.amount))
     throw new HttpsError('failed-precondition','환불 요청과 원결제가 일치하지 않습니다.');
+  if (sale.source==='onsiteDonation') return reverseDonationRewards(tx,db,sale);
   const orderSnap = sale.orderId ? await tx.get(db.collection('bank/checkout/orders').doc(sale.orderId)) : null;
   // A delivered order must not change a subsequent queue entry or undo delivery.
   if (await rejectMissedRefund(tx, db, sale, orderSnap, request) || !orderSnap) return;
@@ -98,7 +100,7 @@ export async function reconcileBoothRefund(tx, db, saleId, sale, request) {
     remaining = row.freeOrderCount || 0;
     for (const doc of history.docs) {
       const other = doc.data();
-      if (doc.id === saleId || other.type !== 'payment' || other.boothUid !== sale.boothUid ||
+      if (doc.id === saleId || other.source==='onsiteDonation' || other.type !== 'payment' || other.boothUid !== sale.boothUid ||
           !other.orderId || !other.createdAt || other.createdAt.valueOf() < row.createdAt.valueOf()) continue;
       const [otherOrder, reversal] = await tx.getAll(db.collection('bank/checkout/orders').doc(other.orderId),
         db.collection('bank/ledger/cancellationRequests').doc(doc.id));

@@ -8,6 +8,7 @@ const blocked = message => { throw new HttpsError('failed-precondition', message
 // A live ticket takes precedence while staff can undo a missed pickup. Its
 // minimal settlement receipt is written atomically with archival.
 export async function missedSale(tx, db, sale, knownOrder, checkingRefund = false) {
+  if (sale.source==='onsiteDonation') return false;
   let boothId, rowId;
   if (sale.type === 'reservation_payment') {
     boothId = 'council';

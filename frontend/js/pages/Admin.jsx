@@ -1,6 +1,7 @@
 import "../../css/admin.css";
 import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
 import { AppreciationManager } from "../components/AppreciationManager";
+import { DonationRewards } from "../components/DonationRewards";
 import { reports } from "../app/record-csv";
 import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
@@ -545,6 +546,8 @@ function AdminHome({ config, onOpen }) {
     <h2 className="adm-group">사람과 부스</h2>
     <div className="adm-list" role="group" aria-label="계정 메뉴">
       <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={onOpen} />
+      <MenuLink href={base + "donation-qr.html"} title="기부 QR" note="현장 기부 접수" />
+      <MenuLink to="donationRewards" title={adminViews.donationRewards} note="포인트 기부 단위와 지급 장수" onOpen={onOpen} />
       <MenuLink to="accounts" title="계정과 등급" note={counts ? `${counts.total}명 · 활성 ${counts.active}명` : "등급 변경·계정 정지"} onOpen={onOpen} />
       <MenuLink href={base + "booth-management.html"} title="부스 운영 설정" note="부스 정보·상품·예약·현장 결제·매출 관리" />
       <MenuLink to="booths" title="부스 담당자 지정" note={people ? `부스 대표 ${reps.length}명` : "반·특수실 부스 연결"} onOpen={onOpen} />
@@ -705,12 +708,12 @@ export function Admin({ config, profile }) {
     } catch (e) { setMsg(friendlyError(e)); }
   }
 
-  if (["appreciation","banners"].includes(view) && canManage) return <>
+  if (["appreciation","banners","donationRewards"].includes(view) && canManage) return <>
     <div className="adm-sub">
       <button type="button" className="plain adm-back" onClick={navigateBackFromAdmin}>‹ 관리</button>
       <h2>{adminViews[view]}</h2>
     </div>
-    {view === "banners" ? <BannerManager /> : <AppreciationManager />}
+    {view === "donationRewards" ? <DonationRewards /> : view === "banners" ? <BannerManager /> : <AppreciationManager />}
   </>;
   if (!canManage) return <div className="adm-list">
     {normalizeRole(profile.role) === "admin2" ? <>

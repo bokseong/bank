@@ -1,4 +1,5 @@
 import {approveRefund,refundQueueRef} from './refund-queue.js';
+import {handleDonation} from './onsite-donation.js';
 import {operationalCall} from './service-health.js';
 import {catalogProducts,legacyMatch,priceLine} from './booth-products.js';
 import {pickupRefundUntil} from './no-show.js';
@@ -57,7 +58,7 @@ async function syncTicketRefunds(tx,db,boothRef,row,ticket,uid,next) {
     const prior=await tx.get(orders.where('payerUid','==',ticket.uid));
     const pointer=ticket.source==='onsite' && await tx.get(row.parent.parent.collection('customerTickets').doc(ticket.uid));
     for (const order of prior.docs) {
-      if (order.get('waitRowId') || !order.get('transactionId') || order.get('festivalBoothId')!==boothRef.id) continue;
+      if (order.get('source')==='onsiteDonation' || order.get('waitRowId') || !order.get('transactionId') || order.get('festivalBoothId')!==boothRef.id) continue;
       const booking=order.get('bookingUid');
       if ((booking ? order.id : 'payment-'+order.id)===row.id ||
         (!booking && pointer && pointer.get('rowId')===row.id &&
@@ -170,6 +171,9 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     }
     const ref = db.collection('info/booths/items').doc(boothId), booth = (await tx.get(ref)).data();
     if (!booth) throw new HttpsError('not-found','부스가 없습니다.');
+    if (['donationIssue','donationInspect','donationState'].includes(action)) {
+      return handleDonation({tx,db,ref,booth,user,auth,input});
+    }
     if (action === 'linkMerchant') {
       if (role !== 'admin1') deny();
       const uid = id(input.uid);

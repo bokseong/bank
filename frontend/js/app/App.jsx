@@ -26,6 +26,7 @@ const ReservationLookup = lazyPage(() => import("../pages/ReservationLookup"), "
 const BoothManager = lazyPage(() => import("../pages/BoothManager"), "BoothManager");
 const Bingo = lazyPage(() => import("../pages/Bingo"), "Bingo");
 const BingoOfficer = lazyPage(() => import("../pages/BingoOfficer"), "BingoOfficer");
+const DonationDesk = lazyPage(() => import("../pages/DonationDesk"), "DonationDesk");
 const HistoryList = lazyPage(() => import("../components/HistoryList"), "HistoryList");
 const PaymentAuditList = lazyPage(() => import("../components/HistoryList"), "PaymentAuditList");
 const About = lazyPage(() => import("../pages/About"), "About");
@@ -66,6 +67,7 @@ const pageTitles = {
   "booth.html": "부스 관리",
   "bingo.html": "학생회를 찾아라",
   "bingo-officer.html": "내 학생회 QR",
+  "donation-qr.html": "기부 QR",
 };
 
 // 로그인 전·불러오는 중 화면에도 하위 페이지라면 뒤로가기 막대를 둔다.
@@ -128,7 +130,7 @@ export function AuthenticatedApp() {
   // 부스 대표와 1관리자는 부스 모드로 들어가면 부스 관리 화면만 쓴다.
   const shopMode = ["booth_rep", "admin1"].includes(profile.role) && !!profile.boothSession;
   let content;
-  if (shopMode && !["reservations.html", "booth-management.html", "booth.html"].includes(page)) {
+  if (shopMode && !["reservations.html", "booth-management.html", "booth.html", "donation-qr.html"].includes(page)) {
     content = page === "index.html"
       ? <BoothManager key={profile.boothSession.boothId} profile={profile} />
       : <AccessDenied />;
@@ -138,6 +140,8 @@ export function AuthenticatedApp() {
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
   else if (page === "bingo-officer.html") content = bingoOperatorRoles.includes(profile.role) ? <BingoOfficer config={config} /> : <AccessDenied />;
+  else if (page === "donation-qr.html") content = isAdmin1(profile) || (shopMode && profile.role === "booth_rep")
+    ? <DonationDesk key={profile.id} profile={profile} /> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
     ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")

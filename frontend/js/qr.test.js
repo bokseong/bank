@@ -32,3 +32,15 @@ it('서버에서 미결제로 확인한 주문만 최대 세 번 시도한다',a
     expect(read).toHaveBeenCalledTimes(3);
   } finally { vi.useRealTimers(); }
 });
+import {donationUrl,parseDonationQr} from './app/donationQr';
+it('기부 QR은 동일 사이트의 가격 없는 현장 기부 화면으로만 연결한다',()=>{
+  vi.stubGlobal('location',{origin:'https://example.com'});
+  try {
+    const token='a'.repeat(32), boothId='gift-booth';
+    const url=donationUrl(boothId,token);
+    expect(parseDonationQr(url)).toEqual({boothId,token});
+    expect(parseDonationQr(url+'&amount=3000')).toBeNull();
+    expect(parseDonationQr(url.replace('example.com','other.example'))).toBeNull();
+    expect(parseDonationQr(makePaymentUrl({orderId:'order_123456',shopId:'shop_123456'}))).toBeNull();
+  } finally {vi.unstubAllGlobals();}
+});
