@@ -125,9 +125,24 @@ detailDialog.addEventListener('click', event => {
   pressedBackdrop = false;
 });
 
+const floorPlans = new Map();
+let renderedFloor, boothsReady = false;
+function loadFloorPlan(level) {
+  if (!floorPlans.has(level)) {
+    const plan = fetch(`./maps/floor${level}.svg`).then(async response => {
+      if (!response.ok) throw Error('지도를 불러오지 못했습니다.');
+      return new DOMParser().parseFromString(await response.text(), 'image/svg+xml').documentElement;
+    }).catch(error => { floorPlans.delete(level); throw error; });
+    floorPlans.set(level, plan);
+  }
+  return floorPlans.get(level);
+}
 async function renderMap() {
-  const response = await fetch(`./maps/floor${floor}.svg`); if (!response.ok) throw Error('지도를 불러오지 못했습니다.');
-  const svg = new DOMParser().parseFromString(await response.text(), 'image/svg+xml').documentElement;
+  const level = floor;
+  if (mode !== 'map' || renderedFloor === level) return;
+  const template = await loadFloorPlan(level);
+  if (mode !== 'map' || floor !== level || renderedFloor === level) return;
+  const svg = template.cloneNode(true);
   const [minX, minY, width, height] = svg.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);
   if (![minX, minY, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw Error('지도 좌표를 읽지 못했습니다.');
   // Rotate the original drawing as one group; rotate labels back around their anchors.
@@ -166,6 +181,11 @@ async function renderMap() {
       }
     });
   }
+  renderedFloor = level;
+  $('#floors').innerHTML = [4,3,2,1].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
+  if (boothsReady) renderMapBooths();
+}
+function renderMapBooths() {
   const garden = floor === GARDEN.floor && $('#map').querySelector('.plain.garden');
   if (garden) {
     const photo = booths.find(b => b.id === 'council-photo' && b.floor === floor && b.roomId === GARDEN.id);
@@ -193,8 +213,6 @@ async function renderMap() {
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
   renderFloorBooths(numbers);
-  // 건물처럼 위에서부터 4층 → 1층으로 쌓는다(5층은 축제에 쓰지 않아 지도에서 뺐다).
-  $('#floors').innerHTML = [4,3,2,1].map(n => `<button data-floor="${n}" aria-pressed="${n === floor}">${n}층</button>`).join('');
 }
 // 지도 아래에 이 층 부스를 번호 순으로 보여 준다. 지도의 번호 배지와 같은 번호다.
 function renderFloorBooths(numbers) {
@@ -285,8 +303,13 @@ function setMode(next) {
   $('#map-view').hidden = next !== 'map';
   $('#list-view').hidden = next !== 'list';
   closeFab(); closeSheet();
-  if (next !== 'map') window.scrollTo(0, 0);
-  else if (!view.padded) fitBase(); // 목록에서 처음 열었을 때는 지도 크기를 몰라 여기서 맞춘다.
+  if (next === 'list') {
+    if (boothsReady) renderList();
+    window.scrollTo(0, 0);
+  } else {
+    if (!view.padded) fitBase();
+    renderMap().catch(showError);
+  }
 }
 function openMode(next) {
   if (next === mode) return;
@@ -478,8 +501,10 @@ async function chooseHit(hit) {
 }
 async function showOnMap(hit) {
   if (hit.type==='booth' && !hit.floor) { detail(hit.booth); return; }
+  floor = hit.floor;
   backToMap();
-  if (floor !== hit.floor) { floor = hit.floor; await renderMap(); }
+  await renderMap();
+  if (mode !== 'map' || floor !== hit.floor) return;
   const roomId = hit.type === 'booth' ? canonicalRoom(hit.booth.roomId, hit.booth.floor) : hit.room.id;
   const node = $('#map').querySelector(`[data-room="${CSS.escape(roomId)}"]`);
   if (node) focusNode(node);
@@ -508,7 +533,7 @@ $('#map-search-results').addEventListener('click', e => {
     filter.q = $('#list-search').value = $('#map-search').value.trim();
     Object.assign(filter, { floor: 0, open: false, category: '' });
     $('#map-search-results').hidden = true; $('#map-search').setAttribute('aria-expanded', 'false');
-    renderList(); openMode('list'); return;
+    openMode('list'); return;
   }
   const index = e.target.closest?.('[data-hit]')?.dataset.hit;
   if (index !== undefined) chooseHit(searchHits[Number(index)]).catch(showError);
@@ -546,16 +571,23 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeFab()
 document.addEventListener('click', e => { if (!e.target.closest?.('#map-fab')) closeFab(); });
 
 function showError(error) { $('#message').textContent = error.message || '정보를 불러오지 못했습니다.'; }
-async function reload() {
-  await renderMap(); renderList(); await ensureAppCheck();
-  const [data, council] = await Promise.all([listBooths().then(r => r.data), councilBooth()]);
+async function loadBoothData() {
+  const [, [data, council]] = await Promise.all([
+    fetch('./maps/rooms.json').then(response => response.json()).then(data => { rooms = data; }),
+    ensureAppCheck().then(() => Promise.all([listBooths().then(r => r.data), councilBooth()])),
+  ]);
   const name = typeof data.festivalName === 'string' && data.festivalName.trim() ? data.festivalName.trim() : '복성페이';
   if ($('#site-name')) $('#site-name').textContent = name;
   document.title = `부스 지도 · ${name}`;
   categories = (data.categories || []).filter(name => typeof name === 'string' && name);
   booths = [...(data.booths || []).filter(b => b.id !== DONATION.id), DONATION];
   if (!booths.some(b => b.id === 'council-food')) booths.push(council);
-  await renderMap(); renderList();
+}
+function finishBoothLoad() {
+  boothsReady = true;
+  if (renderedFloor === floor) renderMapBooths();
+  else renderedFloor = undefined;
+  if (mode === 'list') renderList();
 }
 // 은행 부스 관리 화면의 '지도에서 보기'는 ?booth=부스id로 열어 그 부스 위치를 바로 보여 준다.
 function focusBoothFromUrl() {
@@ -676,8 +708,7 @@ async function updateManageable(profile, revision) {
 if (history.state?.festivalMode === 'list' || new URLSearchParams(location.search).get('view') === 'list') setMode('list'); else if (history.state?.festivalMode) history.replaceState(null, '');
 try {
   await withProgress('부스 지도를 불러오고 있어요', async () => {
-    rooms = await (await fetch('./maps/rooms.json')).json();
-    await reload();
+    await Promise.all([renderMap(), loadBoothData().finally(finishBoothLoad)]);
   });
   focusBoothFromUrl();
 } catch(error) { showError(error); }

@@ -14,7 +14,7 @@ const initial = { loading: true, user: null, profile: null, config: defaultConfi
 const routeStore = { app };
 const bootstrap = data => httpsCallable(functions, "initialMemberView", {timeout:5000})(data).then(r=>r.data);
 
-export function useSession({ publicPage = false, withdrawalBusy = false } = {}) {
+export function useSession({ publicPage = false, withdrawalBusy = false, onVerified } = {}) {
   const [s, setS] = useState(initial);
   const stream = useRef(null);
   const signupPage = location.pathname.endsWith("/signup.html");
@@ -116,6 +116,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
       } else {
         client.catch(fail); // Handle download errors even before the connection timer runs.
         stream.current = watchMember(routeStore, user.uid, {bootstrap, client}, receive, fail);
+        onVerified?.();
       }
     });
     function reconnect(event) {
@@ -133,7 +134,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false } = {}) 
       unsubscribe();
       clear?.();
     };
-  }, [signupPage, publicPage]);
+  }, [signupPage, publicPage, onVerified]);
 
   // The withdrawal consent dialog must survive temporary loss of site read access.
   useEffect(() => { stream.current?.pauseSite(withdrawalBusy); }, [withdrawalBusy, s.user]);

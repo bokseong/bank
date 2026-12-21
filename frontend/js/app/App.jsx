@@ -5,7 +5,6 @@ import { CircleHelp, LogOut, ShieldCheck } from "lucide-react";
 import React, { useEffect } from "react";
 import { lazyPage } from "./lazyPage";
 import { AccessDenied } from "../components/AccessDenied";
-import { Inbox } from "../components/Inbox";
 import { TopBar } from "../components/TopBar";
 import { auth } from "../firebase";
 import SiteFooter from "../footer";
@@ -13,12 +12,27 @@ import { detectInstallEnvironment } from "../install";
 import SchoolLogo from "../logo";
 import { navigateBackFromAdmin } from "./adminNavigation";
 import { Auth } from "../pages/Auth";
-import { HomeDashboard } from "../pages/Home";
 
 import { applyTextScale, autoTopupRoles, paymentRoles, donationOperatorRoles, adminRoles, bingoOperatorRoles, creditOperatorRoles, displayRole, roles, base, isAdmin1, isDepositChecker, readTextScale } from "./shared";
 import { accountShortcuts } from "../components/QuickNav";
 import { useSession } from "./useSession";
 import { guideHref } from "./guide";
+
+const loadHome = () => import("../pages/Home");
+const loadInbox = () => import("../components/Inbox");
+const HomeDashboard = lazyPage(loadHome, "HomeDashboard");
+const LazyInbox = lazyPage(loadInbox, "Inbox");
+
+function preloadMemberScreen() {
+  void loadInbox().catch(() => {});
+  if (location.pathname.endsWith('/') || location.pathname.endsWith('/index.html')) {
+    void loadHome().catch(() => {});
+  }
+}
+
+function Inbox(props) {
+  return <React.Suspense fallback={null}><LazyInbox {...props} /></React.Suspense>;
+}
 
 // Only fetch these screens once the session and access checks allow them.
 const AccountWaitNotifications = lazyPage(() => import("../components/WaitAlerts"), "AccountWaitNotifications");
@@ -78,7 +92,7 @@ function WithTopBar({ page, children }) {
 
 export function AuthenticatedApp() {
   const [withdrawalBusy, setWithdrawalBusy] = React.useState(false);
-  const { loading, user, pendingEmail, profile, config, error, live, refreshBalance } = useSession({withdrawalBusy});
+  const { loading, user, pendingEmail, profile, config, error, live, refreshBalance } = useSession({withdrawalBusy, onVerified:preloadMemberScreen});
   const page = location.pathname.split("/").pop() || "index.html";
   useActionProgress(loading, page === "index.html" ? "홈을 불러오고 있어요" : "화면을 불러오고 있어요");
   useEffect(() => {

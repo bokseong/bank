@@ -4,14 +4,14 @@ import {httpsCallable} from 'firebase/functions';
 import {functions} from '../firebase';
 import {friendlyError} from '../domain';
 import {donationUrl} from '../app/donationQr';
-import {useServerTimer} from '../app/serverTime';
+import {serverTime,useServerTimer} from '../app/serverTime';
 
 export function DonationDesk({profile}) {
   const [booths,setBooths]=useState(null), [id,setId]=useState('');
   const [qr,setQr]=useState(null), [message,setMessage]=useState(''), [busy,setBusy]=useState(false);
   const lock=useRef(false);
-  const now=useServerTimer(Boolean(qr));
-  const showing=Boolean(qr && !qr.used && qr.expiresAt>now);
+  const showing=Boolean(qr && !qr.used && qr.expiresAt>serverTime());
+  const now=useServerTimer(showing);
   const token=qr?.token;
   useEffect(()=>{
     if(!showing)return;
