@@ -15,6 +15,7 @@ const listDeskChoices = () => httpsCallable(functions, 'festivalDesk')({ action:
 const getCouncilSettings = httpsCallable(functions, 'getPublicSettings');
 // 학생회 부스는 부스 목록(info/booths)이 아니라 예약 시스템에서 운영하므로 1층 연수실에 따로 붙인다.
 const COUNCIL_ROOM = { roomId: 'training', floor: 1 };
+const DONATION = { id: 'council-donate', name: '학생회 기부 부스', category: '학생회', floor: 2, roomId: 'ttoring-bridge', placeName: '연결복도(또링또링)' };
 // 정원은 사진 부스와 추첨 행사가 함께 쓰는 장소다.
 const GARDEN = {
   id: 'garden', floor: 1, name: '가온 중앙 정원',
@@ -67,8 +68,13 @@ function addBoothBadge(node, number) {
 }
 // Existing math2 bookings remain associated with the merged math room.
 const canonicalRoom = (id, level) => level === 5 && id === 'math2' ? 'math1' : id;
-const roomName = booth => rooms.find(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor)?.name || booth.roomId;
+const roomName = booth => booth.placeName || rooms.find(r => r.id === canonicalRoom(booth.roomId, booth.floor) && r.floor === booth.floor)?.name || booth.roomId;
 function detail(b) {
+  if (b.id === DONATION.id) {
+    $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${b.floor}층 · ${esc(roomName(b))}</p><p>현장에서 일회용 QR로 기부할 수 있습니다.</p><a href="../donation/">기부 방법 보기</a>`;
+    $('#detail').showModal();
+    return;
+  }
   $('#detail-body').innerHTML = `<h2>${esc(b.name)}</h2><p>${b.floor ? esc(b.floor)+'층 · '+esc(roomName(b)) : '장소 미정'}</p><p>${esc(b.description)}</p><h3>상품</h3>${b.products?.length ? '<ul>' + b.products.map(p => `<li>${esc(p.name)}${p.soldOut ? " (재료 소진)" : ""} · ${Number(p.price).toLocaleString('ko-KR')}원 ${esc(p.description)}</li>`).join('') + '</ul>' : '<p>등록된 상품이 없습니다.</p>'}<button id="class-reserve" ${canReserve ? "" : "hidden"} ${b.breakActive ? "disabled" : ""}>이 부스 예약하기</button><p id="class-result" role="status"></p>${mode === 'map' || !b.floor ? '' : '<button type="button" id="detail-map">지도에서 위치 보기</button>'}`;
   $('#detail-map')?.addEventListener('click', () => { $('#detail').close(); showOnMap({ type: 'booth', booth: b, floor: b.floor, label: b.name }).catch(showError); });
   if (b.shortcutUrl) {
@@ -545,7 +551,7 @@ async function reload() {
   if ($('#site-name')) $('#site-name').textContent = name;
   document.title = `부스 지도 · ${name}`;
   categories = (data.categories || []).filter(name => typeof name === 'string' && name);
-  booths = data.booths || [];
+  booths = [...(data.booths || []).filter(b => b.id !== DONATION.id), DONATION];
   if (!booths.some(b => b.id === 'council-food')) booths.push(council);
   await renderMap(); renderList();
 }

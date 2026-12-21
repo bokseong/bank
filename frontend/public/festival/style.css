@@ -271,6 +271,9 @@ dialog .detail-manage { display: flex; align-items: center; justify-content: cen
 /* 가온 중앙정원: 포토부스·빙고 추첨 안내를 여는 행사 장소 */
 :root { --map-spot-badge: #e5482b; --map-spot-stroke: #3f7a2a; }
 .map .plain.garden.event-spot { cursor: pointer; }
+.map .plain.bridge[data-booth] { cursor: pointer; }
+.map .plain.bridge[data-booth] > rect { fill: var(--map-booth); stroke: var(--color-primary); stroke-width: 1.6; }
+.map .plain.bridge[data-booth]:focus-visible > rect, .map .plain.bridge[data-booth].is-found > rect { stroke: var(--map-found); stroke-width: 3; }
 .map .plain.garden.event-spot rect { stroke: var(--map-spot-stroke); stroke-width: 1.4; stroke-dasharray: none; }
 .map .plain.garden.event-spot:focus-visible rect { stroke: var(--map-found); stroke-width: 2.5; }
 .map .plain.garden.event-spot.is-found rect { stroke: var(--map-found); stroke-width: 3; animation: map-found 1s ease-in-out 3; }
