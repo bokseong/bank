@@ -60,7 +60,8 @@ function svgFor(floor, blocks) {
     const label = !list.length ? '' : b.t.startsWith('garden')
       ? `<text transform="translate(${round(b.x + b.w / 2)} ${round(b.y + b.h / 2)})" text-anchor="middle" dominant-baseline="central" font-size="5.5">${esc(list.join(' '))}</text>`
       : stacked(b, list, b.t === 'bridge' ? 4.8 : 5);
-    return `<g class="plain ${b.t}">${rect(b)}${label}</g>`;
+    const place = b.t === 'bridge' && b.id ? ` data-room="${esc(b.id)}" data-name="${esc(b.name)}"` : '';
+    return `<g class="plain ${b.t}"${place}>${rect(b)}${label}</g>`;
   }).join('')}</g>`);
   out.push(`<g id="facilities">${of('facility').map((b) => `<g class="facility">${rect(b, ' rx="1"')}${stacked(b, lines(b), 4.5)}</g>`).join('')}</g>`);
   out.push(`<g id="stairs">${of('stairs').map((b) => {
