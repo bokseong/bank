@@ -179,13 +179,15 @@ async function renderMap() {
   for (const b of booths.filter(item => item.floor === floor)) { const id = canonicalRoom(b.roomId, b.floor); byRoom.set(id, [...(byRoom.get(id) || []), b]); }
   for (const node of $('#map').querySelectorAll('[data-room]:not(.event-spot)')) {
     const choices = byRoom.get(node.getAttribute('data-room')) || [];
-    if (choices.length) { node.dataset.booth = choices[0].id; addBoothBadge(node, choices.map(b => numbers.get(b.id)).join('·')); }
+    if (choices.length) { node.dataset.booth = choices[0].id; addBoothBadge(node, choices.length > 1 ? choices.length+'곳' : numbers.get(choices[0].id)); }
     node.setAttribute('tabindex','0'); node.setAttribute('role','button'); node.setAttribute('aria-label', choices.length ? choices.map(b => b.name).join(', ') + ' 부스' : node.getAttribute('data-name') + ' 장소');
     const open = () => {
       if (choices.length === 0) { $('#detail-body').innerHTML = `<h2>${esc(node.getAttribute('data-name'))}</h2><p>${floor}층</p><p>이 위치에 공개된 부스 정보가 없습니다.</p>`; $('#detail').showModal(); return; }
       if (choices.length === 1) return detail(choices[0]);
-      $('#detail-body').innerHTML = '<h2>이 위치의 부스</h2>' + choices.map(b => `<p><button data-choice="${esc(b.id)}">${esc(b.name)}</button></p>`).join('');
-      $('#detail-body').onclick = event => { const selected = choices.find(b => b.id === event.target.dataset.choice); if (selected) { $('#detail').close(); detail(selected); } };
+      $('#detail-body').innerHTML = `<h2>${esc(node.getAttribute('data-name'))} 부스 선택</h2>` + choices.map(b => `<p><button type="button" data-choice="${esc(b.id)}">${esc(b.name)}</button></p>`).join('');
+      for (const button of $('#detail-body').querySelectorAll('[data-choice]')) {
+        button.onclick = () => detail(choices.find(b => b.id === button.dataset.choice));
+      }
       $('#detail').showModal();
     };
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });

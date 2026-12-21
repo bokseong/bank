@@ -2,6 +2,8 @@ import {HttpsError} from 'firebase-functions/v2/https';
 import roomCodes from '../booth-room-codes.json' with {type:'json'};
 import {readProfile, relocateProfile, routeRef} from './profile-path.js';
 
+export const isSharedBoothRoom = booth => booth.floor === 3 && booth.roomId === 'gym';
+
 export function boothProfileId(booth) {
   const code = roomCodes[booth.floor + '/' + booth.roomId];
   if (!code) throw new HttpsError('failed-precondition','지도에서 부스 위치를 먼저 지정하세요.');
@@ -11,7 +13,8 @@ export function boothProfileId(booth) {
 // merchantUid remains the permanent reference used in receipts and outstanding QR orders.
 export async function assignSettlement(tx, db, boothRef, booth, linkedShop = null) {
   const id = boothRef.id==='council-donate' ? 'booth-donation'
-    : ['council-photo','council-keyring'].includes(boothRef.id) ? 'booth-'+boothRef.id : boothProfileId(booth);
+    : ['council-photo','council-keyring'].includes(boothRef.id) || boothRef.id.startsWith('gym-') || isSharedBoothRoom(booth)
+      ? 'booth-'+boothRef.id : boothProfileId(booth);
   const destination = db.collection('users').doc(id);
   const uid = booth.merchantUid || linkedShop?.get('uid') || linkedShop?.id || db.collection('users').doc().id;
   const current = linkedShop || (booth.merchantUid ? await readProfile(db, uid, tx) : null);

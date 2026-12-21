@@ -792,6 +792,7 @@ function MenuEditor({ menu, index, open, onToggle, onChange, onDelete }) {
 }
 
 function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
+  const [creationKey] = useState(() => creating ? crypto.randomUUID() : null);
   const roomValue = (b) => (b.roomId && b.floor ? `${b.floor}:${b.floor === 5 && b.roomId === 'math2' ? 'math1' : b.roomId}` : '');
   const [form, setForm] = useState(() => ({
     name: booth.name || '', category: booth.category || categories[0] || '기타', description: booth.description || '', shortcutUrl: booth.shortcutUrl || '',
@@ -814,6 +815,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
     try {
       const products = form.products.map(menuPayload);
       const settings = {
+        ...(creating && roomId === 'gym' ? { creationKey } : {}),
         ...(creating ? {} : { id: booth.id }), name: form.name.trim(), category: form.category, shortcutUrl: form.shortcutUrl.trim(), description: form.description.trim(),
         products, acceptIssuedQr: form.acceptIssuedQr,
         // 휴식 상태는 부스 카드의 휴식 버튼으로만 바꾼다. 저장할 때는 지금 값을 그대로 보낸다.
@@ -875,6 +877,7 @@ function InfoTab({ booth, creating, admin, rooms, categories, onSaved }) {
             <option value="" disabled>장소를 고르세요</option>
             {rooms.map((r) => <option key={`${r.floor}:${r.id}`} value={`${r.floor}:${r.id}`}>{r.floor}층 {r.name}</option>)}
           </select></label>
+          {creating && roomId === 'gym' && <p className="bm-sub">체육관에서는 동아리마다 새 부스를 등록하세요. 지도에 각각의 부스 이름이 표시됩니다.</p>}
           <label className="bm-switch">
             <span><b>지도에 공개</b><small>끄면 손님 지도와 목록에서 숨겨요</small></span>
             <input type="checkbox" role="switch" checked={form.visible} onChange={(e) => set({ visible: e.target.checked })} />
