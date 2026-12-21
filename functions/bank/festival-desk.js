@@ -174,6 +174,8 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     if (['donationIssue','donationInspect','donationState'].includes(action)) {
       return handleDonation({tx,db,ref,booth,user,auth,input});
     }
+    if (boothId==='donation' && !['challenge','enter','sales','refundInbox','declineRefund'].includes(action))
+      throw new HttpsError('failed-precondition','전용 기부 부스에서는 현장 기부 QR을 이용하세요.');
     if (action === 'linkMerchant') {
       if (role !== 'admin1') deny();
       const uid = id(input.uid);

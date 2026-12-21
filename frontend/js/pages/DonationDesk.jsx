@@ -53,7 +53,7 @@ export function DonationDesk({profile}) {
   return <section className="panel">
     <h2>현장 기부 QR</h2>
     {booths===null && !message && <p role="status">기부 부스를 확인하고 있습니다.</p>}
-    {booths?.length===0 && <p>담당하는 기부 부스가 없습니다. 1급 관리자가 ‘기부 응모권 지급 기준’에서 부스를 지정할 수 있습니다.</p>}
+    {booths?.length===0 && <p>기부 부스 담당자 배정을 확인해 주세요.</p>}
     {booths?.length>1 && <label>기부 부스<select value={id} disabled={busy} onChange={e=>{setId(e.target.value);setQr(null);setMessage('');}}>
       {booths.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
     {id && <><p>{booths.find(b=>b.id===id)?.name} · 기부자가 이 QR을 스캔한 뒤 금액을 입력합니다.</p>

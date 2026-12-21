@@ -38,7 +38,7 @@ import { logger } from "firebase-functions";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { recordPaymentAudit } from "./payment-audit.js";
-import {donationSettings,submitDonation} from './onsite-donation.js';
+import {donationSettings,donationFundReport,submitDonation} from './onsite-donation.js';
 import { BINGO_BOARD_VERSION, BINGO_CHARACTERS, BINGO_SPOT_KEYS, boardSummary, ticketsFor, refreshCell, createBoardCells, makeBingoToken, matchingBoothCells, nearestLine, parseBingoToken, verifyBingoToken } from "./bingo-board.js";
 
 // Firebase CLI의 배포 전 코드 분석과 Cloud Functions 런타임 모두에서 RTDB를
@@ -2493,6 +2493,10 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
   rejectReplayedAppCheck(request);
   const roles = ['admin1'];
   const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
+  if (action==='donationFund') return db.runTransaction(async tx=>{
+    await requireActiveRole(request,['admin1','admin2','admin3'],tx);
+    return donationFundReport(tx,db);
+  });
   if (['donationSettings','saveDonationSettings'].includes(action)) return db.runTransaction(async tx=>{
     await requireActiveRole(request,roles,tx);
     return donationSettings(tx,db,request.data,request.auth.uid);
@@ -2662,10 +2666,10 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const query = admin ? db.collection('info/booths/items') : db.collection('info/booths/items').where('managerUids', 'array-contains', request.auth.uid);
-  const [snapshot,donationRule] = await Promise.all([query.limit(300).get(),db.doc('info/donationRewards').get()]);
+  const snapshot = await query.limit(300).get();
   if (!admin && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
   if (!admin && snapshot.empty) throw new HttpsError('permission-denied', '배정된 부스가 없습니다.');
-  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:doc.id===donationRule.get('boothId'), products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
+  return { admin, categories: festivalCategories, booths: snapshot.docs.filter(doc => admin || doc.id === profile.boothSession.boothId).map(doc => ({ id: doc.id, ...doc.data(), donationQrEligible:doc.id==='donation', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
@@ -2739,6 +2743,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const input = request.data || {}, requestedId = String(input.id || '').trim();
+  if (requestedId==='donation') throw new HttpsError('failed-precondition','전용 기부 부스는 일반 부스로 변경할 수 없습니다.');
   if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) || (!requestedId && !admin)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
   const name = String(input.name || '').trim(), description = String(input.description || '').trim();
   if (!name || name.length > 60 || description.length > 500 || !Array.isArray(input.products) || input.products.length > 30) throw new HttpsError('invalid-argument', '부스 정보나 상품 개수를 확인하세요.');

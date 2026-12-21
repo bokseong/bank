@@ -154,7 +154,9 @@ async function plan(read,db,{ref,item}) {
       !Number.isSafeInteger(m.get('balance')) || m.get('balance')<sale.amount) invalid('환불할 수 없습니다.');
   const updates=[];
   const hold=context.council && !await rejectMissedRefund(read,db,sale,undefined,existing);
-  if (!context.council) await reconcileBoothRefund({...read,update:(ref,data)=>updates.push({ref,data})},db,saleId,sale,existing);
+  if (!context.council) await reconcileBoothRefund({...read,
+    update:(ref,data)=>updates.push(tx=>tx.update(ref,data)),
+    set:(ref,data,options)=>updates.push(tx=>tx.set(ref,data,options))},db,saleId,sale,existing);
   const refund=hold ? null : db.collection('bank/ledger/transactions').doc();
   const now=FieldValue.serverTimestamp();
   return {status:hold?'processing':'refunded',remove:true,merchant:m,amount:item.amount,refund,
@@ -164,7 +166,7 @@ async function plan(read,db,{ref,item}) {
         tx.update(job,{status:'processing',shopConsent:true,consentedBy:item.actorUid,consentedAt:now});
         return;
       }
-      for (const update of updates) tx.update(update.ref,update.data);
+      for (const update of updates) update(tx);
       tx.update(p.ref,{balanceVersion:FieldValue.increment(1), balance:FieldValue.increment(item.amount),lastTransactionId:refund.id});
       tx.set(job,{transactionId:saleId,kind:existing?.kind||'refund',shopUid:item.merchant,payerUid:item.payer,
         amount:item.amount,participantUids:[item.payer,item.merchant],status:'approved',reversalTransactionId:refund.id,

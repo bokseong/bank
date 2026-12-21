@@ -10,7 +10,7 @@ export function boothProfileId(booth) {
 
 // merchantUid remains the permanent reference used in receipts and outstanding QR orders.
 export async function assignSettlement(tx, db, boothRef, booth, linkedShop = null) {
-  const id = boothProfileId(booth);
+  const id = boothRef.id==='donation' ? 'booth-donation' : boothProfileId(booth);
   const destination = db.collection('users').doc(id);
   const uid = booth.merchantUid || linkedShop?.get('uid') || linkedShop?.id || db.collection('users').doc().id;
   const current = linkedShop || (booth.merchantUid ? await readProfile(db, uid, tx) : null);

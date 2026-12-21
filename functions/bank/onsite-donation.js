@@ -13,6 +13,36 @@ const nonnegative = n => Number.isSafeInteger(n) && n >= 0;
 const validRule = r => positive(r?.unit) && positive(r?.quantity) && positive(r?.version);
 const rulesRef = db => db.doc('info/donationRewards');
 const periodsRef = (db,uid) => db.collection('bank/donations/accounts').doc(uid).collection('periods');
+const fundRef = db => db.doc('bank/donations/finance/totals');
+
+async function donationFund(tx,db) {
+  const saved=await tx.get(fundRef(db));
+  if(saved.exists) return {saved:saved.data()};
+  // Include receipts collected before the dedicated fund existed, even from former booths.
+  const paid=await tx.get(db.collection('bank/donations/sessions').where('status','==','paid').select('receipt'));
+  const opening={gross:0,refunds:0,count:0,refundCount:0};
+  for(const doc of paid.docs) {
+    const r=doc.get('receipt');
+    if(!positive(r?.amount)) throw fail('기존 기부 전표의 금액을 확인하세요.');
+    opening.gross+=r.amount;
+    opening.count++;
+    if(r.refunded){opening.refunds+=r.amount;opening.refundCount++;}
+  }
+  return {opening};
+}
+
+export async function donationFundReport(tx,db) {
+  const {saved={},opening=saved.opening}=await donationFund(tx,db);
+  const gross=opening.gross+(saved.gross||0), refunds=opening.refunds+(saved.refunds||0);
+  return {gross,refunds,net:gross-refunds,count:opening.count+(saved.count||0),refundCount:opening.refundCount+(saved.refundCount||0)};
+}
+
+function recordDonation(tx,db,fund,amount,refunded) {
+  const changes=refunded ? {refunds:FieldValue.increment(amount),refundCount:FieldValue.increment(1)}
+    : {gross:FieldValue.increment(amount),count:FieldValue.increment(1)};
+  if(fund.opening) changes.opening=fund.opening;
+  tx.set(fundRef(db),changes,{merge:true});
+}
 function sessionRef(db,token) {
   if (typeof token !== 'string' || !/^[a-f0-9]{32}$/.test(token)) throw fail('기부 QR을 다시 스캔하세요.');
   return db.collection('bank/donations/sessions').doc(token);
@@ -28,22 +58,20 @@ function reward(carry,amount,rule) {
 export async function donationSettings(tx,db,input,uid) {
   const ref=rulesRef(db), old=(await tx.get(ref)).data();
   if(input.action==='donationSettings') {
-    const booths=await tx.get(db.collection('info/booths/items').select('name'));
-    return {rule:old || null,booths:booths.docs.filter(b=>b.id!=='council').map(b=>({id:b.id,name:b.get('name') || b.id}))};
+    return {rule:old || null,booths:[{id:'donation',name:'기부 부스'}]};
   }
   if(!positive(input.unit) || !positive(input.quantity)) throw new HttpsError('invalid-argument','단위 포인트와 지급 장수는 양의 정수로 입력하세요.');
   if(input.version!==(old?.version || 0)) throw fail('다른 관리자가 기준을 변경했습니다. 다시 열어 주세요.');
-  if(typeof input.boothId!=='string' || !/^[\w-]{1,128}$/.test(input.boothId) || input.boothId==='council' ||
-      !(await tx.get(db.collection('info/booths/items').doc(input.boothId))).exists) throw fail('포인트를 받을 기부 부스를 선택하세요.');
-  if(old?.unit===input.unit && old.quantity===input.quantity && old.boothId===input.boothId) return {rule:old};
-  const rule={unit:input.unit,quantity:input.quantity,boothId:input.boothId,version:(old?.version || 0)+1};
+  if(input.boothId && input.boothId!=='donation') throw fail('전용 기부 부스에서만 기부금을 받습니다.');
+  if(old?.unit===input.unit && old.quantity===input.quantity && old.boothId==='donation') return {rule:old};
+  const rule={unit:input.unit,quantity:input.quantity,boothId:'donation',version:(old?.version || 0)+1};
   tx.set(ref,{...rule,updatedAt:FieldValue.serverTimestamp(),updatedBy:uid});
   return {rule};
 }
 
 function checkDonationBooth(booth, boothId, config, rule) {
   if (!validRule(rule)) throw fail('1급 관리자가 기부 응모권 지급 기준을 먼저 설정하세요.');
-  if (!booth || rule.boothId!==boothId || boothId === 'council') {
+  if (!booth || rule.boothId!==boothId || boothId !== 'donation') {
     throw new HttpsError('failed-precondition','지정된 기부 부스를 선택하세요.');
   }
   if (config.festivalEnded || config.systemOpen === false || config.paymentStops?.[boothId] ||
@@ -117,7 +145,9 @@ export async function submitDonation(db,request) {
     const accrued=reward(carry,amount,rule);
     if (!nonnegative(count) || !nonnegative(count+accrued.tickets) || !nonnegative((shop.get('balance') ?? 0)+amount)) throw fail('기부 합계를 확인하세요.');
     const proof=grantRef(db,data.approval);
+    const fund=await donationFund(tx,db);
     requireApproval(tx,proof ? await tx.get(proof) : null,user,uid,order.path,amount);
+    recordDonation(tx,db,fund,amount,false);
     const now=FieldValue.serverTimestamp(), receipt={amount,tickets:accrued.tickets,carry:accrued.carry,transactionId:sale.id};
     const periods=periodsRef(db,uid);
     tx.set(periods.doc(String(rule.version)),{version:rule.version,unit:rule.unit,quantity:rule.quantity,net:FieldValue.increment(amount)},{merge:true});
@@ -153,6 +183,8 @@ export async function reverseDonationRewards(tx,db,sale) {
   const before=totals(false), after=totals(true);
   const count=payer.get('appreciationCount')+after.tickets-before.tickets;
   if(!nonnegative(count) || before.carry!==payer.get('donationCarryPoints')) throw fail('현재 기부 응모권 집계를 확인하세요.');
+  const fund=await donationFund(tx,db);
+  recordDonation(tx,db,fund,sale.amount,true);
   tx.update(original.ref,{net:FieldValue.increment(-sale.amount)});
   tx.update(payer.ref,{appreciationCount:count,donationCarryPoints:after.carry});
   tx.update(sessionRef(db,sale.orderId.slice('donation-'.length)),{'receipt.refunded':true});
