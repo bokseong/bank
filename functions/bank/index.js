@@ -282,6 +282,7 @@ async function deliverReservationCallback(checkoutRef) {
 let initialReads=[];
 // Per-instance pressure hint only. Never share member data or rely on this for access.
 let pendingInitialViews = 0;
+let peakInitialViews = 0;
 async function readInitialViews(batch) {
   // The last requests to complete can be part of the same login burst.
   const busyAtStart = pendingInitialViews >= 64;
@@ -297,6 +298,7 @@ async function readInitialViews(batch) {
       return {site:site?.data() ?? null,profiles:new Map(uids.map((uid,i)=>[uid,byId.get(ids[i])]))};
     },{readOnly:true});
     const connectionBurst = busyAtStart || pendingInitialViews >= 64;
+    const moderateBurst = connectionBurst && peakInitialViews <= 128;
     for (const {auth,balanceOnly,resolve,reject} of batch) {
       try {
         const profile=profiles.get(auth.uid);
@@ -310,17 +312,21 @@ async function readInitialViews(batch) {
         if (balanceOnly) {
           const {balance,balanceVersion=0,lastTransactionId=null}=member;
           resolve({profileId:profile.id,wallet:{uid:auth.uid,balance,balanceVersion,lastTransactionId}});
-        } else resolve({profileId:profile.id,member,site,connectionBurst});
+        } else resolve({profileId:profile.id,member,site,connectionBurst,moderateBurst});
       } catch(error) { reject(error); }
     }
   } catch(error) { for (const entry of batch) entry.reject(error); }
-  finally { pendingInitialViews -= batch.length; }
+  finally {
+    pendingInitialViews -= batch.length;
+    if (!pendingInitialViews) peakInitialViews = 0;
+  }
 }
 
 export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},request=>{
   requireSignedIn(request);
   return new Promise((resolve,reject)=>{
     pendingInitialViews++;
+    peakInitialViews = Math.max(peakInitialViews, pendingInitialViews);
     const batch=initialReads;
     batch.push({auth:request.auth,balanceOnly:request.data?.balanceOnly===true,resolve,reject});
     if (batch.length===1) setImmediate(()=>{

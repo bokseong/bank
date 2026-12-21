@@ -30,6 +30,10 @@ test('startup batch isolates users, sessions and route changes',async()=>{
   ]);
   assert.deepEqual([wrong,blocked,missing],[null,null,null]);
   assert.ok(rows.some(r=>r.connectionBurst === true));
+  assert.ok(rows.some(r=>r.moderateBurst === true));
+  const crowd = await Promise.all(Array.from({length:160}, (_,i)=>view(ids[i % ids.length])));
+  assert.ok(crowd.some(r=>r.connectionBurst));
+  assert.ok(crowd.every(r=>!r.moderateBurst));
   rows.forEach((r,i)=>{
     assert.equal(r.member.uid,ids[i]);
     assert.equal(r.member.balance,i);
@@ -45,6 +49,7 @@ test('startup batch isolates users, sessions and route changes',async()=>{
   assert.deepEqual((await wallet(ids[0])).wallet,{uid:ids[0],balance:505,balanceVersion:1,lastTransactionId:'receipt'});
   const single = await view(ids[0]);
   assert.equal(single.connectionBurst,false);
+  assert.equal(single.moderateBurst,false);
   assert.equal(single.member.balance,505);
   await db.doc('users/_directory/profileIds/view-0').update({profileId:'view-admin'});
   assert.equal(await view(ids[0]),null);

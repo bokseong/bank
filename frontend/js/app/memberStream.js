@@ -139,12 +139,12 @@ export function watchMember(db, uid, sdk, receive, fail) {
 
   // At most two early catch-up reads. Stop once a live profile
   // arrives or the first refresh already shows a changed balance.
-  async function catchUp(first, retry = true) {
+  async function catchUp(first, retryDelay) {
     if (stopped || paused || profile) return;
     await refresh();
     if (stopped || paused || profile || !lastView) return;
-    if (retry && lastView.member.balance === first.member.balance) {
-      refreshTimer = setTimeout(() => void catchUp(first, false), first.connectionBurst === true ? 1100 : 4000);
+    if (retryDelay && lastView.member.balance === first.member.balance) {
+      refreshTimer = setTimeout(() => void catchUp(first), retryDelay);
     } else {
       readyToConnect?.();
     }
@@ -227,18 +227,27 @@ export function watchMember(db, uid, sdk, receive, fail) {
       if (!stopProfile) rememberRoute(db, uid, view.profileId);
       lastView = view;
       initialSite = snapshot(view.site);
-      // During a burst, let the first two balance checks run before opening
-      // hundreds of watch streams. Skip the second if the balance changed.
+      // Poll for a credit while waiting for the live profile. A changed
+      // balance or an arriving live profile cancels the second check.
       const busy = view.connectionBurst === true;
-      const firstCheck = busy ? 1300 + Math.random()*150 : 1800;
-      refreshTimer = setTimeout(() => void catchUp(view), firstCheck);
+      // Advance the first wallet read only. Keep the follow-up in its usual
+      // window for a credit that arrives just after the earlier read.
+      const moderate = busy && view.moderateBurst === true;
+      const advance = moderate ? 650 : 0;
+      const firstCheck = busy ? 1300 - advance + Math.random()*150 : 1800;
+      const retryDelay = busy ? 1100 + advance : 4000;
+      refreshTimer = setTimeout(() => void catchUp(view, retryDelay), firstCheck);
       clearTimeout(timer);
       // Stagger connection setup when a crowd signs in at once. A fallback
       // already in progress must stay attached and has priority once it emits.
       if (!stopProfile && !connecting) {
         // Keep the old short jitter when talking to a server without the hint.
         // Defer to the next task even at zero so receive() can render first.
-        if (busy) {
+        if (moderate) {
+          // Spread connections across a short window. The live stream takes
+          // over from wallet polling as soon as its server snapshot arrives.
+          timer = setTimeout(connect, 850 + Math.random()*1500);
+        } else if (busy) {
           // Keep early listeners from crowding out other users' second read.
           // A stalled balance lookup still cannot block connection indefinitely.
           const quietUntil = Date.now() + 2800;

@@ -1,14 +1,14 @@
 import { accountEmail } from "../app/accountEmail";
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
+import { createUserWithEmailAndPassword, initializeRecaptchaConfig, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { CalendarCheck, Map, QrCode } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useActionProgress } from "../app/useActionProgress";
 import { InstallLink } from "../components/DownloadShortcut";
 import { ProviderButtons } from "../components/ProviderButtons";
 import { friendlyError } from "../domain";
 import { auth, functions } from "../firebase";
 import { httpsCallable } from "firebase/functions";
-import { checkPassword } from "../../public/password-defense.js";
+import { checkPassword, createPasswordWorker } from "../../public/password-defense.js";
 import { loginWithKey } from "../app/accountSecurity";
 import { PasskeyHelp } from "../components/PasskeyHelp";
 import SchoolLogo from "../logo";
@@ -20,6 +20,22 @@ export function Auth() {
     [method, setMethod] = useState(""),
     [error, setError] = useState("");
   const lock = useRef(false);
+  const preparedWorker = useRef(null);
+  const recaptchaStarted = useRef(false);
+  useEffect(() => () => preparedWorker.current?.terminate(), []);
+
+  function preparePasswordWorker() {
+    if (!preparedWorker.current) {
+      try {
+        const worker = createPasswordWorker();
+        worker.onerror = () => {
+          worker.terminate();
+          if (preparedWorker.current === worker) preparedWorker.current = null;
+        };
+        preparedWorker.current = worker;
+      } catch { /* The submission retries worker creation and reports failure. */ }
+    }
+  }
   const busy = resetBusy || Boolean(method);
   const passkeyBusy = method === "passkey";
   useActionProgress(Boolean(method), passkeyBusy
@@ -52,7 +68,13 @@ export function Auth() {
     if (!address || !password) return setError("이메일과 비밀번호를 입력하세요.");
     return runLogin("email", async () => {
       try {
-        await checkPassword(functions, httpsCallable, address, password);
+        if (!recaptchaStarted.current) {
+          recaptchaStarted.current = true;
+          void initializeRecaptchaConfig(auth).catch(() => { recaptchaStarted.current = false; });
+        }
+        const worker = preparedWorker.current;
+        preparedWorker.current = null;
+        await checkPassword(functions, httpsCallable, address, password, worker);
       } catch (error) {
         setPassword("");
         throw error;
@@ -131,7 +153,7 @@ export function Auth() {
         </button>
         <PasskeyHelp busy={busy} failed={error.includes('패스키')} />
         <small className="auth-help">기존 회원은 설정에서 등록한 패스키로 로그인할 수 있습니다.</small>
-        <form onSubmit={submit}>
+        <form onSubmit={submit} onFocus={preparePasswordWorker}>
           <label>
             이메일
             <input
