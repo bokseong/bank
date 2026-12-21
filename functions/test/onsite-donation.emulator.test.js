@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
-import {festivalDesk,manageAppreciation,processOrderPayment,createPaymentReversalRequest} from '../bank/index.js';
+import {listManagedFestivalBooths,festivalDesk,manageAppreciation,processOrderPayment,createPaymentReversalRequest} from '../bank/index.js';
 
 test('one-use onsite donations settle once, carry points, and reverse rewards without changing cash awards',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
@@ -33,7 +33,10 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   const issue=async()=> (await desk(admin,'donationIssue')).token;
   const pay=(uid,token,amount,version,expectedCarry,more={})=>call(processOrderPayment,uid,{action:'donate',boothId,token,amount,version,expectedCarry,acceptedNoRefund:true,...more});
   await assert.rejects(issue(),/기준/);
-  await assert.rejects(settings(guest,0,1000,2),{code:'permission-denied'});
+  for(const uid of [secondAdmin,guest]) {
+    await assert.rejects(settings(uid,0,1000,2),{code:'permission-denied'});
+    await assert.rejects(call(manageAppreciation,uid,{action:'add',uid:donor,name:donor,studentId:'4571',quantity:1,expected:0}),{code:'permission-denied'});
+  }
   await settings(admin,0,1000,2);
   const selectable=await call(manageAppreciation,admin,{action:'donationSettings'});
   assert.equal(selectable.rule.boothId,boothId);
@@ -52,10 +55,20 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   await booth.update({managerUids:[]});
   await assert.rejects(desk(staff,'donationIssue'),{code:'permission-denied'});
   await booth.update({managerUids:[staff]});
-  for(const uid of [staff,secondAdmin,guest]){
+  for(const uid of [staff,guest,donor]){
     for(const action of ['donationIssue','sales','challenge','enter'])
       await assert.rejects(desk(uid,action),{code:'permission-denied'});
   }
+  const managed=await call(listManagedFestivalBooths,secondAdmin,{});
+  assert.ok(managed.booths.some(b=>b.id===boothId && b.donationQrEligible));
+  const fieldQr=await desk(secondAdmin,'donationIssue');
+  assert.equal((await desk(secondAdmin,'donationState',{token:fieldQr.token})).status,'open');
+  await assert.rejects(desk(secondAdmin,'donationState',{token:adminQr.token}),{code:'permission-denied'});
+  await assert.rejects(desk(secondAdmin,'donationIssue',{boothId:bingoOnly.id}),/지정된 기부 부스/);
+  await users.doc(secondAdmin).update({status:'suspended'});
+  await assert.rejects(desk(secondAdmin,'donationIssue'),{code:'permission-denied'});
+  await assert.rejects(desk(secondAdmin,'sales'),{code:'permission-denied'});
+  await users.doc(secondAdmin).update({status:'active'});
   const replaced=await issue();
   const first=(await desk(admin,'donationIssue',{previous:replaced})).token;
   await assert.rejects(pay(donor,replaced,100,1,0),/사용/);
@@ -82,6 +95,7 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   const saleDoc=db.doc('bank/ledger/transactions/'+a[0].transactionId);
   assert.equal((await saleDoc.get()).get('donationNo'),receiptNo(1));
   const merchantHistory=await desk(admin,'sales');
+  assert.deepEqual((await desk(secondAdmin,'sales')).rows,merchantHistory.rows);
   assert.ok(merchantHistory.rows.some(r=>r.donationNo===receiptNo(1) && r.nonRefundable));
   for(const kind of ['refund','cancellation']) await assert.rejects(call(createPaymentReversalRequest,donor,{transactionId:a[0].transactionId,kind}),/환불/);
   await assert.rejects(desk(staff,'refund',{saleId:a[0].transactionId}),{code:'permission-denied'});

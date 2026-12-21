@@ -728,6 +728,8 @@ export function Admin({ config, profile }) {
   if (!canManage) return <div className="adm-list">
     <MenuLink to="donationFund" title="기부금 조회" note="포인트 기부 접수액·환불액·순기부금" onOpen={open} />
     {normalizeRole(profile.role) === "admin2" ? <>
+      <MenuLink href={base + "donation-qr.html"} title="기부 QR" note="현장 일회용 기부 QR 발급·상태 확인" />
+      <MenuLink href={base + "booth-management.html?booth=council-donate"} title="기부 내역" note="학생회 기부 부스의 포인트 기부 기록" />
       <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약·수령·접수 중지 관리" />
       <MenuLink href={base + "booth-management.html?booth=council-food"} title="학생회 부스 관리" note="먹거리·사진·키링 부스 운영 및 설정" />
     </> : <MenuLink href={base + "bingo-officer.html"} title="학생회를 찾아라" note="행사 운영·임원 QR·응모 명단" />}

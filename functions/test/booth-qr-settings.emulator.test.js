@@ -46,7 +46,7 @@ test('second-grade administrators configure only the two fixed catalogs',async t
   }
   const result=await listManagedFestivalBooths.run({auth});
   assert.equal(result.admin,false);
-  assert.deepEqual(result.booths.map(b=>b.id).sort(),ids);
+  assert.deepEqual(result.booths.filter(b=>!b.donationQrEligible).map(b=>b.id).sort(),ids);
   const choices=await festivalDesk.run({auth,data:{action:'choices'}});
   assert.deepEqual(choices.booths.map(b=>b.id).sort(),ids);
   const {updateSettings}=await import('../reservation/index.js');

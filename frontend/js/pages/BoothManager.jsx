@@ -106,7 +106,7 @@ export function BoothManager({ profile }) {
   const council = boothId === 'council' && !creating;
   const scope = role === 'admin1' ? 'admin'
     : role === 'booth_rep' ? (session?.boothId === boothId ? 'manager' : 'locked')
-    : role === 'admin2' ? (council ? 'worker' : ['council-photo','council-keyring'].includes(boothId) ? 'manager' : null) : null;
+    : role === 'admin2' ? (council ? 'worker' : booth?.donationQrEligible ? 'donation' : ['council-photo','council-keyring'].includes(boothId) ? 'manager' : null) : null;
   const canPick = !session && data.booths.length > 1;
   return (
     <section className="bm">
@@ -119,7 +119,7 @@ export function BoothManager({ profile }) {
       )}
       {message && <p className="bm-message" role="status">{message}</p>}
       {booth && scope === 'locked' && <EnterBoothMode boothId={boothId} boothName={booth.name} />}
-      {booth?.donationQrEligible && !creating && ['manager','admin'].includes(scope) &&
+      {booth?.donationQrEligible && !creating &&
         <a className="bm-chip" href={base+'donation-qr.html?booth='+encodeURIComponent(boothId)}>현장 기부 QR</a>}
       {booth && scope && scope !== 'locked' && (
         <BoothWorkspace key={(creating ? 'new' : boothId) + scope} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
@@ -270,7 +270,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
       {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} canSetQr={full || councilAdmin} />}
       {tab === 'queue' && <QueueTab boothId={booth.id} council={council} scope={scope} />}
       {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} councilAdmin={councilAdmin} rooms={rooms} categories={categories} onSaved={onChanged} />}
-      {tab === 'sales' && <SalesTab boothId={booth.id} requests={requests} revision={revision} />}
+      {tab === 'sales' && <SalesTab readOnly={scope === 'donation'} boothId={booth.id} requests={requests} revision={revision} />}
     </>
   );
 }
@@ -857,7 +857,7 @@ function InfoTab({ booth, creating, admin, councilAdmin, rooms, categories, onSa
   );
 }
 
-function SalesTab({ boothId, requests, revision }) {
+function SalesTab({ boothId, requests, revision, readOnly }) {
   const [sales, setSales] = useState(null);
   const now=useServerTimer(!!sales?.rows.some(r=>r.refundUntil));
   const [busy, setBusy] = useState(false);
@@ -914,7 +914,7 @@ function SalesTab({ boothId, requests, revision }) {
               <li key={r.id}>
                 <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.donationNo && r.donationNo+' · '}{r.studentId || '학번 없음'} · {r.nonRefundable?'기부 · 환불 불가':state}</small></span>
                 <strong className={reversed(r.type) ? 'minus' : ''}>{reversed(r.type) ? '−' : ''}{won(r.amount)}</strong>
-                {r.type === 'payment' && !r.nonRefundable && !blocked && !r.refundStatus && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
+                {!readOnly && r.type === 'payment' && !r.nonRefundable && !blocked && !r.refundStatus && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
               </li>
             );})}
           </ul>}

@@ -11,7 +11,7 @@ import { classStates, ownWaits } from './booth-wait.js';
 import { getFirestore, FieldPath, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { checkSession } from './operator-auth.js';
-import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge, councilCatalogBooths } from './bank-roles.js';
+import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge, councilCatalogBooths, donationOperatorRoles } from './bank-roles.js';
 
 const options = { region: 'asia-northeast3', enforceAppCheck: true };
 const processingWindow = 10;
@@ -174,6 +174,10 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     if (!booth) throw new HttpsError('not-found','부스가 없습니다.');
     if (['donationIssue','donationInspect','donationState'].includes(action)) {
       return handleDonation({tx,db,ref,booth,user,auth,input});
+    }
+    if (boothId==='council-donate' && action==='sales') {
+      if (!donationOperatorRoles.includes(role) || user.withdrawalId || user.systemMerchant) deny();
+      return handleSales(tx,db,auth,input,ref,booth,false);
     }
     if (boothId==='council-donate' && role!=='admin1' && !['reserve','catalog'].includes(action)) deny();
     if (boothId==='council-donate' && !['challenge','enter','sales','refundInbox','declineRefund'].includes(action))

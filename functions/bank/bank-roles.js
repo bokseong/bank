@@ -9,6 +9,7 @@ export const autoTopupRoles = Object.freeze(['member', 'teacher', 'booth_rep']);
 export const adminRoles = Object.freeze(['admin1', 'admin2', 'admin3']);
 export const bingoOperatorRoles = Object.freeze(['admin1', 'admin3']);
 export const creditOperatorRoles = Object.freeze(['admin1']);
+export const donationOperatorRoles = Object.freeze(['admin1','admin2']);
 export const councilCatalogBooths = Object.freeze(['council-photo','council-keyring']);
 
 export function canCreditRole(actor, recipient) {
