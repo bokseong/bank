@@ -124,10 +124,20 @@ export const BOOTH_HANDLERS = {
     return { ok: true, boothId: id };
   },
   saveFestivalBooth: (input) => {
-    if (!input.id && Object.values(booths).some((b) => b.floor === input.floor && b.roomId === input.roomId)) {
+    const newGym = !input.id && input.floor === 3 && input.roomId === 'gym';
+    if (!input.id && !newGym && Object.values(booths).some((b) => b.floor === input.floor && b.roomId === input.roomId)) {
       throw Object.assign(new Error("이 장소에 이미 부스가 있습니다."), { code: "functions/already-exists" });
     }
-    const id = input.id || `booth-${input.floor}${String(Object.keys(booths).length + 1).padStart(2, "0")}`;
+    let id = input.id;
+    if (newGym) {
+      const previous = Object.values(booths).find(b => input.creationKey && b.creationKey === input.creationKey);
+      if (previous) return {ok:true, boothId:previous.id};
+      let number = 1;
+      while (booths['booth-3200-gym-'+String(number).padStart(2,'0')]) number++;
+      if (number > 99) throw new Error("체육관 부스 번호 01~99가 모두 사용되었습니다.");
+      id = 'booth-3200-gym-'+String(number).padStart(2,'0');
+    }
+    id ||= `booth-${input.floor}${String(Object.keys(booths).length + 1).padStart(2, "0")}`;
     booths[id] = { ...(booths[id] || { managerUids: [], onsiteQrEnabled: true }), ...input, id };
     return { ok: true, boothId: id };
   },

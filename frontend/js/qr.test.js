@@ -44,3 +44,11 @@ it('기부 QR은 동일 사이트의 가격 없는 현장 기부 화면으로만
     expect(parseDonationQr(makePaymentUrl({orderId:'order_123456',shopId:'shop_123456'}))).toBeNull();
   } finally {vi.unstubAllGlobals();}
 });
+it('returns the same receipt number from a payment response and a recovered paid order',async()=>{
+  const reservationNo='booth-3200-gym-01-0001';
+  const charge=async()=>({data:{reservationNo}});
+  expect(await settleQrOrder({charge})).toBe(reservationNo);
+  const retry=async()=>{throw Object.assign(new Error(),{code:'functions/unavailable'});};
+  const read=async()=>({status:'paid',payerUid:'student',reservationNo});
+  expect(await settleQrOrder({charge:retry,read,payerUid:'student'})).toBe(reservationNo);
+});

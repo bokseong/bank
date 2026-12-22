@@ -915,7 +915,10 @@ function SalesTab({ boothId, requests, revision, readOnly }) {
               const state=r.refundStatus==='queued'?'승인 처리 중':r.refundStatus==='declined'?'환불 거절':blocked || remaining || (r.refundStatus==='approved' ? '환불 완료' : r.refundStatus==='awaiting_consent' ? '요청 대기' : typeText[r.type] || r.type);
               return (
               <li key={r.id}>
-                <span><b>{r.memo || typeText[r.type] || r.type}</b><small>{r.donationNo && r.donationNo+' · '}{r.studentId || '학번 없음'} · {r.nonRefundable?'기부 · 환불 불가':state}</small></span>
+                <span><b>{r.memo || typeText[r.type] || r.type}</b>
+                  {r.reservationNo && <small>영수증 번호 {r.reservationNo}</small>}
+                  <small>{r.donationNo && r.donationNo+' · '}{r.studentId || '학번 없음'} · {r.nonRefundable?'기부 · 환불 불가':state}</small>
+                </span>
                 <strong className={reversed(r.type) ? 'minus' : ''}>{reversed(r.type) ? '−' : ''}{won(r.amount)}</strong>
                 {!readOnly && r.type === 'payment' && !r.nonRefundable && !blocked && !r.refundStatus && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={() => refund(r)}>환불</button>}
               </li>

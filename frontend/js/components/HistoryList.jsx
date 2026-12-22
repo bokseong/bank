@@ -131,6 +131,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
             <div>
               <b>{x.boothName || types[x.type] || x.type}</b>
               {x.donationNo && <small>기부 번호 {x.donationNo} · 환불 불가</small>}
+              {x.reservationNo && <small>영수증 번호 {x.reservationNo}</small>}
               <small>
                 {detail && `${detail} · `}
                 {x.createdAt?.toDate?.().toLocaleString("ko-KR") || "처리 중"}
