@@ -26,7 +26,16 @@ test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열�
   await deliver(auditBankWrites, 'reservation/council/tickets/item', null, reservation);
   await deliver(auditBankWrites, 'reservation/council/tickets/item', reservation, {...reservation,relookupCount:1});
   await deliver(auditBankWrites, 'reservation/council/settings/event', {}, {updatedAt:1,updatedBy:'admin',operationKind:'settings'});
+  for (const path of ['info/banners','bank/topup','reservation/council','info/booths','info/settings']) {
+    await deliver(auditBankWrites,path,null,{version:2});
+    await deliver(auditBankWrites,path,null,{version:2});
+  }
   const logs = (await db.ref('audit').get()).val();
+  for (const path of ['info/banners','bank/topup','reservation/council','info/booths','info/settings']) {
+    const entries=Object.values(logs.operations.entries).filter(row=>row.documentPath===path);
+    assert.equal(entries.length,1);
+    assert.equal(entries[0].collection,path.split('/')[0]);
+  }
   assert.equal(Object.keys(logs.transactions.entries).length,1);
   assert.equal(Object.keys(logs.reservations.entries).length,1);
   assert.equal(logs.reservations.history['H-0001'].type,'apply');

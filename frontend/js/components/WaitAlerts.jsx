@@ -1,3 +1,4 @@
+import { ensurePushSubscription } from '../app/pushSubscription';
 import { useEffect, useRef, useState } from 'react';
 import { Settings } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
@@ -24,8 +25,7 @@ async function subscribe(publicKey, askPermission = true) {
   await navigator.serviceWorker.register(base+'sw.js',{scope:base});
   const worker=await navigator.serviceWorker.ready;
   const bytes=Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-  const existing=await worker.pushManager.getSubscription();
-  const subscription=existing || await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+  const subscription=await ensurePushSubscription(worker.pushManager,bytes);
   if (auth.currentUser?.uid !== uid) throw new Error('로그인 계정이 변경되었습니다.');
   await storeWaitNotificationOwner(uid);
   return subscription.toJSON();
