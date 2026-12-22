@@ -10,6 +10,13 @@ const bankApps = [
   ["카카오뱅크", "com.kakaobank.channel"],
 ];
 
+const rejectionHelp = new Map([
+  ['passkey_session_invalid','로그인 만료 · 앱에서 로그아웃한 뒤 다시 로그인하세요.'],
+  ['account_ineligible','계정 권한 확인 · 담당 계정의 등급과 활성 상태를 확인하세요.'],
+  ['device_ineligible','기기 등록 확인 · 등록 상태와 담당 계정을 확인하세요.'],
+  ['signature_invalid','서명 확인 실패 · 등록된 기기 정보를 확인하세요.'],
+]);
+
 function CollectorDevices({revision,config}) {
   const [resuming,setResuming]=useState(false);
   const [notice,setNotice]=useState("");
@@ -67,6 +74,10 @@ function CollectorDevices({revision,config}) {
           <small>{d.packages.map(name=>bankApps.find(([,id])=>id===name)?.[0] || name).join(", ")}</small>
           <small>알림 접근 · {d.status==="online"?"수집 서비스 연결됨":"확인 필요"}</small>
           <small>은행 앱 설정 · {d.sync==="synced"?"동기화 완료":d.sync==="pending"?"동기화 대기":"확인 불가 · v1.3.4 이상 필요"}</small>
+          {rejectionHelp.has(d.lastRejectReason) && <div className="error">
+            <strong>{rejectionHelp.get(d.lastRejectReason)}</strong>
+            <small style={{display:"block",marginTop:6}}>거절 {d.rejectCount}회 · 마지막 {when(d.lastRejectedAt)}</small>
+          </div>}
           <small>마지막 연결 · {when(d.lastHeartbeatAt)}</small>
           <small>입금 알림 수신 · {when(d.lastNotificationAt)}</small>
         </div>

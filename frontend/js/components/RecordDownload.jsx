@@ -26,7 +26,8 @@ function Preview({result,report}){
   const ledger=reports[report][1][0]==='ledger';
   return <section>
     <h3>내려받기 전 확인</h3>
-    <p>{kst(cutoff)} KST 기준 · 원본 {number(count)}건</p>
+    <p>{kst(cutoff)} KST 기준 · 원본 {number(count+result.excluded)}건 · 내보내기 {number(count)}건</p>
+    {result.excluded>0 && <p>푸시 발송 영수증 {number(result.excluded)}건 제외</p>}
     {ledger && report!=='credits' && <p>선택한 내역의 결제액 {number(t.gross)}P · 환불·취소 {number(t.refund)}P · 순매출 <strong>{number(t.gross-t.refund)}P</strong></p>}
     {['ledger','credits'].includes(report) && <p>계좌 입금 {number(t.cash)}원 · 추가 지급 {number(t.bonus)}P · 지급 {number(t.credit)}P · 회수 {number(t.recovered)}P · 순지급 {number(t.credit-t.recovered)}P</p>}
     {t.missing>0 && <p className="error">입금액 미기록 {t.missing}건은 계좌 입금 합계에서 제외했습니다.</p>}
@@ -71,7 +72,7 @@ export function RecordDownload(){
         setPassword('');
         await verify(user,method,password);
         const result=await recordCsv({...options,id:job.id},request,n=>show(number(n)+'건 조회 중…'),controller.signal);
-        if(!result.count){setJob(null);return show('선택한 조건에 해당하는 기록이 없습니다.');}
+        if(!result.count){setJob(null);return show(result.excluded ? '푸시 발송 영수증 '+number(result.excluded)+'건 제외 · 내보낼 기록이 없습니다.' : '선택한 조건에 해당하는 기록이 없습니다.');}
         setJob({...job,result});show('');
       }else{
         if(auth.currentUser?.uid!==job.uid) throw new Error('다시 로그인하세요.');
@@ -104,6 +105,9 @@ export function RecordDownload(){
     <label>학번 (선택)<StudentIdInput disabled={locked} value={studentId} onChange={id=>change('studentId',id)} /></label>
     <label>부스 ID (선택)<input disabled={locked} placeholder="예시 booth-3124 또는 council" maxLength={128} value={boothId} onChange={e=>change('boothId',e.target.value.trim())}/></label>
     <p className="hint">빈 조건은 전체를 조회합니다. 학번과 부스는 현재 연결 기준이며 식별 정보가 없는 기록은 필터에서 제외됩니다.</p>
+    {reports[report][1][0]!=='ledger' && <label className="switch-row"><b>기술 기록 포함 (푸시 발송 영수증)</b>
+      <input type="checkbox" checked={!!options.includeTechnical} disabled={locked} onChange={e=>change('includeTechnical',e.target.checked)}/>
+    </label>}
     <label className="switch-row"><b>개인정보 최소화 (선택)</b><input type="checkbox" checked={minimal} disabled={locked} onChange={e=>change('minimal',e.target.checked)}/></label>
     <p className="hint">{minimal?'이름·사용자 UID·거래 식별자·메모·문서 경로와 변경 상세를 제외합니다.':'개인정보가 포함될 수 있습니다. 운영 담당자만 보관하고 사용 후 삭제하세요.'} 조회 조건과 처리 상태는 감사 로그에 남습니다.</p>
     {job && !job.result && <p>5분 안에 기존 로그인 방식으로 본인 인증을 진행하세요.</p>}

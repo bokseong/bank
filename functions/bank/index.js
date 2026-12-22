@@ -132,7 +132,7 @@ async function requireActiveRole(request, acceptedRoles, tx) {
   requireSignedIn(request);
   const profile = await readProfile(db, request.auth.uid, tx);
   if (!profile.exists || profile.get("systemMerchant") || normalizeRole(profile.get("role")) === "shop" || profile.data().status !== "active" || !acceptedRoles.includes(normalizeRole(profile.data().role))) {
-    throw new HttpsError("permission-denied", "이 작업을 수행할 권한이 없습니다.");
+    throw new HttpsError("permission-denied", "이 작업을 수행할 권한이 없습니다.", {reason:"account_ineligible"});
   }
   const value = profile.data();
   checkSession(value,request.auth);
@@ -1786,9 +1786,9 @@ export const registerCollectorDevice = onCall({ region: REGION, serviceAccount: 
 });
 
 // Log only the rejection category. Never log the notification, signature or device identity.
-function rejectCollector(reason, message) {
+function rejectCollector(reason, message, details) {
   logger.warn("collector authorization rejected", {reason});
-  throw new HttpsError("permission-denied", message);
+  throw new HttpsError("permission-denied", message, details);
 }
 
 // Flutter cloud_functions는 1회용 App Check 토큰 옵션을 제공하지 않는다.
@@ -1798,7 +1798,14 @@ export const ingestDepositNotificationV2 = operationalCall('ingestDepositNotific
   requireSignedIn(request);
   if (request.auth.token?.collector !== true) rejectCollector("claim_missing", "등록된 입금 수집기만 사용할 수 있습니다.");
   if (request.data?.collectorUid != null && request.data.collectorUid !== request.auth.uid) rejectCollector("session_changed", "등록된 입금 수집기만 사용할 수 있습니다.");
-  if(request.data?.heartbeat) return heartbeat(db,request,requireActiveRole,verifySignature);
+  if(request.data?.heartbeat) {
+    try { return await heartbeat(db,request,requireActiveRole,verifySignature); }
+    catch (error) {
+      if(error.code !== 'permission-denied') throw error;
+      const reason=error.details?.reason || 'account_ineligible';
+      rejectCollector(reason,error.message,{reason});
+    }
+  }
   const raw = request.data?.event || {};
   const amount = positiveInteger(raw.amount, "입금 금액");
   const receivedAt = positiveInteger(raw.receivedAt, "수신 시각");

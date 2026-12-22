@@ -25,7 +25,7 @@ export function passkeySession(profile,auth) {
 
 export function checkSession(profile,auth) {
   if (auth?.token?.passkeyLogin && !passkeySession(profile,auth))
-    throw new HttpsError('permission-denied','패스키를 사용할 수 없습니다. 비밀번호 변경 뒤 다시 로그인하세요.');
+    throw new HttpsError('permission-denied','패스키를 사용할 수 없습니다. 비밀번호 변경 뒤 다시 로그인하세요.',{reason:'passkey_session_invalid'});
   if (isOperator(profile) && !activeOperator(profile))
-    throw new HttpsError('permission-denied','활성 운영 계정이 필요합니다.');
+    throw new HttpsError('permission-denied','활성 운영 계정이 필요합니다.',{reason:'account_ineligible'});
 }

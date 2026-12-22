@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppCheckGuidance } from "../components/AppCheckNotice";
 import { expect, it, vi } from "vitest";
 import { applyAccessChanges, runAccessChange } from "./accessChanges";
 import { appCheckNotice } from "./appCheckNotice";
@@ -34,4 +37,14 @@ it("App Check가 반환한 시간만 표시하고 로그인 오류는 구분한�
   }
   expect(appCheckNotice({code:"appCheck/initial-throttle"}).until).toBeNull();
   expect(appCheckNotice({code:"auth/internal-error"})).toBeNull();
+});
+
+it("제한된 경우에만 직접 다시 열기를 대기 시간보다 먼저 안내한다",()=>{
+  const render=code=>renderToStaticMarkup(createElement(AppCheckGuidance,{
+    notice:appCheckNotice({code,customData:{time:'01d'}},0),remaining:86400
+  }));
+  const html=render('appCheck/throttled');
+  expect(html).toContain('거래 내역을 먼저');
+  expect(html).toMatch(/현재 화면.*다른 네트워크.*화면 다시 열기.*예상 대기 시간/);
+  expect(render('appCheck/fetch-network-error')).not.toContain('화면 다시 열기');
 });

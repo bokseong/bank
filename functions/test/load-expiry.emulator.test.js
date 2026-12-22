@@ -128,6 +128,46 @@ test('unpaid closure releases only after review, new-only stop permits extension
   assert.ok((await issue('blocked-new')).transferAmount);
 });
 
+test('heartbeat rejection diagnostics require valid ownership and do not affect health',async t=>{
+  const uid='load-checker',deviceId='reject-demo',other='other-checker';
+  await seed([uid,other]);
+  await user(other).update({role:'deposit_checker'});
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const device=db.doc('bank/topup/collectorDevices/'+deviceId);
+  const health=db.doc('bank/topup/collectorHealth/'+deviceId);
+  t.after(async()=>{await Promise.all([device.delete(),health.delete()]);});
+  await device.set({uid,status:'active',allowedPackages:['test.bank'],publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
+  let at=Date.now();
+  const ping=(id=uid,token={},bad=false)=>{
+    at++;
+    const signature=bad?'invalid':sign('sha256',Buffer.from(['heartbeat',deviceId,id,at].join('|')),privateKey).toString('base64');
+    return ingestDepositNotificationV2.run({auth:{uid:id,token:{collector:true,email_verified:true,auth_time:1,...token}},data:{heartbeat:{deviceId,at,signature}}});
+  };
+  const denied=(promise,reason)=>assert.rejects(promise,e=>e.code==='permission-denied' && e.httpErrorCode.status===403 && e.details.reason===reason);
+  await ping();
+  const initial=(await health.get()).data();
+  await denied(ping(other),'device_ineligible');
+  await denied(ping(uid,{},true),'signature_invalid');
+  await user(uid).update({passkeyId:'test',passkeyLockedAt:new Date()});
+  const token={passkeyLogin:'test',passkeyRole:'deposit_checker',firebase:{sign_in_provider:'custom'}};
+  await denied(ping(uid,token,true),'passkey_session_invalid');
+  assert.deepEqual((await health.get()).data(),initial);
+  await denied(ping(uid,token),'passkey_session_invalid');
+  const {lastRejectedAt,lastRejectReason,rejectCount,...rest}=(await health.get()).data();
+  assert.ok(lastRejectedAt.toMillis());
+  assert.equal(lastRejectReason,'passkey_session_invalid');
+  assert.equal(rejectCount,1);
+  assert.deepEqual(rest,initial);
+  await checkCollectorHealth(db);
+  assert.notEqual((await db.doc('info/site').get()).get('collectorPaused'),true);
+  await user(uid).update({role:'member'});
+  await denied(ping(),'account_ineligible');
+  assert.equal((await health.get()).get('rejectCount'),2);
+  await user(uid).update({role:'deposit_checker'});
+  await ping();
+  for(const key of ['rejectCount','lastRejectedAt','lastRejectReason']) assert.equal((await health.get()).get(key),undefined);
+});
+
 test('signed heartbeat, single outage and recovery, admin only status',async()=>{
   const uid='load-checker',deviceId='health-demo';
   await seed([uid]);
