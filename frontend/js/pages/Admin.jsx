@@ -1,4 +1,5 @@
 import "../../css/admin.css";
+import { BoothSearch, boothLabel } from "../components/BoothSearch";
 import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
 import { AppreciationManager } from "../components/AppreciationManager";
 import { DonationRewards, DonationFund } from "../components/DonationRewards";
@@ -469,11 +470,17 @@ function DepositTasks({config}) {
 }
 
 function BoothPaymentControl({config,booths}) {
-  const [id,select]=useState("council"), [busy,setBusy]=useState(false), [message,setMessage]=useState("");
+  const [id,select]=useState(""), [busy,setBusy]=useState(false), [message,setMessage]=useState("");
   const stopped=config.paymentStops?.[id]===true;
   const options=[{id:"council",name:"학생회 부스"},...(booths||[]).filter(b=>b.id!=="council")];
+  const selected=options.find(b=>b.id===id);
+  function choose(next) {
+    select(next);
+    setMessage("");
+  }
   async function change() {
-    const name=options.find(b=>b.id===id)?.name || id;
+    if (!selected || busy) return;
+    const name=boothLabel(selected);
     if(!window.confirm(name+" 결제를 "+(stopped?"재개":"중지")+"할까요?"))return;
     setBusy(true);setMessage("");
     try {
@@ -484,11 +491,10 @@ function BoothPaymentControl({config,booths}) {
   }
   return <section className="panel admin-settings">
     <h2>부스별 결제</h2>
-    <label>부스 선택<select value={id} disabled={busy} onChange={e=>{select(e.target.value);setMessage("");}}>
-      {options.map(b=><option key={b.id} value={b.id}>{b.name || b.id}{config.paymentStops?.[b.id]?" · 중지됨":""}</option>)}
-    </select></label>
+    <BoothSearch booths={options} value={id} disabled={busy} onPick={choose}
+      onEdit={()=>choose("")} stops={config.paymentStops} />
     <p className="hint">중지하면 새 예약과 QR 발급, 기존 주문의 결제가 차단됩니다. 결제 기한은 계속 흐르며 수령과 환불은 그대로 가능합니다.</p>
-    <button type="button" className={stopped?"":"danger"} disabled={busy} onClick={change}>{stopped?"이 부스 결제 재개":"이 부스 결제 중지"}</button>
+    <button type="button" className={stopped?"":"danger"} disabled={busy || !selected} onClick={change}>{stopped?"이 부스 결제 재개":"이 부스 결제 중지"}</button>
     {message&&<p role="status">{message}</p>}
   </section>;
 }

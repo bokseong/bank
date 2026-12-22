@@ -1,4 +1,5 @@
 import "../../css/booth-manager.css";
+import { BoothSearch } from "../components/BoothSearch";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { withProgress } from "../../public/action-progress.js";
 import { useActionProgress } from "../app/useActionProgress";
@@ -136,6 +137,7 @@ function BoothPicker({ booths, value, canPick, admin, creating, onPick, onCreate
   const current = booths.find((b) => b.id === value);
   return (
     <div className="bm-picker">
+      {admin && booths.length > 0 ? <BoothSearch booths={booths} value={value} onPick={onPick} /> :
       <label className="bm-picker__label">
         <small>관리할 부스</small>
         {canPick ? (
@@ -144,7 +146,7 @@ function BoothPicker({ booths, value, canPick, admin, creating, onPick, onCreate
             {booths.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         ) : <strong>{creating ? '새 부스 등록' : current?.name || '부스'}</strong>}
-      </label>
+      </label>}
       {admin && !creating && <button type="button" className="plain bm-btn bm-btn--soft" onClick={onCreate}>+ 새 부스</button>}
       {creating && <button type="button" className="plain bm-btn bm-btn--ghost" onClick={onCancel}>등록 취소</button>}
     </div>
