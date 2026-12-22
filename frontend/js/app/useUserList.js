@@ -1,3 +1,4 @@
+import { applyAccessChanges } from "./accessChanges";
 import { isRootUid } from "./shared";
 import { profileAccess } from '../../public/profile-access.js';
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, onSnapshot, startAfter, where } from "firebase/firestore";
@@ -83,6 +84,9 @@ export function useUserQuery(onError) {
       setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { ...snap.data(), id: uid, rootProtected: u.rootProtected } : u)) : list.filter((u) => u.id !== uid));
     } catch { /* 다음 조회 때 반영된다. */ }
   }
-  return { users, loading, loaded, run, refreshUser, reload: () => run(),
+  function applyChanges(changes, additions) {
+    setUsers(list => applyAccessChanges(list, changes, additions));
+  }
+  return { users, loading, loaded, run, refreshUser, applyChanges, reload: () => run(),
     hasMore: !!cursor, loadMore: () => cursor && fetchPage(lastRef.current, cursor) };
 }

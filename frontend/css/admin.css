@@ -68,3 +68,10 @@ html.dark-theme .collector-registration textarea{background:#111;color:#ededed;b
 .adm-rep__booth button{width:auto;min-height:44px;margin:0;padding:0 14px}
 .adm-rep__form{display:flex;flex-direction:column;gap:10px}
 .adm-rep__form>button{min-height:48px;margin:0}
+
+.adm-bulk{display:grid;gap:12px;margin:16px 0;padding:16px;background:var(--color-bg);border:1px solid var(--color-border-soft);border-radius:16px}
+.adm-bulk-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:10px}
+.adm-bulk summary{cursor:pointer;padding:8px 0}
+.adm-bulk details button{display:block;text-align:left;overflow-wrap:anywhere}
+.adm-accounts .adm-bulk-check{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;cursor:pointer}
+.adm-accounts .adm-bulk-check input{width:22px;height:22px;margin:0;accent-color:var(--color-primary)}

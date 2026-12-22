@@ -704,40 +704,79 @@ export const syncReservationBankStatus = onDocumentWritten({
 export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
-  const uid = String(request.data?.uid || "").trim();
-  const requestedRole = String(request.data?.role || "").trim();
-  const role = ["class_rep", "field_admin"].includes(requestedRole) ? normalizeRole(requestedRole) : requestedRole;
-  const status = String(request.data?.status || "").trim();
-  if (!uid || uid.length > 160 || uid === request.auth.uid) throw new HttpsError("invalid-argument", "다른 사용자 계정만 변경할 수 있습니다.");
-  if (!["member", "teacher", "booth_rep", "admin2", "admin3", "admin1", "deposit_checker"].includes(role) || !["active", "suspended"].includes(status)) {
+  const data = request.data || {};
+  const role = normalizeRole(data.role);
+  const bulk = data.targets !== undefined;
+  const targets = bulk ? data.targets : [{uid:data.uid}];
+  if (!Array.isArray(targets) || !targets.length || targets.length > 50 ||
+      targets.some(t => typeof t?.uid !== "string" || !t.uid.trim() || t.uid !== t.uid.trim() ||
+        t.uid.length > 160 || t.uid.includes("/") || t.uid === request.auth.uid) ||
+      new Set(targets.map(t => t.uid)).size !== targets.length) {
+    throw new HttpsError("invalid-argument", "다른 사용자 1~50명을 중복 없이 선택하세요.");
+  }
+  if (!["member", "teacher", "booth_rep", "admin2", "admin3", "admin1", "deposit_checker"].includes(role) ||
+      (bulk ? data.status !== undefined : !["active", "suspended"].includes(data.status))) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
 
-  await db.runTransaction(async (tx) => {
+  const changes = await db.runTransaction(async tx => {
     await requireActiveRole(request, ["admin1"], tx);
-    const userRef = await profileRef(db, uid, tx);
-    const target = await tx.get(userRef);
-    if (!target.exists || await isRootUid(uid) || isProtectedAccount(request.auth.uid, uid, target.data())) {
-      throw new HttpsError("permission-denied", "이 계정의 권한은 변경할 수 없습니다.");
-    }
-    const before = { role: normalizeRole(target.data().role || "member"), status: String(target.data().status || "active") };
-    // 교사는 다른 등급으로 올릴 수 없다. 스스로 교사라고 잘못 가입한 계정만 회원으로 되돌린다.
-    if ((before.role === "teacher" || (before.role === "member" && target.get("isTeacher") === true)) && !["teacher", "member"].includes(role)) {
-      throw new HttpsError("failed-precondition", "교사 계정은 회원으로만 되돌릴 수 있습니다.");
-    }
-    if (before.role === "shop") {
-      throw new HttpsError("invalid-argument", "기존 상점은 먼저 원래 부스의 정산 계정으로 연결하세요.");
-    }
-    if (before.role !== role && [before.role, role].includes("booth_rep")) {
-      const assignments = await tx.get(db.collection("info/booths/items").where("managerUids", "array-contains", uid));
-      for (const booth of assignments.docs) {
-        tx.update(booth.ref, { managerUids: FieldValue.arrayRemove(uid), updatedAt: FieldValue.serverTimestamp() });
+    // 프로필 이동과 부스 연결 해제 전에 모든 대상의 최신 상태를 검사한다.
+    const routes = await tx.getAll(...targets.map(({uid}) => routeRef(db,uid)));
+    const profiles = await tx.getAll(...routes.map((route,i) =>
+      db.collection("users").doc(route.get("profileId") || targets[i].uid)));
+    const plans = await Promise.all(targets.map(async (item,i) => {
+      const {uid} = item;
+      const target = profiles[i];
+      assertProfileOwner(target,uid);
+      const account = target.data();
+      if (!account || account.withdrawalId || await isRootUid(uid) || isProtectedAccount(request.auth.uid, uid, account)) {
+        throw new HttpsError("permission-denied", "변경할 수 없는 계정이 포함되어 있습니다.");
       }
+      const previous = normalizeRole(account.role || "member");
+      const current = previous === "member" && account.isTeacher ? "teacher" : previous;
+      const status = bulk ? account.status : data.status;
+      const staleStatusAction = !bulk && data.expectedStatus !== undefined &&
+        (role !== current || data.expectedStatus !== account.status);
+      if (staleStatusAction || (bulk && (item.role !== current || item.status !== status || !["active","suspended"].includes(status)))) {
+        throw new HttpsError("failed-precondition", "계정 정보가 바뀌었습니다. 목록을 새로 불러온 뒤 다시 선택하세요.");
+      }
+      if (current === "teacher" && !["teacher", "member"].includes(role)) {
+        throw new HttpsError("failed-precondition", "교사 계정은 회원으로만 되돌릴 수 있습니다.");
+      }
+      if (["shop","settlement"].includes(previous)) {
+        throw new HttpsError("invalid-argument", "상점·정산 계정의 등급은 변경할 수 없습니다.");
+      }
+      const detach = previous !== role && [previous, role].includes("booth_rep");
+      return {uid,target,previous,current,status,detach};
+    }));
+    const updates = [];
+    const booths = new Map();
+    const departing = plans.filter(p => p.detach).map(p => p.uid);
+    // array-contains-any accepts up to 30 values. Read each group before writing.
+    for (let i=0; i<departing.length; i+=30) {
+      const group = departing.slice(i,i+30);
+      const assignments = await tx.get(db.collection("info/booths/items").where("managerUids","array-contains-any",group));
+      for (const booth of assignments.docs) booths.set(booth.id, booth.ref);
     }
-    relocateProfile(tx, db, uid, target, { role, status, ...(role === "member" ? { isTeacher: false } : role === "teacher" ? { isTeacher: true } : {}), adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, ...(before.role !== role || status !== "active" ? { workBooth: FieldValue.delete(), boothSession: FieldValue.delete(), boothChallenge: FieldValue.delete() } : {}), updatedAt: FieldValue.serverTimestamp() });
+    for (const {uid,target,previous,current,status} of plans) {
+      if (bulk && current === role) continue;
+      const clearSession = previous !== role || status !== "active";
+      relocateProfile(tx, db, uid, target, {
+        role, status, ...(role === "member" || role === "teacher" ? {isTeacher:role === "teacher"} : {}),
+        adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid,
+        ...(clearSession ? {workBooth:FieldValue.delete(),boothSession:FieldValue.delete(),boothChallenge:FieldValue.delete()} : {}),
+        updatedAt:FieldValue.serverTimestamp()
+      });
+      tx.set(db.doc("reservation/council/bankAccess/" + uid), {unifiedAdmin:status === "active" && role === "admin1"}, {merge:true});
+      updates.push({uid,role,status,clearSession});
+    }
+    for (const ref of booths.values()) {
+      tx.update(ref, {managerUids:FieldValue.arrayRemove(...departing),updatedAt:FieldValue.serverTimestamp()});
+    }
+    return updates;
   });
-  await syncReservationAccess(uid);
-  return { ok: true, uid, role, status };
+  return bulk ? {ok:true,changes} : {ok:true,uid:data.uid,role,status:data.status,changes};
 });
 
 function normalizeOperationalConfig(input) {

@@ -10,16 +10,6 @@ const bankApps = [
   ["카카오뱅크", "com.kakaobank.channel"],
 ];
 
-function collectorError(error) {
-  if (["appCheck/initial-throttle", "appCheck/throttled"].includes(error?.code)) {
-    const time = error.customData?.time;
-    const remaining = time ? " 남은 시간 " + time.replace(/(\d+)d:/, "$1일 ").replace(/(\d+)h:/, "$1시간 ")
-      .replace(/(\d+)m:/, "$1분 ").replace(/(\d+)s/, "$1초") : "";
-    return "App Check 인증이 일시적으로 제한됐습니다. 제한이 풀린 후 다시 시도하세요." + remaining;
-  }
-  return friendlyError(error);
-}
-
 function CollectorDevices({revision,config}) {
   const [resuming,setResuming]=useState(false);
   const [notice,setNotice]=useState("");
@@ -29,7 +19,7 @@ function CollectorDevices({revision,config}) {
     try {
       await httpsCallable(functions,"saveOperationalConfig",{limitedUseAppCheckTokens:true})({resumeCollectors:true});
       setNotice("수집기 연결 문제로 인한 접수 중지를 해제했습니다.");
-    } catch(e){reload(v=>v+1);window.alert(collectorError(e));}
+    } catch(e){reload(v=>v+1);window.alert(friendlyError(e));}
     finally{setResuming(false);}
   }
   const [devices,setDevices]=useState();
@@ -43,7 +33,7 @@ function CollectorDevices({revision,config}) {
       try {
         const {data}=await httpsCallable(functions,"listCollectorAccounts")({devicesOnly:true});
         if(active){setDevices(data.devices);setError("");}
-      } catch(e){if(active)setError(collectorError(e));}
+      } catch(e){if(active)setError(friendlyError(e));}
       finally{loading=false;}
     }
     void update();
@@ -106,7 +96,7 @@ export function CollectorRegistration({config={}}) {
     setMessage("");
     httpsCallable(functions, "listCollectorAccounts")()
       .then(({data}) => { if (active) setAccounts(data.accounts); })
-      .catch(error => { if (active) setLoadError(collectorError(error)); })
+      .catch(error => { if (active) setLoadError(friendlyError(error)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [refresh]);
@@ -159,7 +149,7 @@ export function CollectorRegistration({config={}}) {
       form.reset();
       setRevision(v=>v+1);
     } catch (error) {
-      setMessage(collectorError(error));
+      setMessage(friendlyError(error));
     } finally {
       setBusy(false);
     }
