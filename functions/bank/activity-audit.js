@@ -67,7 +67,11 @@ export function activityRecord(event,database) {
   const [area, group, bucket, ...rest] = physical;
   if (area==='reservation' && ['signals','customerSignals'].includes(bucket)) return null;
   if ((group==='_alerts' && bucket==='inboxes') || (group==='banners' && bucket==='uploads')) return null;
-  if (area === 'reservation' && group === 'council') {
+  // Namespace documents have no nested bucket. Keep their actual collection
+  // instead of collapsing them into a single undefined path segment.
+  if (physical.length === 2 && !(area === 'info' && group === 'site')) {
+    logical = physical;
+  } else if (area === 'reservation' && group === 'council') {
     database = 'reservation';
     logical = [bucket === 'tickets' ? 'reservations' : bucket, ...rest];
   } else if (area === 'reservation' && group !== '_alerts') {

@@ -299,6 +299,15 @@ export async function topupNotice(db,ref,kind,until=0) {
   if(!devices.empty) await sendToDevices(db,ref,devices,uid,{topupNotice:true,review:kind==='review',title,body,deadline:until},'charge-'+item.id.slice(0,24));
 }
 
+const maxAttempts = 3;
+function pushFailure(error) {
+  const code = Number(error?.statusCode);
+  const status = Number.isInteger(code) && code >= 100 && code <= 599 ? code : 0;
+  const expired = status === 404 || status === 410;
+  const transient = !status || status >= 500 || [408,425,429].includes(status);
+  return {status,expired,transient};
+}
+
 async function sendToDevices(db,ref,devices,uid,message,tag) {
   const pair=await keys();
   async function deliver(device) {
@@ -339,12 +348,17 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
         if(order.get('uid')!==uid || order.get('status')!=='expired' || !settings.exists || settings.get('enabled')===false) return false;
       }
       const previous = receipt.data();
-      if (previous?.state === 'processed') return false;
+      if (['processed','failed'].includes(previous?.state)) return false;
       if (previous?.state === 'sending' && previous.at?.toMillis() + 30000 > Date.now()) {
         throw new Error('Push delivery is still leased');
       }
-      tx.set(done,{state:'sending',owner,at:FieldValue.serverTimestamp()});
-      return true;
+      const attempts=(previous?.attempts || 0)+1;
+      if (attempts > maxAttempts) {
+        tx.update(done,{state:'failed',at:FieldValue.serverTimestamp()});
+        return false;
+      }
+      tx.set(done,{state:'sending',owner,attempts,at:FieldValue.serverTimestamp()});
+      return attempts;
     });
     if (!claimed) return;
     const payload=JSON.stringify({uid,...message,tag});
@@ -352,17 +366,22 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
       await webpush.sendNotification(device.get('subscription'),payload,{TTL:120,timeout:10000,
         topic:digest(tag).slice(0,32),urgency:'high',vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}});
     } catch(err) {
-      if (![404,410].includes(err.statusCode)) {
-        // No acknowledgement: retry with the same topic and notification tag.
-        await db.runTransaction(async tx=>{
-          if ((await tx.get(done)).get('owner')===owner) tx.update(done,{state:'retry'});
-        });
-        throw err;
-      }
-      await db.runTransaction(async tx=>{
-        const latest=await tx.get(device.ref);
-        if(latest.get('uid')===uid && latest.updateTime?.isEqual(device.updateTime)) tx.delete(device.ref);
+      const {status,expired,transient}=pushFailure(err);
+      const retry=transient && claimed < maxAttempts;
+      const recorded=await db.runTransaction(async tx=>{
+        if ((await tx.get(done)).get('owner')!==owner) return false;
+        if (expired) {
+          const latest=await tx.get(device.ref);
+          if (latest.get('uid')===uid && latest.updateTime?.isEqual(device.updateTime)) tx.delete(device.ref);
+        }
+        tx.update(done,{state:retry?'retry':'failed',status,at:FieldValue.serverTimestamp()});
+        return true;
       });
+      if (!recorded) return;
+      // Never log subscription URLs, provider response bodies or account identifiers.
+      console.warn('push_delivery_failed',{status,attempt:claimed,retry});
+      if (retry) throw new Error('Temporary push failure ('+status+')');
+      return;
     }
     await db.runTransaction(async tx=>{
       if ((await tx.get(done)).get('owner')===owner) tx.update(done,{state:'processed',at:FieldValue.serverTimestamp()});
@@ -400,7 +419,10 @@ export async function alertAdministrators(db,tag,previous,service=false) {
         });
         delivered.add(device.id);
       } catch(error) {
-        if (![404,410].includes(error.statusCode)) throw error;
+        const {status,expired,transient}=pushFailure(error);
+        console.warn('admin_push_failed',{status});
+        if (transient && error.code!=='invalid-argument') throw new Error('Temporary admin push failure');
+        if (!expired) return;
         await db.runTransaction(async tx=>{
           const current=await tx.get(device.ref);
           if (current.updateTime?.isEqual(owner.updateTime)) tx.delete(device.ref);

@@ -207,3 +207,43 @@ test('refund approvals, refusals and charge alerts reach inbox and subscribed de
     await db.doc('users/'+uid).delete();
   }
 });
+
+test('push errors preserve the ledger and inbox, bound retries and isolate devices',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), uid='push-retry-member';
+  const alerts=db.doc('reservation/_alerts'), devices=alerts.collection('waitPushDevices');
+  await db.doc('users/'+uid).set({uid,role:'member',status:'active',balance:123});
+  await alerts.collection('waitAlertSettings').doc(uid).set({enabled:true});
+  const codes=[200,400,401,403,404,410,429,503];
+  for(const code of codes) await devices.doc('push-test-'+code).set({uid,subscription:{code}});
+  const renewed=devices.doc('push-renewed');
+  await renewed.set({uid,subscription:{code:410,renew:true}});
+  const calls={};
+  t.mock.method(webpush,'sendNotification',async sub=>{
+    if(sub.renew){
+      await renewed.set({uid,subscription:{code:200}});
+      throw Object.assign(new Error('expired'),{statusCode:410});
+    }
+    const code=sub.code;
+    calls[code]=(calls[code]||0)+1;
+    if(code!==200) throw Object.assign(new Error('provider failure'),{statusCode:code});
+  });
+  const payment=db.doc('bank/ledger/transactions/push-test');
+  await payment.set({type:'payment',payerUid:uid,amount:50});
+  const send=async()=>ledgerNotice(db,await payment.get(),notifyPersonal);
+  await assert.rejects(send());
+  await assert.rejects(send());
+  await send();
+  await send();
+  for(const code of codes){
+    assert.equal(calls[code],code>=429?3:1);
+    assert.equal((await devices.doc('push-test-'+code).get()).exists,![404,410].includes(code));
+  }
+  assert.equal((await renewed.get()).get('subscription.code'),200);
+  const receipts=await payment.collection('devices').get();
+  assert.equal(receipts.docs.filter(d=>d.get('state')==='failed').length,8);
+  assert.equal((await alerts.collection('inboxes').doc(uid).get()).get('items').length,1);
+  assert.equal((await payment.get()).get('amount'),50);
+  assert.equal((await db.doc('users/'+uid).get()).get('balance'),123);
+});
