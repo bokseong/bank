@@ -46,7 +46,7 @@ async function loadProducts(boothId) {
 async function loadBooths(profile) {
   const { role, boothSession } = profile;
   if (role === 'admin1' || role === 'admin2' || (role === 'booth_rep' && boothSession)) {
-    const data = await call('listManagedFestivalBooths');
+    const data = await call('listManagedFestivalBooths', {includeArchived:role === 'admin1' && !boothSession});
     const booths = data.booths || [];
     // 1관리자가 부스 모드로 들어가면 그 부스 하나만 부스 관리자처럼 다룬다.
     if (role === 'admin1' && boothSession) return { admin: false, categories: data.categories || [], booths: booths.filter((b) => b.id === boothSession.boothId) };
@@ -83,8 +83,8 @@ export function BoothManager({ profile }) {
       if (!current) return;
       setData(result);
       setBoothId((previous) => {
-        const ids = result.booths.map((b) => b.id);
         const requested=new URLSearchParams(location.search).get('booth');
+        const ids = result.booths.filter(b => !b.archived || b.id === previous || b.id === requested).map(b => b.id);
         const wanted = [previous, session?.boothId, requested==='council-food'?'council':requested, profile.workBooth];
         return wanted.find((id) => id && ids.includes(id)) || ids[0] || '';
       });
@@ -108,19 +108,26 @@ export function BoothManager({ profile }) {
   const scope = role === 'admin1' ? 'admin'
     : role === 'booth_rep' ? (session?.boothId === boothId ? 'manager' : 'locked')
     : role === 'admin2' ? (council ? 'worker' : booth?.donationQrEligible ? 'donation' : ['council-photo','council-keyring'].includes(boothId) ? 'manager' : null) : null;
-  const canPick = !session && data.booths.length > 1;
+  const active = data.booths.filter(b => !b.archived);
+  const archived = data.booths.filter(b => b.archived);
+  const canPick = !session && active.length > 1;
   return (
     <section className="bm">
       <h1 className="bm-title">부스 관리</h1>
       {session && <a className="bm-chip" href={`${base}festival/?view=list`}>예약하기</a>}
       {data.booths.length === 0 && !creating && <p className="bm-note">관리할 부스가 없어요. 1관리자에게 부스 배정을 요청하세요.</p>}
       {(data.booths.length > 0 || data.admin) && (
-        <BoothPicker booths={data.booths} value={creating ? '' : boothId} canPick={canPick} admin={data.admin} creating={creating}
+        <BoothPicker booths={active} value={creating ? '' : boothId} canPick={canPick} admin={data.admin} creating={creating}
           onPick={(id) => { setCreating(false); setBoothId(id); setMessage(''); }} onCreate={() => { setCreating(true); setMessage(''); }} onCancel={() => { setCreating(false); setMessage(''); }} />
       )}
-      {data.admin && !creating && <DeleteBooth booths={data.booths} onDeleted={id => {
+      {data.admin && !creating && archived.length > 0 && <details className="bm-card" open={booth?.archived || undefined}>
+        <summary>운영 종료 부스 · 기존 예약 및 매출·환불 관리 ({archived.length})</summary>
+        <BoothSearch booths={archived} value={boothId} onPick={setBoothId} />
+      </details>}
+      {data.admin && !creating && <DeleteBooth booths={active} refresh={() => setRevision(n => n + 1)} onDeleted={(id, kept) => {
         setData(prev => ({...prev, booths: prev.booths.filter(b => b.id !== id)}));
-        setMessage(id + ' 부스를 삭제하고 담당자 연결을 해제했습니다.');
+        if (boothId === id) setBoothId('council');
+        setMessage(kept ? id + ' 운영을 종료했습니다. 기존 예약·매출·환불은 운영 종료 부스에서 관리하세요.' : id + ' 부스를 삭제하고 담당자 연결을 해제했습니다.');
         setRevision(n => n + 1);
       }} />}
       {message && <p className="bm-message" role="status">{message}</p>}
@@ -128,7 +135,7 @@ export function BoothManager({ profile }) {
       {booth?.donationQrEligible && !creating &&
         <a className="bm-chip" href={base+'donation-qr.html?booth='+encodeURIComponent(boothId)}>현장 기부 QR</a>}
       {booth && scope && scope !== 'locked' && (
-        <BoothWorkspace key={(creating ? 'new' : boothId) + scope} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
+        <BoothWorkspace key={(creating ? 'new' : boothId) + scope + !!booth.archived} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
           scope={scope} rooms={rooms} categories={data.categories} admin={data.admin} councilAdmin={role === 'admin2'}
           onChanged={refreshBooths} />
       )}
@@ -138,28 +145,52 @@ export function BoothManager({ profile }) {
   );
 }
 
-function DeleteBooth({booths, onDeleted}) {
+function DeleteBooth({booths, onDeleted, refresh}) {
   const [id, setId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const options = booths.filter(b => !/^council(?:-|$)/.test(b.id));
   const selected = options.find(b => b.id === id);
-  async function remove() {
-    if (!selected || busy || !window.confirm(boothLabel(selected) + ' 부스를 삭제하고 담당자 연결을 해제할까요? 삭제 후 되돌릴 수 없습니다.')) return;
+  async function remove(archive) {
+    if (!selected || busy) return;
     setBusy(true);
     setError('');
     try {
-      await call('saveFestivalBooth', {action:'delete', id, version:selected.deleteVersion}, {limitedUseAppCheckTokens:true});
+      const latest = await call('listManagedFestivalBooths');
+      const current = latest.booths?.find(b => b.id === id);
+      if (!current) {
+        refresh();
+        setId('');
+        setError('이미 삭제되었거나 운영 종료된 부스입니다.');
+        return;
+      }
+      if (!archive && (current.lastNumber || current.legacyMerchantUids?.length)) {
+        setError('티켓 이력 또는 기존 정산 연결이 있습니다. 운영 종료 · 기록 보존을 선택하세요.');
+        return;
+      }
+      const notice = archive
+        ? '신규 결제와 예약을 중단하고 담당자 연결을 해제합니다. 기존 예약·정산·환불 기록은 보존하며 이 ID는 재사용할 수 없습니다. 운영을 종료할까요?'
+        : '부스를 삭제하고 담당자 연결을 해제할까요? 삭제 후 되돌릴 수 없습니다.';
+      const changed = current.deleteVersion !== selected.deleteVersion;
+      if (changed) refresh();
+      const title = (changed ? '부스 정보가 변경되어 최신 정보를 불러왔습니다.\n' : '') + boothLabel(current);
+      if (!window.confirm(title + '\n' + notice)) return;
+      await call('saveFestivalBooth', {action:archive ? 'archive' : 'delete', id, version:current.deleteVersion}, {limitedUseAppCheckTokens:true});
       setId('');
-      onDeleted(id);
-    } catch (err) { setError(friendlyError(err)); }
+      onDeleted(id,archive);
+    } catch (err) {
+      if (err.details?.reason === 'booth_changed' || err.code === 'functions/not-found') refresh();
+      setError(friendlyError(err));
+    }
     finally { setBusy(false); }
   }
   return <details className="bm-card">
-    <summary>부스 삭제</summary>
-    <p className="bm-sub">거래·예약 이력이 없는 일반 부스만 삭제할 수 있습니다. 담당자 연결도 함께 해제됩니다.</p>
+    <summary>부스 삭제 · 운영 종료</summary>
+    <p className="bm-sub">거래·확정 예약이 없는 부스만 삭제할 수 있습니다. 기록을 보존하려면 운영 종료를 선택하세요.</p>
     <BoothSearch booths={options} value={id} disabled={busy} onPick={setId} onEdit={() => { setId(''); setError(''); }} />
-    <button type="button" className="plain bm-btn bm-btn--danger" disabled={!selected || busy} onClick={remove}>{busy ? '삭제 중…' : '선택한 부스 삭제'}</button>
+    <button type="button" className="plain bm-btn bm-btn--danger" disabled={!selected || busy} onClick={() => remove(false)}>선택한 부스 삭제</button>
+    <button type="button" className="plain bm-btn bm-btn--soft" disabled={!selected || busy} onClick={() => remove(true)}>운영 종료 · 기록 보존</button>
+    {busy && <p role="status">최신 부스 정보를 확인하고 처리하고 있습니다.</p>}
     {error && <p role="alert">{error}</p>}
   </details>;
 }
@@ -259,14 +290,15 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
   const full = scope === 'admin' || scope === 'manager';
   const canRefund = full || (council && scope === 'worker');
   const tabs = creating ? [['info', '부스 정보']]
+    : booth.archived ? [['queue','기존 예약'], ['sales','매출·환불']]
     : booth.id==='council-donate' ? [['sales','기부 내역']]
     : council ? [['sell', '현장 결제'], ['queue', '예약'], ...(canRefund ? [['sales','환불 요청']] : [])]
     : full ? [['sell', '현장 결제'], ['queue', '예약'], ['info', '부스 정보'], ['sales', '매출']]
     : [['sell', '현장 결제'], ['queue', '예약']];
-  const openSettings = (admin || councilAdmin) && !council && booth.id!=='council-donate' && location.pathname.endsWith('/booth-management.html');
+  const openSettings = !booth.archived && (admin || councilAdmin) && !council && booth.id!=='council-donate' && location.pathname.endsWith('/booth-management.html');
   const showRefunds=canRefund && !creating && location.hash==='#refunds' &&
     new URLSearchParams(location.search).get('booth')===booth.id;
-  const [tab, setTab] = useState(showRefunds ? 'sales' : openSettings ? 'info' : tabs[0][0]);
+  const [tab, setTab] = useState(showRefunds || booth.archived ? 'sales' : openSettings ? 'info' : tabs[0][0]);
   const [requests, setRequests] = useState([]);
   const [inboxMessage, setInboxMessage] = useState('');
   const [revision, setRevision] = useState(0);
@@ -285,7 +317,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
   },[booth.id,creating,canRefund]);
   return (
     <>
-      {!creating && booth.id!=='council-donate' && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council} onChanged={onChanged} />}
+      {!creating && booth.id!=='council-donate' && <BoothHeader booth={booth} council={council} rooms={rooms} canRest={full && !council && !booth.archived} onChanged={onChanged} />}
       {council && canRefund && (
         <a className="bm-card bm-link-card" href={base + 'reservation/admin.html'}>
           <span><b>학생회 예약 운영실 열기</b><small>대기 줄·보류·노쇼·메뉴·운영 중단을 관리해요</small></span><span aria-hidden="true">›</span>
@@ -338,11 +370,11 @@ function BoothHeader({ booth, council, rooms, canRest, onChanged }) {
       <h2>{booth.name}</h2>
       <p>{[booth.floor && `${booth.floor}층`, roomName(rooms, booth), booth.category].filter(Boolean).join(' · ')}{!council && booth.visible === false ? ' · 지도 비공개' : ''}</p>
       <div className="bm-head__row">
-        <span className={`bm-status ${resting ? 'rest' : 'open'}`}>{resting ? `휴식 중${until ? ` · ${until}까지` : ''}` : '● 영업 중'}</span>
+        <span className={`bm-status ${booth.archived || resting ? 'rest' : 'open'}`}>{booth.archived ? '운영 종료' : resting ? `휴식 중${until ? ` · ${until}까지` : ''}` : '● 영업 중'}</span>
         {canRest && (resting
           ? <button type="button" className="plain bm-chip" disabled={busy} onClick={() => rest(0)}>영업 재개</button>
           : <button type="button" className="plain bm-chip" aria-expanded={picking} onClick={() => setPicking(!picking)}>☕ 휴식하기</button>)}
-        <a className="bm-chip" href={`${base}festival/?booth=${encodeURIComponent(booth.id)}`}>🗺 지도에서 보기</a>
+        {!booth.archived && <a className="bm-chip" href={`${base}festival/?booth=${encodeURIComponent(booth.id)}`}>🗺 지도에서 보기</a>}
       </div>
       {picking && !resting && (
         <div className="bm-head__rest" role="group" aria-label="휴식 시간">
