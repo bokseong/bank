@@ -1,3 +1,5 @@
+import {isRootUid} from './bank-roles.js';
+import {identityDeadline} from './access-identity.js';
 import {cloudPage} from './cloud-log-export.js';
 import {burstAllowed} from './service-health.js';
 import {FieldPath, Timestamp} from 'firebase-admin/firestore';
@@ -69,9 +71,14 @@ async function logPage(rt,job,source){
     if(access) query=job.cursor?query.endBefore(job.cursor.key):query.endAt(job.until+'-~');
     else query=job.cursor?query.endBefore(job.cursor.at,job.cursor.key):query.endAt(job.until);
     const snap=await query.limitToLast(limit+1).get();
+    let identities;
+    if(access && (!job.minimal || job.subject) && Date.now()<identityDeadline && snap.exists()){
+      const keys=Object.keys(snap.val()).sort();
+      identities=await rt.ref('audit/access/identities').orderByKey().startAt(keys[0]).endAt(keys.at(-1)).get();
+    }
     snap.forEach(child=>{
       const {cursor,authTime,priorAuth,subject,merchant,...row}=child.val();
-      merged.set(child.key,{...row,id:child.key,...(payments && {transactionId:child.key})});
+      merged.set(child.key,{...row,...identities?.child(child.key).val(),id:child.key,...(payments && {transactionId:child.key})});
     });
   }
   const ordered=[...merged.values()].sort((a,b)=>(b.at??-Infinity)-(a.at??-Infinity) || (a.id<b.id?1:-1));
@@ -90,12 +97,18 @@ function matches(row,job){
 
 // One audit entry per request. A fresh ID token is required after the challenge.
 // Pages use only the server's filters, snapshot cutoff and cursor.
+async function checkCloudPermission(report,uid){
+  if(report==='cloud' && !(await isRootUid(uid)))
+    fail('절대 관리자만 클라우드 로그를 다운로드할 수 있습니다.','permission-denied');
+}
+
 export async function exportRecords(db,rt,{auth,data}){
   const now=Date.now(), uid=auth.uid, authTime=auth.token?.auth_time;
   const root=rt.ref('audit/operations/entries');
   if(!Number.isSafeInteger(authTime)) fail('다시 로그인해 주세요.','unauthenticated');
   if(data.step==='begin'){
     const options=filters(data);
+    await checkCloudPermission(options.report,uid);
     if(!burstAllowed('beginExport:'+uid,6))
       fail('조회 요청이 많습니다. 10초 후 다시 시작하세요.','resource-exhausted');
     const id=now+'-'+randomUUID();
@@ -109,6 +122,7 @@ export async function exportRecords(db,rt,{auth,data}){
   const job=(await ref.get()).val();
   if(!job || job.actorUid!==uid || job.action!=='audit_read' || !job.collection?.startsWith('csv_'))
     fail('본인의 다운로드만 진행할 수 있습니다.','permission-denied');
+  await checkCloudPermission(job.report,uid);
   if(!['challenge','loading','ready'].includes(job.status)) fail('이미 종료된 요청입니다.');
   async function save(patch){
     const result=await ref.transaction(current=>{

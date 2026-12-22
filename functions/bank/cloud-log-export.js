@@ -1,10 +1,12 @@
+import {isIP} from 'node:net';
+import {identityDeadline} from './access-identity.js';
 import {createHash} from 'node:crypto';
 import {getApp} from 'firebase-admin/app';
 import {HttpsError} from 'firebase-functions/v2/https';
 
 const project='hs-bokseong';
 const view='projects/'+project+'/locations/global/buckets/_Default/views/festival-runtime-export';
-const fields='nextPageToken,entries(timestamp,severity,resource(type,labels),httpRequest(status))';
+const fields='nextPageToken,entries(timestamp,severity,resource(type,labels),httpRequest(status,requestMethod,requestUrl,latency,remoteIp))';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const levels=new Set(['DEFAULT','DEBUG','INFO','NOTICE','WARNING','ERROR','CRITICAL','ALERT','EMERGENCY']);
 
@@ -18,6 +20,21 @@ async function listEntries(body){
   });
   if(!response.ok) throw new Error('Cloud Logging unavailable');
   return response.json();
+}
+
+function httpDetails(http={},service){
+  let path=null;
+  try{
+    // Export only the service route, never arbitrary path parameters.
+    const route=new URL(http.requestUrl).pathname;
+    const first=route.split('/')[1];
+    path=route==='/'?'/':first && first.toLowerCase()===service?.toLowerCase()
+      ? '/'+first+(route.slice(first.length+1)?'/[redacted]':'') : '/[redacted]';
+  }catch{ /* Non-HTTP entries have no request URL. */ }
+  const method=['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'].includes(http.requestMethod)?http.requestMethod:null;
+  const latency=/^\d+(?:\.\d{1,9})?s$/.test(http.latency||'')?Math.round(parseFloat(http.latency)*1000):null;
+  const ip=Date.now()<identityDeadline && isIP(http.remoteIp||'')?http.remoteIp:null;
+  return {method,path,latency,ip};
 }
 
 export async function cloudPage(job,continuation,list=listEntries){
@@ -41,7 +58,7 @@ export async function cloudPage(job,continuation,list=listEntries){
       if(!Number.isFinite(at) || at<start || at>end) continue;
       const name=type==='cloud_function'?labels.function_name:labels.service_name;
       const status=entry.httpRequest?.status;
-      rows.push({at,service:/^[a-zA-Z0-9_-]{1,128}$/.test(name||'')?name:'-',
+      rows.push({at,...httpDetails(entry.httpRequest,name),service:/^[a-zA-Z0-9_-]{1,128}$/.test(name||'')?name:'-',
         severity:levels.has(entry.severity)?entry.severity:'DEFAULT',
         status:Number.isInteger(status) && status>=100 && status<=599 ? status : null});
     }

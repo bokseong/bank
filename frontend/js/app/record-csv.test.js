@@ -38,6 +38,18 @@ it('refuses incomplete or inconsistent pages',async()=>{
   await expect(recordCsv({},async()=>({rows:[]}),()=>{},new AbortController().signal)).rejects.toThrow();
 });
 
+it('exports approved identifiers only in detailed access files',async()=>{
+  const row={at:1000,action:'web_access',userName:'sample',userUid:'private-id',accessEmail:'user@example.org',accessIp:'192.0.2.1'};
+  for(const report of ['all','combined','access']){
+    for(const minimal of [true,false]){
+      const result=await recordCsv({report,minimal},async()=>({
+        rows:[row],category:'access',done:true,count:1,cutoff:2000
+      }),()=>{},new AbortController().signal);
+      const text=await result.blob.text();
+      for(const value of [row.userName,row.userUid,row.accessEmail,row.accessIp]) expect(text.includes(value)).toBe(!minimal);
+    }
+  }
+});
 it('passes cloud pagination in memory and exports four columns only',async()=>{
   const result=await recordCsv({report:'cloud'},async({seq,continuation})=>{
     expect(continuation).toBe(seq?'opaque':undefined);

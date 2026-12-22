@@ -84,6 +84,7 @@ export async function recordCsv(options,fetchPage,progress,signal){
   const {id,report,minimal}=options;
   const records=[], booths=new Map(), groups=new Map(), total=totals();
   const summary=report==='summary';
+  const includeIdentity=!minimal && ['access','all','combined'].includes(report);
   let cutoff,continuation;
   for(let seq=0;;seq++){
     signal.throwIfAborted();
@@ -98,7 +99,14 @@ export async function recordCsv(options,fetchPage,progress,signal){
     for(const [uid,code,name] of page.booths||[]) booths.set(uid,{code,name});
     for(const r of page.rows){
       if(report==='cloud'){
-        records.push({at:r.at,fields:[kst(r.at),r.service,r.severity,r.status]});
+        records.push({at:r.at,fields:[kst(r.at),r.service,r.severity,r.status,r.method,r.path,r.latency,r.ip]});
+        continue;
+      }
+      if(report==='access'){
+        const fields=[kst(r.at),roles[r.accessRole]||'등급 미확인',methods.get(r.method)||'기타 인증'];
+        if(includeIdentity) fields.push(r.userName,r.accessEmail,r.userUid,r.accessIp);
+        fields.push(describeRecord(r,'web_access',minimal));
+        records.push({at:r.at,fields});
         continue;
       }
       const booth=booths.get(r.boothUid);
@@ -128,6 +136,7 @@ export async function recordCsv(options,fetchPage,progress,signal){
         r.userUid||r.payerUid||r.uid,r.memo,r.documentPath,r.fields?.join(', '),JSON.stringify(r.before),JSON.stringify(r.after),r.id,
         r.report && JSON.stringify({report:r.report,from:r.from,to:r.to,studentId:r.studentId,boothId:r.boothId,minimal:r.minimal}) );
       if(!summary) fields.push(describeRecord(r,action,minimal));
+      if(includeIdentity) fields.push(r.accessEmail,r.accessIp);
       records.push({at:at||0,fields,technical:r.collection==='devices'});
     }
     if(page.count!==records.length) throw new Error('조회 건수가 일치하지 않습니다.');
@@ -144,9 +153,11 @@ export async function recordCsv(options,fetchPage,progress,signal){
       ...[...groups.values()].sort((a,b)=>a.code.localeCompare(b.code)).map(values),values({...total,code:'합계',name:''})];
   }else{
     visible.sort((a,b)=>b.at-a.at);
-    const columns=report==='cloud'?['시각(KST)','서비스','심각도','HTTP 상태']:[...header,...(minimal?[]:privateHeader),'설명'];
+    const columns=report==='cloud'?['시각(KST)','서비스','심각도','HTTP 상태','HTTP 메서드','경로','소요 시간(ms)','접속 IP']:
+      report==='access'?['시각(KST)','등급','로그인 방식',...(includeIdentity?['접속자 이름','접속자 이메일','접속자 UID','접속 IP']:[]),'설명']:
+      [...header,...(minimal?[]:privateHeader),'설명',...(includeIdentity?['접속자 이메일','접속 IP']:[])];
     rows=[columns,...visible.map(r=>r.fields)];
   }
-  return {count:visible.length,excluded,cutoff,total,preview:rows.slice(1,4).map(r=>r.slice(0,4)),
+  return {count:visible.length,excluded,cutoff,total,preview:rows.slice(1,4).map(r=>r.slice(0,report==='access'?3:4)),
     blob:new Blob(['\uFEFF'+rows.map(line).join('\r\n')],{type:'text/csv;charset=utf-8'})};
 }

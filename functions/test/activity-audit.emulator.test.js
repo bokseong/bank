@@ -1,9 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {accessIdentity,identityDeadline,purgeAccessIdentities} from '../bank/access-identity.js';
 import {cloudPage} from '../bank/cloud-log-export.js';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
 import {auditBankWrites, listActivityLogs, initialMemberView} from '../bank/index.js';
+
+test('access identity expires independently of anonymous events',async()=>{
+  const auth={uid:'test',token:{email:'user@example.org'}};
+  const identity=accessIdentity(auth,{name:'sample'},'192.0.2.1',identityDeadline-1);
+  assert.deepEqual(identity,{userUid:'test',userName:'sample',accessEmail:'user@example.org',accessIp:'192.0.2.1'});
+  assert.equal(accessIdentity(auth,{},'192.0.2.1',identityDeadline),null);
+  let patch;
+  const rt={ref:path=>{assert.equal(path,'audit/access');return {update:value=>{patch=value;}};}};
+  await purgeAccessIdentities(rt,identityDeadline-1);
+  assert.equal(patch,undefined);
+  await purgeAccessIdentities(rt,identityDeadline);
+  assert.deepEqual(patch,{identities:null,purgedAt:identityDeadline});
+});
 
 test('Cloud Logging projection ignores payload, query input and foreign resources',async()=>{
   const job={until:Date.now(),filter:'ignored'};
@@ -15,11 +29,11 @@ test('Cloud Logging projection ignores payload, query input and foreign resource
   job.cursor=first.next;
   await assert.rejects(cloudPage(job,'wrong',async()=>({})),{code:'invalid-argument'});
   const labels={project_id:'hs-bokseong',service_name:'demo',function_name:'testFn'};
-  const sample={timestamp:new Date(job.until).toISOString(),severity:'ERROR',textPayload:'private',httpRequest:{status:403,remoteIp:'private'}};
+  const sample={timestamp:new Date(job.until).toISOString(),severity:'ERROR',textPayload:'private',httpRequest:{status:403,remoteIp:'private',requestMethod:'POST',requestUrl:'https://example.org/testFn?token=private',latency:'0.012s'}};
   const next=await cloudPage(job,first.continuation,async()=>({
     entries:['cloud_run_revision','cloud_function','other'].map(type=>({...sample,resource:{type,labels}}))
   }));
-  assert.deepEqual(next.rows,['demo','testFn'].map(service=>({at:job.until,service,severity:'ERROR',status:403})));
+  assert.deepEqual(next.rows,['demo','testFn'].map(service=>({at:job.until,service,severity:'ERROR',status:403,method:'POST',path:service==='testFn'?'/testFn':'/[redacted]',latency:12,ip:null})));
 });
 
 test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열람', async t => {
@@ -109,8 +123,10 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
     if(role!=='admin1') await assert.rejects(read('ledger',null,'csv-'+role),{code:'permission-denied'});
   }
   await assert.rejects(read('../users'),{code:'invalid-argument'});
-  const auth={uid:'csv-member',token:{email_verified:true,firebase:{sign_in_provider:'google.com'}}};
-  const open=data=>initialMemberView.run({auth,data});
+  await assert.rejects(begin('cloud'),{code:'permission-denied'});
+  await db.doc('users/csv-member').update({name:'sample'});
+  const auth={uid:'csv-member',token:{email:'user@example.org',email_verified:true,firebase:{sign_in_provider:'google.com'}}};
+  const open=data=>initialMemberView.run({auth,data,rawRequest:{ip:'192.0.2.1'}});
   const log=uid=>listActivityLogs.run({auth:{uid,token:{email_verified:true}},data:{category:'access'}});
   const prior=(await log('csv-admin1')).rows.length;
   await open({webAccess:true,role:'admin1',method:'github.com'});
@@ -128,6 +144,16 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   assert.equal(exported.rows[0].method,'google.com');
   assert.equal(exported.rows[0].accessRole,'member');
   assert.equal(exported.rows[0].id,undefined);
+  assert.equal(exported.rows[0].accessIp,undefined);
+  assert.equal(exported.rows[0].userUid,undefined);
+  await db.doc('users/detail-admin').set({role:'admin1',status:'active'});
+  const detail=await read('access',null,'detail-admin');
+  if(Date.now()<identityDeadline){
+    assert.equal(detail.rows[0].userName,'sample');
+    assert.equal(detail.rows[0].userUid,'csv-member');
+    assert.equal(detail.rows[0].accessIp,'192.0.2.1');
+    assert.equal(detail.rows[0].accessEmail,'user@example.org');
+  }
   const challenge=await begin('operations');
   await assert.rejects(request({step:'page',seq:0,id:challenge}),{code:'failed-precondition'});
   await assert.rejects(begin('ledger',{from:'2026-02-30'}),{code:'invalid-argument'});
