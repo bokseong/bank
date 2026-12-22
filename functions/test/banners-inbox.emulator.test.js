@@ -1,3 +1,5 @@
+import {handleBanners} from '../bank/banners.js';
+import sharp from 'sharp';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFunctions} from 'firebase-admin/functions';
@@ -36,13 +38,17 @@ test('banner admin, order, times, visibility, booth links, publication and delet
   await assert.rejects(call({...data,filename:'not-an-image'}),{code:'invalid-argument'});
   await assert.rejects(call({...data,start:500,end:400}),{code:'invalid-argument'});
   await assert.rejects(run(festivalBanners,b,data),{code:'permission-denied'});
-  await call(data);
+  // Existing GitHub images remain editable, but new banners require a file.
+  await assert.rejects(call(data),{code:'invalid-argument'});
+  await root.set({version:1,next:2});
+  await root.collection('items').doc('banner-001').set({alt:'one',boothId,filename,start:null,end:null,published:true,order:1});
   await assert.rejects(call(data),{code:'aborted'});
   const id='banner-001';
   assert.equal((await root.collection('items').doc(id).get()).get('filename'),filename);
   assert.equal((await list())[0].image,'posters/'+encodeURIComponent(filename));
   assert.equal((await list())[0].href,'festival/?booth='+boothId);
-  await call({...data,version:1,alt:'two'});
+  await root.collection('items').doc('banner-002').set({alt:'two',boothId,filename,start:null,end:null,published:true,order:2});
+  await root.update({version:2,next:3});
   await call({action:'move',id,version:2,direction:1});
   assert.deepEqual((await list()).map(b=>b.alt),['two','one']);
   await call({...data,id,version:3,published:false});
@@ -246,4 +252,51 @@ test('push errors preserve the ledger and inbox, bound retries and isolate devic
   assert.equal((await alerts.collection('inboxes').doc(uid).get()).get('items').length,1);
   assert.equal((await payment.get()).get('amount'),50);
   assert.equal((await db.doc('users/'+uid).get()).get('balance'),123);
+});
+
+test('private banner uploads require active assignment and admin1 review',async()=>{
+  const rep='banner-rep',boothId='banner-submission',other='banner-other';
+  await seed(rep,'booth_rep');
+  await db.doc('users/'+rep).update({boothSession:{boothId,authTime:123}});
+  const booth=db.doc('info/booths/items/'+boothId);
+  await booth.set({managerUids:[rep],name:'Test'});
+  await db.doc('info/booths/items/'+other).set({managerUids:[]});
+  const files=new Map(), storage={
+    async put(buf){assert.equal((await sharp(buf).metadata()).format,'webp');const key='file'+files.size;files.set(key,buf);return key;},
+    async remove(key){files.delete(key);},
+    async url(key){assert.ok(files.has(key));return 'https://storage.googleapis.com/'+key;}
+  };
+  const call=(uid,data)=>handleBanners({auth:{uid,token:{auth_time:123,email_verified:true}},data},storage);
+  const imageData=(await sharp({create:{width:4,height:4,channels:3,background:'red'}}).png().toBuffer()).toString('base64');
+  const request={action:'submit',alt:'booth banner',boothId,imageData,published:true};
+  await assert.rejects(call(rep,{...request,boothId:other}),{code:'permission-denied'});
+  await assert.rejects(call(rep,{...request,imageData:'not-image'}),{code:'invalid-argument'});
+  await call(rep,request);
+  await assert.rejects(call(rep,request),{code:'already-exists'});
+  const list=()=>call(b,{action:'list'}).then(x=>x.items);
+  assert.equal((await list()).length,0);
+  assert.equal((await call(rep,{action:'mine',boothId})).pending.alt,request.alt);
+  const review=async()=>{
+    const {submissions,version}=await call(a,{action:'manage'});
+    return {action:'approve',version,boothId,revision:submissions[0].revision};
+  };
+  const payload=await review();
+  await assert.rejects(call(b,payload),{code:'permission-denied'});
+  await assert.rejects(call(rep,payload),{code:'permission-denied'});
+  await booth.update({managerUids:[]});
+  await assert.rejects(call(a,payload),{code:'invalid-argument'});
+  await call(a,{...payload,action:'reject'});
+  assert.equal(files.size,0);
+  await booth.update({managerUids:[rep]});
+  await call(rep,request);
+  const approved=await call(a,await review());
+  const [item]=await list();
+  assert.equal(item.image,'https://storage.googleapis.com/file0');
+  assert.equal(item.href,'festival/?booth='+boothId);
+  assert.equal(item.object,undefined);
+  await call(a,{action:'delete',version:approved.version,id:item.id});
+  assert.equal(files.size,0);
+  const saved=await call(a,{action:'save',imageData,version:approved.version+1,boothId,alt:'admin',published:true,start:null,end:null});
+  assert.equal((await list()).length,1);
+  await call(a,{action:'delete',version:saved.version,id:(await list())[0].id});
 });
