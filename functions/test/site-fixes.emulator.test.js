@@ -164,3 +164,58 @@ test('admin1 releases a student number taken by another account',async()=>{
   await assert.rejects(release(editor,{uid:squatter,studentId:number}),{code:'failed-precondition'});  // 다른 테스트가 학번 레지스트리 개수를 세므로 남기지 않는다.
   await Promise.all([user(number).delete(),doc('users/_directory/studentIds/'+number).delete()]);
 });
+
+test('bulk roles preserve suspension, move profiles and detach shared booths atomically',async()=>{
+  const editor='bulk-editor', a='bulk-a', b='bulk-b', blocked='bulk-protected';
+  await seed(editor,'admin1');
+  await seed(a,'booth_rep',1234);
+  await seed(b,'booth_rep');
+  await seed(blocked);
+  await user(blocked).update({rootProtected:true});
+  await user(b).update({status:'suspended'});
+  const booth=doc('info/booths/items/bulk-shared');
+  await booth.set({managerUids:[a,b,editor]});
+  const targets=[{uid:a,role:'booth_rep',status:'active'},{uid:b,role:'booth_rep',status:'suspended'}];
+  const change=(list,actor=editor)=>call(bank.updateUserAccess,actor,{targets:list,role:'admin1'});
+  await assert.rejects(change(targets,a),{code:'permission-denied'});
+  await assert.rejects(change([...targets,targets[0]]),{code:'invalid-argument'});
+  await assert.rejects(change([...targets,{uid:blocked,role:'member',status:'active'}]),{code:'permission-denied'});
+  await assert.rejects(change([targets[0],{...targets[1],status:'active'}]),{code:'failed-precondition'});
+  assert.equal((await user(a).get()).get('role'),'booth_rep');
+  assert.deepEqual((await booth.get()).get('managerUids'),[a,b,editor]);
+  assert.equal((await change(targets)).changes.length,2);
+  assert.deepEqual((await booth.get()).get('managerUids'),[editor]);
+  for(const {uid,status} of targets){
+    const moved=await user('admin1-'+uid).get();
+    assert.equal(moved.get('status'),status);
+    assert.equal(moved.get('updatedBy'),editor);
+    assert.equal(moved.get('balance'),uid===a?1234:0);
+    assert.equal((await doc('reservation/council/bankAccess/'+uid).get()).get('unifiedAdmin'),uid===a);
+  }
+  await assert.rejects(change(targets),{code:'failed-precondition'});
+  await assert.rejects(call(bank.updateUserAccess,editor,{
+    uid:a,role:'booth_rep',status:'suspended',expectedStatus:'active'
+  }),{code:'failed-precondition'});
+  assert.equal((await user('admin1-'+a).get()).get('status'),'active');
+});
+
+test('one role request handles 50 users and rejects oversized selections',async()=>{
+  const editor='bulk-admin-50';
+  await seed(editor,'admin1');
+  const targets=Array.from({length:51},(_,i)=>({uid:'bulk-member-'+i,role:'member',status:'active'}));
+  await Promise.all(targets.map(t=>seed(t.uid)));
+  const change=targets=>call(bank.updateUserAccess,editor,{targets,role:'admin2'});
+  await assert.rejects(change(targets),{code:'invalid-argument'});
+  const selected=targets.slice(0,50);
+  const result=await change(selected);
+  assert.equal(result.changes.length,50);
+  const docs=await db.getAll(...selected.map(t=>user('admin2-'+t.uid)));
+  assert.ok(docs.every(snapshot=>snapshot.get('role')==='admin2'));
+  assert.equal((await user(targets[50].uid).get()).get('role'),'member');
+  const asRole = role => selected.map(t=>({...t,role}));
+  await call(bank.updateUserAccess,editor,{targets:asRole('admin2'),role:'booth_rep'});
+  const booth=doc('info/booths/items/bulk-groups');
+  await booth.set({managerUids:[selected[0].uid,selected[49].uid,editor]});
+  await call(bank.updateUserAccess,editor,{targets:asRole('booth_rep'),role:'member'});
+  assert.deepEqual((await booth.get()).get('managerUids'),[editor]);
+});

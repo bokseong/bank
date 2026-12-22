@@ -10,7 +10,8 @@ import { BannerManager } from "../components/BannerManager";
 import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { runAccessChange } from "../app/accessChanges";
 import { base, displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
 import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
 import { CollectorRegistration } from "../components/CollectorRegistration";
@@ -220,7 +221,8 @@ function AddBoothRep({ changeRole, onAdded }) {
     await found.run(constraints, USER_QUERY_LIMIT);
   }
   async function promote(u) {
-    if (await changeRole(u, "booth_rep")) { await found.run(); await onAdded(); }
+    const changes = await changeRole(u, "booth_rep");
+    if (changes) { found.applyChanges(changes); onAdded(); }
   }
   return <div className="adm-add-rep">
     <h3>부스 대표 추가</h3>
@@ -243,7 +245,7 @@ function AddBoothRep({ changeRole, onAdded }) {
   </div>;
 }
 
-function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
+function FestivalBoothManagers({ users, refreshUser, changeRole }) {
   const [booths, setBooths] = useState([]), [selection, setSelection] = useState({}), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [rooms, setRooms] = useState([]);
   const [category, setCategory] = useState("unplaced"), [filterText, setFilterText] = useState(""), [editing, setEditing] = useState("");
@@ -310,8 +312,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
   const match = u => !keyword || `${u.name || ""} ${u.studentId || ""}`.includes(keyword);
   const shownReps = category === "merchant" ? [] : eligible.filter(u => groupsOf(u).includes(category) && match(u));
   const shownMerchants = category === "merchant" ? merchants.filter(match) : [];
-  async function added() {
-    await reloadReps();
+  function added() {
     setCategory("unplaced");
   }
   return <section className="panel adm-booths">
@@ -590,7 +591,16 @@ const accountFilters = [
 function AccountList({ profile, accounts, filter, setFilter, changeRole, changeStatus, releaseStudentId }) {
   const [text, setText] = useState(""), [error, setError] = useState("");
   const { users, loading, loaded, run, reload, hasMore, loadMore } = accounts;
+  const [selected, setSelected] = useState([]);
+  const [newRole, setNewRole] = useState("");
+  const isEligible = u => !isProtectedAccount(profile.id, u.id, u) && !u.withdrawalId &&
+    roleOptions.includes(displayRole(u)) && ["active","suspended"].includes(u.status);
+  const selectedIds = new Set(selected.map(u => u.id));
+  const pending = selected.filter(u => displayRole(u) !== newRole);
+  const teacherConflict = selected.some(u => displayRole(u) === "teacher") && !["","member","teacher"].includes(newRole);
   const visibleUsers = users.filter(user => {
+    if (filter === "reps") return displayRole(user) === "booth_rep";
+    if (filter === "teachers") return displayRole(user) === "teacher";
     if (filter === "members") return !user.systemMerchant && displayRole(user) === "member";
     if (["admin1", "admin2", "admin3", "deposit_checker"].includes(filter)) return displayRole(user) === filter;
     return true;
@@ -621,14 +631,44 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
     {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 등급을 골라 필요한 계정만 불러오세요.</p>}
     {loaded && <div className="adm-acc-meta"><span>{visibleUsers.length}명{hasMore ? " 이상" : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
     {loaded && !visibleUsers.length && !hasMore && <p className="empty">찾는 계정이 없어요.</p>}
+    {(loaded || selected.length > 0) && <section className="adm-bulk" aria-label="등급 일괄 변경">
+      <strong>등급 일괄 변경 · {selected.length}/50명 선택</strong>
+      <p className="hint">검색을 바꿔도 선택이 유지됩니다. 정지 상태는 바뀌지 않습니다.</p>
+      <div className="adm-bulk-actions">
+        <button type="button" className="secondary" disabled={loading || selected.length >= 50}
+          onClick={() => setSelected([...selected, ...visibleUsers.filter(u => isEligible(u) && !selectedIds.has(u.id))].slice(0,50))}>표시된 계정 추가</button>
+        <button type="button" className="secondary" onClick={() => { setSelected([]); setNewRole(""); }} disabled={!selected.length}>선택 해제</button>
+      </div>
+      {selected.length > 0 && <>
+        <details><summary>선택한 명단 확인 · 개별 해제</summary>
+          {selected.map(u => <button key={u.id} type="button" className="plain" onClick={() => setSelected(selected.filter(x => x.id !== u.id))}>
+            {u.name} · {u.studentId || "학번 없음"} · {roles[displayRole(u)]} {u.status === "suspended" && "(정지)"} ×
+          </button>)}
+        </details>
+        <select value={newRole} aria-label="변경할 등급" onChange={e => setNewRole(e.target.value)}>
+          <option value="">변경할 등급 선택</option>
+          {roleOptions.map(r => <option key={r} value={r}>{roles[r]}</option>)}
+        </select>
+        {teacherConflict && <p className="error">교사는 일반회원으로만 변경할 수 있습니다. 명단을 확인하세요.</p>}
+        <button type="button" disabled={loading || !newRole || teacherConflict || !pending.length}
+          onClick={async () => {
+            if (await changeRole(pending, newRole)) { setSelected([]); setNewRole(""); }
+          }}>{newRole ? pending.length + "명 등급 변경" : "등급 일괄 변경"}</button>
+      </>}
+    </section>}
     <ul className="adm-acc-list">
       {visibleUsers.map(u => {
-        const locked = isProtectedAccount(profile.id, u.id, u);
+        const locked = !isEligible(u) || selectedIds.has(u.id) || loading;
         const suspended = u.status === "suspended";
         const teacher = displayRole(u) === "teacher";
         // 학번 해제는 학번으로 찾았을 때만 보여 준다. 다른 사람이 차지한 학번을 풀 때 쓴다.
         const releasable = !filter && !locked && /^\d{1,10}$/.test(u.studentId || "") && ["member", "booth_rep"].includes(displayRole(u));
         return <li key={u.id} className={suspended ? "is-suspended" : ""}>
+          {isEligible(u) && <label className="adm-bulk-check">
+            <input type="checkbox" checked={selectedIds.has(u.id)} aria-label={(u.name || "") + " " + (u.studentId || "") + " 일괄 변경 선택"}
+              disabled={loading || (!selectedIds.has(u.id) && selected.length >= 50)}
+              onChange={e => setSelected(e.target.checked ? [...selected,u] : selected.filter(x => x.id !== u.id))} />일괄 변경에 포함
+          </label>}
           <div className="adm-acc__head">
             <span><b>{u.name || "-"}</b><small>{u.studentId || "학번 없음"} · {won(u.balance)}</small></span>
             <span className={`account-status ${suspended ? "suspended" : "active"}`}>{suspended ? "정지" : "활성"}</span>
@@ -670,28 +710,44 @@ export function Admin({ config, profile }) {
     window.history.pushState({ adminView: to }, "", `#${to}`);
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }
-  async function changeRole(u, role) {
-    const current = displayRole(u);
-    if (role === current || (current === "teacher" && role !== "member")) return;
-    if (role === "teacher" && !window.confirm("교사로 변경하면 회원으로만 되돌릴 수 있습니다. 계속할까요?")) return;
-    // 목록을 스크롤하다 선택칸을 잘못 건드려도 바로 바뀌지 않게 확인을 받는다.
-    const warning = ["admin2", "admin3"].includes(role) ? "\n2급은 학생회 부스 운영, 3급은 학생회를 찾아라 운영을 담당합니다." : role === "admin1" ? "\n관리자 권한은 포인트 충전과 계정 관리 기능을 사용할 수 있습니다." : "";
-    if (!window.confirm(`${u.name || "이 계정"}의 권한을 ${roles[current] || current}에서 ${roles[role]}(으)로 변경합니까?${warning}`)) return;
-    try {
-      await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role, status: u.status === "suspended" ? "suspended" : "active" });
-      void refreshUser(u.id);
-      setMsg(`${u.name} 계정의 권한을 ${roles[role]}(으)로 변경했습니다.`);
-      return true;
-    } catch (e) { setMsg(friendlyError(e)); return false; }
+  const accessLock = useRef(false);
+  const [accessBusy, setAccessBusy] = useState(false);
+  useActionProgress(accessBusy, "계정 권한을 변경하고 있어요");
+  function saveAccess(payload, selected, message) {
+    return runAccessChange(accessLock, setAccessBusy, async () => {
+      setMsg("");
+      try {
+        const { data } = await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })(payload);
+        const changes = data.changes || [{uid:data.uid,role:data.role,status:data.status,clearSession:data.status !== "active"}];
+        accounts.applyChanges(changes);
+        reps.applyChanges(changes, payload.role === "booth_rep" ? selected : []);
+        setMsg(message);
+        return changes;
+      } catch (e) {
+        setMsg(friendlyError(e));
+        return false;
+      }
+    });
   }
-  async function changeStatus(u) {
+  function changeRole(input, role) {
+    const list = Array.isArray(input) ? input : [input];
+    if (accessLock.current || !list.length || list.length > 50 || !roleOptions.includes(role)) return false;
+    if (role === "teacher" && !window.confirm("교사로 변경하면 회원으로만 되돌릴 수 있습니다. 계속할까요?")) return false;
+    const warnings = [];
+    if (role === "admin1") warnings.push("1급 관리자는 충전과 계정 관리를 포함한 모든 관리자 권한을 갖습니다.");
+    if (role === "admin2") warnings.push("2급은 학생회 부스를 운영합니다.");
+    if (role === "admin3") warnings.push("3급은 학생회를 찾아라를 운영합니다.");
+    if (list.some(u => displayRole(u) === "booth_rep")) warnings.push("기존 부스 담당 연결이 해제됩니다.");
+    const names = list.map(u => (u.name || "이름 없음") + " · " + (u.studentId || "학번 없음") + " · " + roles[displayRole(u)]);
+    if (!window.confirm([list.length + "명을 " + roles[role] + "(으)로 변경할까요?", ...warnings, ...names].join("\n"))) return false;
+    const targets = list.map(u => ({uid:u.id,role:displayRole(u),status:u.status}));
+    return saveAccess({targets, role}, list, list.length + "명의 등급을 " + roles[role] + "(으)로 변경했습니다.");
+  }
+  function changeStatus(u) {
+    if (accessLock.current) return;
     const status = u.status === "suspended" ? "active" : "suspended";
-    if (!window.confirm(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}합니까?`)) return;
-    try {
-      await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })({ uid: u.id, role: displayRole(u), status });
-      void refreshUser(u.id);
-      setMsg(`${u.name} 계정을 ${status === "suspended" ? "정지" : "해제"}했습니다.`);
-    } catch (e) { setMsg(friendlyError(e)); }
+    if (!window.confirm(u.name + " 계정을 " + (status === "suspended" ? "정지" : "해제") + "합니까?")) return;
+    return saveAccess({uid:u.id,role:displayRole(u),status,expectedStatus:u.status}, [u], u.name + " 계정 상태를 변경했습니다.");
   }
   async function releaseStudentId(u) {
     if (!window.confirm(`${u.name || "이 계정"}의 학번 ${u.studentId}을(를) 해제합니까?\n이 계정은 학번이 비워지고 정지됩니다. 잔액과 거래 기록은 남고, 학번 주인이 이 학번으로 새로 가입할 수 있습니다.`)) return;
@@ -751,7 +807,7 @@ export function Admin({ config, profile }) {
       {view === "recovery" && <PaymentRecoveryAdmin />}
       {view === "history" && <HistoryList admin />}
       {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} releaseStudentId={releaseStudentId} />}
-      {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} reloadReps={() => reps.run()} />}
+      {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} />}
 
       {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
         <CollectorStopLink config={config} />
