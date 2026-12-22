@@ -393,7 +393,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
       balance: 0,
       termsAcceptedAt: FieldValue.serverTimestamp(),
       privacyAcceptedAt: FieldValue.serverTimestamp(),
-      consentVersion: "2026-12-03",
+      consentVersion: request.data.consentVersion === "2026-12-22" ? "2026-12-22" : "2026-12-03",
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
@@ -2656,7 +2656,13 @@ function applyCredit(tx,{auth,uid,amount,memo,transactionRef},actorSnap,targetSn
 }
 
 // Festival map data is separate from payment and legacy reservation records.
-export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async () => {
+export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+  requireSignedIn(request);
+  if (request.auth.token?.email_verified !== true) throw new HttpsError("permission-denied", "이메일 인증이 필요합니다.");
+  const member = (await readProfile(db, request.auth.uid)).data();
+  if (!member || member.status !== "active" || member.withdrawalId || member.systemMerchant || normalizeRole(member.role) === "shop")
+    throw new HttpsError("permission-denied", "가입을 완료한 회원만 이용할 수 있습니다.");
+  checkSession(member, request.auth);
   const [snapshot, config] = await Promise.all([db.collection('info/booths/items').limit(300).get(), db.doc('info/site').get()]);
   const festivalName = String(config.data()?.festivalName || '').trim() || '복성페이';
   return { festivalName, categories: festivalCategories, booths: snapshot.docs.filter(doc => doc.data().visible === true).map(doc => {

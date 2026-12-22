@@ -1,6 +1,8 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" hidden inert>
 <head>
+<script type="module" src="../member-gate.js"></script>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>운영 설명서 · 복성페이</title>
@@ -55,9 +57,12 @@
   <div>
     <span class="no">1</span><h2>학생회 부스 운영</h2>
     <ul>
-      <li><strong>2급 관리자</strong>는 관리 → 학생회 부스 운영에서 예약 조회, 수령, 보류, 미수령 처리를 할 수 있습니다. 설정은 1급 관리자만 변경할 수 있습니다. 접수 일시 중지와 재개는 예약 운영실에서 처리합니다. 기부 부스에서는 관리 → 기부 QR에서 일회용 QR을 발급하고, 관리 → 기부 내역에서 포인트 기부 기록을 조회합니다.</li>
+      <li><strong>2급 관리자</strong>는 학생회 먹거리·사진·키링 부스에서 예약 조회, 수령·보류·미수령 처리, 접수 중지·재개와 환불 요청 처리를 맡습니다. 행사·예약 시간 변경은 1급 관리자만 할 수 있습니다.</li>
+      <li>기부 부스에서는 1·2급 관리자가 <strong>관리 → 기부 QR</strong>에서 일회용 QR을 발급하고 기부 내역을 확인합니다. 기부자가 직접 금액을 입력하고 최종 확인하면 바로 차감됩니다. 확인 전에 일반 결제 환불 기능이 없다는 점을 알려 주세요.</li>
       <li><strong>1급 관리자</strong>는 부스 관리 → 학생회 부스 → <strong>학생회 예약 운영실 열기</strong>로 전체 예약을 관리합니다. <strong>운영 · 예약 조회 · 설정</strong> 탭에서 접수 시간, 쉬는 시간, 메뉴를 바꿀 수 있어요.</li>
-      <li>운영실에서도 앞 10팀은 순서 없이 <strong>수령 · 미수령 · 보류</strong>로 처리하고, 잘못 누르면 <strong>최근 기록</strong>에서 되돌립니다.</li>
+      <li>수령·미수령·보류 상태를 잘못 입력하면 최근 기록에서 해당 주문을 확인하고 정정하세요.</li>
+      <li><strong>환불은 요청 시각 기준</strong>입니다. 수령 전이나 수령 완료 후 10분 이내에 접수된 요청은 나중에도 승인할 수 있습니다. 거래 번호와 금액을 대조하고 승인·거절 결과를 확인하세요. 거절하면 포인트가 반환되지 않습니다.</li>
+      <li>미수령 주문은 일반 환불 요청이 제한되고, 0원 결제는 환불할 포인트가 없습니다. 오처리나 이의가 있으면 탈퇴를 권하지 말고 학생회 기부 부스에 확인을 요청하세요.</li>
     </ul>
   </div>
   <div class="shots two">
@@ -78,7 +83,8 @@
       <li>수동 충전은 한 번에 <strong>50,000P</strong>까지 가능합니다.</li>
       <li><strong>충전 금액</strong>과 <strong>사유</strong>(예: 환전소 수기 정산)를 적고 <strong>충전 확인 및 저장</strong>을 누릅니다.</li>
     </ol>
-    <p class="warn"><b>주의</b>받은 현금과 충전한 금액이 맞는지 장부에 따로 적어 두세요.</p>
+    <p class="warn"><b>지급 전 확인</b>대상과 금액을 다시 확인하고 같은 입금에 이미 포인트가 지급되지 않았는지 확인하세요. 신청자의 학번이나 거래 화면을 공개 채팅에 올리지 마세요.</p>
+    <p class="tip"><b>행사 종료 후 정산</b>개인별 미사용 포인트, 학생회 부스 수입, 기부 부스에 모인 포인트를 모두 기부할 예정입니다. 기부 완료 금액을 개인 잔액에 중복 합산하지 마세요. 정산 문의는 <a href="../about.html#contact">학생회 기부 부스</a>에서 접수합니다.</p>
   </div>
   <div class="shots"><figure><img src="img/s09_points.webp" alt="포인트 충전 화면. 학번이나 이름을 입력하면 아래에 검색 결과가 표시됩니다." loading="lazy" width="390" height="844"><figcaption>회원 포인트 충전</figcaption></figure></div>
 </section>
@@ -90,8 +96,8 @@
     <h3>위쪽: 입금 대기 중인 신청</h3>
     <ol>
       <li>은행 앱 거래내역을 엽니다.</li>
-      <li>화면의 <strong>실제 입금</strong> 금액과 은행 입금액이 <strong>1원까지 똑같을 때만</strong> <strong>입금 확인·지급</strong>을 누릅니다.</li>
-      <li>손님이 보내는 중이면 <strong>2분 연장</strong>을 눌러 기다려 줍니다.</li>
+      <li>입금자 이름만으로 대상을 판단하지 마세요. 신청에 배정된 고유 금액과 은행 거래 금액이 1원까지 일치하고 입금 시각과 기존 지급 여부도 확인한 뒤 <strong>입금 확인·지급</strong>을 누르세요.</li>
+      <li>입금 기한은 기본 3분입니다. 아직 송금 중이면 만료 전에 한 번만 2분 연장할 수 있습니다. 만료된 금액은 관리자 확인이 끝날 때까지 재배정되지 않습니다. 만료 후에는 이전 금액으로 보내지 않도록 안내하세요.</li>
     </ol>
     <h3>아래쪽: 입금 알림 검토</h3>
     <ul>
@@ -142,7 +148,7 @@
 
 <h2 class="part" id="trouble" style="display:block">현장에서 문제가 생기면</h2>
 <div class="faq">
-  <details><summary>손님이 "돈 보냈는데 포인트가 안 들어왔어요"라고 해요.</summary><p>다시 보내지 말라고 안내하고, 이름·학번·보낸 시각·금액을 받아 <strong>입금 확인 담당자</strong>에게 넘기세요. 담당자는 은행 내역과 대조한 뒤 지급하거나 보류합니다.</p></details>
+  <details><summary>송금했는데 포인트가 들어오지 않았다고 해요.</summary><p>재송금하지 않도록 안내하고 이체 시각과 금액을 입금 확인 담당자가 은행 내역과 대조하도록 하세요. 본인 확인에 필요한 정보만 개별적으로 확인하세요. 비밀번호, 인증번호, 인증 링크는 요청하지 마세요.</p></details>
   <details><summary>손님이 QR을 찍었는데 결제가 안 돼요.</summary><p>QR이 만료됐는지 보고 다시 발급하세요. 상품이 <strong>소진</strong> 상태인지, 부스가 <strong>휴식 중</strong>인지, 맨 위 <strong>현장 QR 결제</strong> 스위치가 켜져 있는지 확인하세요. 그래도 안 되면 1급 관리자에게 부스 결제가 중지됐는지 물어보세요.</p></details>
   <details><summary>수령·미수령을 잘못 눌렀어요.</summary><p>예약 탭의 <strong>기록</strong>(운영실은 <strong>최근 기록</strong>)에서 되돌리세요.</p></details>
   <details><summary>관리자 화면에 수집기 연결이 0대로 나와요.</summary><p>입금 수집기 휴대폰의 앱 로그인, 알림 접근 허용, 은행 앱 동기화를 확인하세요. 모두 끊기면 신규 자동 충전만 멈추고, 복구되면 1급 관리자가 <strong>입금 수집기 등록</strong> 화면에서 다시 켭니다.</p></details>
@@ -153,7 +159,7 @@
 </main>
 <footer>순천복성고 학생회 · 축제 준비 위원회 · 화면은 연습용 가짜 데이터로 찍은 것이라 실제 이름·금액과 다릅니다.</footer>
 <nav class="guide-shortcuts" aria-label="바로가기"><a href="../index.html">홈</a></nav>
-<script type="module" src="../reservation/js/app-bar.js?v=20261215-guide"></script>
+<script type="module" data-member-src="../reservation/js/app-bar.js?v=20261215-guide"></script>
 <script defer src="../page-back.js"></script>
 </body>
 </html>

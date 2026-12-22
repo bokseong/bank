@@ -1,3 +1,4 @@
+import { SignupNotices } from "../components/LegalModal";
 import { StudentIdInput } from "../components/StudentIdInput";
 import { signOut } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
@@ -29,7 +30,7 @@ export function Signup({ uid }) {
     try {
       const {data} = await httpsCallable(functions, "provisionUserProfile")({
         name: name.trim(), isTeacher, ...(isTeacher ? {} : {studentId}),
-        termsAccepted: form.has("terms"), privacyAccepted: form.has("privacy"),
+        consentVersion: "2026-12-22", termsAccepted: form.has("terms"), privacyAccepted: form.has("privacy"),
       });
       if (auth.currentUser?.uid === uid) {
         if (data?.state === 'created') rememberRoute(db, uid, isTeacher ? 't-' + uid : data.studentId);
@@ -64,7 +65,8 @@ export function Signup({ uid }) {
         <legend>가입 정보</legend>
         <label>이름<input required autoComplete="name" maxLength={20} value={name} onChange={e => setName(e.target.value)} /></label>
         {!isTeacher && <label>학번<StudentIdInput required value={studentId} onChange={setStudentId} /></label>}
-        <p><a href={base + "about.html"} target="_blank" rel="noopener noreferrer">이용약관 및 개인정보 수집·이용 안내 보기 (새 탭)</a></p>
+        <p><strong>행사 후 개인별 미사용 포인트, 학생회 부스 수입과 기부 부스에 모인 포인트는 전액 기부할 예정입니다.</strong> 충전 전 기부 방침과 환불 조건을 확인해 주세요.</p>
+        <SignupNotices />
         <label className="signup-option"><input required type="checkbox" name="terms" />이용약관에 동의합니다.</label>
         <label className="signup-option"><input required type="checkbox" name="privacy" />개인정보 수집·이용에 동의합니다.</label>
       </fieldset>}

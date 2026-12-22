@@ -60,9 +60,6 @@ export function App() {
     localStorage.removeItem("bokseong-festival-bank-theme");
     applyTextScale(readTextScale());
   }, []);
-  const page = location.pathname.split("/").pop() || "index.html";
-  if (page === "about.html") return <About />;
-  if (page === "download.html") return <DownloadPage />;
   return <AuthenticatedApp />;
 }
 
@@ -132,6 +129,8 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main></WithTopBar>
     );
+  if (page === "about.html") return <About profile={profile} config={config} />;
+  if (page === "download.html") return <DownloadPage profile={profile} config={config} />;
   if (!config.systemOpen && !isAdmin1(profile))
     return (
       <WithTopBar page={page}><main className="pending">

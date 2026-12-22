@@ -14,7 +14,7 @@ const initial = { loading: true, user: null, profile: null, config: defaultConfi
 const routeStore = { app };
 const bootstrap = data => httpsCallable(functions, "initialMemberView", {timeout:5000})(data).then(r=>r.data);
 
-export function useSession({ publicPage = false, withdrawalBusy = false, onVerified } = {}) {
+export function useSession({ withdrawalBusy = false, onVerified } = {}) {
   const [s, setS] = useState(initial);
   const stream = useRef(null);
   const signupPage = location.pathname.endsWith("/signup.html");
@@ -43,13 +43,13 @@ export function useSession({ publicPage = false, withdrawalBusy = false, onVerif
         if (!current()) return;
         const endedSession = clear;
         clear();
-        if (!publicPage && isAccountSuspended(error)) {
+        if (isAccountSuspended(error)) {
           location.replace(base + "suspended.html");
           return;
         }
         setS({ ...initial, user, loading: false, error: friendlyError(error) });
         // The site listener may lose access before the profile listener receives the suspension.
-        if (!publicPage && error?.code === 'permission-denied') {
+        if (error?.code === 'permission-denied') {
           import("../firestoreClient")
             .then(sdk => profileAccess(sdk.db, user.uid, sdk).get(sdk.getDocFromServer))
             .then(snapshot => {
@@ -65,7 +65,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false, onVerif
 
       async function receive(snapshot, site, live = Boolean(snapshot.ref && site?.ref)) {
         if (!current()) return;
-        if (!publicPage && snapshot.data()?.status === 'suspended') {
+        if (snapshot.data()?.status === 'suspended') {
           clear();
           location.replace(base + "suspended.html");
           return;
@@ -76,7 +76,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false, onVerif
           if (!current() || active !== version) return;
           if (!snapshot.exists()) {
             if (enrolled) return fail(new Error("계정 정보가 삭제되었습니다."));
-            if (!publicPage && await isRootAdmin(user)) {
+            if (await isRootAdmin(user)) {
               if (!current() || active !== version) return;
               await httpsCallable(functions, "provisionUserProfile")({bootstrapRoot:true});
               // The live profile listener follows the new route automatically.
@@ -84,7 +84,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false, onVerif
               return;
             }
             if (!current() || active !== version) return;
-            if (!publicPage && !signupPage) {
+            if (!signupPage) {
               location.replace(base + "signup.html");
               return;
             }
@@ -134,7 +134,7 @@ export function useSession({ publicPage = false, withdrawalBusy = false, onVerif
       unsubscribe();
       clear?.();
     };
-  }, [signupPage, publicPage, onVerified]);
+  }, [signupPage, onVerified]);
 
   // The withdrawal consent dialog must survive temporary loss of site read access.
   useEffect(() => { stream.current?.pauseSite(withdrawalBusy); }, [withdrawalBusy, s.user]);

@@ -120,7 +120,10 @@ test('new booths use the settlement ID and old booth references remain assignabl
   await assert.rejects(create(legacy),{code:'already-exists'});
   await booths.doc('legacy-special').update({category:'게임',visible:true});
   const expected=['체험','먹거리','기타'];
-  for (const result of [await listFestivalBooths.run({}),await listManagedFestivalBooths.run({auth:admin})]) {
+  await assert.rejects(listFestivalBooths.run({}), {code:"unauthenticated"});
+  await assert.rejects(listFestivalBooths.run({auth:{...admin,token:{email_verified:false}}}), {code:"permission-denied"});
+  await assert.rejects(listFestivalBooths.run({auth:{...admin,uid:"no-profile"}}), {code:"permission-denied"});
+  for (const result of [await listFestivalBooths.run({auth:admin}),await listManagedFestivalBooths.run({auth:admin})]) {
     assert.deepEqual(result.categories,expected);
     assert.equal(result.booths.find(booth=>booth.id==='legacy-special').category,'체험');
   }

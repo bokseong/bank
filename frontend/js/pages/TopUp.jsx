@@ -241,7 +241,7 @@ export function AutoTopUp({ profile, config, refreshBalance }) {
     {msg && view !== "done" && <p className="notice">{msg}</p>}
     <section className="panel topup-policy" aria-labelledby="topup-policy-title">
       <h2 id="topup-policy-title">환불·정산 안내</h2>
-      <p>사용 후 남은 포인트는 <strong>다시 돈으로 환급받지 못하니 </strong>신중하게 결제하시기 바랍니다. 축제가 끝나면 각 부스가 받은 포인트만큼 부스에 돈을 나눠 드리고, 쓰지 않고 남은 금액은 기부할 예정입니다.</p>
+      <p><strong>행사 종료 후 개인별 미사용 포인트, 학생회 부스 수입과 기부 부스에 모인 포인트는 전액 기부할 예정입니다.</strong> 사이트에서 현금으로 출금할 수 없으니 필요한 만큼만 충전하세요. 정산·환급 관련 문의는 학생회 기부 부스에서 받습니다.</p>
       <p>결제를 취소하거나 환불받고 싶으면 거래 내역에서 요청해 주세요. 상대방이 동의하면 바로 처리되고, 환불은 포인트로 돌아옵니다.</p>
     </section>
   </>;
