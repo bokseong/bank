@@ -89,9 +89,17 @@ button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-st
 .booth-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .booth-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 64px; padding: 12px 14px; text-align: left; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border-soft); border-radius: 14px; }
 .booth-row:hover:not(:disabled) { background: var(--color-primary-soft); }
-.booth-row__main { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.booth-row__main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; flex: 1; min-width: 0; }
 .booth-row__name { font-weight: 800; word-break: keep-all; overflow-wrap: anywhere; }
-.booth-row__meta { color: var(--color-text-muted); font-size: .85rem; font-weight: 500; word-break: keep-all; }
+.booth-row__meta { overflow-wrap: anywhere; color: var(--color-text-muted); font-size: .85rem; font-weight: 500; word-break: keep-all; }
+.donation-location {
+  margin-top: 16px;
+  color: var(--color-primary-deep);
+  text-decoration: none;
+  border-color: var(--color-border);
+}
+.donation-location svg { flex: none; }
+.donation-location:is(:active, :focus-visible), .donation-map-link:is(:hover, :focus-visible, :active) { background: var(--color-border-soft); }
 .booth-row__break { flex: none; padding: 3px 8px; border-radius: 99px; background: var(--color-accent-soft); color: var(--color-accent-text); font-size: .78rem; font-weight: 800; }
 .booth-row__more { flex: none; color: var(--color-primary-text); font-size: 1.4rem; line-height: 1; }
 
@@ -127,8 +135,9 @@ button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-st
 .map-search__results { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px); max-height: 52vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; box-shadow: 0 14px 32px var(--map-shadow); }
 .map-search__results button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 10px; text-align: left; background: none; color: var(--color-text); border-radius: 10px; }
 .map-search__results button:hover:not(:disabled), .map-search__results button:focus-visible { background: var(--color-primary-soft); }
-.map-search__text { display: grid; gap: 2px; min-width: 0; }
+.map-search__text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
 .map-search__text b { word-break: keep-all; overflow-wrap: anywhere; }
+.map-search__text small, .map-pick__text small, #detail-body { overflow-wrap: anywhere; }
 .map-search__text small { color: var(--color-text-muted); font-weight: 500; }
 .map-search__empty { padding: 14px 10px; color: var(--color-text-muted); }
 .place-dot { flex: none; width: 22px; height: 22px; margin-right: 6px; border-radius: 6px; background: var(--map-room); box-shadow: inset 0 0 0 1.5px var(--map-room-stroke); }
@@ -148,7 +157,7 @@ button[aria-pressed=true]:hover:not(:disabled){background:var(--color-primary-st
 /* 찾은 장소 카드: 지도 아래쪽에 겹쳐 띄운다. */
 .map-pick { position: absolute; z-index: 6; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; box-shadow: 0 10px 26px var(--map-shadow); }
 .map-pick[hidden] { display: none; }
-.map-pick__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.map-pick__text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; flex: 1; min-width: 0; }
 .map-pick__text b { word-break: keep-all; overflow-wrap: anywhere; }
 .map-pick__text small { color: var(--color-text-muted); }
 .map-pick #pick-detail { flex: none; background: var(--color-primary); color: var(--color-surface); }
@@ -216,9 +225,9 @@ body.map-mode { overflow: hidden; overscroll-behavior: none; }
    제목 박스 없이 검색창·칩을 위에 붙여 두고(스크롤해도 남음), 아래에 층별로 묶은 부스 카드를 둔다. */
 main:has(> #list-view:not([hidden])) { padding-top: 0; }
 #list-view { padding: 0; background: none; border: 0; box-shadow: none; }
-.list-tools { position: sticky; z-index: 20; top: var(--app-bar-h); display: grid; gap: 8px; margin: 0 -16px; padding: 12px 16px 10px; background: var(--color-bg); border-bottom: 1px solid var(--color-border-soft); }
+.list-tools { grid-template-columns: minmax(0, 1fr); position: sticky; z-index: 20; top: var(--app-bar-h); display: grid; gap: 8px; padding: 12px 0 10px; background: var(--color-bg); border-bottom: 1px solid var(--color-border-soft); }
 .list-tools .search-input { box-shadow: 0 2px 8px var(--map-shadow); }
-.chip-row { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+.chip-row { min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0; }
 .chip-row::-webkit-scrollbar { display: none; }
 .chip { flex: none; min-height: 44px; padding: .4rem .95rem; border-radius: 99px; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border); font-size: .92rem; }
 .chip:hover:not(:disabled) { background: var(--color-primary-soft); }

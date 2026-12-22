@@ -370,12 +370,14 @@ function setupZoom(svg) {
   fitBase();
 }
 // 지도는 화면 전체에 깔고 검색창·층 버튼은 그 위에 띄운다.
-// '전체' 보기에서는 도면 위쪽이 버튼에 가리지 않게, 버튼 높이만큼 도면 위에 빈 여백을 더한다.
+// 1층 오른쪽 아래의 동아리실과 스터디 복성이 메뉴 버튼에 가리지 않도록 한다.
 function fitBase() {
   if (!svgEl || !drawing) return;
   const box = svgEl.getBoundingClientRect(), top = $('.map-top').getBoundingClientRect().bottom - box.top + 8;
-  const pad = box.height > top + 100 ? drawing.h * top / (box.height - top) : 0;
-  view.base = { ...drawing, y: drawing.y - pad, h: drawing.h + pad };
+  const bottom = floor === 1 ? Math.max(0, box.bottom - $('#map-fab').getBoundingClientRect().top + 8) : 0;
+  const available = box.height - top - bottom;
+  const scale = available > 0 ? drawing.h / available : 0;
+  view.base = { ...drawing, y: drawing.y - top * scale, h: drawing.h + (top + bottom) * scale };
   view.padded = box.height > 0;
   resetView();
 }
