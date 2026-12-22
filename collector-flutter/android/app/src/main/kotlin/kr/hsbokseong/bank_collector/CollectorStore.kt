@@ -11,13 +11,37 @@ object CollectorStore {
     private const val eventsKey = "deposit_events"
     private const val maxEvents = 30
 
+    private var skippedPulses = 0
+    private var lastResult = 0L
+    private var denied = false
+
+    @Synchronized fun pulseDue(): Boolean {
+        if (skippedPulses == 0) return true
+        skippedPulses--
+        return false
+    }
+
+    @Synchronized fun recordFailure(context: Context, uid: String, at: Long, reason: String, permission: Boolean) {
+        if (owner(context, at) != uid || at <= lastResult) return
+        lastResult = at
+        // The listener still checks every minute so a new account need not wait.
+        skippedPulses = if (permission && denied) 9 else 0
+        denied = permission
+        preferences(context).edit().putString("rejectReason", reason).apply()
+    }
+
+    fun rejectReason(context: Context) = preferences(context).getString("rejectReason", null)
+
     private fun signedInUid() = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
 
     @Synchronized fun bind(context: Context, uid: String?) {
         val prefs = preferences(context)
         val owner = uid?.takeIf { it.isNotBlank() && it == signedInUid() }
         if (owner == prefs.getString("collectorUid", null)) return
-        prefs.edit().remove("signalAt").remove("lastBankNotificationAt").remove(packagesKey).putString("collectorUid", owner)
+        skippedPulses = 0
+        lastResult = 0L
+        denied = false
+        prefs.edit().remove("rejectReason").remove("signalAt").remove("lastBankNotificationAt").remove(packagesKey).putString("collectorUid", owner)
             .putLong("collectorSince", System.currentTimeMillis()).apply()
     }
 
@@ -29,8 +53,11 @@ object CollectorStore {
     }
 
     @Synchronized fun acknowledge(context: Context, uid: String, at: Long, packages: String) {
-        if (owner(context, at) == uid && at > signalAt(context))
-            preferences(context).edit().putLong("signalAt", at).putString(packagesKey, packages).apply()
+        if (owner(context, at) != uid || at <= lastResult || at <= signalAt(context)) return
+        lastResult = at
+        skippedPulses = 0
+        denied = false
+        preferences(context).edit().remove("rejectReason").putLong("signalAt", at).putString(packagesKey, packages).apply()
     }
 
     fun signalAt(context: Context): Long = preferences(context).getLong("signalAt", 0L)

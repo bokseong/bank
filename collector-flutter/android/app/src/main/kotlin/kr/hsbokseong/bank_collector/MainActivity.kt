@@ -110,6 +110,7 @@ class MainActivity : FlutterActivity() {
                 "status" -> keyTasks.execute {
                     try {
                         result.success(mapOf("notificationAccess" to hasNotificationAccess(),
+                            "rejectReason" to owner?.let { CollectorStore.rejectReason(this) },
                             "signalAt" to CollectorStore.signalAt(this),
                             "deviceId" to Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty(),
                             "publicKeySpki" to CollectorKeys.publicKeySpki(),

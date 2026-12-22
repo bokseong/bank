@@ -4,6 +4,22 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('최근 성공 뒤에도 거절을 우선 표시하고 성공 시 해제', (tester) async {
+    Future<void> show(String? reason) => tester.pumpWidget(MaterialApp(
+      theme: collectorTheme(),
+      home: Scaffold(body: CollectorStatus(
+        registered: true, access: true, signalAt: DateTime.now().millisecondsSinceEpoch,
+        rejectReason: reason,
+      )),
+    ));
+    await show('passkey_session_invalid');
+    expect(find.text('로그인이 만료되었습니다. 로그아웃한 뒤 다시 로그인하세요.'), findsOneWidget);
+    await show('permission_denied');
+    expect(find.textContaining('연결 권한이 없습니다'), findsOneWidget);
+    await show(null);
+    expect(find.text('서버 연결됨'), findsOneWidget);
+  });
+
   test('자동 충전 대상은 활성 입금 확인 담당자와 1급 관리자만 허용', () {
     CollectorAccess access(String role, {String status = 'active', String uid = 'a'}) =>
         collectorAccess('a', '1234', {'uid': uid, 'role': role, 'status': status});

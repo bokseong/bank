@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import java.util.concurrent.Executors
 import android.app.Notification
 import android.service.notification.NotificationListenerService
@@ -18,6 +19,7 @@ class BankNotificationListener : NotificationListenerService() {
         override fun run() {
             if (!connected) return
             handler.postDelayed(this, 60_000L)
+            if (!CollectorStore.pulseDue()) return
             signer.execute {
                 runCatching {
                     val uid = CollectorStore.owner(applicationContext) ?: return@runCatching
@@ -32,6 +34,19 @@ class BankNotificationListener : NotificationListenerService() {
                     FirebaseFunctions.getInstance("asia-northeast3")
                         .getHttpsCallable("ingestDepositNotificationV2")
                         .call(mapOf("collectorUid" to uid, "heartbeat" to data))
+                        .addOnFailureListener { error ->
+                            val failure = error as? FirebaseFunctionsException
+                            val permission = failure?.code == FirebaseFunctionsException.Code.PERMISSION_DENIED ||
+                                failure?.code == FirebaseFunctionsException.Code.UNAUTHENTICATED
+                            val reason = when ((failure?.details as? Map<*, *>)?.get("reason")) {
+                                "passkey_session_invalid" -> "passkey_session_invalid"
+                                "account_ineligible" -> "account_ineligible"
+                                "device_ineligible" -> "device_ineligible"
+                                "signature_invalid" -> "signature_invalid"
+                                else -> if (permission) "permission_denied" else "connection_failed"
+                            }
+                            CollectorStore.recordFailure(applicationContext, uid, at, reason, permission)
+                        }
                         .addOnSuccessListener { response ->
                             val reply = response.data as? Map<*, *> ?: return@addOnSuccessListener
                             if (!connected || reply["connected"] != true) return@addOnSuccessListener
