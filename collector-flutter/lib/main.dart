@@ -138,19 +138,29 @@ ThemeData collectorTheme() {
 }
 
 class CollectorStatus extends StatelessWidget {
-  const CollectorStatus({super.key,required this.registered,required this.access,required this.signalAt});
+  const CollectorStatus({super.key,required this.registered,required this.access,required this.signalAt,this.rejectReason});
   final bool registered, access;
   final int signalAt;
+  final String? rejectReason;
+  static const guidance = {
+    'passkey_session_invalid': '로그인이 만료되었습니다. 로그아웃한 뒤 다시 로그인하세요.',
+    'account_ineligible': '관리자에게 계정 등급과 활성 상태를 확인해 달라고 요청하세요.',
+    'device_ineligible': '관리자에게 기기 등록 상태와 담당 계정을 확인해 달라고 요청하세요.',
+    'signature_invalid': '기기 서명을 확인하지 못했습니다. 관리자에게 등록 정보를 확인해 달라고 요청하세요.',
+    'permission_denied': '연결 권한이 없습니다. 로그인 상태와 기기 등록을 확인하세요.',
+    'connection_failed': '서버에 연결하지 못했습니다. 네트워크를 확인하세요.',
+  };
   @override
   Widget build(BuildContext context) {
     final age = DateTime.now().millisecondsSinceEpoch - signalAt;
-    final online = registered && access && signalAt > 0 && age >= 0 && age < 180000;
+    final issue = registered && access ? guidance[rejectReason] : null;
+    final online = issue == null && registered && access && signalAt > 0 && age >= 0 && age < 180000;
     final title = !registered ? '기기 등록 필요' : !access ? '알림 접근 권한 필요'
-        : online ? '서버 연결됨' : signalAt == 0 ? '첫 연결 대기 중' : '연결 확인 필요';
+        : issue != null ? '연결 확인 필요' : online ? '서버 연결됨' : signalAt == 0 ? '첫 연결 대기 중' : '연결 확인 필요';
     final detail = !registered ? '관리자에게 아래 등록 정보를 전달한 뒤 다시 로그인하세요.'
         : !access ? '설정에서 입금 확인기의 알림 접근을 허용하세요.'
-        : signalAt == 0 ? '1분마다 연결을 확인합니다. 계속 대기 중이면 기기 등록과 네트워크를 확인하세요.'
-        : '마지막 서버 응답  ${DateTime.fromMillisecondsSinceEpoch(signalAt).toLocal().toString().substring(5,19)}';
+        : issue ?? (signalAt == 0 ? '1분마다 연결을 확인합니다. 계속 대기 중이면 기기 등록과 네트워크를 확인하세요.'
+        : '마지막 서버 응답  ${DateTime.fromMillisecondsSinceEpoch(signalAt).toLocal().toString().substring(5,19)}');
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(color: online ? _blue : _navy,borderRadius: BorderRadius.circular(20)),
@@ -600,6 +610,7 @@ class _CollectorHomeState extends State<CollectorHome>
   String _packages = '';
   Timer? _pulseTimer;
   int _signalAt = 0;
+  String? _rejectReason;
   bool _canCollect = false;
   bool _notificationAccess = false;
   bool _loading = true;
@@ -618,7 +629,9 @@ class _CollectorHomeState extends State<CollectorHome>
       if (!mounted || !_canCollect || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       try {
         final status = await _channel.invokeMapMethod<String,dynamic>('status');
-        if (mounted) setState(() {
+        if (!mounted) return;
+        setState(() {
+          _rejectReason = status?['rejectReason'] as String?;
           _signalAt = status?['signalAt'] as int? ?? 0;
           _packages = status?['packages'] as String? ?? '';
           _notificationAccess = status?['notificationAccess'] == true;
@@ -660,6 +673,7 @@ class _CollectorHomeState extends State<CollectorHome>
       setState(() {
         _canCollect = registered;
         _notificationAccess = status['notificationAccess'] == true;
+        _rejectReason = status['rejectReason'] as String?;
         _signalAt = status['signalAt'] as int? ?? 0;
         _deviceId = status['deviceId'] as String? ?? '';
         _publicKeySpki = status['publicKeySpki'] as String? ?? '';
@@ -769,7 +783,7 @@ class _CollectorHomeState extends State<CollectorHome>
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 12),
-                CollectorStatus(registered: _canCollect,access: _notificationAccess,signalAt: _packages.isEmpty ? 0 : _signalAt),
+                CollectorStatus(rejectReason: _rejectReason,registered: _canCollect,access: _notificationAccess,signalAt: _packages.isEmpty ? 0 : _signalAt),
                 const SizedBox(height: 16),
                 if (!_canCollect) ...[
                   ListTile(title: const Text('기기 알림 접근 권한'),
