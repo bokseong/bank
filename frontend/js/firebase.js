@@ -1,5 +1,6 @@
+import { recordAppCheck } from '../public/app-check-log.js';
 import { initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { initializeAppCheck, onTokenChanged, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { browserPopupRedirectResolver, browserSessionPersistence, initializeAuth } from 'firebase/auth';
 import { getFunctions } from 'firebase/functions';
 
@@ -10,6 +11,7 @@ export const appCheck=initializeAppCheck(app,{
   provider:new ReCaptchaEnterpriseProvider('6LeTORYuAAAAAMvEjJ8cbklms8rWzp9TTzJXnS1d'),
   isTokenAutoRefreshEnabled:true,
 });
+onTokenChanged(appCheck, () => {}, error => recordAppCheck(error));
 // Keep authentication only for the current browser session; closing the browser requires login again.
 export const auth=initializeAuth(app,{persistence:browserSessionPersistence,popupRedirectResolver:browserPopupRedirectResolver});
 export const functions=getFunctions(app, 'asia-northeast3');

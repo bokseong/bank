@@ -1,3 +1,4 @@
+import { recordAppCheck } from "../../public/app-check-log.js";
 const units = {d:86400, h:3600, m:60, s:1};
 
 export function appCheckNotice(error, now = Date.now()) {
@@ -17,6 +18,7 @@ export function appCheckNotice(error, now = Date.now()) {
 
 export function notifyAppCheck(error) {
   const notice = appCheckNotice(error);
+  if (notice) recordAppCheck(error);
   if (notice && typeof window !== "undefined" && window.dispatchEvent) {
     window.dispatchEvent(new CustomEvent("festival:app-check", {detail:notice}));
   }

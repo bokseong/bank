@@ -75,3 +75,9 @@ html.dark-theme .collector-registration textarea{background:#111;color:#ededed;b
 .adm-bulk details button{display:block;text-align:left;overflow-wrap:anywhere}
 .adm-accounts .adm-bulk-check{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;cursor:pointer}
 .adm-accounts .adm-bulk-check input{width:22px;height:22px;margin:0;accent-color:var(--color-primary)}
+
+.adm-health,.adm-manager-batch{overflow-wrap:anywhere;min-width:0}
+.adm-health summary,.adm-manager-batch summary{cursor:pointer;font-weight:700;padding:12px 0}
+.adm-manager-options{max-height:17rem;overflow:auto}
+.adm-manager-options label{display:flex;align-items:center;gap:10px;min-height:44px;margin:0}
+.adm-manager-options input[type=checkbox]{width:22px;height:22px;flex:none;margin:0}

@@ -1,4 +1,4 @@
-import {burstAllowed,checkServiceHealth,summarize} from '../bank/service-health.js';
+import {recordClientIssues,serviceReport,burstAllowed,checkServiceHealth,summarize} from '../bank/service-health.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
@@ -98,4 +98,24 @@ test('rate windows separate users and service health requires a sustained burst'
   assert.ok(burstAllowed('a',1,10100));
   assert.deepEqual(summarize([{qr:{total:5,slow:1,errors:1}}]).issues,[]);
   assert.deepEqual(summarize([{qr:{total:15,slow:6}}]).issues,['qr']);
+});
+
+test('service report separates limited calls from validated, coarse client diagnostics', async()=>{
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  const db=getFirestore(),rt=getDatabase();
+  rt.goOnline();
+  const root=rt.ref('internal/serviceHealth'),now=Date.now(),minute=Math.floor(now/60000);
+  const row={minute,reason:'denied',area:'admin',message:'ignored'};
+  await root.remove();
+  await root.child('minutes/'+(minute-12)+'/updateUserAccess').set({total:8,limited:1});
+  await root.child('clientIssues/'+(minute-2881)+'/admin/network').set(1);
+  assert.equal(await recordClientIssues('diagnostics1',[row,row,{...row,reason:'invalid/path'}],now),true);
+  assert.equal(await recordClientIssues('diagnostics1',[row],now),false);
+  await checkServiceHealth(db,async()=>({failed:false}));
+  const report=await serviceReport(now);
+  assert.deepEqual(report.recent,[{at:minute*60000,area:'admin',reason:'denied',count:1}]);
+  assert.equal(report.hour.updateUserAccess.limited,1);
+  assert.equal((await root.child('clientIssues/'+(minute-2881)).get()).exists(),false);
+  await root.remove();
 });

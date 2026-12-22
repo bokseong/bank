@@ -1,3 +1,5 @@
+import {BulkManagers} from "../components/BulkManagers";
+import {ServiceHealth} from "../components/ServiceHealth";
 import "../../css/admin.css";
 import { BoothSearch, boothLabel, LocationSearch, locationOptions } from "../components/BoothSearch";
 import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
@@ -91,7 +93,15 @@ const issueLabels = {
   topup:"충전·입금 불일치", correction:"충전 정정 불일치", review:"입금 검토 필요", delayedRefund:"환불 지연",
   callback:"예약 결제 반영 지연", scan:"점검 실행 실패"
 };
+function useAdminTask() {
+  const lock=useRef(false);
+  const [pending,setPending]=useState(false);
+  useActionProgress(pending,"관리 작업을 처리하고 있어요");
+  return task=>runAccessChange(lock,setPending,task);
+}
+
 export function PaymentRecoveryAdmin() {
+  const runTask=useAdminTask();
   const [health,setHealth]=useState();
   const [services,setServices]=useState(null);
   useEffect(()=>{
@@ -102,6 +112,14 @@ export function PaymentRecoveryAdmin() {
     return ()=>{active=false;};
   },[]);
   const [rows, setRows] = useState([]), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
+  async function refreshHealth(){
+    setBusy(true);setMessage("");
+    try {
+      const {data}=await httpsCallable(functions,"listPaymentRecovery")({summaryOnly:true});
+      setServices(data.serviceHealth ?? null);
+    } catch(error){ setMessage(friendlyError(error)); }
+    finally { setBusy(false); }
+  }
   async function inspect(){
     setBusy(true);setMessage("");setHealth(null);
     try {
@@ -132,15 +150,10 @@ export function PaymentRecoveryAdmin() {
   }
   const labels = { refund: "예약 환불 처리 중", reservation: "예약 결제 알림 실패", audit: "최근 결제 로그 누락" };
   return <section className="panel"><h2>결제 처리 확인</h2>
-    <h3>서버 응답 상태</h3>
-    {services?<><p>최근 5분 · {new Date(services.at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} KST 기준</p>
-      {Date.now()-services.at>180000 && <p className="error">상태 집계가 지연되고 있습니다.</p>}
-      {Object.entries(services.stats||{}).map(([name,item])=><p key={name} className={services.issues?.includes(name)?'error':'hint'}>
-        {name} · {item.total}건 중 오류 {item.errors}건 · 3초 이상 {item.slow}건</p>)}
-      {!services.stats && <p>집계된 요청이 없습니다.</p>}</>:<p>수집된 상태 정보가 없습니다.</p>}
+    <ServiceHealth services={services} busy={busy} refresh={()=>runTask(refreshHealth)} />
     <h3>정산 불일치 검사</h3>
     <p className="hint">변경이 있으면 10분 주기로 대조합니다. 아래 버튼으로 최근 점검 결과를 불러올 수 있습니다.</p>
-    <button type="button" onClick={inspect} disabled={busy}>정산 불일치 지금 검사</button>
+    <button type="button" onClick={()=>runTask(inspect)} disabled={busy}>정산 불일치 지금 검사</button>
     <p className="hint">전체 계정 잔액과 원장, 주문, 입금, 환불을 대조합니다. 전체 자료를 읽으므로 처리 시간이 걸릴 수 있습니다.</p>
     {health?.followUp && <p className="notice">처리 중인 거래가 있습니다. 완료 후 다시 검사하세요.</p>}
     {health===null && !busy && <p>아직 점검 결과가 없습니다.</p>}
@@ -156,7 +169,7 @@ export function PaymentRecoveryAdmin() {
     </>}
     <p>처리 중인 예약 환불, 실패한 결제 알림과 최근 거래 100건의 로그 누락을 확인합니다.</p>
     <button type="button" className="secondary" disabled={busy} onClick={load}>상태 확인</button>
-    {rows.map(row => <div className="external-merchant-row" key={row.kind + row.id}><div><b>{labels[row.kind]}</b><small>{row.id}</small>{row.at > 0 && <small>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })}</small>}{row.error && <small>{row.error}</small>}</div><button type="button" disabled={busy} onClick={() => retry(row)}>다시 처리</button></div>)}
+    {rows.map(row => <div className="external-merchant-row" key={row.kind + row.id}><div><b>{labels[row.kind]}</b><small>{row.id}</small>{row.at > 0 && <small>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })}</small>}{row.error && <small>{row.error}</small>}</div><button type="button" disabled={busy} onClick={() => runTask(()=>retry(row))}>다시 처리</button></div>)}
     {message && <p role="status">{message}</p>}
   </section>;
 }
@@ -170,12 +183,13 @@ async function reviewProfileChange(item, approve) {
 }
 
 export function ProfileChangeRequestAdmin() {
+  const runTask=useAdminTask();
   const [requests, setRequests] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const load = async () => {
     setBusy(true);
     setMsg("");
     try {
-      const result = await httpsCallable(functions, "listProfileChangeRequests", { limitedUseAppCheckTokens: true })();
+      const result = await httpsCallable(functions, "listProfileChangeRequests")();
       setRequests(result.data?.requests || []);
     } catch (error) {
       setMsg(friendlyError(error));
@@ -198,7 +212,7 @@ export function ProfileChangeRequestAdmin() {
   return <section className="panel profile-change-admin">
     <div className="section-heading"><div><h2>이름·학번 수정 요청</h2><p className="hint">승인 시 학번 중복을 다시 검사한 뒤 계정 정보에 반영합니다.</p></div><button type="button" className="secondary" disabled={busy} onClick={load}>새로고침</button></div>
     {!requests.length && !busy && <p className="empty">처리 대기 중인 정보 수정 요청이 없습니다.</p>}
-    <div className="list">{requests.map((item) => <article className="external-merchant-row" key={item.id}><div><b>{item.currentName} · {item.currentStudentId}</b><small>변경 요청: {item.requestedName} · {item.requestedStudentId}</small><small>요청 시각: {item.requestedAt ? new Date(item.requestedAt).toLocaleString("ko-KR") : "확인 중"}</small></div><div><button disabled={busy} onClick={() => review(item, true)}>승인</button><button className="danger" disabled={busy} onClick={() => review(item, false)}>반려</button></div></article>)}</div>
+    <div className="list">{requests.map((item) => <article className="external-merchant-row" key={item.id}><div><b>{item.currentName} · {item.currentStudentId}</b><small>변경 요청: {item.requestedName} · {item.requestedStudentId}</small><small>요청 시각: {item.requestedAt ? new Date(item.requestedAt).toLocaleString("ko-KR") : "확인 중"}</small></div><div><button disabled={busy} onClick={() => runTask(()=>review(item, true))}>승인</button><button className="danger" disabled={busy} onClick={() => runTask(()=>review(item, false))}>반려</button></div></article>)}</div>
     {busy && <p className="hint">요청을 확인하는 중입니다…</p>}
     {msg && <p className="notice">{msg}</p>}
   </section>;
@@ -246,6 +260,7 @@ function AddBoothRep({ changeRole, onAdded }) {
 }
 
 function FestivalBoothManagers({ users, refreshUser, changeRole }) {
+  const runTask=useAdminTask();
   const [booths, setBooths] = useState([]), [selection, setSelection] = useState({}), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const [rooms, setRooms] = useState([]);
   const [category, setCategory] = useState("unplaced"), [filterText, setFilterText] = useState(""), [editing, setEditing] = useState("");
@@ -264,16 +279,26 @@ function FestivalBoothManagers({ users, refreshUser, changeRole }) {
     finally { setBusy(false); }
   }
   useEffect(() => { void load(); }, []);
-  async function change(boothId, uid, assigned, room = null) {
-    setBusy(true); setMessage("");
-    try {
-      await httpsCallable(functions, "setFestivalBoothManager", { limitedUseAppCheckTokens: true })({ boothId, uid, assigned, location: room && { roomId: room.id, floor: room.floor, name: room.name } });
-      setSelection(items => ({ ...items, [uid]: "" }));
-      setEditing("");
-      setMessage(assigned ? "담당 부스를 지정했습니다." : "담당 부스를 해제했습니다.");
-      await load();
-    } catch (error) { setMessage(friendlyError(error)); }
-    finally { setBusy(false); }
+  function change(boothId, uid, assigned, room = null) {
+    return runTask(async()=>{
+      setBusy(true); setMessage("");
+      const bulk=Array.isArray(uid);
+      try {
+        const payload=bulk ? { boothId, uids:uid, assigned } :
+          { boothId, uid, assigned, location: room && { roomId: room.id, floor: room.floor, name: room.name } };
+        const {data}=await httpsCallable(functions, "setFestivalBoothManager", { limitedUseAppCheckTokens: true })(payload);
+        if (!bulk) setSelection(items => ({ ...items, [uid]: "" }));
+        setEditing("");
+        if (room || data?.boothId!==boothId || !Array.isArray(data.managerUids)) await load();
+        else setBooths(list=>list.map(b=>b.id===boothId ? {...b, managerUids:data.managerUids} : b));
+        setMessage((bulk ? uid.length+"명 · " : "")+(assigned ? "담당 부스를 지정했습니다." : "담당 부스를 해제했습니다."));
+        return true;
+      } catch (error) {
+        setMessage(friendlyError(error));
+        if (error.code==="functions/failed-precondition") await load();
+        return false;
+      } finally { setBusy(false); }
+    });
   }
   async function linkMerchant(uid, boothId) {
     if (!boothId || !window.confirm('기존 상점의 잔액과 거래 기록을 선택한 부스에 연결할까요?')) return;
@@ -317,6 +342,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole }) {
   }
   return <section className="panel adm-booths">
     <AddBoothRep changeRole={changeRole} onAdded={added} />
+    <BulkManagers booths={booths} users={eligible} busy={busy} submit={change}/>
     <h3 className="adm-booths__title">부스 대표 {eligible.length}명</h3>
     <div className="adm-chips" role="group" aria-label="구분으로 보기">
       {categories.map(([key, label, count]) => <button key={key} type="button" className={`plain adm-chip ${category === key ? "is-on" : ""}`} aria-pressed={category === key} onClick={() => setCategory(key)}>{label} {count}</button>)}
@@ -328,7 +354,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole }) {
     {shownMerchants.map(u => <article className="booth-assignment" key={u.id}>
       <label>{u.name} · 기존 상점 정산 연결<select disabled={busy} value={selection[u.id] || ''} onChange={e => setSelection({ ...selection, [u.id]: e.target.value })}>
         <option value="">원래 부스를 선택하세요</option>{booths.map(b => <option key={b.id} value={b.id}>{location(b)}</option>)}</select></label>
-      <button disabled={busy || !selection[u.id]} onClick={() => linkMerchant(u.id, selection[u.id])}>잔액·거래 내역 연결</button>
+      <button disabled={busy || !selection[u.id]} onClick={() => runTask(()=>linkMerchant(u.id, selection[u.id]))}>잔액·거래 내역 연결</button>
     </article>)}
     {shownReps.map(user => {
       const selected = selection[user.id] || "";
@@ -406,7 +432,7 @@ function useAdminOverview(enabled) {
     const tasks = {
       counts: Promise.all([getCountFromServer(usersRef), getCountFromServer(query(usersRef, where("status", "==", "active")))])
         .then(([all, active]) => ({ total: all.data().count, active: active.data().count })),
-      requests: httpsCallable(functions, "listProfileChangeRequests", { limitedUseAppCheckTokens: true })().then(r => r.data?.requests || []),
+      requests: httpsCallable(functions, "listProfileChangeRequests")().then(r => r.data?.requests || []),
       council: httpsCallable(functions, "getStudentCouncilSummary")().then(r => r.data),
       people: getDocs(query(usersRef, where("role", "in", ["booth_rep", "class_rep", "shop", "booth"])))
         .then(snap => snap.docs.map(d => ({ id: d.data().uid || d.id, ...d.data() }))),
@@ -466,6 +492,7 @@ function DepositTasks({config}) {
 }
 
 function BoothPaymentControl({config,booths}) {
+  const runTask=useAdminTask();
   const [id,select]=useState(""), [busy,setBusy]=useState(false), [message,setMessage]=useState("");
   const stopped=config.paymentStops?.[id]===true;
   const options=[{id:"council",name:"학생회 부스"},...(booths||[]).filter(b=>b.id!=="council")];
@@ -490,12 +517,13 @@ function BoothPaymentControl({config,booths}) {
     <BoothSearch booths={options} value={id} disabled={busy} onPick={choose}
       onEdit={()=>choose("")} stops={config.paymentStops} />
     <p className="hint">중지하면 새 예약과 QR 발급, 기존 주문의 결제가 차단됩니다. 결제 기한은 계속 흐르며 수령과 환불은 그대로 가능합니다.</p>
-    <button type="button" className={stopped?"":"danger"} disabled={busy || !selected} onClick={change}>{stopped?"이 부스 결제 재개":"이 부스 결제 중지"}</button>
+    <button type="button" className={stopped?"":"danger"} disabled={busy || !selected} onClick={()=>runTask(change)}>{stopped?"이 부스 결제 재개":"이 부스 결제 중지"}</button>
     {message&&<p role="status">{message}</p>}
   </section>;
 }
 
 function AdminHome({ config, onOpen }) {
+  const runTask=useAdminTask();
   const [data, reload] = useAdminOverview(true);
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const { counts, requests, council, people, booths } = data;
@@ -532,8 +560,8 @@ function AdminHome({ config, onOpen }) {
       {requests?.map(item => <div className="adm-req" key={item.id}>
         <span><b>이름·학번 수정 요청</b><small>{item.currentName} {item.currentStudentId} → {item.requestedName} {item.requestedStudentId}</small></span>
         <div className="adm-req__actions">
-          <button type="button" disabled={busy} onClick={() => review(item, true)}>승인</button>
-          <button type="button" className="plain adm-reject" disabled={busy} onClick={() => review(item, false)}>반려</button>
+          <button type="button" disabled={busy} onClick={() => runTask(()=>review(item, true))}>승인</button>
+          <button type="button" className="plain adm-reject" disabled={busy} onClick={() => runTask(()=>review(item, false))}>반려</button>
         </div>
       </div>)}
       {unlinked.length > 0 && <MenuLink to="booths" title={`정산 계정 연결 ${unlinked.length}건`} note={names(unlinked)} onOpen={onOpen} />}
@@ -548,7 +576,7 @@ function AdminHome({ config, onOpen }) {
       <MenuLink to="settings" title="운영 설정" note={operationSummary(config)} onOpen={onOpen} />
       <MenuLink to="council" title="학생회 예약 정산" note={council ? `보유 ${won(council.studentCouncilBalance)} · ${council.reservationPaymentCount}건` : "누적 결제와 보유 포인트"} onOpen={onOpen} />
       <MenuLink to="collector" title={adminViews.collector} note="자동 입금에 사용할 기기와 담당 계정 연결" onOpen={onOpen} />
-      <MenuLink to="recovery" title="정산 불일치 검사 및 결제 처리 확인" note="계정 잔액·입금·주문·환불 대조" onOpen={onOpen} />
+      <MenuLink to="recovery" title="정산 불일치 검사 및 결제 처리 확인" note="API 사용량·App Check 오류 기록·계정 잔액·입금·주문·환불 대조" onOpen={onOpen} />
     </div>
     <h2 className="adm-group">사람과 부스</h2>
     <div className="adm-list" role="group" aria-label="계정 메뉴">
@@ -563,7 +591,7 @@ function AdminHome({ config, onOpen }) {
     <h2 className="adm-group">축제 종료</h2>
     <div className="panel admin-settings">
       <p className="hint">신규 충전·예약·결제와 QR 발급을 중지합니다. 기존 입금 대조, 수령, 환불과 정산은 기존 설정에 따라 가능합니다.</p>
-      <button type="button" className="secondary" disabled={busy} onClick={toggleFestival}>{config.festivalEnded?"축제 종료 모드 해제":"축제 종료 모드 켜기"}</button>
+      <button type="button" className="secondary" disabled={busy} onClick={()=>runTask(toggleFestival)}>{config.festivalEnded?"축제 종료 모드 해제":"축제 종료 모드 켜기"}</button>
     </div>
     <h2 className="adm-group">기록</h2>
     <div className="adm-list" role="group" aria-label="기록 메뉴">
@@ -712,7 +740,7 @@ export function Admin({ config, profile }) {
   }
   const accessLock = useRef(false);
   const [accessBusy, setAccessBusy] = useState(false);
-  useActionProgress(accessBusy, "계정 권한을 변경하고 있어요");
+  useActionProgress(accessBusy, "관리 작업을 처리하고 있어요");
   function saveAccess(payload, selected, message) {
     return runAccessChange(accessLock, setAccessBusy, async () => {
       setMsg("");
@@ -806,10 +834,10 @@ export function Admin({ config, profile }) {
       {view === "council" && <><a className="button secondary" href={base+"booth-management.html?booth=council#refunds"}>학생회 환불 요청 확인</a><StudentCouncilSummary /></>}
       {view === "recovery" && <PaymentRecoveryAdmin />}
       {view === "history" && <HistoryList admin />}
-      {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} releaseStudentId={releaseStudentId} />}
+      {view === "accounts" && <AccountList profile={profile} accounts={accounts} filter={filter} setFilter={setFilter} changeRole={changeRole} changeStatus={changeStatus} releaseStudentId={u=>runAccessChange(accessLock,setAccessBusy,()=>releaseStudentId(u))} />}
       {view === "booths" && <FestivalBoothManagers users={reps.users} refreshUser={refreshUser} changeRole={changeRole} />}
 
-      {view === "settings" && <form className="panel admin-settings" onSubmit={save}>
+      {view === "settings" && <form className="panel admin-settings" onSubmit={e=>{e.preventDefault();void runAccessChange(accessLock,setAccessBusy,()=>save(e));}}>
         <CollectorStopLink config={config} />
         <div className="toggle-grid">
           {operationSwitches.map(([k, label]) => (

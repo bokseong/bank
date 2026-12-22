@@ -1,7 +1,7 @@
 // Set global options before any transitive import can register a function.
 import './runtime.js';
 import { groupedReads, retryRefunds } from './refund-queue.js';
-import {operationalCall,reserveScan,checkServiceHealth} from './service-health.js';
+import {operationalCall,reserveScan,checkServiceHealth,recordClientIssues,serviceReport} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
 import {exportRecords} from './export-records.js';
 import { getFunctions } from 'firebase-admin/functions';
@@ -325,7 +325,7 @@ async function readInitialViews(batch) {
 
 export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},request=>{
   requireSignedIn(request);
-  return new Promise((resolve,reject)=>{
+  const view = new Promise((resolve,reject)=>{
     pendingInitialViews++;
     peakInitialViews = Math.max(peakInitialViews, pendingInitialViews);
     const batch=initialReads;
@@ -335,6 +335,18 @@ export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},req
       void readInitialViews(batch);
     });
     if (batch.length===32) initialReads=[];
+  });
+  if (!request.data?.appCheckIssues || request.data.balanceOnly) return view;
+  return view.then(async result => {
+    if (!result?.member || result.member.status !== "active") return result;
+    let timer;
+    try {
+      const issuesAccepted = await Promise.race([
+        recordClientIssues(request.auth.uid, request.data.appCheckIssues).catch(()=>false),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve(false),250);})
+      ]);
+      return {...result,issuesAccepted};
+    } finally { clearTimeout(timer); }
   });
 });
 
@@ -594,7 +606,7 @@ export const listProfileChangeRequests = onCall({ region: REGION, enforceAppChec
   return { requests };
 });
 
-export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const reviewProfileChangeRequest = operationalCall('reviewProfileChangeRequest',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1"]);
   const uid = String(request.data?.uid || "").trim();
@@ -652,7 +664,7 @@ export const reviewProfileChangeRequest = onCall({ region: REGION, enforceAppChe
 // 감사 로그를 거치게 한다. 이력에는 민감한 계정 정보가 아닌 변경 전후 값만 남긴다.
 // 다른 사람이 먼저 가입해 차지한 학번을 1급 관리자가 풀어 준다.
 // 차지한 계정은 학번을 비우고 정지하며, 잔액과 거래 기록은 그대로 둔다.
-export const releaseStudentId = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const releaseStudentId = operationalCall('releaseStudentId',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1"]);
   const uid = String(request.data?.uid || "").trim();
@@ -701,7 +713,7 @@ export const syncReservationBankStatus = onDocumentWritten({
   }
 });
 
-export const updateUserAccess = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const updateUserAccess = operationalCall('updateUserAccess',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
   const data = request.data || {};
@@ -808,7 +820,7 @@ function normalizeOperationalConfig(input) {
     topupTestEnabled: source.topupTestEnabled === true,
   };
 }
-export const saveOperationalConfig = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const saveOperationalConfig = operationalCall('saveOperationalConfig',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   if (typeof request.data?.bingoEnabled === 'boolean') {
     const bingoEnabled = request.data.bingoEnabled;
@@ -1128,7 +1140,7 @@ async function paymentLogPage(before,limit) {
   return [...merged.keys()].sort().reverse().map(key=>({...merged.get(key),transactionId:key}));
 }
 
-export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+export const listPaymentRecovery = operationalCall('listPaymentRecovery',{ region: REGION, enforceAppCheck: true }, async request => {
   await requireActiveRole(request, ["admin1", "admin"]);
   if(request.data?.scanNow===true){
     await reserveScan(db);
@@ -1138,7 +1150,7 @@ export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tru
   const report=(await rtdb.ref("internal/reconciliation/report").get()).val();
   const health=report ? {mode:report.mode,fullAt:report.fullAt,checkedAt:report.checkedAt,counts:report.counts || {},examples:report.examples || [],transactions:report.transactions ?? null,accounts:report.accounts ?? null} : null;
   await recordAuditRead(request.auth.uid,'payment_recovery');
-  if (request.data?.summaryOnly===true) return {health,serviceHealth:(await rtdb.ref('internal/serviceHealth/report').get()).val()};
+  if (request.data?.summaryOnly===true) return {health,serviceHealth:await serviceReport()};
   const [refunds, reservationCallbacks, recent] = await Promise.all([
     db.collection("bank/ledger/cancellationRequests").where("status", "==", "processing").limit(100).get(),
     db.collection("bank/checkout/reservationCheckouts").where("callbackState", "==", "failed").limit(100).get(),
@@ -1154,7 +1166,7 @@ export const listPaymentRecovery = onCall({ region: REGION, enforceAppCheck: tru
   return { health, rows: [...rows(refunds, "refund").filter(row => refunds.docs.find(doc => doc.id === row.id)?.data().channel === "reservation"), ...rows(reservationCallbacks, "reservation"), ...missingLogs] };
 });
 
-export const retryPaymentRecovery = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
+export const retryPaymentRecovery = operationalCall('retryPaymentRecovery',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
   const id = String(request.data?.id || "");
@@ -1948,7 +1960,7 @@ export const ingestDepositNotificationV2 = operationalCall('ingestDepositNotific
 
 // V2 충전 주문만 반환한다. 구형 경로는 배포된 이전 수집기와의 호환성을 위해
 // 남아 있으나, 현재 관리자 화면과 수집기 앱은 이 목록을 사용한다.
-export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV2',{ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
   if(request.data?.exportPage || request.data?.countsOnly) {
     await requireActiveRole(request,['admin1']);
@@ -2049,7 +2061,7 @@ export const listPendingTopUpOrdersV2 = onCall({ region: REGION, enforceAppCheck
     reviewsNext:byPriority.length>pageSize ? page.at(-1).key : null};
 });
 
-export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const confirmTopUpOrderV2 = operationalCall('confirmTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   const checker = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
   const orderId = String(request.data?.orderId || "").trim();
@@ -2097,7 +2109,7 @@ export const confirmTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: tru
 
 // 만료 후 늦게 업로드된 은행 알림은 자동으로 지급하지 않는다. 담당자가 해당
 // 알림과 은행 거래내역을 직접 대조한 뒤에만 이 경로로 처리할 수 있다.
-export const resolveTopUpReviewV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   const checker = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
   // A dismissal must also fail closed on an older server that only accepts eventId.
@@ -2710,7 +2722,7 @@ export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true
   }) };
 });
 const boothVersion = doc => doc.updateTime.seconds + ':' + doc.updateTime.nanoseconds;
-export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+export const listManagedFestivalBooths = operationalCall('listManagedFestivalBooths',{ region: REGION, enforceAppCheck: true }, async request => {
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const booths = db.collection('info/booths/items'), scoped = profile.role === 'admin2';
@@ -2721,15 +2733,22 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
     (admin || scoped || (doc.id !== 'council-donate' && doc.id === profile.boothSession.boothId)));
   return { admin, categories: festivalCategories, booths: visible.map(doc => ({ id: doc.id, ...doc.data(), ...(admin ? {deleteVersion:boothVersion(doc)} : {}), donationQrEligible:donationOperatorRoles.includes(profile.role) && doc.id==='council-donate', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
-export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const setFestivalBoothManager = operationalCall('setFestivalBoothManager',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ['admin1']);
   const requestedId = String(request.data?.boothId || '').trim();
-  const uid = String(request.data?.uid || '').trim();
+  const bulk = request.data?.uids !== undefined;
+  const uids = bulk ? request.data.uids : [String(request.data?.uid || '').trim()];
+  if (!Array.isArray(uids) || !uids.length || uids.length > 20 ||
+      uids.some(id => typeof id !== 'string' || !id.trim() || id !== id.trim() || id.length > 128 || id.includes('/')) ||
+      new Set(uids).size !== uids.length ||
+      (bulk && (!requestedId || request.data.location || request.data.createClassBooth))) {
+    throw new HttpsError('invalid-argument','기존 부스와 담당자 1~20명을 확인하세요.');
+  }
   const assigned = request.data?.assigned;
   const place = request.data?.location;
   if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) ||
-      (!requestedId && !(place && assigned === true)) || !uid || uid.length > 128 || uid.includes('/') || typeof assigned !== 'boolean') {
+      (!requestedId && !(place && assigned === true)) || typeof assigned !== 'boolean') {
     throw new HttpsError('invalid-argument', '부스와 담당자 정보를 확인하세요.');
   }
   const classroom = /^class-([1-3])-([1-8])$/.exec(requestedId);
@@ -2747,7 +2766,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
   const booths = db.collection('info/booths/items');
   return db.runTransaction(async tx => {
     await requireActiveRole(request, ['admin1'], tx);
-    const userRef = await profileRef(db, uid, tx);
+
     let boothRef;
     if (newRoom) {
       if (isSharedBoothRoom(newRoom)) throw new HttpsError('failed-precondition','체육관 부스를 먼저 등록한 뒤 담당할 부스를 선택하세요.');
@@ -2763,24 +2782,29 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     } else boothRef = booths.doc(requestedId);
     const boothId = boothRef.id;
     if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스는 1·2급 관리자가 운영합니다. 별도 담당자를 지정할 수 없습니다.');
-    const [booth, user] = await tx.getAll(boothRef,userRef);
+    const routes = await tx.getAll(...uids.map(uid=>routeRef(db,uid)));
+    const [booth,...users] = await tx.getAll(boothRef,...routes.map((route,i)=>
+      db.collection('users').doc(route.get('profileId') || uids[i])));
     if (booth.get('archived')) throw new HttpsError('failed-precondition','운영 종료된 부스는 담당자를 지정할 수 없습니다.');
     if (!booth.exists && !newRoom) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
-    const clear = {};
-    if (!assigned && user.exists) {
-      if (user.get('boothSession.boothId') === boothId) clear.boothSession=FieldValue.delete();
-      if (user.get('boothChallenge.boothId') === boothId) clear.boothChallenge=FieldValue.delete();
-    }
-    if (assigned && (!user.exists || user.get('withdrawalId') || user.data().status !== 'active' || normalizeRole(user.data().role) !== 'booth_rep')) {
-      throw new HttpsError('failed-precondition', '활성 상태의 부스 대표 계정만 부스 담당자로 지정할 수 있습니다.');
-    }
     const before = Array.isArray(booth.data()?.managerUids) ? booth.data().managerUids : [];
-    const after = assigned ? [...new Set([...before, uid])] : before.filter(id => id !== uid);
+    if (bulk && uids.some(uid => before.includes(uid) === assigned))
+      throw new HttpsError('failed-precondition','담당자 명단이 변경됐습니다. 다시 불러온 후 확인하세요.');
+    const after = assigned ? [...new Set([...before,...uids])] : before.filter(id => !uids.includes(id));
     if (after.length > 20) throw new HttpsError('failed-precondition', '부스 담당자는 최대 20명입니다.');
-    // Refresh the representative's live profile when booth access changes.
-    if (user.exists && (before.length !== after.length || Object.keys(clear).length)) {
-      tx.update(userRef,{...clear,updatedAt:FieldValue.serverTimestamp()});
-    }
+    users.forEach((user,i) => {
+      const uid = uids[i];
+      assertProfileOwner(user,uid);
+      if (assigned && (!user.exists || user.get('withdrawalId') || user.get('status') !== 'active' ||
+          user.get('systemMerchant') || normalizeRole(user.get('role')) !== 'booth_rep'))
+        throw new HttpsError('failed-precondition','활성 상태의 부스 대표 계정만 부스 담당자로 지정할 수 있습니다.');
+      if (!user.exists) return;
+      const clear = {};
+      if (!assigned && user.get('boothSession.boothId') === boothId) clear.boothSession=FieldValue.delete();
+      if (!assigned && user.get('boothChallenge.boothId') === boothId) clear.boothChallenge=FieldValue.delete();
+      if (before.includes(uid) !== assigned || Object.keys(clear).length)
+        tx.update(user.ref,{...clear,updatedAt:FieldValue.serverTimestamp()});
+    });
     const assignment = { managerUids: after, adminChangeAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid, updatedAt: FieldValue.serverTimestamp() };
     if (booth.exists) {
       if (newRoom && (booth.data().roomId !== newRoom.roomId || booth.data().floor !== newRoom.floor)) throw new HttpsError('already-exists', '이 ID는 다른 위치의 부스에서 사용 중입니다.');
@@ -2852,7 +2876,7 @@ async function removeFestivalBooth(request, id) {
   });
 }
 
-export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
