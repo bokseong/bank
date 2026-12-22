@@ -1,5 +1,6 @@
+import { recordAppCheck } from '../../app-check-log.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-app-check.js';
+import { initializeAppCheck, onTokenChanged, ReCaptchaEnterpriseProvider, getToken } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-app-check.js';
 import { getFunctions } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 
 // Firebase Console > 프로젝트 설정 > 내 앱 > SDK 설정 및 구성에서 복사한 값을 입력하세요.
@@ -24,6 +25,7 @@ export const appCheck = initializeAppCheck(app, {
   provider: new ReCaptchaEnterpriseProvider(recaptchaEnterpriseSiteKey),
   isTokenAutoRefreshEnabled: true
 });
+onTokenChanged(appCheck, () => {}, error => recordAppCheck(error));
 // Share concurrent reads only. Firebase manages token expiry and retry throttling.
 let inFlight;
 export function ensureAppCheck(forceRefresh = false) {

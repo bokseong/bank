@@ -219,3 +219,23 @@ test('one role request handles 50 users and rejects oversized selections',async(
   await call(bank.updateUserAccess,editor,{targets:asRole('booth_rep'),role:'member'});
   assert.deepEqual((await booth.get()).get('managerUids'),[editor]);
 });
+
+test('batch assignment checks every representative and only clears the detached session',async()=>{
+  const admin='batch-assignment-admin', a='assign-a', b='assign-b', member='assign-other';
+  await seed(admin,'admin1'); await seed(a,'booth_rep'); await seed(b,'booth_rep'); await seed(member);
+  const boothId='assign-existing', booth=doc('info/booths/items/'+boothId);
+  await booth.set({managerUids:[]});
+  const change=(uids,assigned=true,id=boothId,actor=admin)=>call(bank.setFestivalBoothManager,actor,{uids,assigned,boothId:id});
+  await assert.rejects(change([a,member]),{code:'failed-precondition'});
+  await assert.rejects(change([a],true,'council-donate'),{code:'permission-denied'});
+  await assert.rejects(change([a],true,boothId,b),{code:'permission-denied'});
+  await assert.rejects(change([a,a]),{code:'invalid-argument'});
+  assert.deepEqual((await booth.get()).get('managerUids'),[]);
+  assert.deepEqual((await change([a,b])).managerUids,[a,b]);
+  await assert.rejects(change([a,b]),{code:'failed-precondition'});
+  await user(a).update({boothSession:{boothId}});
+  await user(b).update({boothSession:{boothId:'elsewhere'}});
+  assert.deepEqual((await change([a,b],false)).managerUids,[]);
+  assert.equal((await user(a).get()).get('boothSession'),undefined);
+  assert.equal((await user(b).get()).get('boothSession.boothId'),'elsewhere');
+});

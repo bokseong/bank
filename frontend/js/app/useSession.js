@@ -1,3 +1,4 @@
+import { pendingIssues, clearSentIssues } from "../../public/app-check-log.js";
 import { profileAccess, rememberRoute } from '../../public/profile-access.js';
 import { isAccountSuspended } from '../../public/account-suspension.js';
 import { watchMember } from './memberStream';
@@ -12,7 +13,13 @@ import { base, defaultConfig, isRootAdmin, normalizeRole } from "./shared";
 const initial = { loading: true, user: null, profile: null, config: defaultConfig, error: "" };
 // Start the verified member request independently of the Firestore bundle.
 const routeStore = { app };
-const bootstrap = data => httpsCallable(functions, "initialMemberView", {timeout:5000})(data).then(r=>r.data);
+async function bootstrap(data) {
+  const issues = data?.balanceOnly ? [] : pendingIssues();
+  const result = await httpsCallable(functions, "initialMemberView", {timeout:5000})(
+    issues.length ? {...data,appCheckIssues:issues} : data);
+  if (issues.length && result.data?.issuesAccepted) clearSentIssues(issues);
+  return result.data;
+}
 
 export function useSession({ withdrawalBusy = false, onVerified } = {}) {
   const [s, setS] = useState(initial);
