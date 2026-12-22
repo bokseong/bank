@@ -2780,10 +2780,30 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const createInGym = !requestedId && sharedRoom;
   if (createInGym && (typeof input.creationKey !== 'string' || !/^[a-f0-9-]{36}$/i.test(input.creationKey)))
     throw new HttpsError('invalid-argument','체육관 부스 등록 화면을 다시 열어 주세요.');
-  const id = requestedId || (sharedRoom ? 'gym-'+sha256(request.auth.uid+'/'+input.creationKey).slice(0,16) : boothProfileId(location));
-  const ref = booths.doc(id);
-  const productIds = await db.runTransaction(async tx => {
-    const current = await tx.get(ref), old = current.data();
+  return db.runTransaction(async tx => {
+    let id = requestedId;
+    let allocation, current;
+    if (createInGym) {
+      const key = sha256(request.auth.uid+'/'+input.creationKey);
+      const registry = db.doc('info/booths/counters/gym');
+      const [counter, legacy] = await tx.getAll(registry, booths.doc('gym-'+key.slice(0,16)));
+      id = counter.get('requests')?.[key] || (legacy.exists ? legacy.id : '');
+      if (!id) {
+        // Reserve the number and the retry key in the same commit as the booth.
+        let number = counter.get('last') ?? 0;
+        do {
+          if (++number > 99) throw new HttpsError('resource-exhausted','체육관 부스 번호 01~99가 모두 사용되었습니다.');
+          id = 'booth-3200-gym-'+String(number).padStart(2,'0');
+          current = await tx.get(booths.doc(id));
+        } while (current.exists);
+        allocation = {registry, number, key};
+      }
+    } else if (!id) {
+      id = boothProfileId(location);
+    }
+    const ref = booths.doc(id);
+    current ??= await tx.get(ref);
+    const old = current.data();
     if (scoped) {
       await requireActiveRole(request,['admin2'],tx);
       if (!current.exists) throw new HttpsError('not-found','부스를 찾을 수 없습니다.');
@@ -2796,11 +2816,14 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     if (!admin && !scoped && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
     if (!admin && !scoped && councilCatalogBooths.includes(id) && !old.products?.length && products.length)
       throw new HttpsError('permission-denied','첫 예약 상품과 가격은 1·2급 관리자가 등록해야 합니다.');
-    if (createInGym && current.exists) return (old.products || []).map(p => p.productId);
-    if (!current.exists && requestedId && (sharedRoom || requestedId !== boothProfileId(location))) {
+    if (createInGym && !allocation) {
+      if (!old) throw new HttpsError('not-found','이전에 등록한 부스가 삭제되었습니다. 등록 화면을 다시 열어 주세요.');
+      return {ok:true, boothId:id, productIds:(old.products || []).map(p => p.productId)};
+    }
+    if (!old && requestedId && (sharedRoom || requestedId !== boothProfileId(location))) {
       throw new HttpsError('invalid-argument','부스 ID는 선택한 장소에서 자동으로 정해집니다.');
     }
-    if (current.exists && !requestedId) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다. 기존 부스를 수정하세요.');
+    if (old && !requestedId) throw new HttpsError('already-exists','이 장소에 이미 부스가 있습니다. 기존 부스를 수정하세요.');
     let settings = {};
     const clearSpot = [];
     if (admin || scoped) {
@@ -2841,11 +2864,13 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
       settings.category = old?.category && publicBoothCategory(old.category) === selected ? old.category : selected;
     }
     const storedProducts = saveProducts(old?.products,products);
+    if (allocation) {
+      tx.set(allocation.registry, {last:allocation.number, requests:{[allocation.key]:id}}, {merge:true});
+    }
     clearSpot.forEach(other => tx.update(other, { bingoSpot: '', bingoDonation: false }));
     tx.set(ref, { ...settings, updatedBy:request.auth.uid, operatorChangedAt:FieldValue.serverTimestamp(), name, description, products: storedProducts, breakActive: input.breakActive === true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    return storedProducts.map(item=>item.productId);
+    return {ok:true, boothId:id, productIds:storedProducts.map(item=>item.productId)};
   });
-  return { ok: true, boothId:id, productIds };
 });
 export { archiveFinishedTickets } from './ticket-archive.js';
 export { festivalDesk } from './festival-desk.js';

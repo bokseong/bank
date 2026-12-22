@@ -13,7 +13,7 @@ export function boothProfileId(booth) {
 // merchantUid remains the permanent reference used in receipts and outstanding QR orders.
 export async function assignSettlement(tx, db, boothRef, booth, linkedShop = null) {
   const id = boothRef.id==='council-donate' ? 'booth-donation'
-    : ['council-photo','council-keyring'].includes(boothRef.id) || boothRef.id.startsWith('gym-') || isSharedBoothRoom(booth)
+    : ['council-photo','council-keyring'].includes(boothRef.id) || boothRef.id.startsWith('gym-') || boothRef.id.startsWith('booth-3200-gym-') || isSharedBoothRoom(booth)
       ? 'booth-'+boothRef.id : boothProfileId(booth);
   const destination = db.collection('users').doc(id);
   const uid = booth.merchantUid || linkedShop?.get('uid') || linkedShop?.id || db.collection('users').doc().id;

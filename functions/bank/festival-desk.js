@@ -410,7 +410,7 @@ async function handleSales(tx,db,auth,input,ref,booth,council) {
       const sale = doc.data();
       const [reversal,queued] = sale.type==='payment'
         ? await tx.getAll(requests.doc(doc.id),refundQueueRef(db,doc.id)) : [];
-      return {id:doc.id,donationNo:sale.donationNo || null,nonRefundable:sale.nonRefundable===true,amount:sale.amount,type:sale.type,memo:sale.memo || '',studentId:await studentNumber(sale),
+      return {id:doc.id,reservationNo:sale.reservationNo || null,donationNo:sale.donationNo || null,nonRefundable:sale.nonRefundable===true,amount:sale.amount,type:sale.type,memo:sale.memo || '',studentId:await studentNumber(sale),
         refundStatus:queued?.exists ? 'queued' : reversal?.get('status') || null,
         refundUntil:pickupRefundUntil(sale),
         pickupDeclined:sale.reservationStatus==='picked_up' || reversal?.get('declineReason')==='picked_up',

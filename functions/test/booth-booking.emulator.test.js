@@ -26,6 +26,10 @@ test('photo in the garden and keyring in STEAM open after catalog setup',async(t
     const order=await call(festivalDesk,buyer,reserve);
     const receipt=await call(processOrderPayment,buyer,{orderId:order.orderId});
     assert.equal(receipt.reservationNo,boothId+'-0001');
+    const sale=await db.doc('bank/ledger/transactions/'+receipt.transactionId).get();
+    assert.equal(sale.get('reservationNo'),receipt.reservationNo);
+    const sales=await call(festivalDesk,admin,{action:'sales',boothId});
+    assert.equal(sales.rows.find(row=>row.id===receipt.transactionId).reservationNo,receipt.reservationNo);
     assert.equal((await db.doc('reservation/'+boothId+'/tickets/'+receipt.reservationNo).get()).get('uid'),buyer.id);
   }
 });
@@ -43,6 +47,7 @@ test('two gym clubs have separate managers, reservations and settlement balances
   const clubs=[100,200].map(price=>({...location,name:'전시 '+price,visible:true,creationKey:randomUUID(),products:[{name:'체험',price}]}));
   const [first,second,retry]=await Promise.all([clubs[0],clubs[1],clubs[0]].map(input=>call(saveFestivalBooth,admin,input)));
   assert.notEqual(first.boothId,second.boothId);
+  assert.deepEqual([first.boothId,second.boothId].sort(),['booth-3200-gym-01','booth-3200-gym-02']);
   assert.deepEqual(first,retry);
   await assert.rejects(call(setFestivalBoothManager,admin,{assigned:true,uid:rep.id,location:{...location,name:'체육관'}}),{code:'failed-precondition'});
   await call(setFestivalBoothManager,admin,{assigned:true,uid:rep.id,boothId:first.boothId});
@@ -60,6 +65,14 @@ test('two gym clubs have separate managers, reservations and settlement balances
     assert.equal(settlement.get('settlementBoothId'),boothId);
     assert.equal(settlement.get('balance'),clubs[i].products[0].price);
   }
+  const registry = db.doc('info/booths/counters/gym');
+  await registry.update({last:98});
+  const last = {...clubs[0],creationKey:randomUUID()};
+  const result = await call(saveFestivalBooth,admin,last);
+  assert.equal(result.boothId,'booth-3200-gym-99');
+  await assert.rejects(call(saveFestivalBooth,admin,{...last,creationKey:randomUUID()}),{code:'resource-exhausted'});
+  assert.deepEqual(await call(saveFestivalBooth,admin,last),result);
+  assert.deepEqual(await call(saveFestivalBooth,admin,clubs[0]),first);
 });
 
 test('booth booking snapshots the representative catalog and settles exactly once', async () => {

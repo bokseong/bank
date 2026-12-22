@@ -20,8 +20,8 @@ export async function settleQrOrder({charge, read, payerUid}) {
   const transient = ['functions/aborted','functions/unavailable','functions/deadline-exceeded','functions/internal'];
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      await charge();
-      return;
+      const response = await charge();
+      return response?.data?.reservationNo;
     } catch (error) {
       if (!transient.includes(error.code)) throw error;
       let order;
@@ -30,7 +30,7 @@ export async function settleQrOrder({charge, read, payerUid}) {
       } catch {
         throw new Error('결제 결과를 확인하지 못했습니다. 연결이 복구되면 같은 QR을 다시 열어 확인해 주세요.');
       }
-      if (order?.status === 'paid' && order.payerUid === payerUid) return;
+      if (order?.status === 'paid' && order.payerUid === payerUid) return order.reservationNo;
       if (attempt === 3 || order?.status !== 'pending' || order.expiresAt.toMillis() <= Date.now()) throw error;
       await new Promise(resolve => setTimeout(resolve, attempt * 650 + Math.random() * 500));
     }

@@ -100,7 +100,7 @@ function OrderPay({ profile, config, refreshBalance }) {
       const data = order.data();
       if (data.shopUid === q.shopId && data.status === "paid" && data.payerUid === profile.id) {
         setInvoice(null);
-        setMsg("이미 결제가 완료된 주문입니다.");
+        setMsg("이미 결제가 완료된 주문입니다." + (data.reservationNo ? " 영수증 번호 " + data.reservationNo : ""));
         return;
       }
       if (data.shopUid !== q.shopId || data.status !== "pending")
@@ -187,7 +187,7 @@ function OrderPay({ profile, config, refreshBalance }) {
       }
       const charge = httpsCallable(functions, "processOrderPayment", {limitedUseAppCheckTokens:true, timeout:125000});
       const orderRef = doc(db, "bank/checkout/orders", invoice.id);
-      await settleQrOrder({
+      const receiptNo = await settleQrOrder({
         charge: () => charge({orderId:invoice.id,...grant}),
         read: async () => {
           setMsg("결제 결과를 확인하고 있습니다.");
@@ -199,7 +199,7 @@ function OrderPay({ profile, config, refreshBalance }) {
       if (["boothReservation", "councilOnsite"].includes(invoice.source) || (invoice.festivalBoothId && invoice.amount === 0)) { location.assign(base + "reservations.html"); return; }
       if (invoice.amount > 0) void refreshBalance?.();
       setInvoice(null);
-      setMsg("결제가 완료되었습니다.");
+      setMsg("결제가 완료되었습니다." + (receiptNo ? " 영수증 번호 " + receiptNo : ""));
     } catch (e) {
       if(submitted){
         if(!reservationCheckout && !paymentUnclear(e))trackPayment(profile.id,'qr',payable.id,false);
