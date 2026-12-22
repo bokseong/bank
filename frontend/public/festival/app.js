@@ -29,9 +29,16 @@ function gardenDetail() {
   for (const booth of booths.filter(b => b.floor === GARDEN.floor && b.roomId === GARDEN.id)) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = booth.name + ' 상품·예약 보기';
+    button.className = 'spot-booth';
+    if (booth.id === 'council-photo') button.classList.add('spot-photo');
+    const icon = booth.id === 'council-photo' ? '📸' : '🏪';
+    button.innerHTML = `<span aria-hidden="true">${icon}</span>
+      <span><b>${esc(booth.name)}</b><small>상품·예약 보기</small></span>`;
     button.onclick = () => detail(booth);
-    $('#detail-body').append(button);
+    const item = document.createElement('li');
+    item.className = 'spot-action';
+    item.append(button);
+    $('#detail-body .spot-events').append(item);
   }
   $('#detail').showModal();
 }
