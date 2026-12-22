@@ -128,3 +128,42 @@ test('new booths use the settlement ID and old booth references remain assignabl
   assert.equal((await booths.doc('legacy-special').get()).get('category'),'게임');
   await assert.rejects(create({...legacy,id:'legacy-special',category:'기부'}),{code:'invalid-argument'});
 });
+
+test('only admin1 can delete an unchanged unused booth and detach its managers', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), id='booth-130', uid='delete-rep';
+  const auth={uid:'delete-admin',token:{email_verified:true,auth_time:1}};
+  const ref=db.doc('info/booths/items/'+id), rep=db.doc('users/'+uid);
+  await db.doc('users/'+auth.uid).set({role:'admin1',status:'active'});
+  await db.doc('users/delete-second').set({role:'admin2',status:'active'});
+  await rep.set({role:'booth_rep',status:'active',boothSession:{boothId:id},boothChallenge:{boothId:'other'}});
+  await ref.set({name:'테스트',managerUids:[uid],products:[]});
+  const version=async()=> (await listManagedFestivalBooths.run({auth})).booths.find(b=>b.id===id).deleteVersion;
+  const data={action:'delete',id,version:await version()};
+  const remove=()=>saveFestivalBooth.run({auth,data});
+  await assert.rejects(saveFestivalBooth.run({auth:{...auth,uid:'delete-second'},data}),{code:'permission-denied'});
+  await assert.rejects(saveFestivalBooth.run({auth,data:{...data,id:'council-photo'}}),{code:'failed-precondition'});
+  await ref.update({name:'변경'});
+  await assert.rejects(remove(),{code:'failed-precondition'});
+  data.version=await version();
+  for (const [path,fields] of [
+    ['reservation/'+id+'/tickets/test',{status:'waiting'}],
+    ['bank/ledger/transactions/delete-sale',{festivalBoothId:id,amount:0}],
+    ['bank/checkout/orders/delete-order',{festivalBoothId:id,status:'pending',expiresAt:new Date(Date.now()+60000)}]
+  ]) {
+    const record=db.doc(path);
+    await record.set(fields);
+    await assert.rejects(remove(),{code:'failed-precondition'});
+    assert.equal((await rep.get()).get('boothSession.boothId'),id);
+    await record.delete();
+  }
+  await remove();
+  assert.equal((await ref.get()).exists,false);
+  await assert.rejects(saveFestivalBooth.run({auth,data:{id,name:'이전 화면',roomId:'multi-bokseong',floor:1,products:[]}}),{code:'not-found'});
+  assert.equal((await ref.get()).exists,false);
+  const after=await rep.get();
+  assert.equal(after.get('boothSession'),undefined);
+  assert.equal(after.get('boothChallenge.boothId'),'other');
+  assert.equal(after.get('role'),'booth_rep');
+});

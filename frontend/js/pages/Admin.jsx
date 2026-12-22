@@ -1,5 +1,5 @@
 import "../../css/admin.css";
-import { BoothSearch, boothLabel } from "../components/BoothSearch";
+import { BoothSearch, boothLabel, LocationSearch, locationOptions } from "../components/BoothSearch";
 import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
 import { AppreciationManager } from "../components/AppreciationManager";
 import { DonationRewards, DonationFund } from "../components/DonationRewards";
@@ -284,6 +284,9 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
     } catch (error) {setMessage(friendlyError(error));}
     finally {setBusy(false);}
   }
+  const places = locationOptions(rooms.filter(room => room.kind !== "etc" ||
+    booths.some(b => b.floor === room.floor && b.roomId === room.id)), booths)
+    .filter(item => item.booth?.id !== "council-donate");
   const eligible = users.filter(user => user.status === "active" && normalizeRole(user.role) === "booth_rep");
   const merchants = users.filter(u => !u.systemMerchant && normalizeRole(u.role) === "shop");
   function location(booth) {
@@ -327,16 +330,11 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
       <button disabled={busy || !selection[u.id]} onClick={() => linkMerchant(u.id, selection[u.id])}>잔액·거래 내역 연결</button>
     </article>)}
     {shownReps.map(user => {
-      const selected = selection[user.id] || {};
+      const selected = selection[user.id] || "";
       const update = next => setSelection(items => ({ ...items, [user.id]: next }));
-      const classroom = selected.kind === "class";
-      const candidates = rooms.filter(room => room.kind === selected.kind || (selected.kind === "special" && room.kind !== "class" && booths.some(b => b.floor === room.floor && b.roomId === room.id)));
-      const group = room => classroom ? Number(room.id.slice(1).split("-")[0]) : room.floor;
-      const groups = [...new Set(candidates.map(group))].sort((a,b) => a-b);
-      const filtered = candidates.filter(room => group(room) === Number(selected.group));
-      const room = filtered.find(item => item.id === selected.roomId);
-      const existing = room ? booths.filter(b => b.roomId === room.id && b.floor === room.floor) : [];
-      const target = existing.length === 1 ? existing[0].id : selected.boothId;
+      const place = places.find(item => item.id === selected);
+      const room = place?.room;
+      const target = place?.booth?.id;
       const alreadyAssigned = booths.find(b => b.id === target)?.managerUids?.includes(user.id);
       const assigned = booths.filter(booth => booth.managerUids?.includes(user.id));
       // 처음 지정할 때만 장소 선택을 펼쳐 두고, 이미 장소가 있으면 버튼을 눌렀을 때만 연다.
@@ -349,12 +347,9 @@ function FestivalBoothManagers({ users, refreshUser, changeRole, reloadReps }) {
         {formOpen && <div className="adm-rep__form">
           {booths.filter(b=>['council-photo','council-keyring'].includes(b.id) && !assigned.some(a=>a.id===b.id)).map(b=>
             <button key={b.id} type="button" disabled={busy} onClick={()=>change(b.id,user.id,true)}>{b.name} 담당자로 지정</button>)}
-          <label>진행 장소<select value={selected.kind || ""} onChange={e => update({ kind: e.target.value })}><option value="">선택하세요</option><option value="class">교실</option><option value="special">특수실</option></select></label>
-          {selected.kind && <label>{classroom ? "학년" : "층"}<select value={selected.group || ""} onChange={e => update({ kind: selected.kind, group: e.target.value })}><option value="">선택하세요</option>{groups.map(n => <option key={n} value={n}>{n}{classroom ? "학년" : "층"}</option>)}</select></label>}
-          {selected.group && <label>{classroom ? "반" : "특수실"}<select value={selected.roomId || ""} onChange={e => update({ ...selected, roomId: e.target.value, boothId: "" })}><option value="">선택하세요</option>{filtered.map(item => <option key={item.id} value={item.id}>{classroom ? item.id.split("-")[1] + "반" : item.name}</option>)}</select></label>}
-          {existing.length > 1 && <label>부스<select value={selected.boothId || ""} onChange={e => update({ ...selected, boothId: e.target.value })}><option value="">선택하세요</option>{existing.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-          {room?.id === 'gym' && !existing.length && <p>부스 관리에서 체육관 부스를 먼저 등록하세요.</p>}
-          <button disabled={busy || !room || (room.id === 'gym' && !target) || (existing.length > 0 && !target) || alreadyAssigned} onClick={() => change(target || "", user.id, true, existing.length ? null : room)}>{alreadyAssigned ? "지정됨" : "지정"}</button>
+          <LocationSearch options={places} value={selected} disabled={busy} onPick={update} />
+          {room?.id === 'gym' && !target && <p>부스 관리에서 체육관 부스를 먼저 등록하세요.</p>}
+          <button disabled={busy || !room || (room.id === 'gym' && !target) || alreadyAssigned} onClick={() => change(target || "", user.id, true, target ? null : room)}>{alreadyAssigned ? "지정됨" : "지정"}</button>
         </div>}
       </article>;
     })}

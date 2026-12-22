@@ -1,3 +1,4 @@
+import roomCodes from "../../../functions/booth-room-codes.json";
 // 미리보기 전용: 은행 '부스 관리' 화면이 부르는 서버 기능(festivalDesk, listManagedFestivalBooths, saveFestivalBooth 등)을 흉내 낸다.
 // 부스 대표(또는 1관리자)는 주소에 ?role=booth_rep&mode=booth 를 붙이면 '부스 모드'로 들어간 상태로 보인다.
 import { ROLE } from "./public/role.js";
@@ -115,7 +116,7 @@ export const BOOTH_HANDLERS = {
   setFestivalBoothManager: ({ boothId, uid, assigned, location }) => {
     let id = boothId;
     if (!id && assigned && location) {
-      id = `booth-${location.floor}-${location.roomId}`;
+      id = "booth-" + roomCodes[location.floor + "/" + location.roomId];
       booths[id] ??= { id, name: location.name, floor: location.floor, roomId: location.roomId, category: "기타", visible: false, managerUids: [], products: [] };
     }
     const booth = booths[id];
@@ -124,6 +125,11 @@ export const BOOTH_HANDLERS = {
     return { ok: true, boothId: id };
   },
   saveFestivalBooth: (input) => {
+    if (input.action === "delete") {
+      if (ROLE !== "admin1" || !booths[input.id] || /^council(?:-|$)/.test(input.id)) throw fail("삭제할 수 없는 부스입니다.");
+      delete booths[input.id];
+      return {ok:true};
+    }
     const newGym = !input.id && input.floor === 3 && input.roomId === 'gym';
     if (!input.id && !newGym && Object.values(booths).some((b) => b.floor === input.floor && b.roomId === input.roomId)) {
       throw Object.assign(new Error("이 장소에 이미 부스가 있습니다."), { code: "functions/already-exists" });
@@ -137,7 +143,7 @@ export const BOOTH_HANDLERS = {
       if (number > 99) throw new Error("체육관 부스 번호 01~99가 모두 사용되었습니다.");
       id = 'booth-3200-gym-'+String(number).padStart(2,'0');
     }
-    id ||= `booth-${input.floor}${String(Object.keys(booths).length + 1).padStart(2, "0")}`;
+    id ||= "booth-" + roomCodes[input.floor + "/" + input.roomId];
     booths[id] = { ...(booths[id] || { managerUids: [], onsiteQrEnabled: true }), ...input, id };
     return { ok: true, boothId: id };
   },
