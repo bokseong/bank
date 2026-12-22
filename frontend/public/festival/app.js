@@ -54,7 +54,7 @@ let rooms = [], booths = [], floor = 1;
 // 이 계정이 관리할 수 있는 부스: 'all'(1관리자) 또는 부스 id 집합.
 let manageable = new Set();
 const canManageBooth = id => manageable === 'all' || manageable.has(id);
-// 부스 번호: 층 → rooms.json의 장소 순서 → 이름 순으로 1번부터 매긴다. 지도 배지와 표에서 같은 번호를 쓴다.
+// 부스 번호: 층 → rooms.json의 장소 순서 → 이름 순으로 1번부터 매긴다. 목록과 검색 결과에서 같은 번호를 쓴다.
 const roomIndex = new Map(), numbers = new Map(), boothPlaces = new Set();
 let orderedBooths = [];
 function indexBooths() {
@@ -222,7 +222,7 @@ function renderMapBooths() {
   }
   for (const node of $('#map').querySelectorAll('[data-room]:not(.event-spot)')) {
     const choices = byRoom.get(node.getAttribute('data-room')) || [];
-    if (choices.length) { node.dataset.booth = choices[0].id; addBoothBadge(node, choices.length > 1 ? choices.length+'곳' : numbers.get(choices[0].id)); }
+    if (choices.length) node.dataset.booth = choices[0].id;
     node.setAttribute('tabindex','0'); node.setAttribute('role','button'); node.setAttribute('aria-label', choices.length ? choices.map(b => b.name).join(', ') + ' 부스' : node.getAttribute('data-name') + ' 장소');
     const open = () => {
       if (choices.length === 0) { $('#detail-body').innerHTML = `<h2>${esc(node.getAttribute('data-name'))}</h2><p>${floor}층</p><p>이 위치에 공개된 부스 정보가 없습니다.</p>`; $('#detail').showModal(); return; }
@@ -237,7 +237,7 @@ function renderMapBooths() {
   }
   renderFloorBooths();
 }
-// 지도 아래에 이 층 부스를 번호 순으로 보여 준다. 지도의 번호 배지와 같은 번호다.
+// 지도 아래에 이 층 부스를 번호 순으로 보여 준다.
 function renderFloorBooths() {
   const list = orderedBooths.filter(b => b.floor === floor);
   $('#booth-sheet-title').innerHTML = `${floor}층 부스 <span>${list.length}곳</span>`;
