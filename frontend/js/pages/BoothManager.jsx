@@ -1,5 +1,5 @@
 import "../../css/booth-manager.css";
-import { BoothSearch } from "../components/BoothSearch";
+import { BoothSearch, LocationSearch, locationOptions, boothLabel } from "../components/BoothSearch";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { withProgress } from "../../public/action-progress.js";
 import { useActionProgress } from "../app/useActionProgress";
@@ -118,6 +118,11 @@ export function BoothManager({ profile }) {
         <BoothPicker booths={data.booths} value={creating ? '' : boothId} canPick={canPick} admin={data.admin} creating={creating}
           onPick={(id) => { setCreating(false); setBoothId(id); setMessage(''); }} onCreate={() => { setCreating(true); setMessage(''); }} onCancel={() => { setCreating(false); setMessage(''); }} />
       )}
+      {data.admin && !creating && <DeleteBooth booths={data.booths} onDeleted={id => {
+        setData(prev => ({...prev, booths: prev.booths.filter(b => b.id !== id)}));
+        setMessage(id + ' 부스를 삭제하고 담당자 연결을 해제했습니다.');
+        setRevision(n => n + 1);
+      }} />}
       {message && <p className="bm-message" role="status">{message}</p>}
       {booth && scope === 'locked' && <EnterBoothMode boothId={boothId} boothName={booth.name} />}
       {booth?.donationQrEligible && !creating &&
@@ -131,6 +136,32 @@ export function BoothManager({ profile }) {
       {session && <LeaveBoothMode />}
     </section>
   );
+}
+
+function DeleteBooth({booths, onDeleted}) {
+  const [id, setId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const options = booths.filter(b => !/^council(?:-|$)/.test(b.id));
+  const selected = options.find(b => b.id === id);
+  async function remove() {
+    if (!selected || busy || !window.confirm(boothLabel(selected) + ' 부스를 삭제하고 담당자 연결을 해제할까요? 삭제 후 되돌릴 수 없습니다.')) return;
+    setBusy(true);
+    setError('');
+    try {
+      await call('saveFestivalBooth', {action:'delete', id, version:selected.deleteVersion}, {limitedUseAppCheckTokens:true});
+      setId('');
+      onDeleted(id);
+    } catch (err) { setError(friendlyError(err)); }
+    finally { setBusy(false); }
+  }
+  return <details className="bm-card">
+    <summary>부스 삭제</summary>
+    <p className="bm-sub">거래·예약 이력이 없는 일반 부스만 삭제할 수 있습니다. 담당자 연결도 함께 해제됩니다.</p>
+    <BoothSearch booths={options} value={id} disabled={busy} onPick={setId} onEdit={() => { setId(''); setError(''); }} />
+    <button type="button" className="plain bm-btn bm-btn--danger" disabled={!selected || busy} onClick={remove}>{busy ? '삭제 중…' : '선택한 부스 삭제'}</button>
+    {error && <p role="alert">{error}</p>}
+  </details>;
 }
 
 function BoothPicker({ booths, value, canPick, admin, creating, onPick, onCreate, onCancel }) {
@@ -772,6 +803,9 @@ function InfoTab({ booth, creating, admin, councilAdmin, rooms, categories, onSa
   async function save(event) {
     event.preventDefault();
     if (busy) return;
+    if (admin && !roomId && !['council-photo','council-keyring'].includes(booth.id)) {
+      setMessage('위치를 검색한 뒤 결과에서 선택하세요.'); return;
+    }
     const broken = form.products.findIndex(menuProblem);
     if (broken >= 0) { setOpenMenu(broken); setMessage(`메뉴 ${broken + 1}: ${menuProblem(form.products[broken])}`); return; }
     setBusy(true); setMessage('저장 중이에요…');
@@ -811,7 +845,7 @@ function InfoTab({ booth, creating, admin, councilAdmin, rooms, categories, onSa
         <label className="bm-field">부스 이름<input required maxLength={60} value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
         <label className="bm-field">분류<select value={form.category} onChange={(e) => set({ category: e.target.value })}>{categoryOptions.map((c) => <option key={c}>{c}</option>)}</select></label>
         <label className="bm-field">소개<textarea maxLength={500} rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
-        <label className="bm-field">바로가기 주소 <small>(선택)</small><input type="url" inputMode="url" maxLength={2048} placeholder="https://" value={form.shortcutUrl} onChange={(e) => set({ shortcutUrl: e.target.value })} /></label>
+        <label className="bm-field">부스 살펴보기 URL <small>(선택)</small><input type="url" inputMode="url" maxLength={2048} placeholder="https://" value={form.shortcutUrl} onChange={(e) => set({ shortcutUrl: e.target.value })} /></label>
       </div>
       <div className="bm-card">
         <h3>메뉴 <small>{form.products.length}개</small></h3>
@@ -836,10 +870,11 @@ function InfoTab({ booth, creating, admin, councilAdmin, rooms, categories, onSa
       {(admin || councilAdmin) && (
         <div className="bm-card bm-card--admin">
           <h3>위치·지도 공개 설정</h3>
+          {admin ? <LocationSearch options={locationOptions(rooms)} value={form.room} disabled={busy} onPick={room => set({room})} /> :
           <label className="bm-field">위치<select required={!['council-photo','council-keyring'].includes(booth.id)} value={form.room} onChange={(e) => set({ room: e.target.value })}>
             <option value="" disabled>장소를 고르세요</option>
             {rooms.map((r) => <option key={`${r.floor}:${r.id}`} value={`${r.floor}:${r.id}`}>{r.floor}층 {r.name}</option>)}
-          </select></label>
+          </select></label>}
           {creating && roomId === 'gym' && <p className="bm-sub">체육관에서는 동아리마다 새 부스를 등록하세요. 지도에 각각의 부스 이름이 표시됩니다.</p>}
           <label className="bm-switch">
             <span><b>지도에 공개</b><small>끄면 손님 지도와 목록에서 숨겨요</small></span>

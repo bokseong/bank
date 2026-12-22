@@ -102,10 +102,10 @@ function detail(b) {
       link.href = url.href;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = '부스 바로가기 ↗';
-      const paragraph = document.createElement('p');
-      paragraph.append(link);
-      $('#detail-body').append(paragraph);
+      link.className = 'detail-explore';
+      link.textContent = '부스 살펴보기';
+      link.setAttribute('aria-label', '부스 살펴보기 (새 탭에서 열기)');
+      $('#detail-body').append(link);
     }
   }
   const booking = $('#class-reserve');

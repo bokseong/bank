@@ -234,6 +234,24 @@ main:has(> #list-view:not([hidden])) { padding-top: 0; }
 .list-floor span { color: var(--color-text-muted); font-size: .85rem; font-weight: 700; }
 .list-empty { margin: 32px 0; text-align: center; color: var(--color-text-muted); }
 .booth-row > .booth-no { flex: none; margin: 0; min-width: 28px; height: 28px; font-size: .85rem; }
+dialog .detail-explore {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  margin-top: 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-button);
+  background: var(--color-surface);
+  color: var(--color-primary-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+dialog .detail-explore::after { content: "↗"; font-size: 1.15em; line-height: 1; }
+dialog .detail-explore:is(:hover, :focus-visible) { background: var(--color-primary-soft); }
+dialog .detail-explore:active { background: var(--color-border-soft); }
 dialog #detail-map { display: block; margin-top: 12px; }
 #message:empty { display: none; }
 
