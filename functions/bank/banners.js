@@ -1,5 +1,5 @@
 import {bannerPath} from './banner-path.js';
-import {onRequest,HttpsError} from 'firebase-functions/v2/https';
+import {HttpsError} from 'firebase-functions/v2/https';
 import { onCall } from './verified-call.js';
 import {getFirestore,FieldValue} from 'firebase-admin/firestore';
 import {readProfile} from './profile-path.js';
@@ -84,6 +84,3 @@ export const festivalBanners=onCall({region,enforceAppCheck:true},async ({auth,d
     return {version:version+1};
   });
 });
-
-// Retire without requiring a destructive function deletion during deployment.
-export const bannerPublication=onRequest({region,maxInstances:1},(_req,res)=>res.sendStatus(410));

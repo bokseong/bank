@@ -56,13 +56,6 @@ const HANDLERS = {
   },
   updateUserAccess: ({ uid, role, status }) => { Object.assign(DB[`users/${uid}`], { role, status }); return { ok: true }; },
   releaseStudentId: ({ uid }) => { Object.assign(DB[`users/${uid}`], { studentId: "", status: "suspended" }); return { ok: true }; },
-  findTopupRecipients: ({ term }) => ({
-    users: Object.entries(DB)
-      .filter(([path, user]) => path.startsWith("users/") && user.status === "active"
-        && !user.systemMerchant && ["member", "teacher", "booth_rep"].includes(user.role)
-        && (!term || user[/^\d+$/.test(term) ? "studentId" : "name"] === term))
-      .map(([path, user]) => ({ id: path.slice(6), name: user.name, studentId: user.studentId || "" })),
-  }),
   adjustUserBalance: ({ uid, amount, memo, operationId }) => {
     const path = `bank/ledger/transactions/adjust-${operationId}`;
     if (!DB[path]) {

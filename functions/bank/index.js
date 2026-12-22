@@ -2522,14 +2522,6 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     return { ok: true, alreadyPaid: false, transactionId: transactionRef.id, ...reservation };
 }
 
-export const listVisibleMembers = onCall({region:REGION,enforceAppCheck:true}, async request => {
-  await requireActiveRole(request, ['admin1']);
-  const result = await db.collection('users').select('name','studentId','role','systemMerchant').get();
-  return {members:result.docs.filter(doc => !doc.get('systemMerchant')).map(doc => ({
-    name:doc.get('name') || '', studentId:doc.get('studentId') || '', role:normalizeRole(doc.get('role'))
-  })).sort((a,b)=>a.studentId.localeCompare(b.studentId,'ko'))};
-});
-
 // Appreciation counts are independent of bingo, payments and drawing entries.
 function appreciationStudent(snap, operator) {
   const user = snap.data();
@@ -2577,19 +2569,6 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
       appreciationUpdatedAt:FieldValue.serverTimestamp()});
     return {count};
   });
-});
-
-export const findTopupRecipients = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  const actor = await requireActiveRole(request, creditOperatorRoles);
-  const term = String(request.data?.term || "").trim();
-  if (term.length > 20) throw new HttpsError("invalid-argument", "이름 또는 학번을 확인하세요.");
-  let recipients = db.collection("users").where("status", "==", "active");
-  if (term) recipients = recipients.where(/^\d+$/.test(term) ? "studentId" : "name", "==", term);
-  const snapshot = await recipients.select("uid", "name", "studentId", "role", "systemMerchant").get();
-  const users = snapshot.docs.filter(doc => !doc.get("systemMerchant") && canCreditRole(actor.role, doc.get("role")))
-    .map(doc => ({ id: doc.get("uid") || doc.id, name: doc.get("name") || "", studentId: doc.get("studentId") || "" }))
-    .sort((a, b) => a.name.localeCompare(b.name, "ko") || a.studentId.localeCompare(b.studentId));
-  return { users };
 });
 
 // One immutable debit per original credit. Retries with the same facts return the first receipt.
@@ -3019,7 +2998,7 @@ export { festivalDesk } from './festival-desk.js';
 
 export { waitAlertSettings, classWaitChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyRefundDeclined, notifyBoothRefund, notifyBoothDeparture } from './wait-alerts.js';
 
-export {festivalBanners,bannerPublication} from './banners.js';
+export {festivalBanners} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';
 
 export const listActivityLogs = operationalCall('listActivityLogs',{region:REGION,enforceAppCheck:true},async request=>{

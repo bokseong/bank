@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getFirestore} from 'firebase-admin/firestore';
-import {findTopupRecipients, adjustUserBalance} from '../bank/index.js';
+import {adjustUserBalance} from '../bank/index.js';
 
-test('2·3급은 충전과 대상 조회를 할 수 없고 1급은 충전을 기록한다', async () => {
+test('2·3급은 충전을 할 수 없고 1급은 충전을 기록한다', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
   assert.match(process.env.FIRESTORE_EMULATOR_HOST || '', /^(localhost|127\.0\.0\.1):/);
   const db = getFirestore();
@@ -24,24 +24,17 @@ test('2·3급은 충전과 대상 조회를 할 수 없고 1급은 충전을 기
   await batch.commit();
   for (const grade of ['a2', 'a3']) {
     const actor = group + '-' + grade;
-    await assert.rejects(run(findTopupRecipients, actor), {code:'permission-denied'});
     await assert.rejects(run(adjustUserBalance, actor, {uid:group+'-rep', amount:10, operationId:randomUUID()}), {code:'permission-denied'});
   }
   {
     const actor = group + '-a1';
-    const {users} = await run(findTopupRecipients, actor);
-    const found = users.filter(u => u.name === group);
-    assert.equal(found.length, 29);
-    assert.ok(found.every(u => Object.keys(u).sort().join() === 'id,name,studentId'));
     const target = group + '-rep';
-    assert.ok(found.some(u => u.id === target && u.studentId === '7131'));
-    assert.deepEqual((await run(findTopupRecipients, actor, {term:'7131'})).users, found.filter(u => u.id === target));
     const credit = {uid: target, amount: 10, memo: '축제 현장 충전', operationId: randomUUID()};
     const {transactionId} = await run(adjustUserBalance, actor, credit);
     assert.equal((await db.doc('bank/ledger/transactions/' + transactionId).get()).get('memo'), credit.memo);
   }
   assert.equal((await db.doc('users/7131').get()).get('balance'), 10);
-  await assert.rejects(run(findTopupRecipients, group + '-student-0'), {code:'permission-denied'});
+  await assert.rejects(run(adjustUserBalance, group + '-student-0', {uid:group+'-rep', amount:10, operationId:randomUUID()}), {code:'permission-denied'});
 });
 
 test('same-turn credits isolate session failures, duplicate keys and invalid targets', async()=>{
