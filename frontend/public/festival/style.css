@@ -317,7 +317,6 @@ dialog .detail-manage { display: flex; align-items: center; justify-content: cen
 }
 .spot-events .spot-booth small { color: var(--color-primary-text); font-weight: 600; }
 .spot-events span[aria-hidden] { font-size: 26px; }
-.spot-events .spot-photo span[aria-hidden] { font-size: 39px; line-height: 1; }
 .spot-events b { display: block; font-size: 17px; }
 .spot-events small { color: var(--map-garden-text); font-size: 14px; }
 

@@ -30,7 +30,6 @@ function gardenDetail() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'spot-booth';
-    if (booth.id === 'council-photo') button.classList.add('spot-photo');
     const icon = booth.id === 'council-photo' ? '📸' : '🏪';
     button.innerHTML = `<span aria-hidden="true">${icon}</span>
       <span><b>${esc(booth.name)}</b><small>상품·예약 보기</small></span>`;
