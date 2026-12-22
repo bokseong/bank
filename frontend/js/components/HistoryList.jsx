@@ -2,13 +2,13 @@ import { withProgress } from "../../public/action-progress.js";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { Banknote, QrCode } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { base, types } from "../app/shared";
 import { friendlyError, won } from "../domain";
 import { functions } from "../firebase";
 import { db } from "../firestoreClient";
 import {useServerTimer} from "../app/serverTime";
-import {refundWindow} from "../app/refund-window";
+import {refundDeadline,refundWindow} from "../app/refund-window";
 
 export function PaymentAuditList() {
   const [rows, setRows] = useState([]), [more, setMore] = useState(true), [busy, setBusy] = useState(false);
@@ -37,8 +37,21 @@ export function PaymentAuditList() {
 }
 
 export function HistoryList({ uid, admin = false, canPay = false, canCancel = false }) {
-  const [items, setItems] = useState([]), [reversals, setReversals] = useState([]);
-  const now=useServerTimer(items.some(x=>x.payerUid===uid && x.reservationStatus==='picked_up'));
+  const [items, setItems] = useState([]);
+  const [latestRequest, setLatestRequest] = useState(() => new Map());
+  const [historyError, setHistoryError] = useState("");
+  function receiveRequests(snapshot) {
+    // Firestore returns newest first. Keep the first request for each transaction.
+    const byTransaction=new Map();
+    for (const doc of snapshot.docs) {
+      const request=doc.data();
+      if (!byTransaction.has(request.transactionId)) byTransaction.set(request.transactionId,request);
+    }
+    setLatestRequest(byTransaction);
+  }
+  const until=useMemo(()=>items.reduce((last,item)=>
+    item.payerUid===uid ? Math.max(last,refundDeadline(item)) : last,0),[items,uid]);
+  const now=useServerTimer(until>0,until);
   useEffect(() => {
     const q = admin
       ? query(
@@ -55,15 +68,15 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
     return onSnapshot(
       q,
       (s) => setItems(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => {},
+      () => setHistoryError("결제 내역을 불러오지 못했습니다."),
     );
   }, [uid, admin]);
   useEffect(() => {
     if (!uid) return;
     return onSnapshot(
       query(collection(db, "bank/ledger/cancellationRequests"), where("participantUids", "array-contains", uid), orderBy("createdAt","desc"), limit(100)),
-      (s) => setReversals(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))),
-      () => {},
+      receiveRequests,
+      () => setHistoryError("환불 및 결제 취소 상태를 불러오지 못했습니다."),
     );
   }, [uid, admin]);
   async function requestCancellation(transactionId, kind) {
@@ -97,11 +110,12 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
       <h2>결제 내역</h2>
       {canPay && <a className="pay-now" href={`${base}payment.html`}><QrCode /> 결제하기</a>}
       <div className="list">
-        {!items.length && (
+        {historyError && <div role="alert">{historyError} <button onClick={() => location.reload()}>다시 불러오기</button></div>}
+        {!historyError && !items.length && (
           <div className="empty">아직 결제 내역이 없습니다.</div>
         )}
         {items.map((x) => {
-          const reversal = reversals.find((r) => r.transactionId === x.id);
+          const reversal = latestRequest.get(x.id);
           const label = reversal?.kind === "refund" ? "환불" : "결제 취소";
           const {blocked,remaining}=refundWindow(x,reversal?.status,now);
           const isRequester = reversal?.requesterUid === uid;

@@ -286,9 +286,37 @@ dialog .detail-manage { display: flex; align-items: center; justify-content: cen
 .map .plain.garden.event-spot.is-found rect { stroke: var(--map-found); stroke-width: 3; animation: map-found 1s ease-in-out 3; }
 .map .booth-badge.spot-badge circle { fill: var(--map-spot-badge); r: 6.5; }
 .map .booth-badge.spot-badge text { font-size: 4.2px; }
-.spot-events { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 10px; }
-.spot-events li { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--map-garden); }
-.spot-events li > span:first-child { font-size: 26px; }
+.spot-events { list-style: none; margin: 14px 0; padding: 0; display: grid; grid-auto-rows: 1fr; gap: 10px; }
+.spot-events li, .spot-events .spot-booth {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 88px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--map-garden);
+  overflow-wrap: anywhere;
+}
+.spot-events .spot-action { padding: 0; background: transparent; }
+.spot-events .spot-booth {
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  color: var(--color-primary-deep);
+  background: linear-gradient(115deg, var(--color-primary-soft), #eae8ff);
+  box-shadow: inset 0 0 0 1px #c6d7fc;
+}
+.spot-events .spot-booth::after {
+  content: "";
+  margin-left: auto;
+  flex: 0 0 9px;
+  height: 9px;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+.spot-events .spot-booth small { color: var(--color-primary-text); font-weight: 600; }
+.spot-events span[aria-hidden] { font-size: 26px; }
 .spot-events b { display: block; font-size: 17px; }
 .spot-events small { color: var(--map-garden-text); font-size: 14px; }
 
