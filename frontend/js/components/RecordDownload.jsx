@@ -8,6 +8,7 @@ import {checkPassword} from '../../public/password-defense.js';
 import {friendlyError} from '../domain';
 import {kst,recordCsv,reports} from '../app/record-csv';
 
+const downloadTypes=['all','ledger','combined','cloud'];
 const request=async data=>(await httpsCallable(functions,'listActivityLogs')({...data,exportPage:true})).data;
 async function verify(user,method,password){
   if(method==='password'){
@@ -31,7 +32,7 @@ function Preview({result,report}){
     {ledger && report!=='credits' && <p>선택한 내역의 결제액 {number(t.gross)}P · 환불·취소 {number(t.refund)}P · 순매출 <strong>{number(t.gross-t.refund)}P</strong></p>}
     {['ledger','credits'].includes(report) && <p>계좌 입금 {number(t.cash)}원 · 추가 지급 {number(t.bonus)}P · 지급 {number(t.credit)}P · 회수 {number(t.recovered)}P · 순지급 {number(t.credit-t.recovered)}P</p>}
     {t.missing>0 && <p className="error">입금액 미기록 {t.missing}건은 계좌 입금 합계에서 제외했습니다.</p>}
-    <p className="hint">{report==='summary'?'부스 ID · 부스명 · 결제 건수 · 무료 건수':'시각 · 분류 · 행위 · 금액(P)'}</p>
+    <p className="hint">{report==='cloud'?'시각 · 서비스 · 심각도 · HTTP 상태':'시각 · 분류 · 행위 · 금액(P)'}</p>
     {preview.map((fields,i)=><p key={i} className="hint">{fields.map(x=>x??'—').join(' · ')}</p>)}
   </section>;
 }
@@ -46,7 +47,12 @@ export function RecordDownload(){
     mounted.current=true;
     return ()=>{mounted.current=false;active.current?.abort();};
   },[]);
-  function change(key,value){setOptions({...options,[key]:value});show('');}
+  function change(key,value){
+    setOptions({...options,[key]:value,...(key==='report'?{
+      studentId:'',boothId:'',includeTechnical:false,minimal:value==='cloud'||minimal
+    }:{})});
+    show('');
+  }
   async function reset(){
     setBusy(true);
     try{ if(job) await request({step:'cancelled',id:job.id});show(''); }
@@ -96,20 +102,25 @@ export function RecordDownload(){
   const locked=busy||!!job;
   return <form className="panel admin-settings" onSubmit={submit}>
     <label>기록 종류<select disabled={locked} value={report} onChange={e=>change('report',e.target.value)}>
-      {Object.entries(reports).map(([key,[label]])=><option key={key} value={key}>{label}</option>)}
+      {downloadTypes.map(key=><option key={key} value={key}>{reports[key][0]}</option>)}
     </select></label>
-    {report==='all' && <p className="hint">운영·거래·예약 감사 로그와 결제·환불 로그를 포함합니다. 한 거래가 여러 로그에 남을 수 있습니다. 매출 집계에는 부스별 정산 요약을 선택하세요.</p>}
+    {report==='all' && <p className="hint">접속 기록, 운영·거래·예약 감사 로그와 결제·환불 로그를 포함합니다. 한 거래가 여러 로그에 남을 수 있습니다. 매출 집계는 서버 기록을 사용하세요.</p>}
+    {report==='ledger' && <p className="hint">Firestore 거래 원장에서 결제·충전·환불·정정 내역을 조회합니다.</p>}
+    {report==='combined' && <p className="hint">RTDB 로그와 Firestore 원장을 시각순으로 합칩니다. 한 거래가 여러 행에 표시될 수 있어 합계는 원장만 사용합니다.</p>}
+    {report==='cloud' && <p className="hint">Functions·Cloud Run의 시각, 서비스, 심각도, HTTP 상태만 내려받습니다. 시작일을 비우면 조회 종료 시점부터 최근 24시간을 조회합니다.</p>}
     <label>시작일<input type="date" disabled={locked} value={from} onChange={e=>change('from',e.target.value)}/></label>
     <label>종료일<input type="date" disabled={locked} value={to} min={from} onChange={e=>change('to',e.target.value)}/></label>
-    <p className="hint">한국 시각 기준으로 종료일을 포함합니다. 순매출은 기간 내 결제액에서 같은 기간의 환불·취소액을 뺀 값입니다.</p>
+    <p className="hint">한국 시각 기준으로 종료일을 포함합니다.</p>
+    {report!=='cloud' && <>
     <label>학번 (선택)<StudentIdInput disabled={locked} value={studentId} onChange={id=>change('studentId',id)} /></label>
     <label>부스 ID (선택)<input disabled={locked} placeholder="예시 booth-3124 또는 council" maxLength={128} value={boothId} onChange={e=>change('boothId',e.target.value.trim())}/></label>
     <p className="hint">빈 조건은 전체를 조회합니다. 학번과 부스는 현재 연결 기준이며 식별 정보가 없는 기록은 필터에서 제외됩니다.</p>
-    {reports[report][1][0]!=='ledger' && <label className="switch-row"><b>기술 기록 포함 (푸시 발송 영수증)</b>
+    {report!=='ledger' && <label className="switch-row"><b>기술 기록 포함 (푸시 발송 영수증)</b>
       <input type="checkbox" checked={!!options.includeTechnical} disabled={locked} onChange={e=>change('includeTechnical',e.target.checked)}/>
     </label>}
     <label className="switch-row"><b>개인정보 최소화 (선택)</b><input type="checkbox" checked={minimal} disabled={locked} onChange={e=>change('minimal',e.target.checked)}/></label>
     <p className="hint">{minimal?'이름·사용자 UID·거래 식별자·메모·문서 경로와 변경 상세를 제외합니다.':'개인정보가 포함될 수 있습니다. 운영 담당자만 보관하고 사용 후 삭제하세요.'} 조회 조건과 처리 상태는 감사 로그에 남습니다.</p>
+    </>}
     {job && !job.result && <p>5분 안에 기존 로그인 방식으로 본인 인증을 진행하세요.</p>}
     {job && !job.result && method==='password' && <label>현재 비밀번호<input type="password" autoComplete="current-password" required disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>}
     {job?.result && <Preview result={job.result} report={report}/>}

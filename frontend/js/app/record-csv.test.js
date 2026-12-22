@@ -38,6 +38,37 @@ it('refuses incomplete or inconsistent pages',async()=>{
   await expect(recordCsv({},async()=>({rows:[]}),()=>{},new AbortController().signal)).rejects.toThrow();
 });
 
+it('passes cloud pagination in memory and exports four columns only',async()=>{
+  const result=await recordCsv({report:'cloud'},async({seq,continuation})=>{
+    expect(continuation).toBe(seq?'opaque':undefined);
+    return {rows:seq?[{at:1000,service:'demo',severity:'ERROR',status:403,memo:'hidden'}]:[],
+      continuation:seq?undefined:'opaque',category:'cloud',done:!!seq,count:seq,cutoff:3000};
+  },()=>{},new AbortController().signal);
+  const csv=await result.blob.text();
+  expect(csv).toContain('"시각(KST)","서비스","심각도","HTTP 상태"');
+  expect(csv).toContain('"demo","ERROR","403"');
+  expect(csv).not.toMatch(/opaque|hidden/);
+});
+it('labels combined sources and counts the ledger sale only once',async()=>{
+  const result=await recordCsv({report:'combined'},async({seq})=>({
+    category:seq?'payments':'ledger',rows:[{at:1000,type:'payment',amount:500}],
+    done:seq===1,count:seq+1,cutoff:2000
+  }),()=>{},new AbortController().signal);
+  expect(result.count).toBe(2);
+  expect(result.total.gross).toBe(500);
+  const text=await result.blob.text();
+  expect(text).toContain('Firestore · 거래 원장');
+  expect(text).toContain('RTDB · 결제·환불 로그');
+});
+it('includes repeated access in both the access and full reports',async()=>{
+  const row={at:2000,action:'web_access',accessRole:'admin2',method:'passkey'};
+  for(const report of ['all','access']){
+    const result=await recordCsv({report,minimal:true},async()=>({
+      rows:[row,row],category:'access',done:true,count:2,cutoff:3000
+    }),()=>{},new AbortController().signal);
+    expect((await result.blob.text()).match(/회원 접속 · 2급 관리자 · 패스키/g)).toHaveLength(2);
+  }
+});
 it('validates raw cumulative counts before excluding receipts and keeps the last description column',async()=>{
   const pages=[
     [{collection:'devices',after:{status:403},at:1}],

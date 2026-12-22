@@ -6,12 +6,17 @@ import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
   listPaymentRecovery: () => ({scannedNow:true,rows:[],health:{checkedAt:Date.now(),counts:{},examples:[],accounts:12,transactions:6}}),
-  listActivityLogs: ({step,report,exportPage}) => {
+  listActivityLogs: ({step,report,exportPage,category:requested}) => {
+    const accessRows=['google.com','passkey'].map((method,i)=>({
+      id:'access-'+i,at:Date.now()-i*60000,action:'web_access',collection:'web',accessRole:'member',method
+    }));
+    if(!exportPage && requested==='access') return {rows:accessRows};
     if(!exportPage) return CALLS.listActivityLogs;
     if(step==='begin') return {id:report};
     if(step!=='page') return {ok:true};
-    const category=['all','payments','transactions','operations','reservations','reads'].includes(report)?report:'ledger';
-    const rows=category==='ledger' ? Object.entries(DB).filter(([key])=>key.startsWith('bank/ledger/transactions/'))
+    if(report==='cloud')return {rows:[{at:Date.now(),service:'example',severity:'INFO',status:200}],category:'cloud',done:true,count:1,cutoff:Date.now()};
+    const category=['all','combined','access','payments','transactions','operations','reservations','reads'].includes(report)?report:'ledger';
+    const rows=category==='access'?accessRows:category==='ledger' ? Object.entries(DB).filter(([key])=>key.startsWith('bank/ledger/transactions/'))
       .map(([key,r])=>({...r,transactionId:key.split('/').pop(),at:r.createdAt.toMillis()}))
       : [{id:'demo-'+category,at:Date.now(),action:'update',collection:category,actorName:'미리보기'}];
     const sales=['payment','reservation_payment','external_payment'], refunds=['refund','cancellation'];

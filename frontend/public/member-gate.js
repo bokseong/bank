@@ -3,6 +3,10 @@ import { profileAccess } from './profile-access.js?v=20261213-session';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 
+import { functions } from './reservation/js/firebase.js?v=20261213-session';
+import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
+
+let recorded=false;
 const root = document.documentElement;
 let stop, owner;
 function hide() {
@@ -22,6 +26,10 @@ onAuthStateChanged(auth, user => {
     if (!member || (member.uid ?? snapshot.id) !== owner || auth.currentUser?.uid !== owner ||
         member.status !== 'active' || member.withdrawalId || member.systemMerchant ||
         ['shop','settlement'].includes(member.role) || snapshot.metadata?.hasPendingWrites) return deny();
+    if (!recorded) {
+      recorded=true;
+      void httpsCallable(functions,'initialMemberView')({webAccess:true,accessOnly:true}).catch(()=>{});
+    }
     root.hidden = root.inert = false;
     for (const script of document.querySelectorAll('script[data-member-src]')) {
       const url = new URL(script.dataset.memberSrc, document.baseURI);

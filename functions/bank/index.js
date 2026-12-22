@@ -323,6 +323,21 @@ async function readInitialViews(batch) {
   }
 }
 
+// Record authenticated document opens only. No account identifiers, URLs or request metadata.
+async function recordWebAccess(auth,member) {
+  const token=auth.token, provider=token.firebase?.sign_in_provider;
+  const method=provider==='custom' && token.passkeyLogin ? 'passkey' :
+    ['password','google.com','github.com'].includes(provider) ? provider : 'other';
+  const role=normalizeRole(member.role);
+  const accessRole=paymentRoles.includes(role) || role==='deposit_checker' ? role : 'other';
+  const at=Date.now();
+  try {
+    await rtdb.ref('audit/access/entries/'+at+'-'+crypto.randomUUID()).set({
+      at,action:'web_access',collection:'web',accessRole,method
+    });
+  } catch { logger.warn('web access log write failed'); }
+}
+
 export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},request=>{
   requireSignedIn(request);
   const view = new Promise((resolve,reject)=>{
@@ -336,16 +351,22 @@ export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},req
     });
     if (batch.length===32) initialReads=[];
   });
-  if (!request.data?.appCheckIssues || request.data.balanceOnly) return view;
+  const access=request.data?.webAccess===true;
+  if (request.data?.balanceOnly || (!access && !request.data?.appCheckIssues)) return view;
   return view.then(async result => {
     if (!result?.member || result.member.status !== "active") return result;
     let timer;
     try {
-      const issuesAccepted = await Promise.race([
-        recordClientIssues(request.auth.uid, request.data.appCheckIssues).catch(()=>false),
-        new Promise(resolve=>{timer=setTimeout(()=>resolve(false),250);})
+      const issues=request.data.appCheckIssues;
+      const completed = await Promise.race([
+        Promise.all([
+          issues ? recordClientIssues(request.auth.uid,issues).catch(()=>false) : false,
+          access ? recordWebAccess(request.auth,result.member) : null
+        ]),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve(null),250);})
       ]);
-      return {...result,issuesAccepted};
+      if(access && request.data.accessOnly===true) return {ok:true};
+      return issues ? {...result,issuesAccepted:completed?.[0]===true} : result;
     } finally { clearTimeout(timer); }
   });
 });
@@ -3012,7 +3033,7 @@ export const listActivityLogs = operationalCall('listActivityLogs',{region:REGIO
   await requireActiveRole(request,['admin1']);
   if(request.data?.exportPage===true) return exportRecords(db,rtdb,request);
   const category=request.data?.category;
-  if (!['operations','transactions','reservations'].includes(category)) throw new HttpsError('invalid-argument','로그 종류를 선택하세요.');
+  if (!['operations','transactions','reservations','access'].includes(category)) throw new HttpsError('invalid-argument','로그 종류를 선택하세요.');
   const result=await rtdb.ref('audit/'+category+'/entries').orderByKey().limitToLast(50).get();
   await recordAuditRead(request.auth.uid,category);
   const rows=[];

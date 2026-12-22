@@ -1,8 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {cloudPage} from '../bank/cloud-log-export.js';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
-import {auditBankWrites, listActivityLogs} from '../bank/index.js';
+import {auditBankWrites, listActivityLogs, initialMemberView} from '../bank/index.js';
+
+test('Cloud Logging projection ignores payload, query input and foreign resources',async()=>{
+  const job={until:Date.now(),filter:'ignored'};
+  const first=await cloudPage(job,undefined,async body=>{
+    assert.match(body.resourceNames[0],/views\/festival-runtime-export$/);
+    assert.ok(!body.filter.includes('ignored'));
+    return {nextPageToken:'opaque'};
+  });
+  job.cursor=first.next;
+  await assert.rejects(cloudPage(job,'wrong',async()=>({})),{code:'invalid-argument'});
+  const labels={project_id:'hs-bokseong',service_name:'demo',function_name:'testFn'};
+  const sample={timestamp:new Date(job.until).toISOString(),severity:'ERROR',textPayload:'private',httpRequest:{status:403,remoteIp:'private'}};
+  const next=await cloudPage(job,first.continuation,async()=>({
+    entries:['cloud_run_revision','cloud_function','other'].map(type=>({...sample,resource:{type,labels}}))
+  }));
+  assert.deepEqual(next.rows,['demo','testFn'].map(service=>({at:job.until,service,severity:'ERROR',status:403})));
+});
 
 test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열람', async t => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
@@ -91,6 +109,25 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
     if(role!=='admin1') await assert.rejects(read('ledger',null,'csv-'+role),{code:'permission-denied'});
   }
   await assert.rejects(read('../users'),{code:'invalid-argument'});
+  const auth={uid:'csv-member',token:{email_verified:true,firebase:{sign_in_provider:'google.com'}}};
+  const open=data=>initialMemberView.run({auth,data});
+  const log=uid=>listActivityLogs.run({auth:{uid,token:{email_verified:true}},data:{category:'access'}});
+  const prior=(await log('csv-admin1')).rows.length;
+  await open({webAccess:true,role:'admin1',method:'github.com'});
+  assert.deepEqual(await open({webAccess:true,accessOnly:true}),{ok:true});
+  await open({balanceOnly:true,webAccess:true});
+  await open({});
+  await assert.rejects(log('csv-admin2'),{code:'permission-denied'});
+  const access=(await log('csv-admin1')).rows;
+  assert.equal(access.length,prior+2);
+  for(const {id,at,...row} of access.slice(0,2)){
+    assert.ok(at>0 && id.startsWith(at+'-'));
+    assert.deepEqual(row,{action:'web_access',collection:'web',accessRole:'member',method:'google.com'});
+  }
+  const exported=await read('access',null,undefined,{minimal:true});
+  assert.equal(exported.rows[0].method,'google.com');
+  assert.equal(exported.rows[0].accessRole,'member');
+  assert.equal(exported.rows[0].id,undefined);
   const challenge=await begin('operations');
   await assert.rejects(request({step:'page',seq:0,id:challenge}),{code:'failed-precondition'});
   await assert.rejects(begin('ledger',{from:'2026-02-30'}),{code:'invalid-argument'});
@@ -126,6 +163,19 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   assert.ok(page.next);
   while(page.next){page=await read('ledger',page.next);all.push(...page.rows);}
   assert.equal(all.filter(r=>r.id.startsWith('csv-')).length,202);
+  const combinedAdmin='combined-admin';
+  await db.doc('users/'+combinedAdmin).set({role:'admin1',status:'active'});
+  let combined=await read('combined',null,combinedAdmin);
+  const categories=new Set();
+  let received=0;
+  for(;;){
+    categories.add(combined.category);
+    received+=combined.rows.length;
+    assert.equal(combined.count,received);
+    if(!combined.next) break;
+    combined=await read('combined',combined.next,combinedAdmin);
+  }
+  assert.deepEqual([...categories],['ledger','operations','transactions','reservations','payments','access']);
   const sale=all.find(row=>row.id==='zz-csv-sale');
   assert.equal(sale.amount,0);
   assert.equal(sale.privateToken,undefined);
