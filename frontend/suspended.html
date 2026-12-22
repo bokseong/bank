@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./css/style.css">
   <link rel="stylesheet" href="./css/account-action.css">
 </head>
-<body>
+<body hidden>
   <main class="account-action">
     <article aria-labelledby="suspension-title">
       <header>
@@ -18,7 +18,7 @@
       <section aria-label="문의 및 로그인">
         <p>정지 사유를 확인하거나 해제를 요청하려면 관리자에게 문의해 주세요.</p>
         <p id="recovery-status" role="status" hidden></p>
-        <a class="return-link" href="./about.html#contact">관리자(개발자)에게 문의하기</a>
+        <details><summary class="return-link">관리자(개발자)에게 문의하기</summary><div id="contact-links"></div></details>
         <button type="button" id="switch-account">다른 계정으로 로그인</button>
         <p id="switch-error" role="alert" hidden></p>
       </section>

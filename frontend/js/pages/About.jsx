@@ -1,11 +1,9 @@
 import { useEffect } from "react";
-import { useSession } from "../app/useSession";
 import { base } from "../app/shared";
 import { TopBar } from "../components/TopBar";
 import { QuickNav, accountShortcuts } from "../components/QuickNav";
 
-export function About() {
-  const {profile,config}=useSession({publicPage:true});
+export function About({ profile, config }) {
   useEffect(()=>{
     if(location.hash==="#contact") document.getElementById("contact")?.scrollIntoView();
   },[]);

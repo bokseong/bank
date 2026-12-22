@@ -1,7 +1,9 @@
+import about from '../about.html?raw';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from './firebase';
 import { profileAccess } from '../public/profile-access.js';
 
+document.getElementById('contact-links').innerHTML = about.split('<template id="site-contact-content">')[1].split('</template>')[0];
 const button = document.getElementById('switch-account');
 const message = document.getElementById('switch-error');
 const status = document.getElementById('recovery-status');
@@ -27,10 +29,11 @@ function watchAccess() {
     stopProfile?.();
     stopProfile = undefined;
     if (!user?.emailVerified) {
-      button.textContent = '로그인 화면으로 돌아가기';
-      showStatus('정지가 해제되면 다시 로그인해 주세요.');
+      document.body.hidden = true;
+      location.replace('./index.html');
       return;
     }
+    document.body.hidden = false;
     button.textContent = '다른 계정으로 로그인';
     showStatus('정지가 해제되면 자동으로 홈으로 이동합니다.');
     const sameSession = () => current === generation && auth.currentUser?.uid === user.uid;

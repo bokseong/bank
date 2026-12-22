@@ -83,7 +83,7 @@ test('two gym clubs have separate managers, reservations and settlement balances
   await call(saveFestivalBooth,admin,archive);
   assert.equal(await find(false),undefined);
   assert.equal((await find(true)).archived,true);
-  assert.equal((await listFestivalBooths.run({})).booths.some(b=>b.id===id),false);
+  assert.equal((await call(listFestivalBooths,admin,{})).booths.some(b=>b.id===id),false);
   assert.equal((await rep.get()).get('boothSession'),undefined);
   assert.equal((await users.doc('booth-'+id).get()).get('balance'),100);
   assert.equal((await db.doc('reservation/'+id+'/tickets/'+id+'-0001').get()).get('uid'),buyer.id);

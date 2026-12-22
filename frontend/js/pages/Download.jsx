@@ -2,12 +2,10 @@ import { ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { base } from "../app/shared";
 import { TopBar } from "../components/TopBar";
-import { useSession } from "../app/useSession";
 import { accountShortcuts, QuickNav } from "../components/QuickNav";
 import { detectInstallEnvironment } from "../install";
 
-export function DownloadPage() {
-  const { profile, config } = useSession({ publicPage: true });
+export function DownloadPage({ profile, config }) {
   const environment = detectInstallEnvironment();
   const [installPrompt, setInstallPrompt] = useState(null);
   const [installMessage, setInstallMessage] = useState("");

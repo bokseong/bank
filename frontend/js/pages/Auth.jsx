@@ -4,7 +4,7 @@ import { createUserWithEmailAndPassword, initializeRecaptchaConfig, signInWithEm
 import { CalendarCheck, Map, QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useActionProgress } from "../app/useActionProgress";
-import { InstallLink } from "../components/DownloadShortcut";
+import { SignupNotices } from "../components/LegalModal";
 import { ProviderButtons } from "../components/ProviderButtons";
 import { friendlyError } from "../domain";
 import { auth, functions } from "../firebase";
@@ -53,7 +53,9 @@ export function Auth() {
       // On success the session switches screens and unmounts this modal.
     } catch (error) {
       if (isAccountSuspended(error)) {
-        location.replace('./suspended.html');
+        lock.current = false;
+        setMethod("");
+        setError("계정 이용이 정지되었습니다. 아래 문의하기에서 해제를 요청하세요.");
         return;
       }
       lock.current = false;
@@ -152,7 +154,7 @@ export function Auth() {
       </section>
       <section className="auth-card">
         <h2>로그인 · 회원가입</h2>
-        <p>처음 로그인하면 자동으로 가입됩니다. 이메일 로그인 전에 Google 비밀번호 유출 검사를 진행합니다.</p>
+        <p>처음 이용할 때는 계정 인증 후 가입 정보를 입력해 주세요. 이메일 로그인 전에 Google 비밀번호 유출 검사를 진행합니다.</p>
         <button type="button" disabled={busy} onClick={passkey} aria-busy={passkeyBusy}>
           {passkeyBusy ? "패스키 인증 중…" : "패스키로 로그인"}
         </button>
@@ -190,10 +192,8 @@ export function Auth() {
           비밀번호 찾기 및 재설정
         </button>
         <ProviderButtons busy={busy} onProvider={oauth} mode="로그인" />
-        <small className="auth-help">
-          최초 계정 생성 전에 이용약관과 개인정보 수집·이용 동의를 확인합니다. 내용은 <a href="https://bokseong.github.io/bank/about.html">여기서</a> 확인할 수 있습니다.
-        </small>
-        <InstallLink />
+        <SignupNotices />
+        {error?.includes("계정 이용이 정지") && <SignupNotices contactOnly />}
       </section>
     </main>
   );

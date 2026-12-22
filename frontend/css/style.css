@@ -599,3 +599,7 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .recipient-dropdown li:hover,.recipient-dropdown li[aria-selected=true]{background:var(--color-primary-soft)}
 .recipient-dropdown strong{color:var(--color-primary-deep);margin-right:10px;font-variant-numeric:tabular-nums}
 .recipient-dropdown [role=status]{color:var(--color-text-muted)}
+
+dialog.legal-modal { margin: auto; border: 0; text-align: left; overflow-wrap: anywhere; color: var(--color-text); }
+dialog.legal-modal::backdrop { background: #18284aaa; }
+dialog.legal-modal > button:first-child { margin: 0 0 1rem; }
