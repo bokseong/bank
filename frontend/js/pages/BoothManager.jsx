@@ -2,7 +2,7 @@ import "../../css/booth-manager.css";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { withProgress } from "../../public/action-progress.js";
 import { useActionProgress } from "../app/useActionProgress";
-import {refundWindow} from "../app/refund-window";
+import {refundDeadline,refundWindow} from "../app/refund-window";
 import {serverTime,useServerTimer} from "../app/serverTime";
 // 부스 관리: 부스 선택 → 부스 카드(상태·휴식) → 탭(판매·예약·부스 정보·매출).
 // 누가 무엇을 하는지:
@@ -859,7 +859,8 @@ function InfoTab({ booth, creating, admin, councilAdmin, rooms, categories, onSa
 
 function SalesTab({ boothId, requests, revision, readOnly }) {
   const [sales, setSales] = useState(null);
-  const now=useServerTimer(!!sales?.rows.some(r=>r.refundUntil));
+  const until=sales?.rows.reduce((last,row)=>Math.max(last,refundDeadline(row)),0) ?? 0;
+  const now=useServerTimer(until>0,until);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   useActionProgress(busy, "환불 요청을 처리하고 있어요");
