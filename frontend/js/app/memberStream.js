@@ -218,7 +218,7 @@ export function watchMember(db, uid, sdk, receive, fail) {
   // Never let a slow/missing callable block live data or supersede a listener.
   async function initial() {
     let view;
-    try { view = await sdk.bootstrap(); }
+    try { view = await sdk.bootstrap({webAccess:true}); }
     catch { connect(); return; }
     if (stopped || profile) return;
     const member = view?.member;

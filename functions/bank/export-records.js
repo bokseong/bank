@@ -1,3 +1,4 @@
+import {cloudPage} from './cloud-log-export.js';
 import {burstAllowed} from './service-health.js';
 import {FieldPath, Timestamp} from 'firebase-admin/firestore';
 import {HttpsError} from 'firebase-functions/v2/https';
@@ -8,7 +9,7 @@ const limit=200;
 const sales=['payment','reservation_payment','external_payment'];
 const refunds=['refund','cancellation'];
 const types={sales,refunds,credits:['topup','adjustment','topup_correction'],summary:[...sales,...refunds],ledger:null};
-const logs=['operations','transactions','reservations','payments'];
+const logs=['operations','transactions','reservations','payments','access'];
 const fail=(message,code='invalid-argument')=>{throw new HttpsError(code,message);};
 function day(text){
   if(!text) return null;
@@ -19,14 +20,16 @@ function day(text){
 }
 function filters(data){
   const {report,from='',to='',studentId='',boothId=''}=data;
-  if(!Object.hasOwn(types,report) && ![...logs,'all','reads'].includes(report)) fail('기록 종류를 선택하세요.');
+  if(!Object.hasOwn(types,report) && ![...logs,'all','reads','combined','cloud'].includes(report)) fail('기록 종류를 선택하세요.');
   if(![from,to,studentId,boothId].every(v=>typeof v==='string') ||
     (studentId && !/^\d{4}$/.test(studentId)) || (boothId && !/^[\w-]{1,128}$/.test(boothId)) ||
     (from && to && from>to)) fail('조회 조건을 확인하세요.');
   day(from);day(to);
-  return {report,from,to,studentId,boothId,minimal:data.minimal===true};
+  if(report==='cloud' && (studentId || boothId)) fail('클라우드 로그에는 사용자·부스 조건을 사용할 수 없습니다.');
+  return {report,from,to,studentId,boothId,minimal:report==='cloud'||data.minimal===true};
 }
 function sources(report){
+  if(report==='combined') return ['ledger',...logs];
   if(report==='all') return logs;
   if(report==='reads') return ['operations'];
   return Object.hasOwn(types,report)?['ledger']:[report];
@@ -59,9 +62,12 @@ async function logPage(rt,job,source){
   const paths=payments?['paymentLogs','audit/transactions/payments']:['audit/'+source+'/entries'];
   const merged=new Map();
   for(const path of paths){
-    let query=rt.ref(path).orderByChild('at');
-    if(job.start!=null) query=query.startAt(job.start);
-    query=job.cursor?query.endBefore(job.cursor.at,job.cursor.key):query.endAt(job.until);
+    // Access keys start with the server millisecond followed by a random suffix.
+    const access=source==='access';
+    let query=access?rt.ref(path).orderByKey():rt.ref(path).orderByChild('at');
+    if(job.start!=null) query=query.startAt(access?String(job.start)+'-':job.start);
+    if(access) query=job.cursor?query.endBefore(job.cursor.key):query.endAt(job.until+'-~');
+    else query=job.cursor?query.endBefore(job.cursor.at,job.cursor.key):query.endAt(job.until);
     const snap=await query.limitToLast(limit+1).get();
     snap.forEach(child=>{
       const {cursor,authTime,priorAuth,subject,merchant,...row}=child.val();
@@ -151,11 +157,12 @@ export async function exportRecords(db,rt,{auth,data}){
     }
     const state={...job,...init};
     const list=sources(job.report), index=job.index||0, category=list[index];
-    const page=category==='ledger'?await ledgerPage(db,state):await logPage(rt,state,category);
+    const page=category==='cloud'?await cloudPage(state,data.continuation):
+      category==='ledger'?await ledgerPage(db,state):await logPage(rt,state,category);
     const filtered=page.rows.filter(r=>r.id!==data.id && matches(r,state));
     // Omit free text, object paths, change values and person identifiers before transmission.
-    const rows=state.minimal ? filtered.map(row=>Object.fromEntries(
-      ['at','type','action','event','amount','cashAmount','subsidyAmount','boothUid','boothName','collection','channel','status','count']
+    const rows=category==='cloud' ? filtered : state.minimal ? filtered.map(row=>Object.fromEntries(
+      ['at','type','action','event','amount','cashAmount','subsidyAmount','boothUid','boothName','collection','channel','status','count',...(category==='access'?['accessRole','method']:[])]
         .filter(key=>row[key]!=null).map(key=>[key,row[key]]))) : filtered;
     const count=job.count+rows.length;
     const done=!page.next && index===list.length-1;
@@ -167,7 +174,7 @@ export async function exportRecords(db,rt,{auth,data}){
     }
     await save({...init,count,index:page.next?index:index+1,cursor:page.next,
       status:done?(count?'ready':'empty'):'loading'});
-    return {rows,category,done,count,cutoff:state.cutoff,...(booths && {booths})};
+    return {rows,category,done,count,cutoff:state.cutoff,...(page.continuation && {continuation:page.continuation}),...(booths && {booths})};
   }catch(error){
     await save({status:'failed',cursor:null}).catch(()=>{});
     throw error;

@@ -5,7 +5,7 @@ import { BoothSearch, boothLabel, LocationSearch, locationOptions } from "../com
 import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
 import { AppreciationManager } from "../components/AppreciationManager";
 import { DonationRewards, DonationFund } from "../components/DonationRewards";
-import { reports } from "../app/record-csv";
+import { reports, accessDescription } from "../app/record-csv";
 import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
 import { BannerManager } from "../components/BannerManager";
@@ -22,12 +22,12 @@ import { friendlyError, validAmount, won } from "../domain";
 import { functions } from "../firebase";
 import { db } from "../firestoreClient";
 
-const auditCategories = { operations: "운영 설정", transactions: "거래", reservations: "예약" };
+const auditCategories = { access: "접속 기록", operations: "운영 설정", transactions: "거래", reservations: "예약" };
 function formatAuditValue(value) {
   if (Array.isArray(value)) return value.map(item => typeof item === "object" ? JSON.stringify(item) : String(item)).join(", ") || "없음";
   return String(value ?? "—");
 }
-const auditActions = { create: "생성", update: "변경", delete: "삭제", audit_read: "관리자 로그 열람" };
+const auditActions = { web_access: "회원 접속", create: "생성", update: "변경", delete: "삭제", audit_read: "관리자 로그 열람" };
 
 const exportStates = {challenge:"인증 대기",loading:"조회 중",ready:"미리보기 준비",empty:"해당 기록 없음",download_requested:"다운로드 요청 완료",failed:"실패",cancelled:"취소",expired:"만료"};
 function ActivityLogPanel() {
@@ -50,10 +50,13 @@ function ActivityLogPanel() {
     <label>기록 종류<select value={category} disabled={busy} onChange={e => {
       setCategory(e.target.value); setRows(null); setError("");
     }}>{Object.entries(auditCategories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+    {category==='access' && <p className="hint">인증한 회원이 웹·PWA 화면을 열 때마다 기록합니다. 새로고침과 같은 회원의 재접속도 포함하므로 고유 이용자 수와 다릅니다.</p>}
     <button type="button" disabled={busy} onClick={load}>{busy ? "조회 중…" : "최근 50건 조회"}</button>
     {error && <p role="alert">{error}</p>}
     {rows?.length === 0 && <p>해당 기록이 없습니다.</p>}
-    {rows?.map(row => <details key={row.id}>
+    {rows?.map(row => row.action==='web_access' ?
+      <p key={row.id}>{new Date(row.at).toLocaleString("ko-KR", {timeZone:"Asia/Seoul"})} KST<br/>{accessDescription(row)}</p>
+      : <details key={row.id}>
       <summary>{new Date(row.atKst || row.at).toLocaleString("ko-KR", { timeZone:"Asia/Seoul" })} KST · {auditActions[row.action] || row.action} · {auditCategories[row.collection] || row.collection}</summary>
       {(row.actorName || row.actorUid) && <p>처리자 · {row.actorName || "이름 미확인"}{row.actorUid && <> · UID {row.actorUid}</>}</p>}
       {row.userUid && row.userUid !== row.actorUid && <p>대상 사용자 · {row.userName || "이름 미확인"} · UID {row.userUid}</p>}
