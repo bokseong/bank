@@ -45,8 +45,8 @@ export const festivalBanners=onCall({region,enforceAppCheck:true},async ({auth,d
       return {initialized:!!version,...publicBanners(items,Date.now())};
     }
     if(action==='manage') {
-      const places=await tx.get(db.collection('info/booths/items').select('name'));
-      const booths=places.docs.map(d=>({id:d.id,name:d.get('name') || d.id}));
+      const places=await tx.get(db.collection('info/booths/items').select('name','archived'));
+      const booths=places.docs.filter(d=>!d.get("archived")).map(d=>({id:d.id,name:d.get('name') || d.id}));
       return {version,booths,items:items.map(b=>({
       id:b.id,alt:b.alt,boothId:b.boothId,start:b.start,end:b.end,published:b.published,
       filename:b.filename || '',image:bannerPath(b.filename)
@@ -70,8 +70,11 @@ export const festivalBanners=onCall({region,enforceAppCheck:true},async ({auth,d
       const alt=typeof data.alt==='string'?data.alt.trim():'';
       if(!alt || alt.length>100 || typeof published!=='boolean' || !isDate(start) || !isDate(end) ||
           (start!=null && end!=null && start>=end)) invalid('배너 설명과 노출 기간을 확인하세요.');
-      if(typeof boothId!=='string' || (boothId && (!/^[\w-]{1,128}$/.test(boothId) ||
-          !(await tx.get(db.collection('info/booths/items').doc(boothId))).exists))) invalid('연결할 부스를 확인하세요.');
+      if(typeof boothId!=='string' || (boothId && !/^[\w-]{1,128}$/.test(boothId))) invalid('연결할 부스를 확인하세요.');
+      if(boothId) {
+        const target=await tx.get(db.collection('info/booths/items').doc(boothId));
+        if(!target.exists || target.get('archived')) invalid('연결할 부스를 확인하세요.');
+      }
       const filename=typeof data.filename==='string'?data.filename.trim():'';
       if(!bannerPath(filename)) invalid('GitHub에 올린 PNG, JPEG, WebP 파일명을 확인하세요.');
       const id=old?.id || 'banner-'+String(next++).padStart(3,'0');

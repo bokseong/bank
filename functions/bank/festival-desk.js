@@ -135,13 +135,13 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       const query = role === 'admin2' ? booths.where(FieldPath.documentId(),'in',councilCatalogBooths)
         : role === 'admin1' ? booths : booths.where('managerUids','array-contains',auth.uid);
       const result = await tx.get(query);
-      return { booths: result.docs.filter(d=>role==='admin1' || d.id!=='council-donate').map(d => ({ id:d.id, name:d.data().name })) };
+      return { booths: result.docs.filter(d=>!d.get('archived') && (role==='admin1' || d.id!=='council-donate')).map(d => ({ id:d.id, name:d.data().name })) };
     }
     const boothId = (input.boothId==='council-food' ? 'council' : id(input.boothId));
     if (['onsiteQrSettings','setOnsiteQrEnabled'].includes(action)) {
       const boothRef = db.doc('info/booths/items/'+boothId);
       const booth = (await tx.get(boothRef)).data();
-      if (boothId !== 'council' && !booth) throw new HttpsError('not-found','부스가 없습니다.');
+      if (boothId !== 'council' && (!booth || booth.archived)) throw new HttpsError('not-found','부스가 없습니다.');
       // 1관리자는 모든 부스, 부스 관리자는 부스 모드로 들어간 자기 부스, 2급 관리자는 학생회 부스만.
       if (!boothStaffScope(user,auth,booth,boothId)) deny();
       const ref = boothId === 'council' ? db.doc('reservation/council/settings/onsiteQr') : boothRef;
@@ -172,6 +172,8 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     }
     const ref = db.collection('info/booths/items').doc(boothId), booth = (await tx.get(ref)).data();
     if (!booth) throw new HttpsError('not-found','부스가 없습니다.');
+    if (booth.archived && !['sales','refundInbox','declineRefund','queue','advance','undo','cancelPending','cancelFree'].includes(action))
+      throw new HttpsError('failed-precondition','운영이 종료된 부스입니다.');
     if (['donationIssue','donationInspect','donationState'].includes(action)) {
       return handleDonation({tx,db,ref,booth,user,auth,input});
     }

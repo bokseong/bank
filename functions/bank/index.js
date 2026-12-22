@@ -2431,7 +2431,7 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     }
     if (order.festivalBoothId) {
       const {boothRef,booth}=ctx;
-      if (!booth || booth.merchantUid !== order.shopUid) throw new HttpsError('failed-precondition', '부스 결제 정보를 확인하세요.');
+      if (!booth || booth.archived || booth.merchantUid !== order.shopUid) throw new HttpsError('failed-precondition', '부스 결제 정보를 확인하세요.');
       const lines = order.items ?? [{name:order.productName,price:order.amount}];
       const products = catalogProducts(booth.products);
       const matched = lines.map(line=>line.productId
@@ -2672,7 +2672,8 @@ export const listManagedFestivalBooths = onCall({ region: REGION, enforceAppChec
   const query = admin ? booths : scoped ? booths.where(FieldPath.documentId(),'in',[...councilCatalogBooths,'council-donate']) : booths.where('managerUids', 'array-contains', request.auth.uid);
   const snapshot = await query.limit(300).get();
   if (!admin && !scoped && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
-  const visible = snapshot.docs.filter(doc => admin || scoped || (doc.id !== 'council-donate' && doc.id === profile.boothSession.boothId));
+  const visible = snapshot.docs.filter(doc => (!doc.get('archived') || (admin && request.data?.includeArchived === true)) &&
+    (admin || scoped || (doc.id !== 'council-donate' && doc.id === profile.boothSession.boothId)));
   return { admin, categories: festivalCategories, booths: visible.map(doc => ({ id: doc.id, ...doc.data(), ...(admin ? {deleteVersion:boothVersion(doc)} : {}), donationQrEligible:donationOperatorRoles.includes(profile.role) && doc.id==='council-donate', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
 export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
@@ -2718,6 +2719,7 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     const boothId = boothRef.id;
     if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스는 1·2급 관리자가 운영합니다. 별도 담당자를 지정할 수 없습니다.');
     const [booth, user] = await tx.getAll(boothRef,userRef);
+    if (booth.get('archived')) throw new HttpsError('failed-precondition','운영 종료된 부스는 담당자를 지정할 수 없습니다.');
     if (!booth.exists && !newRoom) throw new HttpsError('not-found', '부스를 찾을 수 없습니다.');
     const clear = {};
     if (!assigned && user.exists) {
@@ -2744,36 +2746,41 @@ export const setFestivalBoothManager = onCall({ region: REGION, enforceAppCheck:
     return { ok: true, boothId, managerUids: after };
   });
 });
-async function deleteUnusedBooth(request, id) {
+async function removeFestivalBooth(request, id) {
+  const archive = request.data.action === 'archive';
   if (!id || /^council(?:-|$)/.test(id)) throw new HttpsError('failed-precondition','학생회 고정 부스는 삭제할 수 없습니다.');
   return db.runTransaction(async tx => {
     await requireActiveRole(request,['admin1'],tx);
     const ref = db.collection('info/booths/items').doc(id);
     const doc = await tx.get(ref);
     if (!doc.exists) throw new HttpsError('not-found','부스를 찾을 수 없습니다.');
-    if (request.data.version !== boothVersion(doc)) throw new HttpsError('failed-precondition','부스 정보가 변경되었습니다. 새로고침 후 다시 선택하세요.');
+    if (doc.get('archived')) throw new HttpsError('failed-precondition','이미 운영이 종료된 부스입니다.');
+    if (request.data.version !== boothVersion(doc)) throw new HttpsError('failed-precondition','부스 정보가 변경되었습니다. 최신 정보를 확인하고 다시 시도하세요.',{reason:'booth_changed'});
     const booth = doc.data();
-    if (booth.lastNumber || booth.legacyMerchantUids?.length) {
-      throw new HttpsError('failed-precondition','발급한 티켓 또는 기존 정산 연결이 있는 부스는 삭제할 수 없습니다.');
-    }
-    const ledger = db.collection('bank/ledger/transactions');
-    const [tickets, sales, orders] = await Promise.all([
-      tx.get(db.doc('reservation/'+id).collection('tickets').limit(1)),
-      tx.get(ledger.where('festivalBoothId','==',id).limit(1)),
-      tx.get(db.collection('bank/checkout/orders').where('festivalBoothId','==',id).select('status','expiresAt','bookingUid','source','transactionId'))
-    ]);
-    if (!tickets.empty || !sales.empty ||
-        orders.docs.some(o => o.get('bookingUid') || o.get('source') === 'boothReservation' || o.get('status') === 'paid' || o.get('transactionId'))) {
-      throw new HttpsError('failed-precondition','거래·예약 이력 또는 기존 정산 연결이 있는 부스는 삭제할 수 없습니다.');
-    }
-    if (orders.docs.some(o => o.get('status') === 'pending' && !(o.get('expiresAt')?.toMillis() <= Date.now()))) {
-      throw new HttpsError('failed-precondition','사용 가능한 결제 QR이 있습니다. 만료 후 다시 시도하세요.');
-    }
-    const merchant = booth.merchantUid && await readProfile(db,booth.merchantUid,tx);
-    if (merchant && (!merchant.exists || merchant.get('systemMerchant') !== true || merchant.get('role') !== 'settlement' ||
-        merchant.get('settlementBoothId') !== id || merchant.get('balance') !== 0 ||
-        !(await tx.get(ledger.where('boothUid','==',booth.merchantUid).limit(1))).empty)) {
-      throw new HttpsError('failed-precondition','정산 계정 또는 거래 내역을 확인하세요.');
+    let merchant;
+    if (!archive) {
+      if (booth.lastNumber || booth.legacyMerchantUids?.length) {
+        throw new HttpsError('failed-precondition','발급한 티켓 또는 기존 정산 연결이 있는 부스는 삭제할 수 없습니다.');
+      }
+      const ledger = db.collection('bank/ledger/transactions');
+      const [tickets, sales, orders] = await Promise.all([
+        tx.get(db.doc('reservation/'+id).collection('tickets').limit(1)),
+        tx.get(ledger.where('festivalBoothId','==',id).limit(1)),
+        tx.get(db.collection('bank/checkout/orders').where('festivalBoothId','==',id).select('status','expiresAt','transactionId'))
+      ]);
+      if (!tickets.empty || !sales.empty ||
+          orders.docs.some(o => o.get('transactionId') || !['pending','expired','cancelled'].includes(o.get('status')))) {
+        throw new HttpsError('failed-precondition','거래·예약 이력 또는 기존 정산 연결이 있는 부스는 삭제할 수 없습니다.');
+      }
+      if (orders.docs.some(o => o.get('status') === 'pending' && !(o.get('expiresAt')?.toMillis() <= Date.now()))) {
+        throw new HttpsError('failed-precondition','결제 대기 중인 예약 또는 QR이 있습니다. 만료 후 다시 시도하세요.');
+      }
+      merchant = booth.merchantUid && await readProfile(db,booth.merchantUid,tx);
+      if (merchant && (!merchant.exists || merchant.get('systemMerchant') !== true || merchant.get('role') !== 'settlement' ||
+          merchant.get('settlementBoothId') !== id || merchant.get('balance') !== 0 ||
+          !(await tx.get(ledger.where('boothUid','==',booth.merchantUid).limit(1))).empty)) {
+        throw new HttpsError('failed-precondition','정산 계정 또는 거래 내역을 확인하세요.');
+      }
     }
     const managers = await Promise.all((booth.managerUids || []).map(uid => readProfile(db,uid,tx)));
     for (const manager of managers) {
@@ -2784,6 +2791,12 @@ async function deleteUnusedBooth(request, id) {
       }
       if (manager.get('workBooth') === id) changes.workBooth = FieldValue.delete();
       tx.update(manager.ref,changes);
+    }
+    if (archive) {
+      // Keep the booth ID and settlement references for existing tickets and refunds.
+      tx.update(ref,{archived:true, archivedAt:FieldValue.serverTimestamp(), updatedBy:request.auth.uid,
+        updatedAt:FieldValue.serverTimestamp(), visible:false, onsiteQrEnabled:false, managerUids:[]});
+      return {ok:true,boothId:id,archived:true};
     }
     if (merchant) {
       tx.delete(merchant.ref);
@@ -2799,10 +2812,10 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const input = request.data || {}, requestedId = String(input.id || '').trim();
-  if (input.action === 'delete') {
+  if (input.action === 'delete' || input.action === 'archive') {
     if (!admin) throw new HttpsError('permission-denied','1급 관리자만 부스를 삭제할 수 있습니다.');
     if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) throw new HttpsError('invalid-argument','부스 ID를 확인하세요.');
-    return deleteUnusedBooth(request,requestedId);
+    return removeFestivalBooth(request,requestedId);
   }
   const scoped = profile.role === 'admin2';
   if (scoped && !councilCatalogBooths.includes(requestedId)) throw new HttpsError('permission-denied','학생회 사진·키링 부스만 설정할 수 있습니다.');
@@ -2860,6 +2873,7 @@ export const saveFestivalBooth = onCall({ region: REGION, enforceAppCheck: true,
     const ref = booths.doc(id);
     current ??= await tx.get(ref);
     const old = current.data();
+    if (old?.archived) throw new HttpsError('failed-precondition','운영 종료된 부스의 ID는 기록 보존을 위해 재사용할 수 없습니다.');
     if (scoped) {
       await requireActiveRole(request,['admin2'],tx);
       if (!current.exists) throw new HttpsError('not-found','부스를 찾을 수 없습니다.');
@@ -3137,8 +3151,8 @@ export const setBingoOfficer = onCall({ region: REGION, enforceAppCheck: true },
   const profile = await requireActiveRole(request, bingoOperatorRoles);
   const booths = db.collection('info/booths/items');
   if (request.data?.action === 'listSpots') {
-    const rows = await booths.select('name','bingoSpot','bingoDonation').get();
-    return {booths:rows.docs.map(doc=>({id:doc.id,name:doc.get('name') || doc.id,spot:doc.get('bingoSpot') || (doc.get('bingoDonation') ? 'donation' : '')}))};
+    const rows = await booths.select('name','bingoSpot','bingoDonation','archived').get();
+    return {booths:rows.docs.filter(doc=>!doc.get('archived')).map(doc=>({id:doc.id,name:doc.get('name') || doc.id,spot:doc.get('bingoSpot') || (doc.get('bingoDonation') ? 'donation' : '')}))};
   }
   if (request.data?.action === 'assignSpot') {
     const {id,spot} = request.data;
@@ -3147,7 +3161,7 @@ export const setBingoOfficer = onCall({ region: REGION, enforceAppCheck: true },
     await db.runTransaction(async tx=>{
       await requireActiveRole(request,bingoOperatorRoles,tx);
       const booth=await tx.get(booths.doc(id));
-      if (!booth.exists) throw new HttpsError('not-found','부스가 없습니다.');
+      if (!booth.exists || booth.get('archived')) throw new HttpsError('not-found','부스가 없습니다.');
       for (const ref of await bingoSpotConflicts(tx,booths,spot,id)) tx.update(ref,{bingoSpot:'',bingoDonation:false});
       tx.update(booth.ref,{bingoSpot:spot,bingoDonation:false,updatedBy:request.auth.uid,updatedAt:FieldValue.serverTimestamp()});
     });

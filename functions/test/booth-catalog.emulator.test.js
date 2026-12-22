@@ -145,7 +145,7 @@ test('only admin1 can delete an unchanged unused booth and detach its managers',
   await assert.rejects(saveFestivalBooth.run({auth:{...auth,uid:'delete-second'},data}),{code:'permission-denied'});
   await assert.rejects(saveFestivalBooth.run({auth,data:{...data,id:'council-photo'}}),{code:'failed-precondition'});
   await ref.update({name:'변경'});
-  await assert.rejects(remove(),{code:'failed-precondition'});
+  await assert.rejects(remove(),{code:'failed-precondition',details:{reason:'booth_changed'}});
   data.version=await version();
   for (const [path,fields] of [
     ['reservation/'+id+'/tickets/test',{status:'waiting'}],
@@ -158,6 +158,7 @@ test('only admin1 can delete an unchanged unused booth and detach its managers',
     assert.equal((await rep.get()).get('boothSession.boothId'),id);
     await record.delete();
   }
+  await db.doc('bank/checkout/orders/cancelled-delete').set({festivalBoothId:id,source:'boothReservation',bookingUid:uid,status:'cancelled'});
   await remove();
   assert.equal((await ref.get()).exists,false);
   await assert.rejects(saveFestivalBooth.run({auth,data:{id,name:'이전 화면',roomId:'multi-bokseong',floor:1,products:[]}}),{code:'not-found'});

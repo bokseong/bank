@@ -106,8 +106,8 @@ function festivalDesk({ action, boothId, ...input }) {
 
 export const BOOTH_HANDLERS = {
   festivalDesk,
-  listManagedFestivalBooths: () => {
-    if (ROLE === "admin1") return { admin: true, categories: CATEGORIES, booths: Object.values(booths).map(view) };
+  listManagedFestivalBooths: ({includeArchived} = {}) => {
+    if (ROLE === "admin1") return { admin: true, categories: CATEGORIES, booths: Object.values(booths).filter(b => includeArchived || !b.archived).map(view) };
     if (inBoothMode()) return { admin: false, categories: CATEGORIES, booths: [view(booths["tteok-23"])] };
     throw fail("부스 담당자 모드가 필요합니다.");
   },
@@ -125,9 +125,10 @@ export const BOOTH_HANDLERS = {
     return { ok: true, boothId: id };
   },
   saveFestivalBooth: (input) => {
-    if (input.action === "delete") {
+    if (["delete","archive"].includes(input.action)) {
       if (ROLE !== "admin1" || !booths[input.id] || /^council(?:-|$)/.test(input.id)) throw fail("삭제할 수 없는 부스입니다.");
-      delete booths[input.id];
+      if (input.action === "archive") Object.assign(booths[input.id],{archived:true,visible:false,managerUids:[]});
+      else delete booths[input.id];
       return {ok:true};
     }
     const newGym = !input.id && input.floor === 3 && input.roomId === 'gym';

@@ -4,7 +4,7 @@ import {createHmac,randomUUID} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 import {festivalDesk} from '../bank/festival-desk.js';
-import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth,setFestivalBoothManager} from '../bank/index.js';
+import {createReservationCheckout,extendReservationPayment,processOrderPayment,saveFestivalBooth,setFestivalBoothManager,listManagedFestivalBooths,listFestivalBooths} from '../bank/index.js';
 import {readProfile} from '../bank/profile-path.js';
 
 test('photo in the garden and keyring in STEAM open after catalog setup',async(t)=>{
@@ -73,6 +73,25 @@ test('two gym clubs have separate managers, reservations and settlement balances
   await assert.rejects(call(saveFestivalBooth,admin,{...last,creationKey:randomUUID()}),{code:'resource-exhausted'});
   assert.deepEqual(await call(saveFestivalBooth,admin,last),result);
   assert.deepEqual(await call(saveFestivalBooth,admin,clubs[0]),first);
+
+  const id=first.boothId;
+  const find=async includeArchived=>(await call(listManagedFestivalBooths,admin,{includeArchived})).booths.find(b=>b.id===id);
+  const archive={action:'archive',id,version:(await find(false)).deleteVersion};
+  await assert.rejects(call(saveFestivalBooth,rep,archive),{code:'permission-denied'});
+  await assert.rejects(call(saveFestivalBooth,admin,{...archive,id:'council-photo'}),{code:'failed-precondition'});
+  await assert.rejects(call(saveFestivalBooth,admin,{...archive,action:'delete'}),{code:'failed-precondition'});
+  await call(saveFestivalBooth,admin,archive);
+  assert.equal(await find(false),undefined);
+  assert.equal((await find(true)).archived,true);
+  assert.equal((await listFestivalBooths.run({})).booths.some(b=>b.id===id),false);
+  assert.equal((await rep.get()).get('boothSession'),undefined);
+  assert.equal((await users.doc('booth-'+id).get()).get('balance'),100);
+  assert.equal((await db.doc('reservation/'+id+'/tickets/'+id+'-0001').get()).get('uid'),buyer.id);
+  for(const action of ['queue','sales','refundInbox']) await call(festivalDesk,admin,{action,boothId:id});
+  for(const action of ['order','setOnsiteQrEnabled']) await assert.rejects(call(festivalDesk,admin,{action,boothId:id,enabled:true}));
+  await assert.rejects(call(festivalDesk,buyer,{action:'reserve',boothId:id}),{code:'failed-precondition'});
+  await assert.rejects(call(saveFestivalBooth,admin,{...clubs[0],id}),{code:'failed-precondition'});
+  await assert.rejects(call(setFestivalBoothManager,admin,{assigned:true,uid:rep.id,boothId:id}),{code:'failed-precondition'});
 });
 
 test('booth booking snapshots the representative catalog and settles exactly once', async () => {
