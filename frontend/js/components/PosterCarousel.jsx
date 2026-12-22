@@ -130,7 +130,7 @@ export function PosterCarousel({ posters }) {
         {slides.map((poster, slot) => {
           const copy = loop && (slot === 0 || slot === count + 1);
           const i = loop ? (slot - 1 + count) % count : slot;
-          const img = <img src={`${base}${poster.image}`} alt={poster.alt} loading={i === 0 ? "eager" : "lazy"} draggable="false" />;
+          const img = <img src={poster.image.startsWith("https://") ? poster.image : base+poster.image} alt={poster.alt} loading={i === 0 ? "eager" : "lazy"} draggable="false" />;
           return (
             <div className="poster-slide" key={copy ? `copy-${slot}` : (poster.id || poster.image)} aria-hidden={copy || undefined} aria-roledescription="slide" aria-label={`${i + 1} / ${count}`}>
               {poster.href ? <a href={`${base}${poster.href}`} draggable="false" tabIndex={copy ? -1 : undefined}>{img}</a> : img}

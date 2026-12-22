@@ -572,7 +572,7 @@ function AdminHome({ config, onOpen }) {
     <h2 className="adm-group">운영</h2>
     <div className="adm-list" role="group" aria-label="운영 메뉴">
       <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
-      <MenuLink to="banners" title={adminViews.banners} note="GitHub 파일명·순서·노출 시간·부스 연결" onOpen={onOpen} />
+      <MenuLink to="banners" title={adminViews.banners} note="부스 신청 승인·이미지 등록·순서·노출 시간" onOpen={onOpen} />
       <MenuLink to="settings" title="운영 설정" note={operationSummary(config)} onOpen={onOpen} />
       <MenuLink to="council" title="학생회 예약 정산" note={council ? `보유 ${won(council.studentCouncilBalance)} · ${council.reservationPaymentCount}건` : "누적 결제와 보유 포인트"} onOpen={onOpen} />
       <MenuLink to="collector" title={adminViews.collector} note="자동 입금에 사용할 기기와 담당 계정 연결" onOpen={onOpen} />

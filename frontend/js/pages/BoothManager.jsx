@@ -1,3 +1,4 @@
+import { BoothBanner } from "../components/BannerManager";
 import "../../css/booth-manager.css";
 import { BoothSearch, LocationSearch, locationOptions, boothLabel } from "../components/BoothSearch";
 import {useQueueRefresh} from '../app/useQueueRefresh';
@@ -335,6 +336,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
       {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} canSetQr={full || councilAdmin} />}
       {tab === 'queue' && <QueueTab boothId={booth.id} council={council} scope={scope} />}
       {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} councilAdmin={councilAdmin} rooms={rooms} categories={categories} onSaved={onChanged} />}
+      {tab === 'info' && scope==='manager' && !councilAdmin && !admin && !creating && !booth.archived && <BoothBanner key={booth.id} boothId={booth.id} />}
       {tab === 'sales' && <SalesTab readOnly={scope === 'donation'} boothId={booth.id} requests={requests} revision={revision} />}
     </>
   );

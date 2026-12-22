@@ -1,0 +1,9 @@
+rules_version = '2';
+// Only the banner function writes files and issues temporary read URLs.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
