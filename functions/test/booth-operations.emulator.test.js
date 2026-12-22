@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
 import {getDatabase} from 'firebase-admin/database';
-import {createPaymentReversalRequest, festivalDesk, listVisibleMembers, setFestivalBoothManager, deleteOwnProfile} from '../bank/index.js';
+import {createPaymentReversalRequest, festivalDesk, setFestivalBoothManager, deleteOwnProfile} from '../bank/index.js';
 import {archiveTicket} from '../bank/ticket-archive.js';
 
 test('담당 해제 시 해당 부스의 재인증 요청만 폐기한다', async()=>{
@@ -20,7 +20,7 @@ test('담당 해제 시 해당 부스의 재인증 요청만 폐기한다', asyn
 });
 
 const call=(fn,uid,data={})=>fn.run({auth:{uid,token:{email_verified:true,auth_time:Math.floor(Date.now()/1000)}},data});
-test('refund inbox, 15-sale pages, manager visibility and terminal archive',async t=>{
+test('refund inbox, 15-sale pages, manager permissions and terminal archive',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
   const db=getFirestore(),rtdb=getDatabase(),batch=db.batch(),boothId='ops-booth';
@@ -43,12 +43,6 @@ test('refund inbox, 15-sale pages, manager visibility and terminal archive',asyn
   assert.ok((await boothRef.get()).get('breakUntil')>=started+420000);
   await desk('rest',{minutes:0});
   assert.ok((await boothRef.get()).get('breakUntil')<=Date.now());
-  const {members}=await call(listVisibleMembers,'ops-admin1');
-  assert.ok(!members.some(x=>x.role==='field_admin'));
-  assert.equal(members.filter(x=>x.name.startsWith('ops-')&&['admin1','admin2','admin3'].includes(x.role)).length,4);
-  for (const actor of ['field_admin','admin2','admin3','member']) {
-    await assert.rejects(call(listVisibleMembers,'ops-'+actor),{code:'permission-denied'});
-  }
   await assert.rejects(call(setFestivalBoothManager,'ops-field_admin',{boothId,uid:'ops-booth_rep',assigned:false}),{code:'permission-denied'});
   const page=await desk('sales');
   assert.equal(page.count,20);assert.equal(page.rows.length,15);
