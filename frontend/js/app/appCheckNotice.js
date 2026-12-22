@@ -10,6 +10,7 @@ export function appCheckNotice(error, now = Date.now()) {
   }
   const throttled = ["appCheck/throttled","appCheck/initial-throttle"].includes(error.code);
   return {
+    throttled,
     message: throttled ? "Firebase에서 앱 인증 재시도를 일시적으로 제한했습니다." : "앱 인증을 완료하지 못했습니다.",
     until: throttled && seconds ? now + seconds * 1000 : null,
     status: Number(error.customData?.httpStatus) || null

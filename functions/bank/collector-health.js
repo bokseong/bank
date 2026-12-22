@@ -18,12 +18,17 @@ export async function heartbeat(db,request,authorize,verify) {
     throw new HttpsError('invalid-argument','마지막 알림 시각을 확인하세요.');
   const message=lastNotificationAt!==undefined ? ['heartbeat-v3',deviceId,uid,at,applied,lastNotificationAt] :
     applied===undefined?['heartbeat',deviceId,uid,at]:['heartbeat-v2',deviceId,uid,at,applied];
+  const deviceRef=db.collection('bank/topup/collectorDevices').doc(deviceId);
+  const healthRef=heartbeatRef(db,deviceId);
+  const signedByOwner=device=>device.exists && device.get('uid')===uid &&
+    verify(device.get('publicKeySpki'),message.join('|'),signature);
   return db.runTransaction(async tx=>{
     await authorize(request,['admin1','deposit_checker'],tx);
-    const [device,health]=await tx.getAll(db.collection('bank/topup/collectorDevices').doc(deviceId),heartbeatRef(db,deviceId));
-    if(device.get('status')!=='active' || device.get('uid')!==uid ||
-        !verify(device.get('publicKeySpki'),message.join('|'),signature))
-      throw new HttpsError('permission-denied','등록된 기기를 확인하세요.');
+    const [device,health]=await tx.getAll(deviceRef,healthRef);
+    if(device.get('status')!=='active' || device.get('uid')!==uid)
+      throw new HttpsError('permission-denied','등록된 기기를 확인하세요.',{reason:'device_ineligible'});
+    if(!signedByOwner(device))
+      throw new HttpsError('permission-denied','등록된 기기를 확인하세요.',{reason:'signature_invalid'});
     if((health.get('signedAt')||0)>=at) throw new HttpsError('failed-precondition','이미 처리된 신호입니다.');
     const allowedPackages=packages(device);
     if(health.get('offline')) warn(tx,db,{state:'online',deviceId});
@@ -31,10 +36,24 @@ export async function heartbeat(db,request,authorize,verify) {
     const previous=health.get('uid')===uid ? health.get('lastNotificationAt')?.toMillis()||0 : 0;
     const latest=Math.max(previous,lastNotificationAt||0);
     tx.set(health.ref,{uid,signedAt:at,lastHeartbeatAt:stamp(),offline:false,
+      lastRejectedAt:FieldValue.delete(),lastRejectReason:FieldValue.delete(),rejectCount:FieldValue.delete(),
       reportsNotificationTime:lastNotificationAt!==undefined,
       lastNotificationAt:latest ? Timestamp.fromMillis(latest) : null,
       applied:applied??null,unsyncedSince:applied!=null && (!allowedPackages.length || applied!==allowedPackages.join(',')) ? (health.get('unsyncedSince') || stamp()) : null},{merge:true});
     return {connected:true,allowedPackages};
+  }).catch(async error=>{
+    const reason=error.details?.reason;
+    if(error.code==='permission-denied' && ['passkey_session_invalid','account_ineligible','device_ineligible'].includes(reason)){
+      // The failed transaction rolled back. Recheck ownership and signature under a fresh lock.
+      try {
+        await db.runTransaction(async tx=>{
+          const [device,health]=await tx.getAll(deviceRef,healthRef);
+          if(!signedByOwner(device) || (health.get('signedAt')||0)>=at) return;
+          tx.set(healthRef,{lastRejectedAt:stamp(),lastRejectReason:reason,rejectCount:FieldValue.increment(1)},{merge:true});
+        });
+      } catch { /* Diagnostic writes must never replace the original denial. */ }
+    }
+    throw error;
   });
 }
 
@@ -64,6 +83,8 @@ function describe(device,h,now) {
   const applied=assigned?h.get('applied'):null;
   const sync=applied==null?'unknown':banks.length && banks.join(',')===applied?'synced':'pending';
   return {id:device.id,email:device.get('email')||'',packages:banks,status,sync,
+    lastRejectedAt:h.get('lastRejectedAt')?.toMillis()||null,lastRejectReason:h.get('lastRejectReason')||null,
+    rejectCount:h.get('rejectCount')||0,
     lastHeartbeatAt:last || null,lastNotificationAt:assigned ? h.get('lastNotificationAt')?.toMillis() || null : null};
 }
 

@@ -23,13 +23,23 @@ export function AppCheckNotice() {
   if (!notice) return null;
   return <dialog ref={dialog} className="legal-modal" aria-labelledby="app-check-title" onClose={() => setNotice(null)}>
     <h2 id="app-check-title">앱 인증을 확인해 주세요</h2>
-    <p>{notice.message}</p>
-    {notice.until && <p><strong>{counting
-      ? "예상 대기 시간 " + Math.floor(remaining/3600) + "시간 " + Math.floor(remaining/60)%60 + "분 " + remaining%60 + "초"
-      : "안내된 대기 시간이 지났습니다."}</strong></p>}
-    <p>요청은 자동으로 다시 전송되지 않습니다. 연결 상태와 마지막 처리 결과를 확인한 뒤 다시 시도하세요.</p>
+    <AppCheckGuidance notice={notice} remaining={remaining}/>
     <p className="hint">문제가 계속되면 관리자에게 발생 시각과 오류 종류를 알려 주세요. 비밀번호와 인증 링크는 보내지 마세요.</p>
     <small>Firebase App Check{notice.status ? " · HTTP " + notice.status : ""}</small>
     <button type="button" onClick={() => dialog.current.close()}>확인하고 돌아가기</button>
   </dialog>;
+}
+
+export function AppCheckGuidance({notice,remaining}) {
+  return <>
+    <p>{notice.message}</p>
+    <p>결제나 충전 중이었다면 거래 내역을 먼저 확인하세요. 요청은 자동으로 다시 전송되지 않습니다.</p>
+    {notice.throttled && <>
+      <p>이 대기는 현재 화면에만 적용됩니다. 화면을 다시 열면 바로 재시도할 수 있습니다. 계속 실패하면 다른 네트워크나 기기를 사용하세요.</p>
+      <button type="button" onClick={() => window.location.reload()}>화면 다시 열기</button>
+    </>}
+    {notice.until && <p><strong>{remaining > 0
+      ? "예상 대기 시간 " + Math.floor(remaining/3600) + "시간 " + Math.floor(remaining/60)%60 + "분 " + remaining%60 + "초"
+      : "안내된 대기 시간이 지났습니다."}</strong></p>}
+  </>;
 }
