@@ -3,7 +3,7 @@ import {useState,useRef,useEffect} from 'react';
 import {httpsCallable} from 'firebase/functions';
 import {EmailAuthProvider,initializeRecaptchaConfig,reauthenticateWithCredential,reauthenticateWithPopup} from 'firebase/auth';
 import {auth,functions} from '../firebase';
-import {googleProvider,githubProvider} from '../app/shared';
+import {googleProvider,githubProvider,isRootAdmin} from '../app/shared';
 import {checkPassword} from '../../public/password-defense.js';
 import {friendlyError} from '../domain';
 import {kst,recordCsv,reports} from '../app/record-csv';
@@ -32,7 +32,7 @@ function Preview({result,report}){
     {ledger && report!=='credits' && <p>선택한 내역의 결제액 {number(t.gross)}P · 환불·취소 {number(t.refund)}P · 순매출 <strong>{number(t.gross-t.refund)}P</strong></p>}
     {['ledger','credits'].includes(report) && <p>계좌 입금 {number(t.cash)}원 · 추가 지급 {number(t.bonus)}P · 지급 {number(t.credit)}P · 회수 {number(t.recovered)}P · 순지급 {number(t.credit-t.recovered)}P</p>}
     {t.missing>0 && <p className="error">입금액 미기록 {t.missing}건은 계좌 입금 합계에서 제외했습니다.</p>}
-    <p className="hint">{report==='cloud'?'시각 · 서비스 · 심각도 · HTTP 상태':'시각 · 분류 · 행위 · 금액(P)'}</p>
+    <p className="hint">{report==='access'?'시각 · 등급 · 로그인 방식':report==='cloud'?'시각 · 서비스 · 심각도 · HTTP 상태':'시각 · 분류 · 행위 · 금액(P)'}</p>
     {preview.map((fields,i)=><p key={i} className="hint">{fields.map(x=>x??'—').join(' · ')}</p>)}
   </section>;
 }
@@ -42,6 +42,13 @@ export function RecordDownload(){
   const {report,from,to,studentId,boothId,minimal}=options;
   const [busy,setBusy]=useState(false),[message,show]=useState(''),[job,setJob]=useState(null);
   const [password,setPassword]=useState(''), active=useRef(null), mounted=useRef(true);
+  const [root,setRoot]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    const user=auth.currentUser;
+    isRootAdmin(user).then(ok=>{if(live && auth.currentUser===user)setRoot(ok);}).catch(()=>{});
+    return ()=>{live=false;};
+  },[]);
   const method=auth.currentUser?.providerData[0]?.providerId;
   useEffect(()=>{
     mounted.current=true;
@@ -87,7 +94,7 @@ export function RecordDownload(){
         const url=URL.createObjectURL(job.result.blob);
         const link=document.createElement('a');
         link.href=url;
-        link.download=['복성페이',reports[report][0],from||'처음',to||kst(job.result.cutoff).slice(0,10),minimal?'최소화':'상세'].join('_')+'.csv';
+        link.download=['복성페이',reports[report][0],from||'처음',to||kst(job.result.cutoff).slice(0,10),report==='cloud'?'HTTP':minimal?'최소화':'상세'].join('_')+'.csv';
         document.body.append(link);link.click();link.remove();
         setTimeout(()=>URL.revokeObjectURL(url),60000);
         setJob(null);show('CSV 다운로드를 요청했습니다.');
@@ -101,25 +108,31 @@ export function RecordDownload(){
 
   const locked=busy||!!job;
   return <form className="panel admin-settings" onSubmit={submit}>
-    <label>기록 종류<select disabled={locked} value={report} onChange={e=>change('report',e.target.value)}>
-      {downloadTypes.map(key=><option key={key} value={key}>{reports[key][0]}</option>)}
+    <label>기록 종류<select disabled={locked} value={report==='access'?'all':report} onChange={e=>change('report',e.target.value)}>
+      {downloadTypes.filter(key=>key!=='cloud'||root).map(key=><option key={key} value={key}>{reports[key][0]}</option>)}
     </select></label>
+    {['all','access'].includes(report) && <label className="switch-row">
+      <b>접속 기록만 다운로드</b>
+      <input type="checkbox" checked={report==='access'} disabled={locked}
+        onChange={e=>change('report',e.target.checked?'access':'all')}/>
+    </label>}
+    {report==='access' && <p className="hint">재접속·새로고침을 포함한 인증 회원의 접속 기록입니다. 같은 회원도 여러 건으로 집계됩니다.</p>}
     {report==='all' && <p className="hint">접속 기록, 운영·거래·예약 감사 로그와 결제·환불 로그를 포함합니다. 한 거래가 여러 로그에 남을 수 있습니다. 매출 집계는 서버 기록을 사용하세요.</p>}
     {report==='ledger' && <p className="hint">Firestore 거래 원장에서 결제·충전·환불·정정 내역을 조회합니다.</p>}
     {report==='combined' && <p className="hint">RTDB 로그와 Firestore 원장을 시각순으로 합칩니다. 한 거래가 여러 행에 표시될 수 있어 합계는 원장만 사용합니다.</p>}
-    {report==='cloud' && <p className="hint">Functions·Cloud Run의 시각, 서비스, 심각도, HTTP 상태만 내려받습니다. 시작일을 비우면 조회 종료 시점부터 최근 24시간을 조회합니다.</p>}
+    {report==='cloud' && <p className="hint">Functions·Cloud Run의 시각·서비스·심각도와 HTTP 메서드·경로·상태·소요 시간·IP를 내려받습니다. 본문과 URL 쿼리는 제외됩니다. 시작일을 비우면 조회 종료 시점부터 최근 24시간을 조회합니다.</p>}
     <label>시작일<input type="date" disabled={locked} value={from} onChange={e=>change('from',e.target.value)}/></label>
     <label>종료일<input type="date" disabled={locked} value={to} min={from} onChange={e=>change('to',e.target.value)}/></label>
     <p className="hint">한국 시각 기준으로 종료일을 포함합니다.</p>
     {report!=='cloud' && <>
     <label>학번 (선택)<StudentIdInput disabled={locked} value={studentId} onChange={id=>change('studentId',id)} /></label>
-    <label>부스 ID (선택)<input disabled={locked} placeholder="예시 booth-3124 또는 council" maxLength={128} value={boothId} onChange={e=>change('boothId',e.target.value.trim())}/></label>
+    {report!=='access' && <label>부스 ID (선택)<input disabled={locked} placeholder="예시 booth-3124 또는 council" maxLength={128} value={boothId} onChange={e=>change('boothId',e.target.value.trim())}/></label>}
     <p className="hint">빈 조건은 전체를 조회합니다. 학번과 부스는 현재 연결 기준이며 식별 정보가 없는 기록은 필터에서 제외됩니다.</p>
-    {report!=='ledger' && <label className="switch-row"><b>기술 기록 포함 (푸시 발송 영수증)</b>
+    {!['ledger','access'].includes(report) && <label className="switch-row"><b>기술 기록 포함 (푸시 발송 영수증)</b>
       <input type="checkbox" checked={!!options.includeTechnical} disabled={locked} onChange={e=>change('includeTechnical',e.target.checked)}/>
     </label>}
     <label className="switch-row"><b>개인정보 최소화 (선택)</b><input type="checkbox" checked={minimal} disabled={locked} onChange={e=>change('minimal',e.target.checked)}/></label>
-    <p className="hint">{minimal?'이름·사용자 UID·거래 식별자·메모·문서 경로와 변경 상세를 제외합니다.':'개인정보가 포함될 수 있습니다. 운영 담당자만 보관하고 사용 후 삭제하세요.'} 조회 조건과 처리 상태는 감사 로그에 남습니다.</p>
+    <p className="hint">{minimal?'이름·이메일·IP·사용자 UID·거래 식별자·메모·문서 경로와 변경 상세를 제외합니다.':'접속자 이름·이메일·UID·IP가 포함될 수 있습니다. 부정 이용 조사에만 사용하고 2026년 12월 30일에 사본도 파기하세요.'} 조회 조건과 처리 상태는 감사 로그에 남습니다.</p>
     </>}
     {job && !job.result && <p>5분 안에 기존 로그인 방식으로 본인 인증을 진행하세요.</p>}
     {job && !job.result && method==='password' && <label>현재 비밀번호<input type="password" autoComplete="current-password" required disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>}

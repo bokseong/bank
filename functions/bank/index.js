@@ -3,6 +3,7 @@ import './runtime.js';
 import { groupedReads, retryRefunds } from './refund-queue.js';
 import {operationalCall,reserveScan,checkServiceHealth,recordClientIssues,serviceReport} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
+import {accessIdentity,purgeAccessIdentities} from './access-identity.js';
 import {exportRecords} from './export-records.js';
 import { getFunctions } from 'firebase-admin/functions';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
@@ -323,8 +324,8 @@ async function readInitialViews(batch) {
   }
 }
 
-// Record authenticated document opens only. No account identifiers, URLs or request metadata.
-async function recordWebAccess(auth,member) {
+// Only use verified account fields and the server-observed address.
+async function recordWebAccess(auth,member,ip) {
   const token=auth.token, provider=token.firebase?.sign_in_provider;
   const method=provider==='custom' && token.passkeyLogin ? 'passkey' :
     ['password','google.com','github.com'].includes(provider) ? provider : 'other';
@@ -332,8 +333,11 @@ async function recordWebAccess(auth,member) {
   const accessRole=paymentRoles.includes(role) || role==='deposit_checker' ? role : 'other';
   const at=Date.now();
   try {
-    await rtdb.ref('audit/access/entries/'+at+'-'+crypto.randomUUID()).set({
-      at,action:'web_access',collection:'web',accessRole,method
+    const key=at+'-'+crypto.randomUUID();
+    const identity=accessIdentity(auth,member,ip,at);
+    await rtdb.ref('audit/access').update({
+      ['entries/'+key]:{at,action:'web_access',collection:'web',accessRole,method},
+      ...(identity ? {['identities/'+key]:identity} : {})
     });
   } catch { logger.warn('web access log write failed'); }
 }
@@ -361,7 +365,7 @@ export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},req
       const completed = await Promise.race([
         Promise.all([
           issues ? recordClientIssues(request.auth.uid,issues).catch(()=>false) : false,
-          access ? recordWebAccess(request.auth,result.member) : null
+          access ? recordWebAccess(request.auth,result.member,request.rawRequest?.ip) : null
         ]),
         new Promise(resolve=>{timer=setTimeout(()=>resolve(null),250);})
       ]);
@@ -2341,6 +2345,7 @@ export const expireStaleTopUpRequests = onSchedule({
     topupQueues.where('status','==','waiting').select('requestedPoints').get()
   ]);
   const operations=[
+    ()=>purgeAccessIdentities(rtdb,now.toMillis()).catch(()=>logger.warn('access_identity_purge_failed')),
     ()=>checkCollectorHealth(db),
     ()=>checkServiceHealth(db,alertAdministrators).catch(()=>console.warn('service_health_check_failed')),
     ...unsent.docs.map(d=>()=>notifyTopupExpiry(db,d.ref)),
