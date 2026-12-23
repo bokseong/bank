@@ -696,11 +696,14 @@ export const lookupReservation = checkedCall(async (request) => {
   catch (error) { throw new HttpsError('invalid-argument', error.message); }
   const tickets = db.collection('reservation/council/tickets');
   const snapshot = await (studentId ? tickets.where('studentIdNormalized', '==', studentId) : tickets.where('customerUid', '==', user.uid)).get();
+  const recoveryCodeHash = hashToken(recoveryCode);
   const documents = snapshot.docs
-    .filter((item) => ownedBy(item.data(), user) && item.data().studentName === studentName && item.data().recoveryCodeHash === hashToken(recoveryCode))
-    .sort((left, right) => (right.data().createdAt?.toMillis?.() || 0) - (left.data().createdAt?.toMillis?.() || 0));
+    .filter((item) => {
+      const row = item.data();
+      return ownedBy(row, user) && row.studentName === studentName && row.recoveryCodeHash === recoveryCodeHash;
+    })
+    .sort((left, right) => (right.get('createdAt')?.toMillis?.() || 0) - (left.get('createdAt')?.toMillis?.() || 0));
   if (!documents.length) throw new HttpsError('not-found', '학번과 이름이 일치하는 예약이 없습니다.');
-  const document = documents[0];
   const reservations = await Promise.all(documents.map(customerReservationView));
   return { reservation: reservations[0], reservations, recoveredViewOnly: true };
 });
@@ -712,7 +715,8 @@ export const getCustomerReservation = checkedCall(async (request) => {
   if (!reservationId || !/^[0-9a-f]{64}$/i.test(token)) throw new HttpsError('invalid-argument', '예약 token이 올바르지 않습니다.');
   const snapshot = await db.doc(`reservation/council/tickets/${reservationId}`).get();
   if (!snapshot.exists) throw new HttpsError('not-found', '예약이 없습니다.');
-  if (!ownedBy(snapshot.data(), user) || snapshot.data().customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 token이 일치하지 않습니다.');
+  const reservation = snapshot.data();
+  if (!ownedBy(reservation, user) || reservation.customerTokenHash !== hashToken(token)) throw new HttpsError('permission-denied', '예약 token이 일치하지 않습니다.');
   return { reservation: { ...await customerReservationView(snapshot),
     paymentTransactionId: snapshot.get('paymentTransactionId') || null } };
 });

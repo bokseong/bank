@@ -6,7 +6,7 @@ import {pickupRefundUntil} from './no-show.js';
 import {pickupPolicy} from './pickup-policy.js';
 import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
-import { profileRef, readProfile } from './profile-path.js';
+import { readProfile } from './profile-path.js';
 import { classStates, ownWaits } from './booth-wait.js';
 import { getFirestore, FieldPath, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -187,17 +187,17 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
     if (action === 'linkMerchant') {
       if (role !== 'admin1') deny();
       const uid = id(input.uid);
-      const account = await profileRef(db, uid, tx);
-      const old = (await tx.get(account)).data();
+      const account = await readProfile(db, uid, tx);
+      const old = account.data();
       if (old?.settlementBoothId === boothId) return {};
       if (!old || old.systemMerchant || normalizeRole(old.role) !== 'shop' || uid === 'reservation-system') deny();
       const linked = await tx.get(db.collection('info/booths/items').where('merchantUid','==',uid));
       if (linked.docs.some(doc => doc.id !== boothId)) throw new HttpsError('failed-precondition','이미 다른 부스에 연결된 계정입니다.');
       if (!booth.merchantUid) {
-        await assignSettlement(tx, db, ref, booth, await tx.get(account));
+        await assignSettlement(tx, db, ref, booth, account);
         return {};
       }
-      tx.update(account,{role:'settlement', systemMerchant:true, settlementBoothId:boothId});
+      tx.update(account.ref,{role:'settlement', systemMerchant:true, settlementBoothId:boothId});
       if (booth.merchantUid !== uid) tx.update(ref,{legacyMerchantUids:FieldValue.arrayUnion(uid)});
       return {};
     }

@@ -1,5 +1,5 @@
 import {inbox,remember} from './inbox.js';
-import { readProfile, profileRef } from './profile-path.js';
+import { readProfile, readProfiles } from './profile-path.js';
 import { createHash, randomUUID } from 'node:crypto';
 import webpush from 'web-push';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -61,7 +61,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
     const sub=subscriptionData(data.subscription);
     const device=db.collection('reservation/_alerts/waitPushDevices').doc(digest(sub.endpoint));
     return db.runTransaction(async tx=>{
-      const [settings,registered,profile]=await tx.getAll(ref,device,await profileRef(db,uid,tx));
+      const [profile,settings,registered]=await readProfiles(db,[uid],tx,ref,device);
       checkPersonalMode(profile.data(),request.auth);
       if (settings.get('enabled')===false) return {connected:false};
       if (!settings.exists) tx.create(ref,{enabled:true,extra:[],booths:{}});
@@ -80,7 +80,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   const sub=data.subscription ? subscriptionData(data.subscription) : null;
   if (boothId && data.enabled && !sub && !data.inherit) throw new HttpsError('failed-precondition','이 기기의 알림을 먼저 허용하세요.');
   return db.runTransaction(async tx=>{
-    const [profile,existing] = await tx.getAll(await profileRef(db, uid, tx),ref);
+    const [profile,existing] = await readProfiles(db, [uid], tx, ref);
     checkPersonalMode(profile.data(),request.auth);
     const current=existing.data() || {};
     const settings={enabled:current.enabled ?? true,extra:current.extra || [],booths:{...current.booths}};
