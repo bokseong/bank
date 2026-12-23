@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {httpsCallable} from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import {functions} from "../firebase";
 import {base} from "../app/shared";
 import {friendlyError} from "../domain";

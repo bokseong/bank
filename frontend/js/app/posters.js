@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {httpsCallable} from "firebase/functions";
+import {httpsCallable} from './deviceCall';
 import {functions} from "../firebase";
 
 export function usePosters() {

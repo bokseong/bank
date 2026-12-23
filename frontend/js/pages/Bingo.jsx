@@ -1,5 +1,5 @@
 import { doc, onSnapshot } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { ChevronRight, QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cellsFromBoard, isBingoToken, lineIndexes, rewardRows, stampText } from "../app/bingo";

@@ -1,5 +1,6 @@
 // Set global options before any transitive import can register a function.
 import './runtime.js';
+import {windowRef} from './error-window.js';
 import {onValueCreated} from 'firebase-functions/v2/database';
 import {manageIncidents,notifyIncident,tryIncident} from './incidents.js';
 import { groupedReads, retryRefunds } from './refund-queue.js';
@@ -802,6 +803,7 @@ export const updateUserAccess = operationalCall('updateUserAccess',{ region: REG
     }
     for (const {uid,target,previous,current,status} of plans) {
       if (bulk && current === role) continue;
+      if (status !== target.get("status")) tx.delete(windowRef(db,uid));
       const clearSession = previous !== role || status !== "active";
       relocateProfile(tx, db, uid, target, {
         role, status, ...(role === "member" || role === "teacher" ? {isTeacher:role === "teacher"} : {}),

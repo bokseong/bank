@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {Bell, X} from "lucide-react";
-import {httpsCallable} from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import {functions} from "../firebase";
 import {base} from "../app/shared";
 import {serverTime} from "../app/serverTime";

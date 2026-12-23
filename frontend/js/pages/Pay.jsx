@@ -2,7 +2,7 @@ import {trackPayment,paymentUnclear} from '../app/paymentRecovery';
 import { useActionProgress } from "../app/useActionProgress";
 import { serverTime, syncClock, useServerTimer } from "../app/serverTime";
 import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { PaymentCode } from '../components/PaymentSecurity';
 import { PasskeyHelp } from '../components/PasskeyHelp';
 import { authorize } from '../app/accountSecurity';

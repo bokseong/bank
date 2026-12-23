@@ -18,10 +18,9 @@ export function appCheckNotice(error, now = Date.now()) {
   };
 }
 
-export function notifyAppCheck(error) {
-  const notice = appCheckNotice(error);
+export function notifyAppCheck(error,show=true,notice=appCheckNotice(error)) {
   if (notice) recordAppCheck(error);
-  if (notice && typeof window !== "undefined" && window.dispatchEvent) {
+  if (notice && show && typeof window !== "undefined" && window.dispatchEvent) {
     window.dispatchEvent(new CustomEvent("festival:app-check", {detail:notice}));
   }
   return notice?.message;

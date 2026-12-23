@@ -1,5 +1,5 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
-import { httpsCallable } from 'firebase/functions';
+import {httpsCallable} from './deviceCall';
 import { signInWithCustomToken } from 'firebase/auth';
 import { auth, functions } from '../firebase';
 import { passkeySupport, promptDevice } from './passkeyBrowser';

@@ -3,7 +3,7 @@ import { useActionProgress } from "../app/useActionProgress";
 import { withProgress } from "../../public/action-progress.js";
 import { useServerTimer } from "../app/serverTime";
 import { Timestamp, collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { useEffect, useRef, useState } from "react";
 import { TOPUP_MAX, TOPUP_QUICK_ADDS, TOPUP_STEP, topUpPackages, topUpQueueView } from "../app/topup";
 import { friendlyError, won } from "../domain";

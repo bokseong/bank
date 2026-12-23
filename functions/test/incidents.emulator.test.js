@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
 import {HttpsError} from 'firebase-functions/v2/https';
-import {listActivityLogs} from '../bank/index.js';
+import {windowRef,countFailure} from '../bank/error-window.js';
+import {onCall} from '../bank/verified-call.js';
+import {listActivityLogs,updateUserAccess} from '../bank/index.js';
 import {recordIncident,notifyIncident,serviceFailure} from '../bank/incidents.js';
 import {ticketPattern} from '../bank/bs-codes.js';
 
@@ -53,4 +55,47 @@ test('BS tickets, admin isolation, filters, KST, alert grouping',async t=>{
   t.after(()=>rt.ref('audit/errors/entries/'+critical).remove());
   await notify(critical,(await rt.ref('audit/errors/entries/'+critical).get()).val());
   assert.equal(messages.length,2);
+});
+
+test('verified browser failures use a sliding ten minute window and manual admin recovery',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+  const db=getFirestore(),uid='window-member',admin='window-admin',device='a'.repeat(32);
+  const token={email_verified:true},auth={uid,token};
+  const limit=new HttpsError('resource-exhausted','busy');
+  const ref=db.doc('users/'+uid);
+  for(const id of [uid,admin,'window-other','window-protected']){
+    const user=db.doc('users/'+id);
+    await user.set({role:id===admin?'admin1':'member',status:'active',rootProtected:id==='window-protected',balance:123});
+    t.after(()=>user.delete());
+    t.after(()=>windowRef(db,id).delete());
+  }
+  t.after(()=>db.doc('reservation/council/bankAccess/'+uid).delete());
+  t.after(()=>db.doc('users/_directory/profileIds/'+uid).delete());
+  const now=Date.now();
+  assert.equal(await countFailure(null,device,limit),false);
+  assert.equal(await countFailure(auth,device,new HttpsError('permission-denied','expected')),false);
+  assert.equal(await countFailure({uid:'window-protected',token},device,limit),false);
+  assert.equal((await windowRef(db,uid).get()).exists,false);
+  await countFailure(auth,device,limit,now-600000);
+  await countFailure(auth,device,limit,now-500000);
+  await countFailure(auth,'b'.repeat(32),limit,now);
+  await countFailure({uid:'window-other',token},device,limit,now);
+  const endpoint=onCall({enforceAppCheck:true},request=>{
+    assert.deepEqual(request.data,{});
+    throw new HttpsError('unavailable','failure',{bsCode:'PAY-90'});
+  });
+  await assert.rejects(endpoint.run({auth,data:{_bsBrowser:device}}),{code:'unavailable'});
+  assert.equal((await ref.get()).get('status'),'active');
+  await countFailure(auth,device,new HttpsError('permission-denied','session',{reason:'passkey_session_invalid'}));
+  assert.equal((await ref.get()).get('status'),'suspended');
+  assert.equal((await ref.get()).get('balance'),123);
+  assert.equal((await db.doc('reservation/council/bankAccess/'+uid).get()).get('unifiedAdmin'),false);
+  const data={uid,role:'member',status:'active',expectedStatus:'suspended'};
+  await assert.rejects(updateUserAccess.run({auth:{uid:'window-other',token},data}),{code:'permission-denied'});
+  await updateUserAccess.run({auth:{uid:admin,token},data});
+  assert.equal((await ref.get()).get('status'),'active');
+  assert.equal((await windowRef(db,uid).get()).exists,false);
+  await Promise.all([1,2,3].map(()=>countFailure(auth,device,limit)));
+  assert.equal((await ref.get()).get('status'),'suspended');
 });

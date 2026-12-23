@@ -1,4 +1,4 @@
-import { notifyAppCheck } from "./app/appCheckNotice.js";
+import { appCheckNotice, notifyAppCheck } from "./app/appCheckNotice.js";
 export const won=n=>`${Number(n||0).toLocaleString('ko-KR')}원`;
 export function validAmount(value,max=1_000_000){const n=Number(value);return Number.isInteger(n)&&n>0&&n<=max?n:null}
 import {codes,label,ticketPattern,validCode} from '../../functions/bank/bs-codes.js';
@@ -12,22 +12,36 @@ const mapping = {
   'functions/resource-exhausted':'SYS-02','functions/unavailable':'SYS-01','functions/deadline-exceeded':'SYS-01',
   'unavailable':'SYS-21','firestore/unavailable':'SYS-21'
 };
-export function friendlyError(error, fallback) {
-  const notice=notifyAppCheck(error);
-  if(notice)return notice;
+export function loginCounter(){
+  const counts=new Map();
+  return code=>{
+    const count=(counts.get(code)||0)+1;
+    counts.set(code,count);
+    return count>=5;
+  };
+}
+
+export function friendlyError(error, fallback, loginAttempt) {
+  const appNotice=appCheckNotice(error);
+  const notice=notifyAppCheck(error,!loginAttempt,appNotice);
+  if(notice&&!loginAttempt)return notice;
   const details=error?.details;
   const server=validCode(details?.bsCode);
-  const code=server?details.bsCode:details?.reason==='passkey_session_invalid'?'SEC-32':
+  const code=notice?(appNotice.throttled?'SEC-61':'SEC-60'):
+    server?details.bsCode:details?.reason==='passkey_session_invalid'?'SEC-32':
     validCode(fallback)?fallback:validCode(error?.bsCode)?error.bsCode:
     Object.hasOwn(mapping,error?.code)?mapping[error.code]:'SYS-99';
   // Preserve actionable application validation messages, never put them in reports.
   const business=['functions/failed-precondition','functions/invalid-argument','functions/not-found',
     'functions/already-exists','functions/out-of-range','functions/aborted'].includes(error?.code);
-  if(code==='SYS-99' && (business || !error?.code) && /^[가-힣]/.test(error?.message))return error.message;
+  if(!loginAttempt && code==='SYS-99' && (business || !error?.code) && /^[가-힣]/.test(error?.message))return error.message;
   const [level,title,hint]=codes[code];
   const ticket=server && typeof details.ticket==='string' && ticketPattern.test(details.ticket)?details.ticket:'';
-  if(level>=3 && typeof window!=='undefined' && window.dispatchEvent){
-    window.dispatchEvent(new CustomEvent('festival:incident',{detail:{code,ticket}}));
+  const show=loginAttempt?loginAttempt(code):level>=3;
+  if(show && typeof window!=='undefined' && window.dispatchEvent){
+    window.dispatchEvent(new CustomEvent('festival:incident',{detail:{code,ticket,login:!!loginAttempt}}));
   }
+  if(notice)return notice;
+  if(loginAttempt&&code==='SYS-99'&&!error?.code&&/^[가-힣]/.test(error?.message))return error.message+' '+label(code);
   return [title,hint,label(code),ticket && '문의 '+ticket].filter(Boolean).join(' ');
 }

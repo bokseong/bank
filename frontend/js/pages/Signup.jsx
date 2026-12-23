@@ -1,7 +1,7 @@
 import { SignupNotices } from "../components/LegalModal";
 import { StudentIdInput } from "../components/StudentIdInput";
 import { signOut } from "firebase/auth";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { useState } from "react";
 import { base } from "../app/shared";
 import { friendlyError } from "../domain";

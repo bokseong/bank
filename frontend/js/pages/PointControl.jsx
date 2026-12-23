@@ -1,5 +1,5 @@
 import { useActionProgress } from "../app/useActionProgress";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { isAdmin1, canCreditRole, displayRole, roles } from "../app/shared";

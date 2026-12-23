@@ -8,7 +8,7 @@ export function IncidentNotice(){
   useEffect(()=>{
     function show({detail}){
       const {code,ticket}=detail||{};
-      if(!validCode(code)||codes[code][0]<3)return;
+      if(!validCode(code)||(!detail.login&&codes[code][0]<3))return;
       setFeedback('');
       setItem({code,ticket:ticketPattern.test(ticket)?ticket:''});
     }

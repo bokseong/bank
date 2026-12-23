@@ -15,7 +15,7 @@ import {serverTime,useServerTimer} from "../app/serverTime";
 // 서버(functions/bank/festival-desk.js, saveFestivalBooth)가 같은 규칙으로 다시 확인한다.
 import { useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
-import { httpsCallable } from 'firebase/functions';
+import {httpsCallable} from '../app/deviceCall';
 import { checkPassword } from '../../public/password-defense.js';
 import { QRCodeSVG } from 'qrcode.react';
 import { doc, onSnapshot } from 'firebase/firestore';

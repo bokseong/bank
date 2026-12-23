@@ -10,7 +10,7 @@ import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
 import { BannerManager } from "../components/BannerManager";
 import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { RefreshCw } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { runAccessChange } from "../app/accessChanges";

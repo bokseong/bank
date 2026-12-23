@@ -1,5 +1,5 @@
 import {useEffect,useState,useRef} from 'react';
-import {httpsCallable} from 'firebase/functions';
+import {httpsCallable} from '../app/deviceCall';
 import {auth,functions} from '../firebase';
 import {isRootAdmin} from '../app/shared';
 import {cell} from '../app/deposit-csv';

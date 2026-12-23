@@ -1,6 +1,6 @@
 import { withProgress } from "../../public/action-progress.js";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { Banknote, QrCode } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { base, types } from "../app/shared";
