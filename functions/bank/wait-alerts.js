@@ -1,5 +1,5 @@
 import {inbox,remember} from './inbox.js';
-import { readProfile, profileRef } from './profile-path.js';
+import { readProfile, readProfiles } from './profile-path.js';
 import { createHash, randomUUID } from 'node:crypto';
 import webpush from 'web-push';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -61,7 +61,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
     const sub=subscriptionData(data.subscription);
     const device=db.collection('reservation/_alerts/waitPushDevices').doc(digest(sub.endpoint));
     return db.runTransaction(async tx=>{
-      const [settings,registered,profile]=await tx.getAll(ref,device,await profileRef(db,uid,tx));
+      const [profile,settings,registered]=await readProfiles(db,[uid],tx,ref,device);
       checkPersonalMode(profile.data(),request.auth);
       if (settings.get('enabled')===false) return {connected:false};
       if (!settings.exists) tx.create(ref,{enabled:true,extra:[],booths:{}});
@@ -80,7 +80,7 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   const sub=data.subscription ? subscriptionData(data.subscription) : null;
   if (boothId && data.enabled && !sub && !data.inherit) throw new HttpsError('failed-precondition','이 기기의 알림을 먼저 허용하세요.');
   return db.runTransaction(async tx=>{
-    const [profile,existing] = await tx.getAll(await profileRef(db, uid, tx),ref);
+    const [profile,existing] = await readProfiles(db, [uid], tx, ref);
     checkPersonalMode(profile.data(),request.auth);
     const current=existing.data() || {};
     const settings={enabled:current.enabled ?? true,extra:current.extra || [],booths:{...current.booths}};
@@ -207,7 +207,7 @@ export async function notifyOperations(db,notice,kind,title,body,link) {
     const settings=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
     if (!settings.exists || settings.get('enabled')===false) continue;
     const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
-    if (!devices.empty) await sendToDevices(db,notice.ref,devices,uid,{operations:true,boothDeparture:kind==='departure',kind,body},kind+'-'+notice.id);
+    if (!devices.empty) await sendToDevices(db,notice.ref,devices,uid,{operations:true,boothDeparture:kind==='departure',kind,body,...(kind==='banner'&&{page:link})},kind+'-'+notice.id);
   }
 }
 
@@ -253,8 +253,9 @@ export async function notifyPersonal(db,ref,uid,kind,title,body,page,options={})
   const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
   if(devices.empty) return;
   // Keep transaction amounts out of the lock screen.
-  await sendToDevices(db,ref,devices,uid,{...options,personal:true,title,page,
-    body:kind==='ledger'?'거래 내역에서 확인하세요.':body},'notice-'+item.id.slice(0,32));
+  const {pushBody,...flags}=options;
+  await sendToDevices(db,ref,devices,uid,{...flags,personal:true,title,page,
+    body:kind==='ledger'?'거래 내역에서 확인하세요.':(pushBody||body)},'notice-'+item.id.slice(0,32));
 }
 
 export async function notifyTopupExpiry(db,ref) {

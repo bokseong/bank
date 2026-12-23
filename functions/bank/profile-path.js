@@ -14,11 +14,12 @@ export function profileId(uid, data) {
   return number || uid;
 }
 
+const userRef = (db, uid, route) => db.collection('users').doc(route.get('profileId') || uid);
+
 export async function readProfile(db, uid, tx) {
   const read = ref => tx ? tx.get(ref) : ref.get();
   const route = await read(routeRef(db, uid));
-  const ref = db.collection('users').doc(route.get('profileId') || uid);
-  const snap = await read(ref);
+  const snap = await read(userRef(db, uid, route));
   assertProfileOwner(snap, uid);
   return snap;
 }
@@ -28,8 +29,15 @@ export function assertProfileOwner(snap, uid) {
     throw new HttpsError('failed-precondition', '계정 경로가 다른 사용자와 충돌합니다.');
 }
 
-export async function profileRef(db, uid, tx) {
-  return (await readProfile(db, uid, tx)).ref;
+// Return verified profiles in input order, followed by the related documents.
+export async function readProfiles(db, uids, tx, ...related) {
+  const reader = tx || db;
+  if (!uids.length) return related.length ? reader.getAll(...related) : [];
+  const routes = await reader.getAll(...uids.map(uid => routeRef(db, uid)));
+  const refs = routes.map((route, i) => userRef(db, uids[i], route));
+  const snapshots = await reader.getAll(...refs, ...related);
+  uids.forEach((uid, i) => assertProfileOwner(snapshots[i], uid));
+  return snapshots;
 }
 
 // tx.create protects against a concurrent claim on the same document ID.

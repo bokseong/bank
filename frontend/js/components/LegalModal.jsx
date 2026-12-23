@@ -1,12 +1,6 @@
 import { useRef } from "react";
-import about from "../../about.html?raw";
+import { template } from "../app/aboutTemplate";
 
-// Only the checked-in templates are inserted. No account or URL input is HTML.
-function template(id) {
-  const html = about.split('<template id="' + id + '-content">')[1]?.split('</template>')[0];
-  if (!html?.trim()) throw new Error("안내문을 불러오지 못했습니다.");
-  return html;
-}
 const notices = ["terms", "privacy", "laws"].map(template).join("");
 const contact = template("site-contact");
 

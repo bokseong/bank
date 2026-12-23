@@ -1,4 +1,4 @@
-import { profileRef, routeRef, profileId, relocateProfile } from '../../functions/bank/profile-path.js';
+import { readProfile, routeRef, profileId, relocateProfile } from '../../functions/bank/profile-path.js';
 import {readFile} from 'node:fs/promises';import {applicationDefault,initializeApp} from 'firebase-admin/app';import {getAuth} from 'firebase-admin/auth';import {FieldValue,getFirestore} from 'firebase-admin/firestore';
 const file=process.argv[2];if(!file){console.error('사용법: npm run provision -- users.json');process.exit(1)}
 initializeApp({credential:applicationDefault(),projectId:'hs-bokseong'});const auth=getAuth(),db=getFirestore();const rows=JSON.parse(await readFile(file,'utf8'));
@@ -8,8 +8,7 @@ for (const row of rows) {
 }
 await db.doc('info/site').set({festivalName:'복성페이',announcement:'안전하고 즐거운 축제가 되길 바랍니다.',systemOpen:true,paymentsEnabled:true,topupEnabled:true,autoTopupEnabled:false,topupOrderExpirySeconds:60,bankAccountLabel:'학생회 운영 계좌',bankAccountNumber:'',refundEnabled:true,minPayment:1,maxPayment:1000000,updatedAt:FieldValue.serverTimestamp()},{merge:true});
 for(const row of rows){if(!['member','shop','admin1','admin2','deposit_checker'].includes(row.role)||!row.email||!row.password||!row.name)throw new Error('각 항목에 email, password, name, role(member|shop|admin1|admin2|deposit_checker)이 필요합니다.');let user;try{user=await auth.getUserByEmail(row.email)}catch(e){if(e.code!=='auth/user-not-found')throw e;user=await auth.createUser({email:row.email,password:row.password,displayName:row.name})}await db.runTransaction(async tx => {
-  const ref = await profileRef(db, user.uid, tx);
-  const old = await tx.get(ref);
+  const old = await readProfile(db, user.uid, tx);
   const studentId = String(row.studentId || old.get('studentId') || '');
   const fields = {name:row.name, studentId, role:row.role, status:'active', updatedAt:FieldValue.serverTimestamp()};
   if (old.exists && old.get('studentId') && old.get('studentId') !== studentId)

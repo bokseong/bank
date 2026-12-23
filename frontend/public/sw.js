@@ -26,7 +26,7 @@ self.addEventListener('push', event => {
       body: personal || topupNotice ? body : topupExpired ? time+'에 입금 기한이 끝났습니다. 이전 안내 금액으로 송금하지 마세요.' : boothDeparture ? '부스 대표가 탈퇴했습니다. 담당자 배정을 확인하세요.' : operations && kind && body ? body : operations ? '거래 점검 항목이 있습니다. 관리자 화면에서 확인하세요.' : refund ? '새 환불 요청이 있습니다. 부스 관리에서 확인해 주세요.' : statusBody ? (typeof number==='number' ? number+'번' : number)+' · '+statusBody : ahead === 0 ? '내 차례입니다.' : '앞에 '+ahead+'팀이 남았습니다.',
       icon: new URL('icons/app-icon-192.png', self.registration.scope).href,
       badge: new URL('icons/notification-badge.png', self.registration.scope).href,
-      tag, data: {wait:true,page:personal||kind==='incident'?page:null,topupExpired:!!topupExpired || !!topupNotice,refund:!!refund,operations:!!operations,kind,boothDeparture:!!boothDeparture}
+      tag, data: {wait:true,page:personal||kind==='incident'||kind==='banner'?page:null,topupExpired:!!topupExpired || !!topupNotice,refund:!!refund,operations:!!operations,kind,boothDeparture:!!boothDeparture}
     });
   })());
 });
@@ -34,7 +34,7 @@ self.addEventListener('notificationclick', event => {
   if (!event.notification.data?.wait) return;
   event.notification.close();
   const page=event.notification.data.page;
-  const direct=/^admin\.html\?ticket=[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}#errors$/.test(page) || ['history.html','reservations.html'].includes(page) || /^booth-management\.html\?booth=[\w-]{1,128}#refunds$/.test(page);
+  const direct=/^admin\.html\?ticket=[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}#errors$/.test(page) || ['history.html','reservations.html','booth.html#banner','admin.html#banners'].includes(page) || /^booth-management\.html\?booth=[\w-]{1,128}#refunds$/.test(page);
   const url = new URL(direct ? page : event.notification.data.topupExpired ? 'topup.html' : event.notification.data.boothDeparture ? 'admin.html#booths' : ['review','late'].includes(event.notification.data.kind) ? 'deposit.html?review=new' : ['online','offline'].includes(event.notification.data.kind) ? 'admin.html#collector' : event.notification.data.operations ? 'admin.html#recovery' : event.notification.data.refund ? 'booth-management.html' : 'reservations.html',self.registration.scope).href;
   event.waitUntil(self.clients.matchAll({type:'window'}).then(windows => {
     const existing=windows.find(client=>client.url===url);

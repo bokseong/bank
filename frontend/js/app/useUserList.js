@@ -5,9 +5,26 @@ import { collection, doc, getDoc, getDocs, limit, orderBy, query, onSnapshot, st
 import { useEffect, useRef, useState } from "react";
 import { db } from "../firestoreClient";
 
+export function userRow(snapshot) {
+  const data = snapshot.data();
+  return { ...data, id: data.uid || snapshot.id };
+}
+
+function refreshUserIn(setUsers) {
+  return async uid => {
+    try {
+      const snap = await profileAccess(db, uid, {doc,onSnapshot}).get(getDoc);
+      const data = snap.data();
+      setUsers(list => data
+        ? list.map(u => u.id === uid ? { ...data, id: uid, rootProtected: u.rootProtected } : u)
+        : list.filter(u => u.id !== uid));
+    } catch { /* 다음 조회 때 반영된다. */ }
+  };
+}
+
 // 사용자 목록은 실시간 구독 대신 필요할 때 한 번만 읽는다.
 // 축제 중에는 잔액이 계속 바뀌어 전체 구독 시 결제마다 관리자 화면에 읽기 비용이 발생한다.
-export function useUserList(enabled, field, onError) {
+export function useUserList(enabled, onError) {
   const [users, setUsers] = useState([]),
     [loading, setLoading] = useState(false);
   const errorRef = useRef(onError);
@@ -15,18 +32,13 @@ export function useUserList(enabled, field, onError) {
   async function reload() {
     setLoading(true);
     try {
-      const snap = await getDocs(query(collection(db, "users"), orderBy(field, field === "createdAt" ? "desc" : "asc")));
-      setUsers(snap.docs.map((d) => ({ id: d.data().uid || d.id, ...d.data() })));
+      const snap = await getDocs(query(collection(db, "users"), orderBy("name")));
+      setUsers(snap.docs.map(userRow));
     } catch { errorRef.current?.(); } finally { setLoading(false); }
   }
   // 한 사용자만 다시 읽어 목록에 반영한다(권한·잔액 변경 직후).
-  async function refreshUser(uid) {
-    try {
-      const snap = await profileAccess(db, uid, {doc,onSnapshot}).get(getDoc);
-      setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { ...snap.data(), id: uid, rootProtected: u.rootProtected } : u)) : list.filter((u) => u.id !== uid));
-    } catch { /* 다음 새로고침 때 반영된다. */ }
-  }
-  useEffect(() => { if (enabled) void reload(); }, [enabled, field]);
+  const refreshUser = refreshUserIn(setUsers);
+  useEffect(() => { if (enabled) void reload(); }, [enabled]);
   return { users, loading, reload, refreshUser };
 }
 
@@ -62,7 +74,7 @@ export function useUserQuery(onError) {
       const snap = await getDocs(query(collection(db, "users"), ...constraints));
       if (lastRef.current !== spec) return;
       const docs = spec.pageSize ? snap.docs.slice(0, spec.pageSize) : snap.docs;
-      const page = docs.map(d => ({ ...d.data(), id: d.data().uid || d.id })).filter(u => u.name || u.studentId || u.role);
+      const page = docs.map(userRow).filter(u => u.name || u.studentId || u.role);
       await Promise.all(page.map(async u=>{ u.rootProtected=await isRootUid(u.id); }));
       if (lastRef.current !== spec) return;
       setUsers(previous => after ? [...new Map([...previous, ...page].map(u => [u.id, u])).values()] : page);
@@ -78,12 +90,7 @@ export function useUserQuery(onError) {
     if (constraints) lastRef.current = { constraints, pageSize };
     return fetchPage(lastRef.current);
   }
-  async function refreshUser(uid) {
-    try {
-      const snap = await profileAccess(db, uid, {doc,onSnapshot}).get(getDoc);
-      setUsers((list) => snap.exists() ? list.map((u) => (u.id === uid ? { ...snap.data(), id: uid, rootProtected: u.rootProtected } : u)) : list.filter((u) => u.id !== uid));
-    } catch { /* 다음 조회 때 반영된다. */ }
-  }
+  const refreshUser = refreshUserIn(setUsers);
   function applyChanges(changes, additions) {
     setUsers(list => applyAccessChanges(list, changes, additions));
   }

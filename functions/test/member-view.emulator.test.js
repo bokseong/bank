@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getFirestore} from 'firebase-admin/firestore';
+import {readProfiles} from '../bank/profile-path.js';
 import {initialMemberView} from '../bank/index.js';
 
 assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
@@ -53,4 +54,30 @@ test('startup batch isolates users, sessions and route changes',async()=>{
   assert.equal(single.member.balance,505);
   await db.doc('users/_directory/profileIds/view-0').update({profileId:'view-admin'});
   assert.equal(await view(ids[0]),null);
+});
+
+test('profile batch reads routes once, preserves order and checks each owner', async () => {
+  const ids = Array.from({length: 40}, (_, i) => 'batch-user-' + i);
+  const route = db.doc('users/_directory/profileIds/' + ids[1]);
+  const batch = db.batch();
+  batch.set(route, {profileId: 'batch-moved'});
+  batch.set(db.doc('users/batch-moved'), {uid: ids[1]});
+  batch.set(db.doc('users/' + ids[0]), {uid: ids[0]});
+  await batch.commit();
+  await db.runTransaction(async tx => {
+    const sizes = [];
+    const reader = {getAll(...refs) {
+      sizes.push(refs.length);
+      return tx.getAll(...refs);
+    }};
+    assert.deepEqual(await readProfiles(db, [], reader), []);
+    const docs = await readProfiles(db, ids, reader, db.doc('info/site'));
+    assert.deepEqual(sizes, [40, 41]);
+    assert.equal(docs[0].id, ids[0]);
+    assert.equal(docs[1].id, 'batch-moved');
+    assert.equal(docs[2].exists, false);
+    assert.equal(docs.at(-1).ref.path, 'info/site');
+  });
+  await route.update({profileId: ids[0]});
+  await assert.rejects(readProfiles(db, ids), {code: 'failed-precondition'});
 });

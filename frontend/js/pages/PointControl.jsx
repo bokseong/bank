@@ -1,7 +1,7 @@
 import { useActionProgress } from "../app/useActionProgress";
 import {httpsCallable} from '../app/deviceCall';
 import { RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isAdmin1, canCreditRole, displayRole, roles } from "../app/shared";
 import { useUserList } from "../app/useUserList";
 import { friendlyError, validAmount, won } from "../domain";
@@ -82,7 +82,7 @@ function RecipientPicker({ users, selected, onSelect, disabled }) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(-1);
   const list = useRef(null);
-  const results = searchRecipients(users, term);
+  const results = useMemo(() => searchRecipients(users, term), [users, term]);
   const expanded = open && !!term.trim() && !disabled;
   const active = expanded ? results[index] : null;
   useEffect(() => {
@@ -150,7 +150,7 @@ export function PointControl({ profile, config }) {
   const manualLimit = 50000;
   const sending = useRef(false);
   const [submitting,setSubmitting] = useState(false);
-  const { users, loading, reload, refreshUser } = useUserList(fullAccess, "name", () => setMsg("계정 목록을 불러올 수 없습니다."));
+  const { users, loading, reload, refreshUser } = useUserList(fullAccess, () => setMsg("계정 목록을 불러올 수 없습니다."));
   async function adjust(e) {
     e.preventDefault();
     if (sending.current) return;
@@ -174,7 +174,7 @@ export function PointControl({ profile, config }) {
       setMsg("포인트 조절을 기록했습니다.");
     } catch (e) { setMsg(friendlyError(e)); } finally { sending.current=false; setSubmitting(false); }
   }
-  const eligible = users.filter(u => u.status === "active" && !u.systemMerchant && canCreditRole(profile.role, u.role));
+  const eligible = useMemo(() => users.filter(u => u.status === "active" && !u.systemMerchant && canCreditRole(profile.role, u.role)), [users, profile.role]);
   const recipient = eligible.find(u => u.id === form.uid);
   const listLoading = loading;
   useActionProgress(listLoading || submitting, submitting ? "포인트를 충전하고 있어요" : "회원 목록을 불러오고 있어요");

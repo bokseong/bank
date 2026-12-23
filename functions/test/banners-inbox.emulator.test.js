@@ -1,4 +1,4 @@
-import {handleBanners} from '../bank/banners.js';
+import {handleBanners,notifyBannerReview} from '../bank/banners.js';
 import sharp from 'sharp';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -254,9 +254,26 @@ test('push errors preserve the ledger and inbox, bound retries and isolate devic
   assert.equal((await db.doc('users/'+uid).get()).get('balance'),123);
 });
 
-test('private banner uploads require active assignment and admin1 review',async()=>{
+test('private banner uploads require active assignment and admin1 review',async t=>{
+  const sent=[];
+  t.mock.method(webpush,'sendNotification',async (_,payload)=>sent.push(JSON.parse(payload)));
+  const deliver=async()=>{
+    const jobs=await db.collection('info/banners/notifications').get();
+    for(const data of jobs.docs){
+      await notifyBannerReview.run({data});
+      await notifyBannerReview.run({data});
+    }
+  };
+  const inbox=async uid=>(await db.doc('reservation/_alerts/inboxes/'+uid).get()).get('items')||[];
   const rep='banner-rep',boothId='banner-submission',other='banner-other';
   await seed(rep,'booth_rep');
+  await seed(a,'admin1');
+  for(const uid of [a,rep]){
+    const device=db.doc('reservation/_alerts/waitPushDevices/'+uid);
+    await device.set({uid});
+    t.after(()=>device.delete());
+    await db.doc('reservation/_alerts/waitAlertSettings/'+uid).set({enabled:true});
+  }
   await db.doc('users/'+rep).update({boothSession:{boothId,authTime:123}});
   const booth=db.doc('info/booths/items/'+boothId);
   await booth.set({managerUids:[rep],name:'Test'});
@@ -271,13 +288,27 @@ test('private banner uploads require active assignment and admin1 review',async(
   const request={action:'submit',alt:'booth banner',boothId,imageData,published:true};
   await assert.rejects(call(rep,{...request,boothId:other}),{code:'permission-denied'});
   await assert.rejects(call(rep,{...request,imageData:'not-image'}),{code:'invalid-argument'});
+  await assert.rejects(call(rep,{...request,preferredTime:'x'.repeat(101)}),{code:'invalid-argument'});
+  const first=await call(rep,request);
+  await call(rep,{action:'cancel',boothId,revision:first.revision});
+  await deliver();
+  assert.equal(sent.length,0);
+  assert.equal(files.size,0);
+  request.preferredTime='점심시간';
   await call(rep,request);
+  await assert.rejects(call(rep,{action:'cancel',boothId,revision:first.revision}),{code:'aborted'});
+  await deliver();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].uid,a);
+  assert.equal((await inbox(a))[0].page,'admin.html#banners');
+  assert.equal((await call(rep,{action:'mine',boothId})).pending.preferredTime,'점심시간');
   await assert.rejects(call(rep,request),{code:'already-exists'});
   const list=()=>call(b,{action:'list'}).then(x=>x.items);
   assert.equal((await list()).length,0);
   assert.equal((await call(rep,{action:'mine',boothId})).pending.alt,request.alt);
   const review=async()=>{
     const {submissions,version}=await call(a,{action:'manage'});
+    assert.equal(submissions[0].preferredTime,request.preferredTime);
     return {action:'approve',version,boothId,revision:submissions[0].revision};
   };
   const payload=await review();
@@ -285,18 +316,48 @@ test('private banner uploads require active assignment and admin1 review',async(
   await assert.rejects(call(rep,payload),{code:'permission-denied'});
   await booth.update({managerUids:[]});
   await assert.rejects(call(a,payload),{code:'invalid-argument'});
-  await call(a,{...payload,action:'reject'});
+  await assert.rejects(call(a,{...payload,action:'reject',reason:'  '}),{code:'invalid-argument'});
+  await call(a,{...payload,action:'reject',reason:'시간 변경 필요'});
+  await deliver();
+  assert.ok((await inbox(rep))[0].body.includes('시간 변경 필요'));
+  assert.equal(sent[1].title,'홈 배너 반려');
+  assert.ok(!JSON.stringify(sent[1]).includes('시간 변경 필요'));
   assert.equal(files.size,0);
   await booth.update({managerUids:[rep]});
   await call(rep,request);
-  const approved=await call(a,await review());
+  const proposal=await review();
+  const approved=await call(a,{...proposal,published:true});
+  await assert.rejects(call(rep,{action:'cancel',boothId,revision:proposal.revision}),{code:'aborted'});
+  await deliver();
+  assert.equal(sent[2].title,'홈 배너 승인');
+  assert.equal((await inbox(rep))[0].title,'홈 배너 승인');
+  assert.equal((await list()).length,0);
+  const {items}=await call(a,{action:'manage'});
+  const publish={action:'publish',version:approved.version,id:items[0].id,published:true};
+  await assert.rejects(call(rep,publish),{code:'permission-denied'});
+  const visible=await call(a,publish);
   const [item]=await list();
   assert.equal(item.image,'https://storage.googleapis.com/file0');
   assert.equal(item.href,'festival/?booth='+boothId);
   assert.equal(item.object,undefined);
-  await call(a,{action:'delete',version:approved.version,id:item.id});
+  assert.equal(item.preferredTime,undefined);
+  const hidden=await call(a,{...publish,version:visible.version,published:false});
+  assert.equal((await list()).length,0);
+  const removed=await call(a,{action:'delete',version:hidden.version,id:item.id});
   assert.equal(files.size,0);
-  const saved=await call(a,{action:'save',imageData,version:approved.version+1,boothId,alt:'admin',published:true,start:null,end:null});
+  const saved=await call(a,{action:'save',imageData,version:removed.version,boothId,alt:'admin',published:true,start:null,end:null});
   assert.equal((await list()).length,1);
   await call(a,{action:'delete',version:saved.version,id:(await list())[0].id});
+
+  // Race the same revision. Exactly one decision can own the uploaded image.
+  const last=await call(rep,request);
+  const reviewData=await review();
+  const race=await Promise.allSettled([call(rep,{action:'cancel',boothId,revision:last.revision}),call(a,reviewData)]);
+  assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(race.find(x=>x.status==='rejected').reason.code,'aborted');
+  assert.equal((await call(rep,{action:'mine',boothId})).pending,null);
+  const final=await call(a,{action:'manage'});
+  assert.equal(final.items.length,files.size);
+  if(final.items.length)await call(a,{action:'delete',version:final.version,id:final.items[0].id});
+  await deliver();
 });

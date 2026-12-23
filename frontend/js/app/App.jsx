@@ -247,7 +247,6 @@ function HelpLink({ href }) {
 }
 
 export function Root() {
-  const page = location.pathname.split("/").pop() || "index.html";
   const environment = detectInstallEnvironment();
 
   useEffect(() => {

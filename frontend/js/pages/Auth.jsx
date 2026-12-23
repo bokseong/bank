@@ -2,9 +2,9 @@ import { isAccountSuspended } from "../../public/account-suspension.js";
 import { accountEmail } from "../app/accountEmail";
 import { createUserWithEmailAndPassword, initializeRecaptchaConfig, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { CalendarCheck, Map, QrCode } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useActionProgress } from "../app/useActionProgress";
-import { SignupNotices } from "../components/LegalModal";
+import { lazyPage } from "../app/lazyPage";
 import { ProviderButtons } from "../components/ProviderButtons";
 import { friendlyError, loginCounter } from "../domain";
 import { auth, functions } from "../firebase";
@@ -13,6 +13,8 @@ import { checkPassword, createPasswordWorker } from "../../public/password-defen
 import { loginWithKey } from "../app/accountSecurity";
 import { PasskeyHelp } from "../components/PasskeyHelp";
 import SchoolLogo from "../logo";
+
+const SignupNotices = lazyPage(() => import("../components/LegalModal"), "SignupNotices");
 
 export function Auth() {
   const [email, setEmail] = useState(""),
@@ -191,7 +193,11 @@ export function Auth() {
           비밀번호 찾기 및 재설정
         </button>
         <ProviderButtons busy={busy} onProvider={oauth} mode="로그인" />
-        {error?.includes("계정 이용이 정지") && <SignupNotices contactOnly />}
+        {error?.includes("계정 이용이 정지") && (
+          <Suspense fallback={<p role="status">문의 정보를 불러오는 중…</p>}>
+            <SignupNotices contactOnly />
+          </Suspense>
+        )}
       </section>
     </main>
   );
