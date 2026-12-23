@@ -15,7 +15,7 @@ import { RefreshCw } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { runAccessChange } from "../app/accessChanges";
 import { base, displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
-import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
+import { USER_QUERY_LIMIT, userRow, userSearchConstraints, useUserQuery } from "../app/useUserList";
 import { CollectorRegistration } from "../components/CollectorRegistration";
 import { HistoryList } from "../components/HistoryList";
 import { friendlyError, validAmount, won } from "../domain";
@@ -184,42 +184,6 @@ async function reviewProfileChange(item, approve) {
   const result = await httpsCallable(functions, "reviewProfileChangeRequest", { limitedUseAppCheckTokens: true })({ uid: item.uid, approve });
   const state = result.data?.state;
   return state === "approved" ? "정보 수정 요청을 승인했습니다." : state === "rejected" && result.data?.reason === "student_id_taken" ? "요청 학번이 이미 사용 중이어서 반려했습니다." : "정보 수정 요청을 반려했습니다.";
-}
-
-export function ProfileChangeRequestAdmin() {
-  const runTask=useAdminTask();
-  const [requests, setRequests] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
-  const load = async () => {
-    setBusy(true);
-    setMsg("");
-    try {
-      const result = await httpsCallable(functions, "listProfileChangeRequests")();
-      setRequests(result.data?.requests || []);
-    } catch (error) {
-      setMsg(friendlyError(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-  useEffect(() => { void load(); }, []);
-  async function review(item, approve) {
-    setBusy(true);
-    setMsg("");
-    try {
-      setMsg(await reviewProfileChange(item, approve));
-      await load();
-    } catch (error) {
-      if (error) setMsg(friendlyError(error));
-      setBusy(false);
-    }
-  }
-  return <section className="panel profile-change-admin">
-    <div className="section-heading"><div><h2>이름·학번 수정 요청</h2><p className="hint">승인 시 학번 중복을 다시 검사한 뒤 계정 정보에 반영합니다.</p></div><button type="button" className="secondary" disabled={busy} onClick={load}>새로고침</button></div>
-    {!requests.length && !busy && <p className="empty">처리 대기 중인 정보 수정 요청이 없습니다.</p>}
-    <div className="list">{requests.map((item) => <article className="external-merchant-row" key={item.id}><div><b>{item.currentName} · {item.currentStudentId}</b><small>변경 요청: {item.requestedName} · {item.requestedStudentId}</small><small>요청 시각: {item.requestedAt ? new Date(item.requestedAt).toLocaleString("ko-KR") : "확인 중"}</small></div><div><button disabled={busy} onClick={() => runTask(()=>review(item, true))}>승인</button><button className="danger" disabled={busy} onClick={() => runTask(()=>review(item, false))}>반려</button></div></article>)}</div>
-    {busy && <p className="hint">요청을 확인하는 중입니다…</p>}
-    {msg && <p className="notice">{msg}</p>}
-  </section>;
 }
 
 // 부스 대표·정산 대기 계정은 수가 적어 이 등급들만 읽는다.
@@ -428,25 +392,27 @@ function MenuLink({ to, href, title, note, onOpen }) {
   </a>;
 }
 
-// 첫 화면에 필요한 숫자만 가볍게 모은다: 집계(count)와 부스 대표·정산 대기 계정(소수)만 읽는다.
-function useAdminOverview(enabled) {
+// 통계 응답을 기다리지 않고 처리 목록을 표시한다.
+function useAdminOverview() {
   const [data, setData] = useState({});
-  async function load() {
-    const usersRef = collection(db, "users");
-    const tasks = {
-      counts: Promise.all([getCountFromServer(usersRef), getCountFromServer(query(usersRef, where("status", "==", "active")))])
-        .then(([all, active]) => ({ total: all.data().count, active: active.data().count })),
-      requests: httpsCallable(functions, "listProfileChangeRequests")().then(r => r.data?.requests || []),
-      council: httpsCallable(functions, "getStudentCouncilSummary")().then(r => r.data),
-      people: getDocs(query(usersRef, where("role", "in", ["booth_rep", "class_rep", "shop", "booth"])))
-        .then(snap => snap.docs.map(d => ({ id: d.data().uid || d.id, ...d.data() }))),
-      booths: httpsCallable(functions, "listManagedFestivalBooths")().then(r => r.data?.booths || []),
-    };
-    const results = await Promise.allSettled(Object.values(tasks));
-    setData(Object.fromEntries(Object.keys(tasks).map((key, i) => [key, results[i].status === "fulfilled" ? results[i].value : null])));
+  const usersRef = collection(db, "users");
+  function update(key, promise) {
+    return promise.catch(() => null).then(value => setData(prev => ({ ...prev, [key]: value })));
   }
-  useEffect(() => { if (enabled) void load(); }, [enabled]);
-  return [data, load];
+  function reloadPeople() {
+    return Promise.all([
+      update("requests", httpsCallable(functions, "listProfileChangeRequests")().then(r => r.data?.requests || [])),
+      update("people", getDocs(query(usersRef, where("role", "in", BOOTH_ROLES))).then(s => s.docs.map(userRow))),
+    ]);
+  }
+  useEffect(() => {
+    void reloadPeople();
+    void update("counts", Promise.all([getCountFromServer(usersRef), getCountFromServer(query(usersRef, where("status", "==", "active")))])
+      .then(([all, active]) => ({ total: all.data().count, active: active.data().count })));
+    void update("council", httpsCallable(functions, "getStudentCouncilSummary")().then(r => r.data));
+    void update("booths", httpsCallable(functions, "listManagedFestivalBooths")().then(r => r.data?.booths || []));
+  }, []);
+  return [data, reloadPeople];
 }
 
 function CollectorStopLink({config}) {
@@ -528,12 +494,15 @@ function BoothPaymentControl({config,booths}) {
 
 function AdminHome({ config, onOpen }) {
   const runTask=useAdminTask();
-  const [data, reload] = useAdminOverview(true);
+  const [data, reloadPeople] = useAdminOverview();
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const { counts, requests, council, people, booths } = data;
   const reps = (people || []).filter(u => u.status === "active" && normalizeRole(u.role) === "booth_rep");
   const unlinked = (people || []).filter(u => !u.systemMerchant && normalizeRole(u.role) === "shop");
-  const unplaced = booths ? reps.filter(u => !booths.some(b => b.managerUids?.includes(u.id))) : [];
+  const assigned = new Set(booths?.flatMap(b => b.managerUids || []));
+  const unplaced = booths ? reps.filter(u => !assigned.has(u.id)) : [];
+  const pending = [requests, people, booths].includes(undefined);
+  const incomplete = [requests, people, booths].includes(null);
   const total = (requests?.length || 0) + (unlinked.length ? 1 : 0) + (unplaced.length ? 1 : 0);
   const names = list => list.slice(0, 3).map(u => u.studentId ? `${u.name} ${u.studentId}` : u.name).join(", ") + (list.length > 3 ? ` 외 ${list.length - 3}명` : "");
   async function toggleFestival(){
@@ -549,7 +518,7 @@ function AdminHome({ config, onOpen }) {
   const healthy = !config.festivalEnded && config.systemOpen && config.paymentsEnabled && !config.collectorPaused;
   async function review(item, approve) {
     setBusy(true); setMsg("");
-    try { setMsg(await reviewProfileChange(item, approve)); await reload(); }
+    try { setMsg(await reviewProfileChange(item, approve)); await reloadPeople(); }
     catch (error) { if (error) setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   }
@@ -558,10 +527,11 @@ function AdminHome({ config, onOpen }) {
     <h2 className="adm-group">입금 확인</h2>
     <DepositTasks config={config} />
     <section className="adm-todo" aria-labelledby="adm-todo-title">
-      <h2 id="adm-todo-title">계정·부스 처리 {data.requests !== undefined && <span className="adm-count">{total}</span>}</h2>
-      {data.requests === undefined && <p className="adm-empty">확인하는 중…</p>}
-      {data.requests !== undefined && total === 0 && <p className="adm-empty">지금 처리할 일이 없어요.</p>}
-      {requests?.map(item => <div className="adm-req" key={item.id}>
+      <h2 id="adm-todo-title">계정·부스 처리 {!pending && !incomplete && <span className="adm-count">{total}</span>}</h2>
+      {pending && <p className="adm-empty">확인하는 중…</p>}
+      {!pending && incomplete && <p className="adm-empty">일부 목록을 불러오지 못했습니다. 새로고침해 주세요.</p>}
+      {!pending && !incomplete && total === 0 && <p className="adm-empty">지금 처리할 일이 없어요.</p>}
+      {people !== undefined && requests?.map(item => <div className="adm-req" key={item.id}>
         <span><b>이름·학번 수정 요청</b><small>{item.currentName} {item.currentStudentId} → {item.requestedName} {item.requestedStudentId}</small></span>
         <div className="adm-req__actions">
           <button type="button" disabled={busy} onClick={() => runTask(()=>review(item, true))}>승인</button>

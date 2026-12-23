@@ -52,8 +52,6 @@ export { paymentRoles, autoTopupRoles, donationOperatorRoles, adminRoles, bingoO
 
 export const isAdmin1 = (profile) => profile?.role === "admin1";
 
-export const isAdmin2 = (profile) => normalizeRole(profile?.role) === "admin2" || isAdmin1(profile);
-
 export const isDepositChecker = (profile) => profile?.role === "deposit_checker";
 
 export const defaultConfig = {
