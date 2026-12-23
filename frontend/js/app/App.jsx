@@ -1,3 +1,4 @@
+import { IncidentNotice } from "../components/IncidentNotice";
 import { AppCheckNotice } from "../components/AppCheckNotice";
 import {PaymentRecovery} from '../components/PaymentRecovery';
 import { useActionProgress } from "./useActionProgress";
@@ -260,6 +261,7 @@ export function Root() {
     <>
       <React.Suspense fallback={<div role="status" className="loading">불러오는 중…</div>}><App /></React.Suspense>
       <AppCheckNotice />
+      <IncidentNotice />
       <SiteFooter />
     </>
   );

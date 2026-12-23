@@ -61,9 +61,7 @@ export function Auth() {
       lock.current = false;
       setMethod("");
       if (!["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(error.code)) {
-        setError(error.code === "auth/email-already-in-use"
-          ? "이메일 또는 비밀번호를 확인하세요. 필요한 경우 비밀번호를 재설정하세요."
-          : friendlyError(error));
+        setError(friendlyError(error));
       }
     }
   }

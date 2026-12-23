@@ -1,3 +1,4 @@
+import {tryIncident,incidentNotice} from './incidents.js';
 import {isFreePayment} from './payment-audit.js';
 import {createHash} from 'node:crypto';
 import {getDatabase} from 'firebase-admin/database';
@@ -173,12 +174,13 @@ export async function checkOperations(){
     return;
   }
   const signature=createHash('sha256').update(JSON.stringify(kinds.map(k=>[k,report.counts[k]]))).digest('hex');
+  const critical=!!(report.counts.balance || report.counts.merchant);
   if (alert && !alert.retry) {
     if (alert.signature===signature) {
       if (alert.pending) await ref.child('alert/pending').remove();
       return;
     }
-    if (Date.now()-alert.sentAt<3600000) {
+    if (!critical && Date.now()-alert.sentAt<3600000) {
       await ref.child('alert/pending').set(true);
       return;
     }
@@ -186,12 +188,13 @@ export async function checkOperations(){
   const retry=alert?.retry && alert.signature===signature;
   const sentAt=retry ? alert.sentAt : Date.now();
   const attempts=retry ? alert.attempts+1 : 1;
+  const ticket=critical && (retry && alert.ticket || await tryIncident('PAY-71','checkOperations',{external:true}));
   let sent;
   try {
-    sent=await alertAdministrators(db,'ops-'+sentAt,retry ? alert.delivered || [] : []);
+    sent=await alertAdministrators(db,'ops-'+sentAt,retry ? alert.delivered || [] : [],false,ticket?incidentNotice('PAY-71',ticket):null);
   } catch {
     sent={failed:true,delivered:retry ? alert.delivered || [] : []};
   }
   if (sent.failed) console.error('Administrator notification delivery incomplete');
-  await ref.child('alert').set({signature,sentAt,attempts,retry:sent.failed && attempts<3,delivered:sent.failed ? sent.delivered : []});
+  await ref.child('alert').set({signature,sentAt,attempts,...(ticket && {ticket}),retry:sent.failed && attempts<3,delivered:sent.failed ? sent.delivered : []});
 }

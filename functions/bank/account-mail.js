@@ -70,6 +70,7 @@ async function reserve(kind, email, ip) {
 }
 
 // This endpoint must also serve signed-out reset requests and unverified signups.
+import {tryIncident} from './incidents.js';
 export const sendAccountEmail = onCall({region:'asia-northeast3', enforceAppCheck:true,
   consumeAppCheckToken:true, maxInstances:6, secrets:[loopsKey,zohoToken]}, async req=>{
   if (req.app?.alreadyConsumed) throw new HttpsError('unauthenticated','다시 시도해 주세요.');
@@ -98,7 +99,9 @@ export const sendAccountEmail = onCall({region:'asia-northeast3', enforceAppChec
   } catch (err) {
     if (kind === 'reset' && err.code === 'auth/user-not-found') return {ok:true};
     warn('auth_mail_delivery_failed',{kind});
-    if (kind === 'verify') throw new HttpsError('unavailable','인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+    const ticket=await tryIncident('SEC-72','sendAccountEmail',{httpStatus:503});
+    if (kind === 'verify') throw new HttpsError('unavailable','인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+      {bsCode:'SEC-72',...(ticket && {ticket})});
   }
   return {ok:true};
 });

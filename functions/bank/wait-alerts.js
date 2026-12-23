@@ -393,7 +393,7 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
 }
 
 // Admin notices contain no names, amounts or transaction IDs.
-export async function alertAdministrators(db,tag,previous,service=false) {
+export async function alertAdministrators(db,tag,previous,service=false,notice=null) {
   const title=service?'서버 상태 점검 필요':'거래 점검 알림';
   const body=service?'최근 서버 오류 또는 응답 지연이 늘었습니다. 관리자 화면에서 확인하세요.':'관리자 화면에서 거래 점검 항목을 확인하세요.';
   const admins=await db.collection('users').where('role','in',['admin1','admin']).get();
@@ -401,7 +401,7 @@ export async function alertAdministrators(db,tag,previous,service=false) {
   const deliveries=await Promise.allSettled(admins.docs.map(async user=>{
     const uid=user.get('uid') || user.id;
     if (user.get('status')!=='active' || user.get('systemMerchant')) return;
-    if (!await remember(db,uid,tag,title,body,'admin.html#recovery')) return;
+    if (!await remember(db,uid,tag,notice?.title||title,notice?.body||body,notice?.page||'admin.html#recovery')) return;
     const settings=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
     if (!settings.exists || settings.get('enabled')===false) return;
     const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
@@ -413,7 +413,7 @@ export async function alertAdministrators(db,tag,previous,service=false) {
       if ((fresh.get('uid') || fresh.id)!==uid || fresh.get('status')!=='active' || normalizeRole(fresh.get('role'))!=='admin1' ||
           owner.get('uid')!==uid || !preference.exists || preference.get('enabled')===false) return;
       try {
-        await webpush.sendNotification(subscriptionData(owner.get('subscription')),JSON.stringify({uid,tag,operations:true,...(service&&{kind:'service',body})}),{
+        await webpush.sendNotification(subscriptionData(owner.get('subscription')),JSON.stringify({uid,tag,operations:true,...(service&&{kind:'service',body}),...(notice&&{...notice,kind:'incident'})}),{
           TTL:600,timeout:10000,topic:digest(tag).slice(0,32),urgency:'high',
           vapidDetails:{subject:'https://bokseong.github.io/bank/',...pair}
         });

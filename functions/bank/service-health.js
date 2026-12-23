@@ -1,3 +1,4 @@
+import {serviceFailure,tryIncident} from './incidents.js';
 import {HttpsError} from 'firebase-functions/v2/https';
 import { onCall } from './verified-call.js';
 import {getDatabase,ServerValue} from 'firebase-admin/database';
@@ -48,6 +49,12 @@ export function operationalCall(name,options,handler){
     catch(error){
       limited=error.code==="resource-exhausted" || error.code===8;
       failed=!(error instanceof HttpsError) || serverErrors.has(error.code);
+      // Never report a failure in the incident reader as another incident.
+      if(failed && !limited && name!=='listActivityLogs' && error?.code!=='aborted' &&
+        (!(error instanceof HttpsError) || ['internal','unknown','data-loss','unavailable'].includes(error.code) ||
+          (error.code==='deadline-exceeded' && ['processOrderPayment','payReservationCheckout'].includes(name)))){
+        throw await serviceFailure(name,error,request.auth.token?.role);
+      }
       throw error;
     }finally{
       if(process.env.FUNCTIONS_EMULATOR!=='true' && !process.env.FIRESTORE_EMULATOR_HOST){
@@ -123,6 +130,15 @@ export async function checkServiceHealth(db,alert){
     ref.child('clientIssues').orderByKey().endAt(String(minute-2880)).limitToFirst(120).get()
   ]);
   const report={...summarize(recent.val()||{}),at:now};
+  // Reuse the existing per-minute buckets, never trust browser reports as server failures.
+  const bursts=Object.entries(recent.val()||{}).filter(([key,rows])=>
+    Object.values(rows).reduce((n,row)=>n+(row.limited||0),0)>=10);
+  for(const [key,rows] of bursts){
+    const claim=await ref.child('limitedNotice').transaction(last=>Number(last||0)<Number(key)?Number(key):undefined);
+    if(claim.committed)await tryIncident('SYS-02','requestLimits',{
+      count:Object.values(rows).reduce((n,row)=>n+(row.limited||0),0),httpStatus:429
+    });
+  }
   const changes={report};
   old.forEach(row=>{changes['minutes/'+row.key]=null;});
   expired.forEach(row=>{changes['clientIssues/'+row.key]=null;});
