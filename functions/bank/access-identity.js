@@ -12,10 +12,14 @@ export function accessIdentity(auth,member,ip,at){
   };
 }
 
+// Cache only completed cleanup, never member data. A cold start rechecks RTDB.
+const completed=new WeakSet();
 export async function purgeAccessIdentities(rt,now){
-  if(now<identityDeadline) return;
+  if(now<identityDeadline || completed.has(rt)) return;
   const root=rt.ref('audit/access');
   // Repeat during the first hour for writes in flight. Retry after any missed schedule.
-  if(now>=identityDeadline+3600000 && (await root.child('purgedAt').get()).exists()) return;
-  await root.update({identities:null,purgedAt:now});
+  const finalSweep=identityDeadline+3600000;
+  const done=now>=finalSweep && (await root.child('purgedAt').get()).val()>=finalSweep;
+  if(!done) await root.update({identities:null,purgedAt:now});
+  if(now>=finalSweep) completed.add(rt);
 }

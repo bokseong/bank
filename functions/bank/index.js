@@ -4,7 +4,7 @@ import { groupedReads, retryRefunds } from './refund-queue.js';
 import {operationalCall,reserveScan,checkServiceHealth,recordClientIssues,serviceReport} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
 import {accessIdentity,purgeAccessIdentities} from './access-identity.js';
-import {exportRecords} from './export-records.js';
+import {exportRecords,readAuditRows} from './export-records.js';
 import { getFunctions } from 'firebase-admin/functions';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { beforeUserSignedIn } from 'firebase-functions/v2/identity';
@@ -291,7 +291,7 @@ async function readInitialViews(batch) {
   try {
     const {site,profiles}=await db.runTransaction(async tx=>{
       const uids=[...new Set(batch.map(entry=>entry.auth.uid))];
-      const includeSite=batch.some(entry=>!entry.balanceOnly);
+      const includeSite=batch.some(entry=>entry.includeSite);
       const routes=await tx.getAll(...uids.map(uid=>routeRef(db,uid)),...(includeSite?[db.doc('info/site')]:[]));
       const site=includeSite ? routes.pop() : null;
       const ids=routes.map((route,i)=>route.get('profileId') || uids[i]);
@@ -344,19 +344,21 @@ async function recordWebAccess(auth,member,ip) {
 
 export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},request=>{
   requireSignedIn(request);
+  const access=request.data?.webAccess===true;
+  const accessOnly=access && request.data.accessOnly===true;
+  const balanceOnly=request.data?.balanceOnly===true;
   const view = new Promise((resolve,reject)=>{
     pendingInitialViews++;
     peakInitialViews = Math.max(peakInitialViews, pendingInitialViews);
     const batch=initialReads;
-    batch.push({auth:request.auth,balanceOnly:request.data?.balanceOnly===true,resolve,reject});
+    batch.push({auth:request.auth,balanceOnly,includeSite:!balanceOnly && !accessOnly,resolve,reject});
     if (batch.length===1) setImmediate(()=>{
       if (initialReads===batch) initialReads=[];
       void readInitialViews(batch);
     });
     if (batch.length===32) initialReads=[];
   });
-  const access=request.data?.webAccess===true;
-  if (request.data?.balanceOnly || (!access && !request.data?.appCheckIssues)) return view;
+  if (balanceOnly || (!access && !request.data?.appCheckIssues)) return view;
   return view.then(async result => {
     if (!result?.member || result.member.status !== "active") return result;
     let timer;
@@ -369,7 +371,7 @@ export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},req
         ]),
         new Promise(resolve=>{timer=setTimeout(()=>resolve(null),250);})
       ]);
-      if(access && request.data.accessOnly===true) return {ok:true};
+      if(accessOnly) return {ok:true};
       return issues ? {...result,issuesAccepted:completed?.[0]===true} : result;
     } finally { clearTimeout(timer); }
   });
@@ -1146,35 +1148,25 @@ export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: 
 });
 
 export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }, async request => {
-  await requireActiveRole(request, ["admin", "admin1"]);
+  const admin=await requireActiveRole(request, ["admin", "admin1"]);
   const before = request.data?.before;
   if (before != null && (typeof before !== "string" || !/^[\w-]{1,160}$/.test(before))) throw new HttpsError("invalid-argument","잘못된 조회 위치입니다.");
-  const rows = await paymentLogPage(before,50);
-  await recordAuditRead(request.auth.uid,'payments');
-  return { rows: rows.slice(0, 50), more: rows.length > 50 };
+  const merged=await readAuditRows(rtdb,'payments',ref=>before?ref.orderByKey().endBefore(before):ref.orderByKey(),50);
+  const rows=[...merged.keys()].sort().reverse().slice(0,50).map(key=>({...merged.get(key),transactionId:key}));
+  await recordAuditRead(request.auth.uid,'payments',admin.name);
+  return {rows,more:merged.size>50};
 });
 
-async function paymentLogPage(before,limit) {
-  const merged = new Map();
-  for (const path of ['paymentLogs','audit/transactions/payments']) {
-    let query=rtdb.ref(path).orderByKey();
-    if (before) query=query.endBefore(before);
-    const snapshot=await query.limitToLast(limit+1).get();
-    snapshot.forEach(child=>{merged.set(child.key,child.val());});
-  }
-  return [...merged.keys()].sort().reverse().map(key=>({...merged.get(key),transactionId:key}));
-}
-
 export const listPaymentRecovery = operationalCall('listPaymentRecovery',{ region: REGION, enforceAppCheck: true }, async request => {
-  await requireActiveRole(request, ["admin1", "admin"]);
+  const admin=await requireActiveRole(request, ["admin1", "admin"]);
   if(request.data?.scanNow===true){
     await reserveScan(db);
-    await recordAuditRead(request.auth.uid,'settlement_check');
+    await recordAuditRead(request.auth.uid,'settlement_check',admin.name);
     return {scannedNow:true,health:await scanLedger(db)};
   }
   const report=(await rtdb.ref("internal/reconciliation/report").get()).val();
   const health=report ? {mode:report.mode,fullAt:report.fullAt,checkedAt:report.checkedAt,counts:report.counts || {},examples:report.examples || [],transactions:report.transactions ?? null,accounts:report.accounts ?? null} : null;
-  await recordAuditRead(request.auth.uid,'payment_recovery');
+  await recordAuditRead(request.auth.uid,'payment_recovery',admin.name);
   if (request.data?.summaryOnly===true) return {health,serviceHealth:await serviceReport()};
   const [refunds, reservationCallbacks, recent] = await Promise.all([
     db.collection("bank/ledger/cancellationRequests").where("status", "==", "processing").limit(100).get(),
@@ -3035,20 +3027,20 @@ export {festivalBanners} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';
 
 export const listActivityLogs = operationalCall('listActivityLogs',{region:REGION,enforceAppCheck:true},async request=>{
-  await requireActiveRole(request,['admin1']);
-  if(request.data?.exportPage===true) return exportRecords(db,rtdb,request);
+  const admin=await requireActiveRole(request,['admin1']);
+  if(request.data?.exportPage===true) return exportRecords(db,rtdb,request,admin.name);
   const category=request.data?.category;
   if (!['operations','transactions','reservations','access'].includes(category)) throw new HttpsError('invalid-argument','로그 종류를 선택하세요.');
   const result=await rtdb.ref('audit/'+category+'/entries').orderByKey().limitToLast(50).get();
-  await recordAuditRead(request.auth.uid,category);
+  await recordAuditRead(request.auth.uid,category,admin.name);
   const rows=[];
   result.forEach(child=>{rows.push({id:child.key,...child.val()});});
   return {rows:rows.reverse()};
 });
 
-async function recordAuditRead(uid,collection) {
+async function recordAuditRead(uid,collection,actorName) {
   const at=Date.now();
-  await rtdb.ref('audit/operations/entries/'+at+'-'+crypto.randomUUID()).set(await withAuditDetails(db,{at,action:'audit_read',actorUid:uid,collection}));
+  await rtdb.ref('audit/operations/entries/'+at+'-'+crypto.randomUUID()).set(await withAuditDetails(db,{at,action:'audit_read',actorUid:uid,actorName,collection}));
 }
 
 // ── 학생회를 찾아라 빙고 ─────────────────────────────────────────────
