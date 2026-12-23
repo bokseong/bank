@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useActionProgress } from "../app/useActionProgress";
 import { SignupNotices } from "../components/LegalModal";
 import { ProviderButtons } from "../components/ProviderButtons";
-import { friendlyError } from "../domain";
+import { friendlyError, loginCounter } from "../domain";
 import { auth, functions } from "../firebase";
 import { httpsCallable } from "firebase/functions";
 import { checkPassword, createPasswordWorker } from "../../public/password-defense.js";
@@ -20,6 +20,7 @@ export function Auth() {
     [resetBusy, setResetBusy] = useState(false),
     [method, setMethod] = useState(""),
     [error, setError] = useState("");
+  const [loginAttempt]=useState(loginCounter);
   const lock = useRef(false);
   const preparedWorker = useRef(null);
   const recaptchaStarted = useRef(false);
@@ -61,9 +62,7 @@ export function Auth() {
       lock.current = false;
       setMethod("");
       if (!["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(error.code)) {
-        setError(error.code === "auth/email-already-in-use"
-          ? "이메일 또는 비밀번호를 확인하세요. 필요한 경우 비밀번호를 재설정하세요."
-          : friendlyError(error));
+        setError(friendlyError(error,undefined,loginAttempt));
       }
     }
   }
@@ -118,7 +117,7 @@ export function Auth() {
       setEmail(resetEmail);
       alert("등록된 주소라면 재설정 메일이 전송됩니다. 받은편지함과 스팸함을 확인해 주세요.");
     } catch (e) {
-      setError(friendlyError(e));
+      setError(friendlyError(e,undefined,loginAttempt));
     } finally {
       lock.current = false;
       setResetBusy(false);

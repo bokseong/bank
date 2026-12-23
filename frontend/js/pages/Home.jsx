@@ -1,4 +1,4 @@
-import { httpsCallable } from 'firebase/functions';
+import {httpsCallable} from '../app/deviceCall';
 import { functions } from '../firebase';
 import { RefreshCw, Banknote, Map, CalendarCheck, Sparkles, ClipboardCheck, ListOrdered, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
 import { useState, useEffect } from "react";

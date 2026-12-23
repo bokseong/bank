@@ -10,9 +10,9 @@ import { RecordDownload } from "../components/RecordDownload";
 import { useActionProgress } from "../app/useActionProgress";
 import { BannerManager } from "../components/BannerManager";
 import { collection, getCountFromServer, getDocs, query, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { runAccessChange } from "../app/accessChanges";
 import { base, displayRole, isAdmin1, isProtectedAccount, normalizeRole, roles } from "../app/shared";
 import { USER_QUERY_LIMIT, userSearchConstraints, useUserQuery } from "../app/useUserList";
@@ -22,6 +22,7 @@ import { friendlyError, validAmount, won } from "../domain";
 import { functions } from "../firebase";
 import { db } from "../firestoreClient";
 
+const ErrorAdmin=lazy(()=>import("../components/ErrorAdmin"));
 const auditCategories = { access: "접속 기록", operations: "운영 설정", transactions: "거래", reservations: "예약" };
 function formatAuditValue(value) {
   if (Array.isArray(value)) return value.map(item => typeof item === "object" ? JSON.stringify(item) : String(item)).join(", ") || "없음";
@@ -599,6 +600,7 @@ function AdminHome({ config, onOpen }) {
     <h2 className="adm-group">기록</h2>
     <div className="adm-list" role="group" aria-label="기록 메뉴">
       <MenuLink to="history" title="전체 결제 내역" onOpen={onOpen} />
+      <MenuLink to="errors" title="오류 문의 조회" onOpen={onOpen} />
       <MenuLink to="audit" title="감사 로그" onOpen={onOpen} />
       <MenuLink to="records" title="기록 다운로드" note="전체 로그·결제 내역·분야별 기록 CSV" onOpen={onOpen} />
     </div>
@@ -832,6 +834,7 @@ export function Admin({ config, profile }) {
       </div>
       {msg && <p className="notice">{msg}</p>}
       {view === "collector" && <CollectorRegistration config={config} />}
+      {view === "errors" && <Suspense fallback="불러오는 중…"><ErrorAdmin /></Suspense>}
       {view === "audit" && <ActivityLogPanel />}
       {view === "records" && <RecordDownload />}
       {view === "council" && <><a className="button secondary" href={base+"booth-management.html?booth=council#refunds"}>학생회 환불 요청 확인</a><StudentCouncilSummary /></>}

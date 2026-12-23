@@ -1,7 +1,7 @@
 import { ensurePushSubscription } from '../app/pushSubscription';
 import { useEffect, useRef, useState } from 'react';
 import { Settings } from 'lucide-react';
-import { httpsCallable } from 'firebase/functions';
+import {httpsCallable} from '../app/deviceCall';
 import { storeWaitNotificationOwner } from '../app/waitNotificationOwner';
 import { detectInstallEnvironment } from '../install';
 import { auth, functions } from '../firebase';

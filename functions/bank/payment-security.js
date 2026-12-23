@@ -30,7 +30,7 @@ export function requireApproval(tx,doc,profile,uid,target,amount) {
   if (!g || g.uid!==uid || g.method!==method || g.version!==versionOf(profile) ||
       g.target!==target || g.amount!==amount || !(g.until?.toMillis()>Date.now()) ||
       (method==='passkey' && g.keyId!==keyOf(profile)))
-    throw new HttpsError('permission-denied','설정한 결제 인증을 다시 진행하세요.');
+    throw new HttpsError('permission-denied','설정한 결제 인증을 다시 진행하세요.',{bsCode:'SEC-40'});
   tx.delete(doc.ref);
 }
 

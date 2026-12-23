@@ -6,7 +6,13 @@ import { BOOTH_HANDLERS } from "./booth.js";
 
 const HANDLERS = {
   listPaymentRecovery: () => ({scannedNow:true,rows:[],health:{checkedAt:Date.now(),counts:{},examples:[],accounts:12,transactions:6}}),
-  listActivityLogs: ({step,report,exportPage,category:requested}) => {
+  listActivityLogs: ({step,report,exportPage,category:requested,incident}) => {
+    if(incident){
+      const row={ticket:'K7M3-8X2P',code:'BS-PAY-90',level:3,functionName:'processOrderPayment',
+        status:incident.action==='update'?incident.status:'open',httpStatus:503,count:1,atKst:'2026-12-22T11:32:00+09:00'};
+      return {rows:(!incident.ticket||incident.ticket===row.ticket)&&(!incident.code||incident.code==='PAY-90')&&
+        (!incident.status||incident.status===row.status)?[row]:[]};
+    }
     const accessRows=['google.com','passkey'].map((method,i)=>({
       id:'access-'+i,at:Date.now()-i*60000,action:'web_access',collection:'web',accessRole:'member',method
     }));

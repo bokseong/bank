@@ -2,7 +2,7 @@ import { pendingIssues, clearSentIssues } from "../../public/app-check-log.js";
 import { profileAccess, rememberRoute } from '../../public/profile-access.js';
 import { isAccountSuspended } from '../../public/account-suspension.js';
 import { watchMember } from './memberStream';
-import { httpsCallable } from 'firebase/functions';
+import {httpsCallable} from './deviceCall';
 import { storeWaitNotificationOwner } from './waitNotificationOwner';
 import { onAuthStateChanged } from "firebase/auth";
 import { useEffect, useRef, useState } from "react";

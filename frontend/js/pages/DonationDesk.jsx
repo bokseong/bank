@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {httpsCallable} from 'firebase/functions';
+import {httpsCallable} from '../app/deviceCall';
 import {functions} from '../firebase';
 import {friendlyError} from '../domain';
 import {donationUrl} from '../app/donationQr';

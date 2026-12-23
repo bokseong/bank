@@ -2,7 +2,7 @@ import "../../css/wait-tickets.css";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { useActionProgress } from "../app/useActionProgress";
 import { useEffect, useState } from 'react';
-import { httpsCallable } from 'firebase/functions';
+import {httpsCallable} from '../app/deviceCall';
 import { WaitAlertPanel, alertSettings } from '../components/WaitAlerts';
 import { functions } from '../firebase';
 import { base } from '../app/shared';

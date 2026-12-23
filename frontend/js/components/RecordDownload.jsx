@@ -1,6 +1,6 @@
 import { StudentIdInput } from "./StudentIdInput";
 import {useState,useRef,useEffect} from 'react';
-import {httpsCallable} from 'firebase/functions';
+import {httpsCallable} from '../app/deviceCall';
 import {EmailAuthProvider,initializeRecaptchaConfig,reauthenticateWithCredential,reauthenticateWithPopup} from 'firebase/auth';
 import {auth,functions} from '../firebase';
 import {googleProvider,githubProvider,isRootAdmin} from '../app/shared';

@@ -1,7 +1,7 @@
 import { accountEmail } from "../app/accountEmail";
 import { StudentIdInput } from "../components/StudentIdInput";
 import { EmailAuthProvider, deleteUser, initializeRecaptchaConfig, reauthenticateWithCredential, reauthenticateWithPopup } from "firebase/auth";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { checkPassword } from "../../public/password-defense.js";
 import { useEffect, useState } from "react";
 import { TEXT_SCALES, applyTextScale, displayRole, githubProvider, googleProvider, isRootUid, readTextScale, roles } from "../app/shared";

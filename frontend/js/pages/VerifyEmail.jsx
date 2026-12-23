@@ -1,3 +1,4 @@
+import {friendlyError} from "../domain";
 import { accountEmail } from "../app/accountEmail";
 import { useEffect, useRef, useState } from "react";
 import { signOut } from "firebase/auth";
@@ -44,7 +45,7 @@ export function VerifyEmail({ user }) {
       const {data} = await accountEmail("verify");
       if (data.retryAfterMs > 0) {
         cooldown(data.retryAfterMs);
-        setMessage("최근에 인증 메일을 요청했습니다. 표시된 시간이 지나면 다시 보낼 수 있습니다.");
+        setMessage(friendlyError(null,"SEC-70"));
         return;
       }
       cooldown(60000);
@@ -52,9 +53,9 @@ export function VerifyEmail({ user }) {
     } catch (error) {
       if (error.code === "functions/resource-exhausted") {
         cooldown(60000);
-        setMessage("요청이 많습니다. 표시된 시간이 지나면 다시 시도해 주세요.");
+        setMessage(friendlyError(error,"SEC-70"));
       } else {
-        setMessage("메일 발송 또는 인증 확인에 실패했습니다. 연결을 확인하고 다시 시도해 주세요.");
+        setMessage(friendlyError(error));
       }
     } finally {
       running.current = false;

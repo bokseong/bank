@@ -44,8 +44,14 @@ export async function verify(get) {
   for (const [name,handler] of endpoints) {
     const spec=handler.__endpoint;
     const expected=spec.serviceAccountEmail;
-    const fn=functions.functions?.find(f=>f.name===location+'/functions/'+name);
-    const run=services.services?.find(s=>s.name===fn?.serviceConfig?.service);
+    // RTDB events run in the database region. Verify that service with the same checks.
+    const region=spec.region?.[0] || 'asia-northeast3';
+    const targetLocation='projects/hs-bokseong/locations/'+region;
+    const path=targetLocation+'/functions/'+name;
+    const fn=targetLocation===location ? functions.functions?.find(f=>f.name===path)
+      : await get('cloudfunctions.googleapis.com/v2/'+path);
+    const run=targetLocation===location ? services.services?.find(s=>s.name===fn?.serviceConfig?.service)
+      : fn?.serviceConfig?.service && await get('run.googleapis.com/v2/'+fn.serviceConfig.service);
     const problem=reason=>errors.push(name+' '+reason);
     if (!fn || fn.state!=='ACTIVE' || !run || run.terminalCondition?.state!=='CONDITION_SUCCEEDED' ||
         run.latestReadyRevision!==run.latestCreatedRevision) {

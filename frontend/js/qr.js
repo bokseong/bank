@@ -28,7 +28,7 @@ export async function settleQrOrder({charge, read, payerUid}) {
       try {
         order = await read();
       } catch {
-        throw new Error('결제 결과를 확인하지 못했습니다. 연결이 복구되면 같은 QR을 다시 열어 확인해 주세요.');
+        throw Object.assign(new Error('결제 결과를 확인하지 못했습니다. 연결이 복구되면 같은 QR을 다시 열어 확인해 주세요.'),{bsCode:'PAY-90',details:error.details});
       }
       if (order?.status === 'paid' && order.payerUid === payerUid) return order.reservationNo;
       if (attempt === 3 || order?.status !== 'pending' || order.expiresAt.toMillis() <= Date.now()) throw error;

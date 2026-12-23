@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {httpsCallable} from 'firebase/functions';
+import {httpsCallable} from '../app/deviceCall';
 import {auth,functions} from '../firebase';
 import {base} from '../app/shared';
 import {outstandingPayments,recoverPayments} from '../app/paymentRecovery';

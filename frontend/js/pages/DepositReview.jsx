@@ -1,5 +1,5 @@
 import { useActionProgress } from "../app/useActionProgress";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { friendlyError, won } from "../domain";

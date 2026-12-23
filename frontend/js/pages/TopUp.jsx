@@ -3,7 +3,7 @@ import { useActionProgress } from "../app/useActionProgress";
 import { withProgress } from "../../public/action-progress.js";
 import { useServerTimer } from "../app/serverTime";
 import { Timestamp, collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { useEffect, useRef, useState } from "react";
 import { TOPUP_MAX, TOPUP_QUICK_ADDS, TOPUP_STEP, topUpPackages, topUpQueueView } from "../app/topup";
 import { friendlyError, won } from "../domain";
@@ -67,7 +67,7 @@ export function AutoTopUp({ profile, config, refreshBalance }) {
             return;
           }
         }
-        setMsg('충전 신청 결과를 확인하지 못했습니다. 입금하지 말고 잠시 후 이 페이지를 다시 열어 주세요.');
+        setMsg(friendlyError(error,'PAY-41'));
         return;
       }
       if (result.data?.queued) {

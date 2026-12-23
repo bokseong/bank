@@ -1,6 +1,7 @@
 {
   "rules": {
     "audit": {
+      "errors": {"entries": {".indexOn": ["at", "codeAt", "stateAt"]}},
       "reservations": {
         "history": {
           ".indexOn": [

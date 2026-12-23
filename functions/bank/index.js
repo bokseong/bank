@@ -1,5 +1,8 @@
 // Set global options before any transitive import can register a function.
 import './runtime.js';
+import {windowRef} from './error-window.js';
+import {onValueCreated} from 'firebase-functions/v2/database';
+import {manageIncidents,notifyIncident,tryIncident} from './incidents.js';
 import { groupedReads, retryRefunds } from './refund-queue.js';
 import {operationalCall,reserveScan,checkServiceHealth,recordClientIssues,serviceReport} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
@@ -800,6 +803,7 @@ export const updateUserAccess = operationalCall('updateUserAccess',{ region: REG
     }
     for (const {uid,target,previous,current,status} of plans) {
       if (bulk && current === role) continue;
+      if (status !== target.get("status")) tx.delete(windowRef(db,uid));
       const clearSession = previous !== role || status !== "active";
       relocateProfile(tx, db, uid, target, {
         role, status, ...(role === "member" || role === "teacher" ? {isTeacher:role === "teacher"} : {}),
@@ -1094,7 +1098,7 @@ async function payCouncilGroup(jobs) {
         throw new HttpsError("failed-precondition", "예약 금액과 결제 한도를 확인해 주세요.");
       }
       if (config.festivalEnded === true || config.systemOpen === false || config.paymentStops?.council === true || config.paymentsEnabled === false || config.reservationsEnabled === false) throw new HttpsError("failed-precondition", "현재 결제가 중지되어 있습니다.");
-      if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
+      if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < checkout.amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.",{bsCode:"PAY-01"});
       if (!merchantSnap.exists || merchantSnap.data().status !== "active") throw new HttpsError("failed-precondition", "예약 결제 계정을 준비하지 못했습니다.");
       if (ticket.paymentTransactionId || checkout.reservationId !== checkoutId ||
           (ticket.reservationId && ticket.reservationId !== checkoutId) ||
@@ -1569,8 +1573,9 @@ export const topupQueueChanged=onDocumentWritten({
       config.get('autoTopupEnabled')!==true || config.get('newTopupsEnabled')===false ||
       !config.get('collectorPaused') || !!config.get('collectorRecovered')===stopped ||
       (row.incident && config.get('collectorIncident')!==row.incident)) return;
+    const ticket=stopped && await tryIncident('PAY-51','checkCollectorHealth',{external:true});
     return notifyOperations(db,after,stopped?'offline':'online','입금 수집기',
-      stopped?'수집기가 모두 끊겨 신규 자동 충전 접수를 중지했습니다.':'수집기가 복구되었습니다. 확인 후 신규 자동 충전 접수를 재개하세요.',
+      stopped?'수집기가 모두 끊겨 신규 자동 충전 접수를 중지했습니다.'+(ticket?' BS-PAY-51 (L3) · '+ticket:''):'수집기가 복구되었습니다. 확인 후 신규 자동 충전 접수를 재개하세요.',
       'admin.html#collector');
   }
   if(e.params.kind==='depositEvents' && row.deviceId && Number.isSafeInteger(row.receivedAt) &&
@@ -2482,7 +2487,7 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     const freeBoothOrder = order.amount === 0 && order.source !== "councilOnsite" && order.festivalBoothId && order.items?.length > 0 &&
       order.items.every(item => item.price === 0 && Number.isSafeInteger(item.quantity) && item.quantity > 0);
     if (config.festivalEnded === true || config.systemOpen === false || config.paymentsEnabled === false || (order.source === "boothReservation" && config.reservationsEnabled === false) || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");
-    if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.");
+    if (!payerSnap.exists || payerSnap.data().status !== "active" || Number(payerSnap.data().balance || 0) < amount) throw new HttpsError("failed-precondition", "포인트 잔액이 부족합니다.",{bsCode:"PAY-01"});
     if (!shopSnap.exists || shopSnap.data().status !== "active" || !shopSnap.get("systemMerchant") || !["settlement","shop","booth"].includes(shopSnap.get("role"))) throw new HttpsError("failed-precondition", "상점 계정을 사용할 수 없습니다.");
     const proofRef=grantRef(db,request.data?.approval);
     requireApproval(tx,proofRef ? ctx.lookup(proofRef) : null,payerSnap.data(),request.auth.uid,orderRef.path,amount);
@@ -3026,8 +3031,24 @@ export { waitAlertSettings, classWaitChanged, councilWaitChanged, waitPreference
 export {festivalBanners} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';
 
+// A separate trigger keeps push delivery out of payment and login response times.
+export const notifyBankIncident=onValueCreated({
+  ref:'/audit/errors/entries/{ticket}',region:'asia-southeast1',instance:'hs-bokseong-default-rtdb'
+},async e=>{
+  const {ticket}=e.params;
+  await notifyIncident(rtdb,ticket,e.data.val(),async notice=>{
+    const result=await alertAdministrators(db,'incident-'+ticket,[],false,notice);
+    if(result.failed)logger.warn('incident_push_incomplete');
+  });
+});
+
 export const listActivityLogs = operationalCall('listActivityLogs',{region:REGION,enforceAppCheck:true},async request=>{
   const admin=await requireActiveRole(request,['admin1']);
+  if(request.data?.incident){
+    const result=await manageIncidents(rtdb,request.auth.uid,request.data.incident);
+    await recordAuditRead(request.auth.uid,'errors',admin.name);
+    return result;
+  }
   if(request.data?.exportPage===true) return exportRecords(db,rtdb,request,admin.name);
   const category=request.data?.category;
   if (!['operations','transactions','reservations','access'].includes(category)) throw new HttpsError('invalid-argument','로그 종류를 선택하세요.');

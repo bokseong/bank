@@ -2,7 +2,7 @@ import {trackPayment,paymentUnclear} from '../app/paymentRecovery';
 import { useActionProgress } from "../app/useActionProgress";
 import { serverTime, syncClock, useServerTimer } from "../app/serverTime";
 import { doc, getDocFromServer, Timestamp } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
+import {httpsCallable} from '../app/deviceCall';
 import { PaymentCode } from '../components/PaymentSecurity';
 import { PasskeyHelp } from '../components/PasskeyHelp';
 import { authorize } from '../app/accountSecurity';
@@ -44,7 +44,7 @@ function OrderPay({ profile, config, refreshBalance }) {
   useEffect(()=>setCode(''),[invoice?.id,reservationCheckout?.id,method]);
   useActionProgress(busy || checking, checking || (!invoice && !reservationCheckout) ? "결제 정보를 확인하고 있어요" : "결제 요청을 처리하고 있어요");
 
-  async function checkCheckout(afterPayment=false) {
+  async function checkCheckout(afterPayment=false, failure) {
     if (!councilId || pending.current) return;
     pending.current=true;
     setChecking(true);
@@ -53,15 +53,15 @@ function OrderPay({ profile, config, refreshBalance }) {
       const {data} = await httpsCallable(functions,"getReservationCheckout")({checkoutId:councilId});
       setReservationCheckout(data.checkout);
       setUncertain(false);
-      if(afterPayment && data.checkout.status==="pending")
-        setMsg("서버에서 아직 결제가 확인되지 않았습니다. 결제 내역을 먼저 확인해 주세요.");
+      if(afterPayment && paymentUnclear(failure) && data.checkout.status==="pending")
+        setMsg(friendlyError(failure,"PAY-90"));
     } catch (error) {
       if(error.details?.reason==="expired") {
         setReservationCheckout({id:councilId,status:"expired"});
         setUncertain(false);
       } else {
         setUncertain(true);
-        setMsg(friendlyError(error));
+        setMsg(afterPayment && paymentUnclear(failure)?friendlyError(failure,"PAY-90"):friendlyError(error));
       }
     } finally {
       pending.current=false;
@@ -96,7 +96,7 @@ function OrderPay({ profile, config, refreshBalance }) {
     setBusy(true);
     try {
       const order = await getDocFromServer(doc(db, "bank/checkout/orders", q.orderId));
-      if (!order.exists()) throw new Error("존재하지 않는 주문 QR입니다.");
+      if (!order.exists()) throw Object.assign(new Error("존재하지 않는 주문 QR입니다."),{bsCode:"EVT-02"});
       const data = order.data();
       if (data.shopUid === q.shopId && data.status === "paid" && data.payerUid === profile.id) {
         setInvoice(null);
@@ -104,10 +104,10 @@ function OrderPay({ profile, config, refreshBalance }) {
         return;
       }
       if (data.shopUid !== q.shopId || data.status !== "pending")
-        throw new Error("이미 사용되었거나 사용할 수 없는 주문 QR입니다.");
+        throw Object.assign(new Error("이미 사용되었거나 사용할 수 없는 주문 QR입니다."),{bsCode:"EVT-02"});
       await syncClock();
       if (data.expiresAt?.toMillis?.() <= serverTime())
-        throw new Error("만료된 주문 QR입니다.");
+        throw Object.assign(new Error("만료된 주문 QR입니다."),{bsCode:"EVT-01"});
       const freeBoothOrder = data.festivalBoothId && data.amount === 0;
       if ((!freeBoothOrder && data.amount < config.minPayment) || data.amount > config.maxPayment)
         throw new Error(`결제 가능 금액은 ${won(config.minPayment)}~${won(config.maxPayment)}입니다.`);
@@ -177,7 +177,7 @@ function OrderPay({ profile, config, refreshBalance }) {
           location.assign(result.data.returnUrl);
         } catch (error) {
           // Re-read only. A lost response must never start another charge.
-          await checkCheckout(true);
+          await checkCheckout(true,error);
           if(!paymentUnclear(error))trackPayment(profile.id,'council',payable.id,false);
           else window.dispatchEvent(new Event('festival-payment'));
           if (!["functions/unavailable","functions/deadline-exceeded","functions/internal","functions/aborted"].includes(error.code))
@@ -205,7 +205,7 @@ function OrderPay({ profile, config, refreshBalance }) {
         if(!reservationCheckout && !paymentUnclear(e))trackPayment(profile.id,'qr',payable.id,false);
         else window.dispatchEvent(new Event('festival-payment'));
       }
-      setMsg(friendlyError(e));
+      setMsg(friendlyError(e,submitted && paymentUnclear(e)?"PAY-90":undefined));
     } finally {
       setBusy(false);
     }
