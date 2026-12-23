@@ -11,12 +11,18 @@ test('access identity expires independently of anonymous events',async()=>{
   const identity=accessIdentity(auth,{name:'sample'},'192.0.2.1',identityDeadline-1);
   assert.deepEqual(identity,{userUid:'test',userName:'sample',accessEmail:'user@example.org',accessIp:'192.0.2.1'});
   assert.equal(accessIdentity(auth,{},'192.0.2.1',identityDeadline),null);
-  let patch;
-  const rt={ref:path=>{assert.equal(path,'audit/access');return {update:value=>{patch=value;}};}};
+  let patch,reads=0;
+  const rt={ref:path=>{
+    assert.equal(path,'audit/access');
+    return {update:value=>{patch=value;},child:()=>({get:async()=>{reads++;return {val:()=>patch?.purgedAt};}})};
+  }};
   await purgeAccessIdentities(rt,identityDeadline-1);
   assert.equal(patch,undefined);
   await purgeAccessIdentities(rt,identityDeadline);
   assert.deepEqual(patch,{identities:null,purgedAt:identityDeadline});
+  for(const minutes of [60,61,62]) await purgeAccessIdentities(rt,identityDeadline+minutes*60000);
+  assert.equal(reads,1);
+  assert.equal(patch.purgedAt,identityDeadline+3600000);
 });
 
 test('Cloud Logging projection ignores payload, query input and foreign resources',async()=>{
@@ -154,6 +160,16 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
     assert.equal(detail.rows[0].accessIp,'192.0.2.1');
     assert.equal(detail.rows[0].accessEmail,'user@example.org');
   }
+  const at=Date.now()-5000;
+  const entries={};
+  for(let i=0;i<203;i++) entries[at+'-page-'+String(i).padStart(3,'0')]={at,action:'web_access',accessRole:'member',method:'password'};
+  const accessRef=rt.ref('audit/access/entries');
+  await accessRef.update(entries);
+  const accessFirst=await read('access',null,'detail-admin');
+  const accessLast=await read('access',accessFirst.next,'detail-admin');
+  const keys=[...accessFirst.rows,...accessLast.rows].map(r=>r.id).filter(id=>id.startsWith(at+'-page-'));
+  assert.deepEqual(keys,Object.keys(entries).reverse());
+  await accessRef.update(Object.fromEntries(keys.map(key=>[key,null])));
   const challenge=await begin('operations');
   await assert.rejects(request({step:'page',seq:0,id:challenge}),{code:'failed-precondition'});
   await assert.rejects(begin('ledger',{from:'2026-02-30'}),{code:'invalid-argument'});

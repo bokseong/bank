@@ -8,6 +8,14 @@ import {randomUUID} from 'node:crypto';
 import {withAuditDetails} from './audit-details.js';
 
 const limit=200;
+// Read both generations concurrently, merge in this order so the current record wins.
+export async function readAuditRows(rt,source,range,size){
+  const paths=source==='payments'?['paymentLogs','audit/transactions/payments']:['audit/'+source+'/entries'];
+  const snapshots=await Promise.all(paths.map(path=>range(rt.ref(path)).limitToLast(size+1).get()));
+  const rows=new Map();
+  for(const snap of snapshots) snap.forEach(child=>{rows.set(child.key,child.val());});
+  return rows;
+}
 const sales=['payment','reservation_payment','external_payment'];
 const refunds=['refund','cancellation'];
 const types={sales,refunds,credits:['topup','adjustment','topup_correction'],summary:[...sales,...refunds],ledger:null};
@@ -60,30 +68,25 @@ async function ledgerPage(db,job){
 }
 
 async function logPage(rt,job,source){
-  const payments=source==='payments';
-  const paths=payments?['paymentLogs','audit/transactions/payments']:['audit/'+source+'/entries'];
-  const merged=new Map();
-  for(const path of paths){
-    // Access keys start with the server millisecond followed by a random suffix.
-    const access=source==='access';
-    let query=access?rt.ref(path).orderByKey():rt.ref(path).orderByChild('at');
-    if(job.start!=null) query=query.startAt(access?String(job.start)+'-':job.start);
-    if(access) query=job.cursor?query.endBefore(job.cursor.key):query.endAt(job.until+'-~');
-    else query=job.cursor?query.endBefore(job.cursor.at,job.cursor.key):query.endAt(job.until);
-    const snap=await query.limitToLast(limit+1).get();
-    let identities;
-    if(access && (!job.minimal || job.subject) && Date.now()<identityDeadline && snap.exists()){
-      const keys=Object.keys(snap.val()).sort();
-      identities=await rt.ref('audit/access/identities').orderByKey().startAt(keys[0]).endAt(keys.at(-1)).get();
-    }
-    snap.forEach(child=>{
-      const {cursor,authTime,priorAuth,subject,merchant,...row}=child.val();
-      merged.set(child.key,{...row,...identities?.child(child.key).val(),id:child.key,...(payments && {transactionId:child.key})});
-    });
+  const payments=source==='payments', access=source==='access';
+  if(access && job.boothId) return {rows:[],next:null};
+  const merged=await readAuditRows(rt,source,ref=>{
+    let query=access?ref.orderByKey():ref.orderByChild('at');
+    if(job.start!=null) query=query.startAt(access?job.start+'-':job.start);
+    if(access) return job.cursor?query.endBefore(job.cursor.key):query.endAt(job.until+'-~');
+    return job.cursor?query.endBefore(job.cursor.at,job.cursor.key):query.endAt(job.until);
+  },limit);
+  // A single RTDB snapshot is already ordered by timestamp and key.
+  const ordered=Array.from(merged,([id,{cursor,authTime,priorAuth,subject,merchant,...row}])=>
+    ({...row,id,...(payments && {transactionId:id})}));
+  if(payments) ordered.sort((a,b)=>(b.at??-Infinity)-(a.at??-Infinity) || (a.id<b.id?1:-1));
+  else ordered.reverse();
+  const rows=ordered.slice(0,limit), last=rows.at(-1);
+  if(access && last && (!job.minimal || job.subject) && Date.now()<identityDeadline){
+    const identities=await rt.ref('audit/access/identities').orderByKey().startAt(last.id).endAt(rows[0].id).get();
+    for(const row of rows) Object.assign(row,identities.child(row.id).val());
   }
-  const ordered=[...merged.values()].sort((a,b)=>(b.at??-Infinity)-(a.at??-Infinity) || (a.id<b.id?1:-1));
-  const last=ordered[limit-1];
-  return {rows:ordered.slice(0,limit),next:ordered.length>limit?{key:last.id,at:last.at??null}:null};
+  return {rows,next:ordered.length>limit?{key:last.id,at:last.at??null}:null};
 }
 
 function matches(row,job){
@@ -102,7 +105,7 @@ async function checkCloudPermission(report,uid){
     fail('절대 관리자만 클라우드 로그를 다운로드할 수 있습니다.','permission-denied');
 }
 
-export async function exportRecords(db,rt,{auth,data}){
+export async function exportRecords(db,rt,{auth,data},actorName){
   const now=Date.now(), uid=auth.uid, authTime=auth.token?.auth_time;
   const root=rt.ref('audit/operations/entries');
   if(!Number.isSafeInteger(authTime)) fail('다시 로그인해 주세요.','unauthenticated');
@@ -113,7 +116,7 @@ export async function exportRecords(db,rt,{auth,data}){
       fail('조회 요청이 많습니다. 10초 후 다시 시작하세요.','resource-exhausted');
     const id=now+'-'+randomUUID();
     const entry=await withAuditDetails(db,{at:now,action:'audit_read',collection:'csv_'+options.report,
-      actorUid:uid,...options,status:'challenge',priorAuth:authTime,count:0,seq:0});
+      actorUid:uid,actorName,...options,status:'challenge',priorAuth:authTime,count:0,seq:0});
     await root.child(id).set(entry);
     return {id};
   }
