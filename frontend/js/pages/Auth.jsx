@@ -192,7 +192,6 @@ export function Auth() {
           비밀번호 찾기 및 재설정
         </button>
         <ProviderButtons busy={busy} onProvider={oauth} mode="로그인" />
-        <SignupNotices />
         {error?.includes("계정 이용이 정지") && <SignupNotices contactOnly />}
       </section>
     </main>
