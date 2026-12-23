@@ -207,7 +207,7 @@ export async function notifyOperations(db,notice,kind,title,body,link) {
     const settings=await db.doc('reservation/_alerts/waitAlertSettings/'+uid).get();
     if (!settings.exists || settings.get('enabled')===false) continue;
     const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
-    if (!devices.empty) await sendToDevices(db,notice.ref,devices,uid,{operations:true,boothDeparture:kind==='departure',kind,body},kind+'-'+notice.id);
+    if (!devices.empty) await sendToDevices(db,notice.ref,devices,uid,{operations:true,boothDeparture:kind==='departure',kind,body,...(kind==='banner'&&{page:link})},kind+'-'+notice.id);
   }
 }
 
@@ -253,8 +253,9 @@ export async function notifyPersonal(db,ref,uid,kind,title,body,page,options={})
   const devices=await db.collection('reservation/_alerts/waitPushDevices').where('uid','==',uid).get();
   if(devices.empty) return;
   // Keep transaction amounts out of the lock screen.
-  await sendToDevices(db,ref,devices,uid,{...options,personal:true,title,page,
-    body:kind==='ledger'?'거래 내역에서 확인하세요.':body},'notice-'+item.id.slice(0,32));
+  const {pushBody,...flags}=options;
+  await sendToDevices(db,ref,devices,uid,{...flags,personal:true,title,page,
+    body:kind==='ledger'?'거래 내역에서 확인하세요.':(pushBody||body)},'notice-'+item.id.slice(0,32));
 }
 
 export async function notifyTopupExpiry(db,ref) {

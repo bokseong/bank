@@ -3028,7 +3028,7 @@ export { festivalDesk } from './festival-desk.js';
 
 export { waitAlertSettings, classWaitChanged, councilWaitChanged, waitPreferencesChanged, sendWaitPush, notifyRefundDeclined, notifyBoothRefund, notifyBoothDeparture } from './wait-alerts.js';
 
-export {festivalBanners} from './banners.js';
+export {festivalBanners,notifyBannerReview} from './banners.js';
 export {auditBankWrites} from './activity-audit.js';
 
 // A separate trigger keeps push delivery out of payment and login response times.
