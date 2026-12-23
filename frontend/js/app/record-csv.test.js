@@ -50,7 +50,14 @@ it('exports approved identifiers only in detailed access files',async()=>{
     }
   }
 });
-it('passes cloud pagination in memory and exports four columns only',async()=>{
+it('fills blank log cells with a dash while preserving zero and false',async()=>{
+  const result=await recordCsv({report:'cloud'},async()=>({
+    category:'cloud',done:true,count:1,cutoff:3000,
+    rows:[{service:'  ',severity:'',status:null,method:false,latency:0}]
+  }),()=>{},new AbortController().signal);
+  expect((await result.blob.text()).split('\r\n')[1]).toBe('"-","-","-","-","false","-","0","-"');
+});
+it('passes cloud pagination in memory and exports HTTP columns',async()=>{
   const result=await recordCsv({report:'cloud'},async({seq,continuation})=>{
     expect(continuation).toBe(seq?'opaque':undefined);
     return {rows:seq?[{at:1000,service:'demo',severity:'ERROR',status:403,memo:'hidden'}]:[],
