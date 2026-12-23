@@ -2017,14 +2017,11 @@ export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV
         {event:'deposit_csv',actorUid:request.auth.uid,count:rows.length,at:Date.now()});
       return {rows,next:page.size>150?docs.at(-1).id:null};
     }
-    const amount=request.data.total??5000;
-    if(!Number.isInteger(amount) || amount<1000 || amount>MAX_TOPUP_CART_TOTAL || amount%1000)
-      throw new HttpsError('invalid-argument','조회 금액을 확인하세요.');
-    const [open,waiting,pending,devices,available]=await Promise.all([
+    const [open,waiting,pending,devices]=await Promise.all([
       events.where('state','==','review_required').select('held','reason','amount').get(),
       topupQueues.where('status','==','waiting').where('expiresAt','>',Timestamp.now()).count().get(),
       topupOrders.where('status','==','pending').where('expiresAt','>',Timestamp.now()).count().get(),
-      deviceStatus(db),db.runTransaction(async tx=>(await availableAmounts(tx,{total:amount},Date.now())).length)
+      deviceStatus(db)
     ]);
     const review=open.docs.map(d=>d.data()),heldCount=review.filter(r=>r.held).length;
     const active=devices.filter(d=>d.status!=='inactive');
@@ -2033,7 +2030,6 @@ export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV
       expired:review.filter(r=>['deadline_elapsed','order_expired','late_receipt','received_after_deadline'].includes(r.reason)).length,
       ambiguous:review.filter(r=>['possible_duplicate','additional_deposit'].includes(r.reason)).length,
       unresolved:review.reduce((n,r)=>n+(noReceipt.includes(r.reason)?0:Number(r.amount||0)),0),
-      total:amount,available,capacity:MAX_TOPUP_DISCOUNT-MIN_TOPUP_DISCOUNT+1,
       online:active.filter(d=>d.status==='online').length,active:active.length};
   }
   const pageSize=25;

@@ -455,7 +455,6 @@ function CollectorStopLink({config}) {
 }
 
 function DepositTasks({config}) {
-  const [amount,setAmount]=useState(5000);
   const [counts,setCounts]=useState();
   useEffect(()=>{
     let live=true,loading=false;
@@ -463,7 +462,7 @@ function DepositTasks({config}) {
       if(loading || document.hidden) return;
       loading=true;
       try {
-        const {data}=await httpsCallable(functions,"listPendingTopUpOrdersV2")({countsOnly:true,total:amount});
+        const {data}=await httpsCallable(functions,"listPendingTopUpOrdersV2")({countsOnly:true});
         if(live) setCounts(data);
       } catch { if(live) setCounts(null); }
       finally { loading=false; }
@@ -473,7 +472,7 @@ function DepositTasks({config}) {
     document.addEventListener("visibilitychange",update);
     window.addEventListener("pageshow",update);
     return ()=>{live=false;clearInterval(timer);document.removeEventListener("visibilitychange",update);window.removeEventListener("pageshow",update);};
-  },[amount]);
+  },[]);
   const count=n=>Number.isInteger(n)?n+"건":counts===null?"조회 실패":"확인 중…";
   return <div className="adm-list" aria-label="입금 검토">
     <CollectorStopLink config={config} />
@@ -484,11 +483,6 @@ function DepositTasks({config}) {
         <small>수집기 연결 {counts.online}/{counts.active}대</small>
       </span>
     </div>}
-    <label className="adm-link"><span>사용 가능 고유 금액 <b>{counts?.total===amount?counts.available+"/"+counts.capacity:"…"}</b></span>
-      <select value={amount} onChange={e=>setAmount(Number(e.target.value))} style={{width:"auto"}}>
-        {Array.from({length:20},(_,i)=>(i+1)*1000).map(n=><option key={n} value={n}>{n.toLocaleString("ko-KR")}P</option>)}
-      </select>
-    </label>
     <MenuLink href={base+"deposit.html?review=new"} title={"새 입금 검토 · "+count(counts?.newCount)} note="기한 만료와 대조가 필요한 입금" />
     <MenuLink href={base+"deposit.html?review=held"} title={"보류 중 · "+count(counts?.heldCount)} note="추가 확인이 필요한 입금" />
   </div>;
