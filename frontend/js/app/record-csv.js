@@ -29,7 +29,10 @@ const amounts=['결제액(P)','환불·취소액(P)','순매출(P)','실제 입�
 const header=['시각(KST)','분류','행위','거래 금액(P)','부스 ID','부스명',...amounts,'종류','작업 상태','조회 건수'];
 const privateHeader=['거래 ID','원거래 ID','예약 번호','주문 ID','부스 UID','처리자','처리자 UID','대상자','대상자 UID',
   '메모','문서 경로','변경 항목','변경 전','변경 후','로그 ID','조회 조건'];
-const line=values=>values.map(v=>typeof v==='number' && Number.isSafeInteger(v)?'"'+v+'"':cell(v)).join(',');
+const line=values=>values.map(v=>{
+  if(v==null || (typeof v==='string' && !v.trim())) return '"-"';
+  return Number.isSafeInteger(v)?'"'+v+'"':cell(v);
+}).join(',');
 export function kst(ms) {
   return Number.isFinite(ms) ? new Date(ms+32400000).toISOString().slice(0,19).replace('T',' ') : '';
 }
