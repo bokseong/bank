@@ -255,8 +255,8 @@ test('separate notifications stay visible and locked, unregistered payments fail
   assert.deepEqual((await slot(o.transferAmount).get()).get('extraReviews'),[third.eventId]);
   await assert.rejects(run(listPendingTopUpOrdersV2,checker,{exportPage:true}),{code:'permission-denied'});
   const summary=await run(listPendingTopUpOrdersV2,admin,{countsOnly:true,total:13000});
-  assert.equal(summary.capacity,31);
-  assert.ok(summary.available<31 && summary.ambiguous>=1 && summary.unresolved>=o.transferAmount);
+  for(const key of ["capacity","available","total"]) assert.ok(!Object.hasOwn(summary,key));
+  assert.ok(summary.ambiguous>=1 && summary.unresolved>=o.transferAmount);
   // Previous releases recorded labels. Never return them through the UI or CSV.
   await db.doc('bank/topup/depositEvents/'+third.eventId).update({senderName:'legacy-label'});
   const list=await run(listPendingTopUpOrdersV2,admin);
