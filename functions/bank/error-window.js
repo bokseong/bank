@@ -7,6 +7,8 @@ import {codes,validCode} from './bs-codes.js';
 const digest=text=>createHash('sha256').update(text).digest('hex');
 export const windowRef=(db,uid)=>db.collection('users/_directory/errorWindows').doc(digest(uid));
 const seconds=600;
+// Outages, contention and rate limits are not the member's doing. Suspend only for repeated sign-in or session failures.
+const suspends=code=>code?.startsWith('SEC-')===true && codes[code][0]>=2;
 
 export function serverErrorCode(error){
   const key=error?.details?.bsCode;
@@ -22,7 +24,7 @@ export function serverErrorCode(error){
 // Only the verified caller's own account is eligible. The client cannot submit a code or a target.
 export async function countFailure(auth,browser,error,now=Date.now()){
   const code=serverErrorCode(error);
-  if(!code||codes[code][0]<2||!auth?.uid||auth.token?.email_verified!==true||
+  if(!suspends(code)||!auth?.uid||auth.token?.email_verified!==true||
     typeof browser!=='string'||!/^[a-f0-9]{32}$/.test(browser))return false;
   const uid=auth.uid;
   if(await isRootUid(uid))return false;

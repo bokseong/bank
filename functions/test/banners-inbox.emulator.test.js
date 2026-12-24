@@ -288,6 +288,9 @@ test('private banner uploads require active assignment and admin1 review',async 
   const request={action:'submit',alt:'booth banner',boothId,imageData,published:true};
   await assert.rejects(call(rep,{...request,boothId:other}),{code:'permission-denied'});
   await assert.rejects(call(rep,{...request,imageData:'not-image'}),{code:'invalid-argument'});
+  const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>').toString('base64');
+  const avif=(await sharp({create:{width:4,height:4,channels:3,background:'red'}}).avif().toBuffer()).toString('base64');
+  for(const bad of [svg,avif]) await assert.rejects(call(rep,{...request,imageData:bad}),{code:'invalid-argument'});
   await assert.rejects(call(rep,{...request,preferredTime:'x'.repeat(101)}),{code:'invalid-argument'});
   const first=await call(rep,request);
   await call(rep,{action:'cancel',boothId,revision:first.revision});

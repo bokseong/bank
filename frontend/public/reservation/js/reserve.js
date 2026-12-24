@@ -212,7 +212,7 @@ function changeQuantity(key, delta) {
     showToast('한 예약에는 최대 10종류, 총 30개까지 담을 수 있어요.');
     return;
   }
-  if (next === line.quantity) { if (delta > 0 && cap === 1) showToast('0원 상품은 1개씩만 받을 수 있어요.'); return; }
+  if (next === line.quantity) { if (delta > 0) showToast('한 메뉴는 최대 10개까지 담을 수 있어요.'); return; }
   resetBooking();
   if (next === 0) selectedItems.delete(key);
   else selectedItems.set(key, { ...line, quantity: next });
