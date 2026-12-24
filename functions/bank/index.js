@@ -1452,7 +1452,7 @@ const topupLocks=db.collection('bank/topup/topUpUserLocks');
 
 function checkTopupApplicant(profile,auth) {
   if (profile?.status!=='active' || profile.withdrawalId || !autoTopupRoles.includes(normalizeRole(profile.role)) ||
-      hasBoothSession(profile,auth)) throw new HttpsError('permission-denied','일반회원 계정만 자동 충전을 신청할 수 있습니다.');
+      hasBoothSession(profile,auth)) throw new HttpsError('permission-denied','현재 계정 상태 또는 이용 모드에서는 자동 충전을 신청할 수 없습니다.');
 }
 
 // Check orders as well as the user lock, including requests predating the lock.
@@ -1753,7 +1753,7 @@ async function allocateTopUpOrderV2(request,cart,queueId) {
 export const createTopUpOrderV2 = operationalCall('createTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
-  if (Object.prototype.hasOwnProperty.call(request.data || {}, 'uid')) throw new HttpsError('invalid-argument','일반회원 충전은 본인 계정에만 신청할 수 있습니다.');
+  if (Object.prototype.hasOwnProperty.call(request.data || {}, 'uid')) throw new HttpsError('invalid-argument','자동 충전은 본인 계정에만 신청할 수 있습니다.');
   const cart = request.data?.test === true ? {quantities:{},total:0,test:true} : normalizeTopUpCart(request.data?.packageQuantities);
   return allocateTopUpOrderV2(request,cart);
 });

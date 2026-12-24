@@ -6,8 +6,14 @@ const paths = (role, extra = {}, systemOpen = true) =>
   accountLinks({ role, status: 'active', ...extra }, { systemOpen }).map(([path]) => path);
 
 it('홈과 부스 지도는 계정에 맞는 충전 및 조회 경로를 사용한다', () => {
-  for (const role of autoTopupRoles)
+  for (const role of ["member", "teacher", "booth_rep"])
     expect(paths(role)).toEqual(['index.html', 'reservation/', 'topup.html', 'history.html', 'about.html#contact']);
+  for (const role of ['admin2', 'admin3']) {
+    expect(autoTopupRoles).toContain(role);
+    expect(creditOperatorRoles).not.toContain(role);
+    expect(paths(role)).toContain(role === 'admin2' ? 'reservation/admin.html' : 'bingo-officer.html');
+    expect(paths(role)).not.toContain('points.html');
+  }
   for (const role of creditOperatorRoles)
     expect(paths(role)).toEqual(['index.html', 'admin.html', 'points.html', 'history.html', 'settings.html']);
   expect(paths('deposit_checker')).toEqual(['index.html', 'deposit.html', 'settings.html']);
