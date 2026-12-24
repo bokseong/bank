@@ -4,7 +4,7 @@ import { functions } from './firebase.js?v=20261213-session';
 import { auth, db, signOutReservation } from './firebase-staff.js?v=20261213-session';
 import { staffPasswordLogin } from '../../password-defense.js';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
-import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
+import { collection, doc, onSnapshot, orderBy, query } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { reservationHours, qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, setBusy } from './shared.js?v=20261211-window';
 import { availableMenuItems } from './menu.js';

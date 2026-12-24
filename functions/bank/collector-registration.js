@@ -2,13 +2,11 @@ import { createPublicKey } from "node:crypto";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
-import { normalizeRole } from "./bank-roles.js";
+import { collectorRoles, normalizeRole } from "./bank-roles.js";
 import { readProfile } from "./profile-path.js";
 
-const collectorRoles = ["admin1", "admin", "deposit_checker"];
-
 function eligibleProfile(profile) {
-  return profile.exists && profile.get("status") === "active" && !profile.get("systemMerchant") &&
+  return profile.exists && profile.get("status") === "active" && !profile.get("systemMerchant") && !profile.get("withdrawalId") &&
     collectorRoles.includes(profile.get("role"));
 }
 

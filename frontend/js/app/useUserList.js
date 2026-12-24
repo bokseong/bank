@@ -1,3 +1,4 @@
+import { normalizeSearchName } from "../../../functions/bank/member-search.js";
 import { applyAccessChanges } from "./accessChanges";
 import { isRootUid } from "./shared";
 import { profileAccess } from '../../public/profile-access.js';
@@ -42,12 +43,13 @@ export function useUserList(enabled, onError) {
   return { users, loading, reload, refreshUser };
 }
 
-// 계정이 수백 개라도 필요한 몇 명만 읽는다: 학번·이름 앞부분 검색이나 등급·상태 구분 하나로만 조회한다.
+// 계정이 수백 개라도 필요한 몇 명만 읽는다: 학번 앞자리·이름 일부 검색이나 등급·상태 구분 하나로만 조회한다.
 export const USER_QUERY_LIMIT = 30;
 export function userSearchConstraints(text) {
-  const value = String(text || "").trim();
+  const value = normalizeSearchName(text);
   if (!value) return null;
-  const field = /^\d+$/.test(value) ? "studentId" : "name";
+  if (!/^\d+$/.test(value)) return [where("nameParts", "array-contains", value)];
+  const field = "studentId";
   return [where(field, ">=", value), where(field, "<=", value + "\uf8ff")];
 }
 

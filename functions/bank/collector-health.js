@@ -1,3 +1,4 @@
+import {collectorRoles} from './bank-roles.js';
 import {FieldValue,Timestamp} from 'firebase-admin/firestore';
 import {HttpsError} from 'firebase-functions/v2/https';
 
@@ -23,7 +24,7 @@ export async function heartbeat(db,request,authorize,verify) {
   const signedByOwner=device=>device.exists && device.get('uid')===uid &&
     verify(device.get('publicKeySpki'),message.join('|'),signature);
   return db.runTransaction(async tx=>{
-    await authorize(request,['admin1','deposit_checker'],tx);
+    await authorize(request,collectorRoles,tx);
     const [device,health]=await tx.getAll(deviceRef,healthRef);
     if(device.get('status')!=='active' || device.get('uid')!==uid)
       throw new HttpsError('permission-denied','등록된 기기를 확인하세요.',{reason:'device_ineligible'});

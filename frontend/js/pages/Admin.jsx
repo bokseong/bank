@@ -189,30 +189,36 @@ async function reviewProfileChange(item, approve) {
 // 부스 대표·정산 대기 계정은 수가 적어 이 등급들만 읽는다.
 const BOOTH_ROLES = ["booth_rep", "class_rep", "shop", "booth"];
 
+function UserSearch({ text, setText, setError, query: { loading, run }, onSearch }) {
+  async function search(e) {
+    e.preventDefault();
+    const constraints = userSearchConstraints(text);
+    setError("");
+    if (!constraints) return setError("학번이나 이름을 입력하세요.");
+    onSearch?.();
+    await run(constraints, USER_QUERY_LIMIT);
+  }
+  return <form className="adm-search" onSubmit={search}>
+      <input type="search" aria-label="학번이나 이름" value={text} onChange={e => setText(e.target.value)} placeholder="학번 또는 성·이름 일부" />
+      <button type="submit" disabled={loading}>{loading ? "찾는 중…" : "찾기"}</button>
+    </form>;
+}
+
 // 담당자 지정 화면 안에서 학번·이름으로 찾아 바로 부스 대표로 바꾼다.
 function AddBoothRep({ changeRole, onAdded }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const found = useUserQuery(() => setError("계정을 찾을 수 없습니다."));
   useActionProgress(found.loading, "회원 정보를 찾고 있어요");
-  async function search(e) {
-    e.preventDefault();
-    const constraints = userSearchConstraints(text);
-    setError("");
-    if (!constraints) return setError("학번이나 이름을 입력하세요.");
-    await found.run(constraints, USER_QUERY_LIMIT);
-  }
   async function promote(u) {
     const changes = await changeRole(u, "booth_rep");
     if (changes) { found.applyChanges(changes); onAdded(); }
   }
   return <div className="adm-add-rep">
     <h3>부스 대표 추가</h3>
-    <form className="adm-search" onSubmit={search}>
-      <input type="search" aria-label="학번이나 이름" value={text} onChange={e => setText(e.target.value)} placeholder="학번이나 이름" />
-      <button type="submit" disabled={found.loading}>{found.loading ? "찾는 중…" : "찾기"}</button>
-    </form>
+    <UserSearch text={text} setText={setText} setError={setError} query={found} />
     {error && <p className="error">{error}</p>}
+    {found.hasMore && <button type="button" disabled={found.loading} onClick={found.loadMore}>더 보기</button>}
     {found.loaded && !found.users.length && <p className="hint">찾는 계정이 없어요.</p>}
     <ul className="adm-acc-list">{found.users.map(u => {
       const role = normalizeRole(u.role);
@@ -602,30 +608,19 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
     if (["admin1", "admin2", "admin3", "deposit_checker"].includes(filter)) return displayRole(user) === filter;
     return true;
   });
-  async function search(e) {
-    e.preventDefault();
-    const constraints = userSearchConstraints(text);
-    setError("");
-    if (!constraints) return setError("학번이나 이름을 입력하세요.");
-    setFilter("");
-    await run(constraints, USER_QUERY_LIMIT);
-  }
   async function pick([key, , constraints]) {
     setError(""); setFilter(key); setText("");
     await run(constraints, USER_QUERY_LIMIT);
   }
   return <section className="panel adm-accounts">
-    <form className="adm-search" onSubmit={search}>
-      <input type="search" aria-label="학번이나 이름" value={text} onChange={e => setText(e.target.value)} placeholder="학번이나 이름" />
-      <button type="submit" disabled={loading}>{loading ? "찾는 중…" : "찾기"}</button>
-    </form>
+    <UserSearch text={text} setText={setText} setError={setError} query={accounts} onSearch={() => setFilter("")} />
     <select className="adm-filter" aria-label="등급으로 보기" value={filter} disabled={loading}
       onChange={e => { const item = accountFilters.find(f => f[0] === e.target.value); if (item) void pick(item); }}>
       <option value="" disabled>등급으로 보기</option>
       {accountFilters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select>
     {error && <p className="error">{error}</p>}
-    {!loaded && !loading && <p className="hint">학번·이름 앞부분으로 찾거나 등급을 골라 필요한 계정만 불러오세요.</p>}
+    {!loaded && !loading && <p className="hint">학번 앞자리, 성 또는 이름 일부로 찾거나 등급을 골라 필요한 계정만 불러오세요.</p>}
     {loaded && <div className="adm-acc-meta"><span>{visibleUsers.length}명{hasMore ? " 이상" : ""}</span><button type="button" className="plain adm-refresh" onClick={() => void reload()} disabled={loading}><RefreshCw aria-hidden="true" /> 다시 불러오기</button></div>}
     {loaded && !visibleUsers.length && !hasMore && <p className="empty">찾는 계정이 없어요.</p>}
     {(loaded || selected.length > 0) && <section className="adm-bulk" aria-label="등급 일괄 변경">

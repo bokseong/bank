@@ -1,4 +1,4 @@
-name: Deploy Cloud Functions
+name: Test Cloud Functions
 
 on:
   pull_request:
@@ -20,11 +20,6 @@ on:
       - 'scripts/verify-deployment.mjs'
       - '.github/workflows/deploy-functions.yml'
   workflow_dispatch:
-    inputs:
-      festival_warm:
-        description: 'Keep 1 instance each for QR, council payment and top-up requests (billable). Run again unchecked after the festival.'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -60,45 +55,3 @@ jobs:
           npm run test:reservation
           npm run build
           ./node_modules/.bin/firebase emulators:exec --only auth,firestore,database --project demo-festival-bank 'node --test --test-force-exit --test-concurrency=1 functions/test/*.emulator.test.js functions/reservation/test/*.emulator.test.js'
-
-  deploy:
-    needs: test
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    concurrency:
-      group: deploy-functions-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 22
-          cache: npm
-      - name: Prepare Firebase CLI and Functions
-        run: |
-          npm ci
-          npm ci --prefix functions
-          npm ci --prefix functions/reservation
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        with:
-          workload_identity_provider: projects/923295250107/locations/global/workloadIdentityPools/github-functions/providers/bank-main
-          service_account: github-functions-deploy@hs-bokseong.iam.gserviceaccount.com
-      - name: Enable warm instances for this deployment
-        if: github.event_name == 'workflow_dispatch' && inputs.festival_warm
-        run: touch functions/bank/festival-warm.flag
-      - name: Configure public account mail template settings
-        run: |
-          cat >> functions/.env.hs-bokseong <<'EOF'
-          LOOPS_VERIFY_TEMPLATE_ID=cmxs8onz402gs0k0iwn66aqx4
-          LOOPS_RESET_TEMPLATE_ID=cmxujt7vb0hz90kzpxxr1iam2
-          ZOHO_AUTH_FROM=verification.auth@bank.bshs.r-e.kr
-          EOF
-      - name: Deploy Functions
-        run: ./node_modules/.bin/firebase deploy --only functions --project hs-bokseong --non-interactive
-      - name: Verify function identities and invocation policies
-        run: node scripts/verify-deployment.mjs

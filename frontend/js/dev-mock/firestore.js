@@ -1,3 +1,4 @@
+import { nameParts } from "../../../functions/bank/member-search.js";
 // 미리보기 전용 가짜 Firestore. 메모리 안의 DB(data.js)만 읽고 쓴다.
 import { DB, Timestamp } from "./data.js";
 export { Timestamp };
@@ -41,7 +42,7 @@ function runQuery(q) {
     .filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))
     .map((k) => ({ id: k.slice(prefix.length), path: k, d: DB[k] }));
   for (const c of q.constraints) {
-    if (c.t === "where") rows = rows.filter((r) => match(r.d[c.f], c.op, c.v));
+    if (c.t === "where") rows = rows.filter((r) => match(c.f === "nameParts" ? nameParts(r.d.name) : r.d[c.f], c.op, c.v));
     if (c.t === "orderBy") rows.sort((a, b) => {
       const x = plain(a.d[c.f]), y = plain(b.d[c.f]);
       const r = x > y ? 1 : x < y ? -1 : 0;
