@@ -124,18 +124,16 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
           const detail = x.type === "topup_correction" ? x.memo : x.type === "adjustment" ? x.memo?.trim()
             : x.type === "reservation_payment" || (x.type === "payment" && x.amount === 0) ? x.memo?.trim() || types[x.type] : types[x.type];
           return (
-          <div className="row" key={x.id}>
+          <div className="row history-row" key={x.id}>
             <div className={`icon ${x.type}`}>
               <Banknote />
             </div>
-            <div>
+            <div className="history-details">
               <b>{x.boothName || types[x.type] || x.type}</b>
               {x.donationNo && <small>기부 번호 {x.donationNo} · 환불 불가</small>}
               {x.reservationNo && <small>영수증 번호 {x.reservationNo}</small>}
-              <small>
-                {detail && `${detail} · `}
-                {x.createdAt?.toDate?.().toLocaleString("ko-KR") || "처리 중"}
-              </small>
+              {detail && <small>{detail}</small>}
+              <small>{x.createdAt?.toDate?.().toLocaleString("ko-KR") || "처리 중"}</small>
             </div>
             <strong className={outgoing ? "minus" : "plus"}>
               {x.amount === 0 ? "" : outgoing ? "-" : "+"}
