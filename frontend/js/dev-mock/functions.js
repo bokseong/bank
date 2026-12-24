@@ -1,5 +1,5 @@
 // 미리보기 전용 가짜 Cloud Functions. 화면에 필요한 응답만 흉내 낸다.
-import { CALLS, DB, ROLE } from "./data.js";
+import { CALLS, DB } from "./data.js";
 import { notifyChange, Timestamp } from "./firestore.js";
 import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";

@@ -35,6 +35,8 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
     await assert.rejects(signup('student-a',{studentId}),{code:'invalid-argument'});
   }
   await signup('student-a',{studentId:'1234'});
+  const matches = async part => (await db.collection('users').where('nameParts','array-contains',part).get()).docs.map(d=>d.id);
+  for (const part of ['동','명이인','이']) assert.ok((await matches(part)).includes('1234'));
   await assert.rejects(requestProfileChange.run({auth:{uid:'student-a',token:{email_verified:true}},
     data:{name:'학생',studentId:'10101'}}),{code:'invalid-argument'});
   await assert.rejects(signup('student-b',{studentId:'1234'}),{code:'already-exists'});
@@ -55,6 +57,8 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
   }
   await requestProfileChange.run({auth:{uid:'student-a',token:{email_verified:true}},data:{name:'수정 이름',studentId:'2345'}});
   await reviewProfileChangeRequest.run({auth:operator.auth,data:{uid:'student-a',approve:true}});
+  assert.ok((await matches('정이')).includes('2345'));
+  assert.ok(!(await matches('동')).includes('2345'));
   assert.equal((await db.doc('users/2345').get()).get('balance'),123);
   assert.equal((await db.doc('users/_directory/studentIds/2345').get()).get('uid'),'student-a');
   assert.equal((await db.doc('users/_directory/studentIds/1234').get()).exists,false);

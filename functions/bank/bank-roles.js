@@ -8,6 +8,7 @@ export const paymentRoles = Object.freeze(['member', 'teacher', 'booth_rep', 'ad
 export const autoTopupRoles = Object.freeze(['member', 'teacher', 'booth_rep']);
 export const adminRoles = Object.freeze(['admin1', 'admin2', 'admin3']);
 export const bingoOperatorRoles = Object.freeze(['admin1', 'admin3']);
+export const collectorRoles = Object.freeze(['admin1', 'admin', 'deposit_checker']);
 export const creditOperatorRoles = Object.freeze(['admin1']);
 export const councilStaffRoles = Object.freeze(['admin2','admin3']);
 export const donationOperatorRoles = Object.freeze(['admin1', ...councilStaffRoles]);

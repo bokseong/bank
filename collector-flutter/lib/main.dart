@@ -469,7 +469,7 @@ enum CollectorAccess { denied, collect }
 
 CollectorAccess collectorAccess(String uid, String id, Map<String, dynamic>? data) {
   if (data == null || (data['uid'] ?? id) != uid || data['status'] != 'active' ||
-      data['systemMerchant'] == true) {
+      data['systemMerchant'] == true || data['withdrawalId'] != null) {
     return CollectorAccess.denied;
   }
   return switch (data['role']) {
