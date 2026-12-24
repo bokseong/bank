@@ -67,7 +67,7 @@ export function watchStaffAccess(page, openPage, clearPage) {
       if (!current() || snapshot.metadata?.fromCache) return;
       const account = snapshot.data();
       if (account?.status === 'suspended') return location.replace('../suspended.html');
-      if (!canOpenCouncil(account,page)) return deny(new Error(page === 'settings' ? '설정은 1급 관리자만 사용할 수 있습니다.' : '예약 운영실은 1·2급 관리자만 사용할 수 있습니다.'));
+      if (!canOpenCouncil(account,page)) return deny(new Error(page === 'settings' ? '설정은 관리자만 사용할 수 있습니다.' : '예약 운영실은 관리자·축준위·학생회만 사용할 수 있습니다.'));
       const role = ['admin1','admin'].includes(account.role) ? 'admin' : 'staff';
       if (opened && role !== openedRole) return location.reload();
       if (opened || checking) return;
@@ -81,7 +81,7 @@ export function watchStaffAccess(page, openPage, clearPage) {
           throw new Error('예약 운영 권한이 없습니다.');
         }
         openedRole = role;
-        openPage(data.profile);
+        openPage({...data.profile, bankRole:account.role});
         opened = true;
         display(view);
       } catch (error) {

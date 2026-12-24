@@ -176,7 +176,7 @@ export function CollectorRegistration({config={}}) {
     </select>
     {loadError && <p className="notice" role="alert">{loadError}</p>}
     {!loading && !loadError && !accounts.length &&
-      <p className="hint">등록 가능한 1급 관리자 또는 입금 확인 담당자 계정이 없습니다.</p>}
+      <p className="hint">등록 가능한 관리자 또는 입금 확인 담당자 계정이 없습니다.</p>}
     <button type="button" className="secondary" disabled={busy || loading} onClick={() => setRefresh(value => value + 1)}>
       계정 목록 새로고침
     </button>

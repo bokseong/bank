@@ -16,7 +16,7 @@ let settings = {};
 let unsubscribers = [];
 
 function loadSettingsPage(profile) {
-  qs('#settings-role-label').textContent = profile.absoluteAdmin ? '절대 관리자 · 1급' : '1급 관리자';
+  qs('#settings-role-label').textContent = profile.absoluteAdmin ? '절대 관리자' : '관리자';
   unsubscribers.forEach((unsubscribe) => unsubscribe());
   unsubscribers = [
     onSnapshot(doc(db, 'reservation/council/settings/event'), (snapshot) => { settings = snapshot.data() || {}; renderSettings(); })

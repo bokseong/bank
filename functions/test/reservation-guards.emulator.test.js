@@ -113,15 +113,14 @@ test('client access follows enrollment, personal mode and suspension while serve
   for(const path of [signal,refundSignal]) await blocked(path);
   await ref.update({boothSession:null});
   await assert.rejects(setDoc(doc(client,personal),{updatedAt:new Date()}),{code:'permission-denied'});
-  await ref.update({role:'admin2',workBooth:'test-venue'});
-  await blocked(signal);
-  await blocked('reservation/another/signals/queue');
-  await read('reservation/council/tickets/test');
-  await read('reservation/council/settings/event');
-  await blocked('reservation/council/settings/onsiteQr');
-  await ref.update({role:'admin3'});
-  await blocked('reservation/council/tickets/test');
-  await blocked('reservation/council/settings/event');
+  for (const role of ['admin2','admin3']) {
+    await ref.update({role,workBooth:'test-venue'});
+    await blocked(signal);
+    await blocked('reservation/another/signals/queue');
+    await read('reservation/council/tickets/test');
+    await read('reservation/council/settings/event');
+    await blocked('reservation/council/settings/onsiteQr');
+  }
   await ref.update({role:'booth_rep'});
   const order='bank/checkout/orders/guard-order',topup='bank/topup/topUpOrders/guard-charge';
   const paid='bank/checkout/orders/guard-paid';

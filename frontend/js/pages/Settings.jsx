@@ -26,7 +26,7 @@ export function ProfileChangeRequestForm({ profile }) {
         studentId: form.studentId,
       });
       setOpen(false);
-      setMsg("정보 수정 요청을 보냈습니다. 1급 관리자 승인 후 반영됩니다.");
+      setMsg("정보 수정 요청을 보냈습니다. 관리자 승인 후 반영됩니다.");
     } catch (error) {
       setMsg(friendlyError(error));
     } finally {

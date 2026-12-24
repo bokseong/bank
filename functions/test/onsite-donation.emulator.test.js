@@ -46,7 +46,8 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   t.after(()=>bingoOnly.delete());
   await assert.rejects(desk(admin,'donationIssue',{boothId:bingoOnly.id}),/지정된 기부 부스/);
   await assert.rejects(settings(admin,0,10,99),/변경/);
-  await assert.rejects(desk(guest,'donationIssue'),{code:'permission-denied'});
+  const studentQr = await desk(guest,'donationIssue');
+  assert.equal((await desk(guest,'donationState',{token:studentQr.token})).status,'open');
   const adminQr=await desk(admin,'donationIssue');
   assert.equal((await merchantDoc.get()).get('settlementBoothId'),boothId);
   await assert.rejects(desk(donor,'reserve'),/현장 기부 QR/);
@@ -55,7 +56,7 @@ test('one-use onsite donations settle once, carry points, and reverse rewards wi
   await booth.update({managerUids:[]});
   await assert.rejects(desk(staff,'donationIssue'),{code:'permission-denied'});
   await booth.update({managerUids:[staff]});
-  for(const uid of [staff,guest,donor]){
+  for(const uid of [staff,donor]){
     for(const action of ['donationIssue','sales','challenge','enter'])
       await assert.rejects(desk(uid,action),{code:'permission-denied'});
   }

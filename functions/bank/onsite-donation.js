@@ -70,7 +70,7 @@ export async function donationSettings(tx,db,input,uid) {
 }
 
 function checkDonationBooth(booth, boothId, config, rule) {
-  if (!validRule(rule)) throw fail('1급 관리자가 기부 응모권 지급 기준을 먼저 설정하세요.');
+  if (!validRule(rule)) throw fail('관리자가 기부 응모권 지급 기준을 먼저 설정하세요.');
   if (!booth || rule.boothId!==boothId || boothId !== 'council-donate') {
     throw new HttpsError('failed-precondition','지정된 기부 부스를 선택하세요.');
   }

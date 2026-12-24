@@ -51,7 +51,7 @@ async function councilBooth() {
   };
 }
 let rooms = [], booths = [], floor = 1;
-// 이 계정이 관리할 수 있는 부스: 'all'(1관리자) 또는 부스 id 집합.
+// 이 계정이 관리할 수 있는 부스: 'all'(관리자) 또는 부스 id 집합.
 let manageable = new Set();
 const canManageBooth = id => manageable === 'all' || manageable.has(id);
 // 부스 번호: 층 → rooms.json의 장소 순서 → 이름 순으로 1번부터 매긴다. 목록과 검색 결과에서 같은 번호를 쓴다.
@@ -727,12 +727,12 @@ onAuthStateChanged(auth, async user => {
     render();
   });
 });
-// 1관리자는 모든 부스, 부스 관리자는 배정된 부스, 현장 관리자는 근무 부스에 '이 부스 관리하기'를 보여 준다.
+// 관리자는 모든 부스, 부스 관리자는 배정된 부스, 현장 관리자는 근무 부스에 '이 부스 관리하기'를 보여 준다.
 async function updateManageable(profile, revision) {
   const role = profile?.role === 'class_rep' ? 'booth_rep' : profile?.role;
   if (profile?.status !== 'active') { manageable = new Set(); return; }
   if (role === 'admin1') { manageable = 'all'; return; }
-  if (['admin2','field_admin'].includes(role)) { manageable = new Set(['council-food','council-photo','council-keyring']); return; }
+  if (['admin2','admin3','field_admin'].includes(role)) { manageable = new Set(['council-food','council-photo','council-keyring']); return; }
   if (role !== 'booth_rep') { manageable = new Set(); return; }
   await ensureAppCheck();
   const { data } = await listDeskChoices();

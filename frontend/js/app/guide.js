@@ -17,7 +17,7 @@ const sections = {
   "admin.html": { staff: "admin" },
   "points.html": { staff: "points" },
   "deposit.html": { staff: "deposit" },
-  // 부스 화면 설명은 부스 대표가 보는 일반 회원용에 있다(근무 부스 2급 관리자도 같은 화면).
+  // 부스 화면 설명은 부스 대표가 보는 일반 회원용에 있다(근무 부스 축준위도 같은 화면).
   "booth-management.html": { member: "boothmode" },
   "booth.html": { member: "qr" },
   "bingo-officer.html": { staff: "officer" },

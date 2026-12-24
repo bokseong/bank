@@ -5,9 +5,9 @@ export const roles = {
     teacher: "교사",
     booth_rep: "부스 대표",
     shop: "기존 정산 계정", settlement: "부스 정산 계정",
-    admin1: "1급 관리자",
-    admin2: "2급 관리자",
-    admin3: "3급 관리자",
+    admin1: "관리자",
+    admin2: "축준위",
+    admin3: "학생회",
     deposit_checker: "입금 확인 담당자",
   },
   types = { payment: "결제", reservation_payment: "예약 결제", external_payment: "외부 사이트 결제", topup: "충전", topup_correction: "충전 정정", refund: "환불", cancellation: "결제 취소", adjustment: "포인트 조절" };
@@ -48,7 +48,7 @@ export function applyTextScale(value) {
 
 export const isRootAdmin = async user => !!user?.emailVerified && await isRootUid(user.uid);
 
-export { paymentRoles, autoTopupRoles, donationOperatorRoles, adminRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank/bank-roles.js";
+export { paymentRoles, autoTopupRoles, councilStaffRoles, donationOperatorRoles, adminRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount } from "../../../functions/bank/bank-roles.js";
 
 export const isAdmin1 = (profile) => profile?.role === "admin1";
 

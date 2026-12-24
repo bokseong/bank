@@ -28,8 +28,8 @@ export const DB = {
   [`users/${ME}`]: {
     name: ROLE === "shop" ? "2학년 3반 떡볶이" : "김도영", studentId: ROLE === "teacher" ? "" : "2317", isTeacher: ROLE === "teacher",
     role: ROLE, status: "active", balance: 12500, createdAt: ago(9000),
-    // 2급 관리자는 학생회 부스 현장 담당으로 배정된 상태로 보여 준다.
-    ...(ROLE === "admin2" ? { workBooth: "council" } : {}),
+    // 축준위와 학생회는 학생회 부스 현장 담당으로 배정된 상태로 보여 준다.
+    ...(["admin2","admin3"].includes(ROLE) ? { workBooth: "council" } : {}),
     // 부스 대표는 ?mode=booth 를 붙이면 부스 모드로 들어간 상태다(dev-mock/booth.js).
     ...(MOCK_BOOTH_SESSION ? { boothSession: MOCK_BOOTH_SESSION } : {}),
   },

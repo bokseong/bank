@@ -1,6 +1,6 @@
 export function canOpenCouncil(profile, page = 'admin') {
   return profile?.status === 'active' && !profile.systemMerchant && !profile.withdrawalId &&
-    (['admin','admin1'].includes(profile.role) || (page === 'admin' && ['admin2','field_admin'].includes(profile.role)));
+    (['admin','admin1'].includes(profile.role) || (page === 'admin' && ['admin2','admin3','field_admin'].includes(profile.role)));
 }
 
 const key = db => 'profile-route:v1:' + db.app?.options?.projectId;
