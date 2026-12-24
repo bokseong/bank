@@ -38,7 +38,7 @@ async function loadStaff(user) {
     return;
     show(qs('#login-view'), false);
     show(qs('#staff-view'), true);
-    qs('#staff-meta').textContent = `${profile.name}로 로그인 · ${profile.role === 'admin' ? '관리자' : profile.bankRole === 'admin3' ? '학생회' : '축준위'}`;
+    qs('#staff-meta').textContent = `${profile.name}로 로그인 · ${profile.role === 'admin' ? '관리자' : ['council','admin3'].includes(profile.bankRole) ? '학생회' : '축준위'}`;
     show(qs('#admin-link'), profile.role === 'admin');
     subscribeData();
   } catch (error) {

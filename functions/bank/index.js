@@ -755,7 +755,7 @@ export const updateUserAccess = operationalCall('updateUserAccess',{ region: REG
       new Set(targets.map(t => t.uid)).size !== targets.length) {
     throw new HttpsError("invalid-argument", "다른 사용자 1~50명을 중복 없이 선택하세요.");
   }
-  if (!["member", "teacher", "booth_rep", "admin2", "admin3", "admin1", "deposit_checker"].includes(role) ||
+  if (!["member", "teacher", "booth_rep", "support", "council", "admin1", "deposit_checker"].includes(role) ||
       (bulk ? data.status !== undefined : !["active", "suspended"].includes(data.status))) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
@@ -776,7 +776,7 @@ export const updateUserAccess = operationalCall('updateUserAccess',{ region: REG
       const status = bulk ? account.status : data.status;
       const staleStatusAction = !bulk && data.expectedStatus !== undefined &&
         (role !== current || data.expectedStatus !== account.status);
-      if (staleStatusAction || (bulk && (item.role !== current || item.status !== status || !["active","suspended"].includes(status)))) {
+      if (staleStatusAction || (bulk && (normalizeRole(item.role) !== current || item.status !== status || !["active","suspended"].includes(status)))) {
         throw new HttpsError("failed-precondition", "계정 정보가 바뀌었습니다. 목록을 새로 불러온 뒤 다시 선택하세요.");
       }
       if (current === "teacher" && !["teacher", "member"].includes(role)) {
@@ -2549,8 +2549,8 @@ function appreciationStudent(snap, operator) {
   const user = snap.data();
   if (!user || user.status !== 'active' || user.withdrawalId || user.systemMerchant || user.isTeacher ||
       !/^\d{1,10}$/.test(user.studentId || '') ||
-      !['member','booth_rep','admin1','admin2','admin3','deposit_checker'].includes(normalizeRole(user.role)) ||
-      (operator.role === 'admin2' && normalizeRole(user.role) === 'admin1')) return null;
+      !['member','booth_rep','admin1','support','council','deposit_checker'].includes(normalizeRole(user.role)) ||
+      (operator.role === 'support' && normalizeRole(user.role) === 'admin1')) return null;
   const count = user.appreciationCount ?? 0;
   if (!Number.isSafeInteger(count) || count < 0) throw new HttpsError('failed-precondition','기존 수량을 확인해 주세요.');
   return {uid:user.uid || snap.id, name:user.name || '', studentId:String(user.studentId), count};
@@ -2561,7 +2561,7 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
   const roles = ['admin1'];
   const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
   if (action==='donationFund') return db.runTransaction(async tx=>{
-    await requireActiveRole(request,['admin1','admin2','admin3'],tx);
+    await requireActiveRole(request,['admin1','support','council'],tx);
     return donationFundReport(tx,db);
   });
   if (['donationSettings','saveDonationSettings'].includes(action)) return db.runTransaction(async tx=>{

@@ -1,14 +1,16 @@
-const aliases = new Map([['class_rep', 'booth_rep'], ['student', 'member'], ['booth', 'shop'], ['admin', 'admin1'], ['field_admin', 'admin2']]);
+const staffAliases = new Map([['admin2','support'],['admin3','council'],['field_admin','support']]);
+export const staffRole = role => staffAliases.get(role) ?? role;
+const aliases = new Map([['class_rep', 'booth_rep'], ['student', 'member'], ['booth', 'shop'], ['admin', 'admin1'], ...staffAliases]);
 
 export function normalizeRole(role) {
   return aliases.get(role) ?? role;
 }
 
-export const paymentRoles = Object.freeze(['member', 'teacher', 'booth_rep', 'admin1', 'admin2', 'admin3']);
-export const councilStaffRoles = Object.freeze(['admin2','admin3']);
+export const paymentRoles = Object.freeze(['member', 'teacher', 'booth_rep', 'admin1', 'support', 'council']);
+export const councilStaffRoles = Object.freeze(['support','council']);
 export const autoTopupRoles = Object.freeze(['member', 'teacher', 'booth_rep', ...councilStaffRoles]);
-export const adminRoles = Object.freeze(['admin1', 'admin2', 'admin3']);
-export const bingoOperatorRoles = Object.freeze(['admin1', 'admin3']);
+export const adminRoles = Object.freeze(['admin1', 'support', 'council']);
+export const bingoOperatorRoles = Object.freeze(['admin1', 'council']);
 export const collectorRoles = Object.freeze(['admin1', 'admin', 'deposit_checker']);
 export const creditOperatorRoles = Object.freeze(['admin1']);
 export const donationOperatorRoles = Object.freeze(['admin1', ...councilStaffRoles]);

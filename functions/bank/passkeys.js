@@ -19,7 +19,7 @@ const warning = '유출된 비밀번호가 확인되어 패스키를 차단했�
 const generic = '사용할 수 있는 패스키가 없습니다. 기존 계정으로 로그인하세요.';
 export function checkAccount(user) {
   if (!user || user.status !== 'active' || user.withdrawalId || user.systemMerchant ||
-      !['member','teacher','admin1','admin2','admin3','booth_rep','deposit_checker'].includes(normalizeRole(user.role)))
+      !['member','teacher','admin1','support','council','booth_rep','deposit_checker'].includes(normalizeRole(user.role)))
     throw failure('기존 방식으로 로그인하고 회원가입을 완료하세요.');
 }
 export function recent(auth,profile,returning=false) {

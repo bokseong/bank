@@ -19,7 +19,7 @@ function staffEntry(profile) {
   const allowed = canOpenCouncil(profile);
   entry.classList.toggle('hidden', !allowed);
   document.querySelector('#staff-login-link')?.classList.toggle('hidden', allowed || Boolean(profile));
-  if (allowed) document.querySelector('#staff-entry-label').textContent = ['admin','admin1'].includes(profile.role) ? '관리자로 로그인됨' : profile.role === 'admin3' ? '학생회로 로그인됨' : '축준위로 로그인됨';
+  if (allowed) document.querySelector('#staff-entry-label').textContent = ['admin','admin1'].includes(profile.role) ? '관리자로 로그인됨' : ['council','admin3'].includes(profile.role) ? '학생회로 로그인됨' : '축준위로 로그인됨';
 }
 
 onAuthStateChanged(auth, (user) => {

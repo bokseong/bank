@@ -370,7 +370,7 @@ const operationSwitches = [
   ["topupTestEnabled", "1원 테스트 충전"],
 ];
 const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", reservationsEnabled: "온라인 예약", topupEnabled: "충전", autoTopupEnabled: "자동 충전", newTopupsEnabled: "신규 접수", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
-const roleOptions = ["member", "teacher", "booth_rep", "admin2", "admin3", "deposit_checker", "admin1"];
+const roleOptions = ["member", "teacher", "booth_rep", "support", "council", "deposit_checker", "admin1"];
 
 function useAdminView() {
   const [view, setView] = useState(currentView);
@@ -581,8 +581,8 @@ const accountFilters = [
   ["all", "전체 사용자", []],
   ["members", "일반회원", [where("role", "in", ["member", "student"])]],
   ["admin1", "관리자", [where("role", "in", ["admin1", "admin"])]],
-  ["admin2", "축준위", [where("role", "in", ["admin2", "field_admin"])]],
-  ["admin3", "학생회", [where("role", "==", "admin3")]],
+  ["support", "축준위", [where("role", "in", ["support", "admin2", "field_admin"])]],
+  ["council", "학생회", [where("role", "in", ["council", "admin3"])]],
   ["deposit_checker", "입금 확인 담당자", [where("role", "==", "deposit_checker")]],
   ["reps", "부스 대표", [where("role", "in", ["booth_rep", "class_rep"])]],
   ["teachers", "교사", [where("isTeacher", "==", true)]],
@@ -605,7 +605,7 @@ function AccountList({ profile, accounts, filter, setFilter, changeRole, changeS
     if (filter === "reps") return displayRole(user) === "booth_rep";
     if (filter === "teachers") return displayRole(user) === "teacher";
     if (filter === "members") return !user.systemMerchant && displayRole(user) === "member";
-    if (["admin1", "admin2", "admin3", "deposit_checker"].includes(filter)) return displayRole(user) === filter;
+    if (["admin1", "support", "council", "deposit_checker"].includes(filter)) return displayRole(user) === filter;
     return true;
   });
   async function pick([key, , constraints]) {
@@ -727,8 +727,8 @@ export function Admin({ config, profile }) {
     if (role === "teacher" && !window.confirm("교사로 변경하면 회원으로만 되돌릴 수 있습니다. 계속할까요?")) return false;
     const warnings = [];
     if (role === "admin1") warnings.push("관리자는 수동 충전과 계정 관리 권한을 갖습니다.");
-    if (role === "admin2") warnings.push("축준위는 학생회 부스를 운영합니다.");
-    if (role === "admin3") warnings.push("학생회는 학생회 부스와 ‘학생회를 찾아라’를 모두 운영합니다.");
+    if (role === "support") warnings.push("축준위는 학생회 부스를 운영합니다.");
+    if (role === "council") warnings.push("학생회는 학생회 부스와 ‘학생회를 찾아라’를 모두 운영합니다.");
     if (list.some(u => displayRole(u) === "booth_rep")) warnings.push("기존 부스 담당 연결이 해제됩니다.");
     const names = list.map(u => (u.name || "이름 없음") + " · " + (u.studentId || "학번 없음") + " · " + roles[displayRole(u)]);
     if (!window.confirm([list.length + "명을 " + roles[role] + "(으)로 변경할까요?", ...warnings, ...names].join("\n"))) return false;
@@ -763,7 +763,7 @@ export function Admin({ config, profile }) {
     } catch (e) { setMsg(friendlyError(e)); }
   }
 
-  if (view === "donationFund" && ["admin1","admin2","admin3"].includes(normalizeRole(profile.role))) return <>
+  if (view === "donationFund" && ["admin1","support","council"].includes(normalizeRole(profile.role))) return <>
     <div className="adm-sub"><button type="button" className="plain adm-back" onClick={navigateBackFromAdmin}>‹ 관리</button><h2>기부금 조회</h2></div>
     <DonationFund />
   </>;
@@ -776,13 +776,13 @@ export function Admin({ config, profile }) {
   </>;
   if (!canManage) return <div className="adm-list">
     <MenuLink to="donationFund" title="기부금 조회" note="포인트 기부 접수액·환불액·순기부금" onOpen={open} />
-    {["admin2","admin3"].includes(normalizeRole(profile.role)) && <>
+    {["support","council"].includes(normalizeRole(profile.role)) && <>
       <MenuLink href={base + "donation-qr.html"} title="기부 QR" note="현장 일회용 기부 QR 발급·상태 확인" />
       <MenuLink href={base + "booth-management.html?booth=council-donate"} title="기부 내역" note="학생회 기부 부스의 포인트 기부 기록" />
       <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약·수령·접수 중지 관리" />
       <MenuLink href={base + "booth-management.html?booth=council-food"} title="학생회 부스 관리" note="먹거리·사진·키링 부스 운영 및 설정" />
     </>}
-    {normalizeRole(profile.role) === "admin3" && <MenuLink href={base + "bingo-officer.html"} title="학생회를 찾아라" note="행사 운영·임원 QR·응모 명단" />}
+    {normalizeRole(profile.role) === "council" && <MenuLink href={base + "bingo-officer.html"} title="학생회를 찾아라" note="행사 운영·임원 QR·응모 명단" />}
   </div>;
 
   if (!view) return <AdminHome config={config} onOpen={open} />;

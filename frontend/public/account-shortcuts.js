@@ -2,6 +2,7 @@
 const home = ["index.html", "Building2", "홈"];
 const contact = ["about.html#contact", "MessageCircle", "문의"];
 export function accountLinks(profile, config) {
+  if (previousRoles.has(profile?.role)) profile = {...profile, role:previousRoles.get(profile.role)};
   if (profile?.status !== "active" || profile.systemMerchant || (!config.systemOpen && profile.role !== "admin1")) return [home];
   if (["booth_rep", "admin1"].includes(profile.role) && profile.boothSession) {
     return [["index.html", "Building2", "부스 관리"], ["reservations.html", "ClipboardCheck", "부스 예약"], ...(profile.role==="booth_rep"?[contact]:[])];
@@ -10,9 +11,9 @@ export function accountLinks(profile, config) {
     return [home, ["reservation/", "Utensils", "학생회 부스"], ["topup.html", "Banknote", "충전"],
       ["history.html", "History", "내역"], contact];
   }
-  if (["admin1", "admin2", "admin3"].includes(profile.role)) {
+  if (["admin1", "support", "council"].includes(profile.role)) {
     return [home, ["admin.html", "ShieldCheck", "관리"], profile.role === "admin1" ? ["points.html", "Banknote", "충전"] :
-      profile.role === "admin2" ? ["reservation/admin.html", "Utensils", "학생회 운영"] : ["bingo-officer.html", "QrCode", "학생회 QR"],
+      profile.role === "support" ? ["reservation/admin.html", "Utensils", "학생회 운영"] : ["bingo-officer.html", "QrCode", "학생회 QR"],
       ["history.html", "History", "거래"], ["settings.html", "Settings", "설정"]];
   }
   if (profile.role === "deposit_checker") {
@@ -21,7 +22,7 @@ export function accountLinks(profile, config) {
   return [home];
 }
 
-const previousRoles = new Map([['student','member'],['class_rep','booth_rep'],['admin','admin1'],['field_admin','admin2']]);
+const previousRoles = new Map([['student','member'],['class_rep','booth_rep'],['admin','admin1'],['admin2','support'],['admin3','council'],['field_admin','support']]);
 export function shortcutProfile(data, authTime) {
   if (!data || data.withdrawalId) return null;
   return {

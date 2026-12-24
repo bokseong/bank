@@ -636,7 +636,7 @@ function updateBankShortcuts(profile, config) {
   renderShortcuts($('.festival-shortcuts'), profile, config);
   // 상세 팝업의 예약 가능 여부는 QR 결제 바로가기의 표시 여부와 독립적이다.
   canReserve = profile?.status === 'active' && !profile.systemMerchant && !profile.boothSession &&
-    ['member', 'teacher', 'booth_rep', 'admin1', 'admin2', 'admin3'].includes(profile.role);
+    ['member', 'teacher', 'booth_rep', 'admin1', 'support','council','admin2', 'admin3'].includes(profile.role);
   sitePause = config?.systemOpen === false ? '사이트 운영이 중지됐습니다.'
     : config?.reservationsEnabled === false || config?.paymentsEnabled === false ? '온라인 예약이 중지됐습니다.' : '';
   availabilityRevision++;
@@ -732,7 +732,7 @@ async function updateManageable(profile, revision) {
   const role = profile?.role === 'class_rep' ? 'booth_rep' : profile?.role;
   if (profile?.status !== 'active') { manageable = new Set(); return; }
   if (role === 'admin1') { manageable = 'all'; return; }
-  if (['admin2','admin3','field_admin'].includes(role)) { manageable = new Set(['council-food','council-photo','council-keyring']); return; }
+  if (['support','council','admin2','admin3','field_admin'].includes(role)) { manageable = new Set(['council-food','council-photo','council-keyring']); return; }
   if (role !== 'booth_rep') { manageable = new Set(); return; }
   await ensureAppCheck();
   const { data } = await listDeskChoices();

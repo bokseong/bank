@@ -53,7 +53,7 @@ test('council staff can top up personally, suspended and ineligible accounts req
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
   await doc('bank/topup/collectorDevices/fix-device').set({uid:checker,status:'active',allowedPackages:['bank.test'],
     publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
-  for (const [role,total] of [['admin2',14000],['admin3',16000],['field_admin',17000]]) {
+  for (const [role,total] of [['support',14000],['council',16000],['field_admin',17000]]) {
     const uid='personal-topup-'+role;
     await seed(uid,role);
     const cart={packageQuantities:{1000:total/1000}};
@@ -225,8 +225,8 @@ test('one role request handles 50 users and rejects oversized selections',async(
   const selected=targets.slice(0,50);
   const result=await change(selected);
   assert.equal(result.changes.length,50);
-  const docs=await db.getAll(...selected.map(t=>user('admin2-'+t.uid)));
-  assert.ok(docs.every(snapshot=>snapshot.get('role')==='admin2'));
+  const docs=await db.getAll(...selected.map(t=>user('support-'+t.uid)));
+  assert.ok(docs.every(snapshot=>snapshot.get('role')==='support'));
   assert.equal((await user(targets[50].uid).get()).get('role'),'member');
   const asRole = role => selected.map(t=>({...t,role}));
   await call(bank.updateUserAccess,editor,{targets:asRole('admin2'),role:'booth_rep'});
