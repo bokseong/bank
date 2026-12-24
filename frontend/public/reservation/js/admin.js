@@ -37,7 +37,7 @@ function orderText(item) {
 function loadAdmin(verifiedProfile) {
   profile = verifiedProfile;
   const isAdmin1 = profile.role === 'admin';
-  qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자' : '관리자') : profile.bankRole === 'admin3' ? '학생회' : '축준위';
+  qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자' : '관리자') : ['council','admin3'].includes(profile.bankRole) ? '학생회' : '축준위';
   qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '학생회 부스 예약을 조회하고 수령·보류·미수령을 처리합니다.';
   show(qs('#settings-link'), isAdmin1);
   show(qs('.booth-more'), isAdmin1);

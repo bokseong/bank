@@ -29,10 +29,23 @@ test('legacy UID profiles keep balances and stable UID after migration and retry
   assert.equal((await shop.get()).exists,false);
   assert.equal((await db.doc('users/booth-120').get()).get('balance'),728);
   assert.equal((await booth.get()).get('merchantUid'),shop.id);
-  const result = await db.doc('users/admin2-8234').get();
+  const result = await db.doc('users/support-8234').get();
+  assert.equal(result.get('role'),'support');
   assert.equal(result.get('uid'),uid);
   assert.equal(result.get('balance'),123);
-  assert.equal((await db.doc('users/_directory/profileIds/'+uid).get()).get('profileId'),'admin2-8234');
+  assert.equal((await db.doc('users/_directory/profileIds/'+uid).get()).get('profileId'),'support-8234');
   assert.match((await run('--apply')).stdout,/changes: 0/);
+  const legacy = db.doc('users/admin3-1201');
+  const route = db.doc('users/_directory/profileIds/staff-test');
+  await legacy.set({uid:'staff-test',role:'admin3',studentId:'1201',balance:700,status:'active',passkeyId:'test-key'});
+  await route.set({profileId:legacy.id});
+  await run('--staff-only');
+  assert.equal((await legacy.get()).exists,true);
+  await run('--staff-only','--apply');
+  assert.equal((await legacy.get()).exists,false);
+  assert.equal((await route.get()).get('profileId'),'council-1201');
+  assert.deepEqual((await db.doc('users/council-1201').get()).data(),
+    {uid:'staff-test',role:'council',studentId:'1201',balance:700,status:'active',passkeyId:'test-key'});
+  assert.match((await run('--staff-only','--apply')).stdout,/changes: 0/);
   await db.terminate();
 });

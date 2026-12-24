@@ -11,7 +11,7 @@ test('council staff can complete the first reservation without cooking steps', a
   await db.doc('reservation/council/settings/event').set({noShowGraceSeconds:60});
   const reservations = db.collection('reservation/council/tickets');
   const req={auth:{uid:'operator',token:{email_verified:true}},data:{}};
-  for (const role of ['admin2','admin3']) {
+  for (const role of ['admin2','admin3','support','council']) {
     await db.doc('users/operator').set({role, name:'operator', status:'active'});
     assert.equal((await getStaffSession.run(req)).profile.role,'staff');
     await assert.rejects(updateSettings.run(req),{code:'permission-denied'});

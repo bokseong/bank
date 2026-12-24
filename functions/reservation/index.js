@@ -99,6 +99,10 @@ async function ensureSettings() {
   return (await SETTINGS_REF.get()).data();
 }
 
+function staffRole(role) {
+  if (role === 'admin2' || role === 'field_admin') return 'support';
+  return role === 'admin3' ? 'council' : role;
+}
 async function bankIdentity(request, tx) {
   const user = requireAuth(request);
   const db = getFirestore();
@@ -110,13 +114,13 @@ async function bankIdentity(request, tx) {
     throw new HttpsError('permission-denied', '활성 은행 계정이 필요합니다.');
   const passkey = user.token?.passkeyLogin;
   if (passkey && (user.token.firebase?.sign_in_provider!=='custom' || passkey!==data.passkeyId ||
-      user.token.passkeyRole!==data.role || data.passkeyLockedAt))
+      staffRole(user.token.passkeyRole)!==staffRole(data.role) || data.passkeyLockedAt))
     throw new HttpsError('permission-denied','계정 보안 설정을 확인하고 다시 로그인하세요.');
-  return { ...data, role: data.role === 'class_rep' ? 'booth_rep' : data.role, uid: user.uid };
+  return { ...data, role: data.role === 'class_rep' ? 'booth_rep' : staffRole(data.role), uid: user.uid };
 }
 async function customerIdentity(request, tx) {
   const bank = await bankIdentity(request, tx);
-  if (!['member','teacher','student','booth_rep','admin1','admin','admin2','admin3','field_admin'].includes(bank.role) ||
+  if (!['member','teacher','student','booth_rep','admin1','admin','support','council'].includes(bank.role) ||
       (bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time)) {
     throw new HttpsError('permission-denied', '고객 예약을 이용할 수 없는 계정 또는 모드입니다.');
   }
@@ -129,7 +133,7 @@ function ownedBy(row, user) {
 async function getProfile(request, role = 'admin', openSession = false) {
   const bank = await bankIdentity(request);
   const admin = ['admin1','admin'].includes(bank.role);
-  const councilWorker = ['admin2','admin3','field_admin'].includes(bank.role);
+  const councilWorker = ['support','council'].includes(bank.role);
   if (!admin && !(role === 'field' && councilWorker)) throw new HttpsError('permission-denied', '예약 운영 권한이 없습니다.');
   if (openSession && admin) {
     await db.runTransaction(async tx => {
@@ -755,7 +759,7 @@ export const getStaffSession = checkedCall(async (request) => {
 // returns other members' data or grants staff access.
 export const getMemberSession = checkedCall(async (request) => {
   const bank = await bankIdentity(request);
-  const canReserve = ['admin','admin1','field_admin','admin2','admin3','booth_rep','student','member','teacher'].includes(bank.role) &&
+  const canReserve = ['admin','admin1','support','council','booth_rep','student','member','teacher'].includes(bank.role) &&
     !(bank.boothSession && bank.boothSession.authTime === request.auth.token.auth_time);
   return { profile: { uid: bank.uid, name:bank.name, studentId:bank.studentId || '', active:true, canReserve,
     role:['admin','admin1'].includes(bank.role) ? 'admin' : 'member' } };
@@ -770,7 +774,7 @@ export const staffAction = checkedCall(async (request) => {
   const eventNo = await allocateNumber('reservationEvent', 'H');
   await db.runTransaction(async (transaction) => {
     const latest = await bankIdentity(request,transaction);
-    if (!['admin','admin1','admin2','admin3','field_admin'].includes(latest.role)) {
+    if (!['admin','admin1','support','council'].includes(latest.role)) {
       throw new HttpsError('permission-denied','예약 처리 권한이 없습니다.');
     }
     const operationRef = db.doc(`reservation/council/operations/${operationId}`);

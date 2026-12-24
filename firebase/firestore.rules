@@ -8,11 +8,14 @@ service cloud.firestore {
     function me(){ return get(userPath(request.auth.uid)); }
     function config(){ return get(/databases/$(database)/documents/info/site).data; }
     // Document IDs can be student numbers. Only legacy UID paths may omit uid.
+    function staffRole(role) {
+      return role in ['admin2','field_admin'] ? 'support' : (role == 'admin3' ? 'council' : role);
+    }
     function passkeyValid(account) {
       return request.auth.token.get('passkeyLogin','') != '' &&
         request.auth.token.firebase.sign_in_provider == 'custom' &&
         request.auth.token.passkeyLogin == account.get('passkeyId','') &&
-        request.auth.token.passkeyRole == account.role && account.get('passkeyLockedAt',null) == null;
+        staffRole(request.auth.token.passkeyRole) == staffRole(account.role) && account.get('passkeyLockedAt',null) == null;
     }
     function activeUser() {
       return signedIn() && activeProfile(profileId(request.auth.uid));
@@ -35,7 +38,7 @@ service cloud.firestore {
     }
     function boothSignalRole(account, boothId) {
       return account.role in ['admin1','admin'] ||
-        (account.role in ['admin2','admin3','field_admin'] && boothId in ['council','council-photo','council-keyring']) ||
+        (account.role in ['support','council','admin2','admin3','field_admin'] && boothId in ['council','council-photo','council-keyring']) ||
         (account.role in ['booth_rep','class_rep'] && boothId != 'council-donate' &&
           account.boothSession.boothId == boothId &&
           account.boothSession.authTime == request.auth.token.auth_time &&
@@ -46,7 +49,7 @@ service cloud.firestore {
         me().data.boothSession.get('authTime', null) != request.auth.token.auth_time);
     }
     function payer() {
-      return personalMode() && me().data.role in ['member','student','teacher','booth_rep','class_rep','admin1','admin','admin2','field_admin','admin3'];
+      return personalMode() && me().data.role in ['member','student','teacher','booth_rep','class_rep','admin1','admin','support','council','admin2','field_admin','admin3'];
     }
     function openOrder() {
       return resource.data.status == 'pending' && resource.data.expiresAt > request.time
@@ -111,9 +114,9 @@ service cloud.firestore {
     }
     match /reservation/council/settings/{doc} {
       allow read: if admin1();
-      allow get: if doc == 'event' && roleIs(['admin2','admin3','field_admin']);
+      allow get: if doc == 'event' && roleIs(['support','council','admin2','admin3','field_admin']);
     }
-    match /reservation/council/tickets/{id} { allow read: if roleIs(['admin','admin1','admin2','admin3','field_admin']); }
+    match /reservation/council/tickets/{id} { allow read: if roleIs(['admin','admin1','support','council','admin2','admin3','field_admin']); }
     match /reservation/council/staffProfiles/{uid} { allow get: if admin1(); }
     // 학생회를 찾아라 빙고: 본인 판만 읽고, 쓰기는 Cloud Functions만 한다.
     match /bingo/state/boards/{uid} { allow get: if activeUser() && request.auth.uid == uid; allow write: if false; }
