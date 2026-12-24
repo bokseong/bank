@@ -755,7 +755,7 @@ export const updateUserAccess = operationalCall('updateUserAccess',{ region: REG
       new Set(targets.map(t => t.uid)).size !== targets.length) {
     throw new HttpsError("invalid-argument", "다른 사용자 1~50명을 중복 없이 선택하세요.");
   }
-  if (!["member", "teacher", "booth_rep", "admin2", "admin3", "admin1", "deposit_checker"].includes(role) ||
+  if (!["member", "teacher", "booth_rep", "support", "council", "admin1", "deposit_checker"].includes(role) ||
       (bulk ? data.status !== undefined : !["active", "suspended"].includes(data.status))) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
@@ -776,7 +776,7 @@ export const updateUserAccess = operationalCall('updateUserAccess',{ region: REG
       const status = bulk ? account.status : data.status;
       const staleStatusAction = !bulk && data.expectedStatus !== undefined &&
         (role !== current || data.expectedStatus !== account.status);
-      if (staleStatusAction || (bulk && (item.role !== current || item.status !== status || !["active","suspended"].includes(status)))) {
+      if (staleStatusAction || (bulk && (normalizeRole(item.role) !== current || item.status !== status || !["active","suspended"].includes(status)))) {
         throw new HttpsError("failed-precondition", "계정 정보가 바뀌었습니다. 목록을 새로 불러온 뒤 다시 선택하세요.");
       }
       if (current === "teacher" && !["teacher", "member"].includes(role)) {
@@ -1452,7 +1452,7 @@ const topupLocks=db.collection('bank/topup/topUpUserLocks');
 
 function checkTopupApplicant(profile,auth) {
   if (profile?.status!=='active' || profile.withdrawalId || !autoTopupRoles.includes(normalizeRole(profile.role)) ||
-      hasBoothSession(profile,auth)) throw new HttpsError('permission-denied','일반회원 계정만 자동 충전을 신청할 수 있습니다.');
+      hasBoothSession(profile,auth)) throw new HttpsError('permission-denied','현재 계정 상태 또는 이용 모드에서는 자동 충전을 신청할 수 없습니다.');
 }
 
 // Check orders as well as the user lock, including requests predating the lock.
@@ -1753,7 +1753,7 @@ async function allocateTopUpOrderV2(request,cart,queueId) {
 export const createTopUpOrderV2 = operationalCall('createTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
-  if (Object.prototype.hasOwnProperty.call(request.data || {}, 'uid')) throw new HttpsError('invalid-argument','일반회원 충전은 본인 계정에만 신청할 수 있습니다.');
+  if (Object.prototype.hasOwnProperty.call(request.data || {}, 'uid')) throw new HttpsError('invalid-argument','자동 충전은 본인 계정에만 신청할 수 있습니다.');
   const cart = request.data?.test === true ? {quantities:{},total:0,test:true} : normalizeTopUpCart(request.data?.packageQuantities);
   return allocateTopUpOrderV2(request,cart);
 });
@@ -2549,8 +2549,8 @@ function appreciationStudent(snap, operator) {
   const user = snap.data();
   if (!user || user.status !== 'active' || user.withdrawalId || user.systemMerchant || user.isTeacher ||
       !/^\d{1,10}$/.test(user.studentId || '') ||
-      !['member','booth_rep','admin1','admin2','admin3','deposit_checker'].includes(normalizeRole(user.role)) ||
-      (operator.role === 'admin2' && normalizeRole(user.role) === 'admin1')) return null;
+      !['member','booth_rep','admin1','support','council','deposit_checker'].includes(normalizeRole(user.role)) ||
+      (operator.role === 'support' && normalizeRole(user.role) === 'admin1')) return null;
   const count = user.appreciationCount ?? 0;
   if (!Number.isSafeInteger(count) || count < 0) throw new HttpsError('failed-precondition','기존 수량을 확인해 주세요.');
   return {uid:user.uid || snap.id, name:user.name || '', studentId:String(user.studentId), count};
@@ -2561,7 +2561,7 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
   const roles = ['admin1'];
   const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
   if (action==='donationFund') return db.runTransaction(async tx=>{
-    await requireActiveRole(request,['admin1','admin2','admin3'],tx);
+    await requireActiveRole(request,['admin1','support','council'],tx);
     return donationFundReport(tx,db);
   });
   if (['donationSettings','saveDonationSettings'].includes(action)) return db.runTransaction(async tx=>{

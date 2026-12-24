@@ -1,5 +1,5 @@
 import { HttpsError } from 'firebase-functions/v2/https';
-import { normalizeRole } from './bank-roles.js';
+import { normalizeRole, staffRole } from './bank-roles.js';
 
 export const routeRef = (db, uid) => db.collection('users/_directory/profileIds').doc(uid);
 
@@ -8,8 +8,8 @@ export function profileId(uid, data) {
   if (data.systemMerchant || ['settlement', 'shop', 'booth'].includes(data.role)) return uid;
   const studentId = String(data.studentId || '');
   const number = /^\d{1,10}$/.test(studentId) ? studentId : '';
-  const grade = {admin1: 1, admin2: 2, admin3: 3}[normalizeRole(data.role)];
-  if (grade) return 'admin' + grade + '-' + (number || uid);
+  const role = normalizeRole(data.role);
+  if (['admin1','support','council'].includes(role)) return role + '-' + (number || uid);
   if (data.isTeacher || data.role === 'teacher') return 't-' + uid;
   return number || uid;
 }
@@ -43,6 +43,7 @@ export async function readProfiles(db, uids, tx, ...related) {
 // tx.create protects against a concurrent claim on the same document ID.
 export function relocateProfile(tx, db, uid, old, fields) {
   const data = {...old.data(), ...fields, uid};
+  if (staffRole(data.role) !== data.role) fields = {...fields, role:staffRole(data.role)};
   const id = profileId(uid, data);
   const next = db.collection('users').doc(id);
   if (id !== old.id) {

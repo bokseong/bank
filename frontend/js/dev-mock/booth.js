@@ -53,7 +53,7 @@ let councilQr = true;
 const fail = (message) => Object.assign(new Error(message), { code: "functions/permission-denied" });
 const inBoothMode = () => ["booth_rep", "admin1"].includes(ROLE) && new URLSearchParams(location.search).get("mode") === "booth";
 export const MOCK_BOOTH_SESSION = inBoothMode() ? { boothId: "tteok-23", authTime: 1 } : null;
-const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep" && inBoothMode() && boothId === "tteok-23" ? "manager" : ["admin2","admin3"].includes(ROLE) && boothId === "council" ? "worker" : null);
+const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep" && inBoothMode() && boothId === "tteok-23" ? "manager" : ["support","council"].includes(ROLE) && boothId === "council" ? "worker" : null);
 const view = (b) => ({ ...b, products: b.products.map((p) => ({ ...p })) });
 const nextOf = { waiting: "picked_up", preparing: "ready", ready: "picked_up" };
 

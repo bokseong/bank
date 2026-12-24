@@ -1,7 +1,7 @@
 import { HttpsError } from 'firebase-functions/v2/https';
-import { normalizeRole } from './bank-roles.js';
+import { normalizeRole, staffRole } from './bank-roles.js';
 
-const privileged = new Set(['admin1','admin2','admin3','deposit_checker']);
+const privileged = new Set(['admin1','support','council','deposit_checker']);
 export const isOperator = profile => privileged.has(normalizeRole(profile?.role));
 export const activeOperator = profile => isOperator(profile) && profile.status === 'active' &&
   !profile.systemMerchant && !profile.withdrawalId;
@@ -20,7 +20,7 @@ export function checkLoginStatus(profile) {
 export function passkeySession(profile,auth) {
   const token=auth?.token;
   return !!token?.passkeyLogin && token.firebase?.sign_in_provider==='custom' &&
-    !profile?.passkeyLockedAt && profile?.passkeyId===token.passkeyLogin && token.passkeyRole===profile.role;
+    !profile?.passkeyLockedAt && profile?.passkeyId===token.passkeyLogin && staffRole(token.passkeyRole)===staffRole(profile.role);
 }
 
 export function checkSession(profile,auth) {

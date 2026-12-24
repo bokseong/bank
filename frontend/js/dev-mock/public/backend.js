@@ -156,7 +156,7 @@ const handlers = {
     return {};
   },
   registerNotificationDevice() { return {}; },
-  getMemberSession() { return {profile:{...profile(),studentId:'2315',canReserve:!MOCK_BOOTH_SESSION && ['member','teacher','admin1','admin2','admin3','booth_rep'].includes(bankRole)}}; },
+  getMemberSession() { return {profile:{...profile(),studentId:'2315',canReserve:!MOCK_BOOTH_SESSION && ['member','teacher','admin1','support','council','booth_rep'].includes(bankRole)}}; },
   recentReservationHistory(_, state) { needAdmin(); return { rows: state.events.slice(0, 50) }; },
   // 실제 서버(getProfile(request, "admin"))처럼 예약 운영실 세션은 관리자만 연다. 축준위는 은행 설정 화면의 현장 수령 처리만 한다.
   getStaffSession() { needStaff(); return { profile: profile() }; },

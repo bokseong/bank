@@ -3,7 +3,7 @@ import {getDatabase} from 'firebase-admin/database';
 import {HttpsError} from 'firebase-functions/v2/https';
 import {auditTimeKst} from './audit-details.js';
 import {codes,label,ticketPattern,states,validCode} from './bs-codes.js';
-import {isRootUid} from './bank-roles.js';
+import {isRootUid,normalizeRole} from './bank-roles.js';
 
 const letters='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const block=()=>Array.from({length:4},()=>letters[randomInt(letters.length)]).join('');
@@ -21,12 +21,13 @@ export function serviceCode(name){
 
 // Only trusted server call sites supply the code and function. Never pass request or exception objects.
 export async function recordIncident(code,name,{httpStatus,role,count=1,at=Date.now(),external=false}={},rt=getDatabase()){
+  role=normalizeRole(role);
   if(!validCode(code) || !/^[A-Za-z0-9_]{1,64}$/.test(name)) throw Error('invalid incident');
   const level=codes[code][0];
   const row={code:'BS-'+code,level,at,atKst:auditTimeKst(at),source:'backend',functionName:name,
     count,status:'open',codeAt:code+'/'+at,stateAt:'open/'+at,
     ...(external && {external:true}),
-    ...(['admin1','admin2','admin3','member','teacher','booth_rep','deposit_checker'].includes(role)&&{role}),
+    ...(['admin1','support','council','member','teacher','booth_rep','deposit_checker'].includes(role)&&{role}),
     ...(Number.isInteger(httpStatus)&&httpStatus>=400&&httpStatus<=599&&{httpStatus})};
   for(let i=0;i<4;i++){
     const ticket=block()+'-'+block();

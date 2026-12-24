@@ -1,4 +1,4 @@
-import { roles } from './shared';
+import { roles, normalizeRole } from './shared';
 import { cell } from './deposit-csv';
 
 const sources = {access:'접속 기록',operations:'운영 설정', transactions:'거래', reservations:'예약', payments:'결제·환불 로그', ledger:'거래 원장'};
@@ -59,7 +59,7 @@ function add(t,r){
 
 const methods=new Map([['passkey','패스키'],['password','이메일'],['google.com','Google'],['github.com','GitHub']]);
 export function accessDescription(r){
-  return [roles[r.accessRole] || '등급 미확인',methods.get(r.method)||'기타 인증'].join(' · ');
+  return [roles[normalizeRole(r.accessRole)] || '등급 미확인',methods.get(r.method)||'기타 인증'].join(' · ');
 }
 
 function describeRecord(r,action,minimal){
@@ -106,7 +106,7 @@ export async function recordCsv(options,fetchPage,progress,signal){
         continue;
       }
       if(report==='access'){
-        const fields=[kst(r.at),roles[r.accessRole]||'등급 미확인',methods.get(r.method)||'기타 인증'];
+        const fields=[kst(r.at),roles[normalizeRole(r.accessRole)]||'등급 미확인',methods.get(r.method)||'기타 인증'];
         if(includeIdentity) fields.push(r.userName,r.accessEmail,r.userUid,r.accessIp);
         fields.push(describeRecord(r,'web_access',minimal));
         records.push({at:r.at,fields});
