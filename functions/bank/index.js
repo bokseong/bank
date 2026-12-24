@@ -29,7 +29,7 @@ import { assertProfileOwner, readProfile, readProfiles, routeRef, profileId, rel
 import { onInit } from 'firebase-functions/v2';
 import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, reservationCode, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
-import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount, councilCatalogBooths, donationOperatorRoles } from "./bank-roles.js";
+import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount, councilCatalogBooths, councilStaffRoles, donationOperatorRoles } from "./bank-roles.js";
 import crypto from "node:crypto";
 import { getApp, initializeApp } from "firebase-admin/app";
 import { assessPassword } from './password-defense.js';
@@ -131,7 +131,7 @@ function rejectReplayedAppCheck(request) {
     throw new HttpsError("unauthenticated", "이미 사용된 보안 토큰입니다. 화면을 새로고침한 뒤 다시 시도해 주세요.");
   }
 }
-const boothManagementRoles = ["admin1", "admin2", "booth_rep"];
+const boothManagementRoles = ["admin1", ...councilStaffRoles, "booth_rep"];
 async function requireActiveRole(request, acceptedRoles, tx) {
   requireSignedIn(request);
   const profile = await readProfile(db, request.auth.uid, tx);
@@ -579,7 +579,7 @@ async function withdrawAccount(request) {
   }
 }
 
-// 사용자는 요청만 만들 수 있고, 실제 이름·학번 변경은 1급 관리자의 승인 트랜잭션에서만 수행한다.
+// 사용자는 요청만 만들 수 있고, 실제 이름·학번 변경은 관리자의 승인 트랜잭션에서만 수행한다.
 export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
@@ -689,7 +689,7 @@ export const reviewProfileChangeRequest = operationalCall('reviewProfileChangeRe
 
 // 권한·정지 변경은 브라우저의 직접 Firestore 쓰기가 아니라 서버 트랜잭션과
 // 감사 로그를 거치게 한다. 이력에는 민감한 계정 정보가 아닌 변경 전후 값만 남긴다.
-// 다른 사람이 먼저 가입해 차지한 학번을 1급 관리자가 풀어 준다.
+// 다른 사람이 먼저 가입해 차지한 학번을 관리자가 풀어 준다.
 // 차지한 계정은 학번을 비우고 정지하며, 잔액과 거래 기록은 그대로 둔다.
 export const releaseStudentId = operationalCall('releaseStudentId',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
@@ -2152,14 +2152,14 @@ export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ reg
       const close=decision==='close';
       const linked=event.orderId ? await tx.get(db.collection("bank/topup/topUpOrders").doc(event.orderId)) : null;
       if (close && linked?.exists && linked.get('status')!=='paid' && actor.role!=='admin1') {
-        throw new HttpsError("permission-denied","충전 요청이 연결된 미지급 종결은 1급 관리자만 가능합니다.");
+        throw new HttpsError("permission-denied","충전 요청이 연결된 미지급 종결은 관리자만 가능합니다.");
       }
       // A pending order must not become manually payable by closing its review.
       if (close && linked?.get('status')==='pending' && linked.get('collectorReviewId')===eventId) {
         throw new HttpsError("failed-precondition","진행 중인 신청입니다. 보류 후 신청 취소 또는 기한 만료 처리가 끝나면 종결하세요.");
       }
       if(close && event.extraReview) {
-        if(actor.role!=='admin1') throw new HttpsError('permission-denied','추가 입금 종결은 1급 관리자만 가능합니다.');
+        if(actor.role!=='admin1') throw new HttpsError('permission-denied','추가 입금 종결은 관리자만 가능합니다.');
         tx.update(db.doc('bank/topup/topupAmountLocks/'+event.amount),{extraReviews:FieldValue.arrayRemove(eventId)});
       }
       if (close && linked?.get('collectorReviewId')===eventId) {
@@ -2201,7 +2201,7 @@ export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ reg
     if (event.reason==='deadline_elapsed') {
       if (actor.role!=='admin1' || order.status!=='expired' || order.collectorReviewId!==eventId ||
           request.data.confirmedAmount!==event.amount)
-        throw new HttpsError('failed-precondition','1급 관리자가 실제 은행 입금액을 확인해야 합니다.');
+        throw new HttpsError('failed-precondition','관리자가 실제 은행 입금액을 확인해야 합니다.');
     } else if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt ||
         (receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS && !(event.verifiedCollector && order.collectorReviewId===eventId))) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
     const site = await tx.get(db.doc("info/site"));
@@ -2723,7 +2723,7 @@ const boothVersion = doc => doc.updateTime.seconds + ':' + doc.updateTime.nanose
 export const listManagedFestivalBooths = operationalCall('listManagedFestivalBooths',{ region: REGION, enforceAppCheck: true }, async request => {
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
-  const booths = db.collection('info/booths/items'), scoped = profile.role === 'admin2';
+  const booths = db.collection('info/booths/items'), scoped = councilStaffRoles.includes(profile.role);
   const query = admin ? booths : scoped ? booths.where(FieldPath.documentId(),'in',[...councilCatalogBooths,'council-donate']) : booths.where('managerUids', 'array-contains', request.auth.uid);
   const snapshot = await query.limit(300).get();
   if (!admin && !scoped && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
@@ -2779,7 +2779,7 @@ export const setFestivalBoothManager = operationalCall('setFestivalBoothManager'
       boothRef = existing.docs[0]?.ref || booths.doc(generatedId);
     } else boothRef = booths.doc(requestedId);
     const boothId = boothRef.id;
-    if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스는 1·2급 관리자가 운영합니다. 별도 담당자를 지정할 수 없습니다.');
+    if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스는 관리자·축준위·학생회가 운영합니다. 별도 담당자를 지정할 수 없습니다.');
     const users = await readProfiles(db, uids, tx, boothRef);
     const booth = users.pop();
     if (booth.get('archived')) throw new HttpsError('failed-precondition','운영 종료된 부스는 담당자를 지정할 수 없습니다.');
@@ -2878,11 +2878,11 @@ export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: R
   const admin = profile.role === 'admin1';
   const input = request.data || {}, requestedId = String(input.id || '').trim();
   if (input.action === 'delete' || input.action === 'archive') {
-    if (!admin) throw new HttpsError('permission-denied','1급 관리자만 부스를 삭제할 수 있습니다.');
+    if (!admin) throw new HttpsError('permission-denied','관리자만 부스를 삭제할 수 있습니다.');
     if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) throw new HttpsError('invalid-argument','부스 ID를 확인하세요.');
     return removeFestivalBooth(request,requestedId);
   }
-  const scoped = profile.role === 'admin2';
+  const scoped = councilStaffRoles.includes(profile.role);
   if (scoped && !councilCatalogBooths.includes(requestedId)) throw new HttpsError('permission-denied','학생회 사진·키링 부스만 설정할 수 있습니다.');
   if (requestedId==='council-donate') throw new HttpsError('failed-precondition','전용 기부 부스는 일반 부스로 변경할 수 없습니다.');
   if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) || (!requestedId && !admin)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
@@ -2940,9 +2940,9 @@ export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: R
     const old = current.data();
     if (old?.archived) throw new HttpsError('failed-precondition','운영 종료된 부스의 ID는 기록 보존을 위해 재사용할 수 없습니다.');
     if (scoped) {
-      await requireActiveRole(request,['admin2'],tx);
+      await requireActiveRole(request,councilStaffRoles,tx);
       if (!current.exists) throw new HttpsError('not-found','부스를 찾을 수 없습니다.');
-      if (input.bingoSpot !== undefined) throw new HttpsError('permission-denied','빙고 지정은 1급 관리자 전용입니다.');
+      if (input.bingoSpot !== undefined) throw new HttpsError('permission-denied','빙고 지정은 관리자 전용입니다.');
     } else if (admin) await requireActiveRole(request, ['admin1'], tx);
     else {
       const actor = (await readProfile(db, request.auth.uid, tx)).data();
@@ -2950,7 +2950,7 @@ export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: R
     }
     if (!admin && !scoped && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
     if (!admin && !scoped && councilCatalogBooths.includes(id) && !old.products?.length && products.length)
-      throw new HttpsError('permission-denied','첫 예약 상품과 가격은 1·2급 관리자가 등록해야 합니다.');
+      throw new HttpsError('permission-denied','첫 예약 상품과 가격은 관리자·축준위·학생회가 등록해야 합니다.');
     if (createInGym && !allocation) {
       if (!old) throw new HttpsError('not-found','이전에 등록한 부스가 삭제되었습니다. 등록 화면을 다시 열어 주세요.');
       return {ok:true, boothId:id, productIds:(old.products || []).map(p => p.productId)};
@@ -3292,7 +3292,7 @@ export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true 
   return { ...result, character: officer.character, characterName: character.name, emoji: character.emoji, team: officer.team || "" };
 });
 
-// 추첨용 응모 명단(1급 관리자).
+// 추첨용 응모 명단(관리자).
 export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, bingoOperatorRoles);
   const snapshot = await db.collection("bingo/state/boards").where("tickets", ">", 0).limit(2000).get();

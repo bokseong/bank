@@ -129,14 +129,14 @@ function ownedBy(row, user) {
 async function getProfile(request, role = 'admin', openSession = false) {
   const bank = await bankIdentity(request);
   const admin = ['admin1','admin'].includes(bank.role);
-  const councilWorker = ['admin2','field_admin'].includes(bank.role);
+  const councilWorker = ['admin2','admin3','field_admin'].includes(bank.role);
   if (!admin && !(role === 'field' && councilWorker)) throw new HttpsError('permission-denied', '예약 운영 권한이 없습니다.');
   if (openSession && admin) {
     await db.runTransaction(async tx => {
       const ref = db.doc('reservation/council/bankAccess/' + bank.uid);
       await tx.get(ref);
       const latest = await bankIdentity(request, tx);
-      if (!['admin1','admin'].includes(latest.role)) throw new HttpsError('permission-denied','1급 권한이 필요합니다.');
+      if (!['admin1','admin'].includes(latest.role)) throw new HttpsError('permission-denied','관리자 권한이 필요합니다.');
       tx.set(ref,{unifiedAdmin:true},{merge:true});
     });
   }
@@ -770,7 +770,7 @@ export const staffAction = checkedCall(async (request) => {
   const eventNo = await allocateNumber('reservationEvent', 'H');
   await db.runTransaction(async (transaction) => {
     const latest = await bankIdentity(request,transaction);
-    if (!['admin','admin1','admin2','field_admin'].includes(latest.role)) {
+    if (!['admin','admin1','admin2','admin3','field_admin'].includes(latest.role)) {
       throw new HttpsError('permission-denied','예약 처리 권한이 없습니다.');
     }
     const operationRef = db.doc(`reservation/council/operations/${operationId}`);

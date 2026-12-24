@@ -85,7 +85,7 @@ it('includes repeated access in both the access and full reports',async()=>{
     const result=await recordCsv({report,minimal:true},async()=>({
       rows:[row,row],category:'access',done:true,count:2,cutoff:3000
     }),()=>{},new AbortController().signal);
-    expect((await result.blob.text()).match(/회원 접속 · 2급 관리자 · 패스키/g)).toHaveLength(2);
+    expect((await result.blob.text()).match(/회원 접속 · 축준위 · 패스키/g)).toHaveLength(2);
   }
 });
 it('validates raw cumulative counts before excluding receipts and keeps the last description column',async()=>{

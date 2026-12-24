@@ -6,7 +6,7 @@ import { WaitAlertPanel } from '../components/WaitAlerts';
 
 vi.mock("../firestoreClient", () => ({ db:{} }));
 vi.mock('../firebase',()=>({functions:{}}));
-vi.mock('../app/shared',()=>({base:'/bank/'}));
+vi.mock('../app/shared',async()=>({base:'/bank/',councilStaffRoles:(await import('../../../functions/bank/bank-roles.js')).councilStaffRoles}));
 
 describe('내 대기 현황',()=>{
   it('개인 화면을 열면 조회 상태와 알림 안내를 표시한다',()=>{

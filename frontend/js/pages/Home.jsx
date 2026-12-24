@@ -1,3 +1,4 @@
+import { councilStaffRoles } from '../app/shared';
 import {httpsCallable} from '../app/deviceCall';
 import { functions } from '../firebase';
 import { RefreshCw, Banknote, Map, CalendarCheck, Sparkles, ClipboardCheck, ListOrdered, Store, Download, History, QrCode, ShieldCheck, UserRound, Utensils } from "lucide-react";
@@ -88,7 +89,7 @@ export function HomeDashboard({ profile, config = {}, live = true, refreshBalanc
           ];
   const tiles = [
     ...(isAdmin1(profile) ? [{ href: "booth.html", icon: QrCode, title: "현장 결제 QR 발급", staff: true }] : []),
-    ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id) || profile.role === 'admin2'
+    ...(isAdmin1(profile) || (profile.role === 'booth_rep' && assignedUid === profile.id) || councilStaffRoles.includes(profile.role)
       ? [{href:"booth-management.html", icon:Store, title:"부스 관리", staff: true}] : []),
     ...(bingoOperatorRoles.includes(profile.role) ? [{ href: "bingo-officer.html", icon: Sparkles, title: "내 학생회 QR", staff: true }] : []),
     { href: "festival/", icon: Map, title: "부스 지도" },

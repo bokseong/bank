@@ -103,7 +103,7 @@ class MainActivity : FlutterActivity() {
             }
             val owner = CollectorStore.owner(this)
             if (call.method != "status" && owner == null) {
-                result.error("permission-denied", "등록된 1급 관리자와 입금 확인 담당자만 사용할 수 있습니다.", null)
+                result.error("permission-denied", "등록된 관리자와 입금 확인 담당자만 사용할 수 있습니다.", null)
                 return@setMethodCallHandler
             }
             when (call.method) {

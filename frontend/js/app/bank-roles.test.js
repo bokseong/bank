@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, normalizeRole, paymentRoles } from "../../../functions/bank/bank-roles.js";
+import { bingoOperatorRoles, donationOperatorRoles, creditOperatorRoles, boothStaffScope, passedBoothChallenge, autoTopupRoles, canCreditRole, normalizeRole, paymentRoles } from "../../../functions/bank/bank-roles.js";
 
 describe("복성페이 등급별 권한", () => {
   it("이전 등급 명칭도 같은 결제·자동 충전 정책을 적용한다", () => {
@@ -28,11 +28,12 @@ describe('근무 부스와 재인증', () => {
   const auth = {uid:'rep', token:{auth_time:102}};
   const booth = {managerUids:['rep']};
   const scope = (changes, room='class-1-2') => boothStaffScope({status:'active', ...changes},auth,booth,room);
-  it('2급은 기존 코드도 학생회 부스만 운영하고 3급은 운영할 수 없다', () => {
+  it('축준위와 학생회는 학생회 부스만 운영한다', () => {
     for (const [room,expected] of [['class-1-2',null],['council','worker'],['council-photo','manager'],['council-keyring','manager'],['council-donate',null]]) {
       expect(scope({role:'field_admin',workBooth:'class-1-2'},room)).toBe(expected);
       expect(scope({role:'admin2',workBooth:'class-1-2'},room)).toBe(expected);
-      for (const role of ['admin3','member','deposit_checker']) {
+      expect(scope({role:'admin3'},room)).toBe(expected);
+      for (const role of ['member','deposit_checker']) {
         expect(scope({role,workBooth:room},room)).toBeNull();
       }
     }
@@ -55,4 +56,11 @@ describe('근무 부스와 재인증', () => {
     expect(passedBoothChallenge(c,'a',101,400501)).toBe(false);
     expect(passedBoothChallenge(null,'a',101,102000)).toBe(false);
   });
+});
+
+it('학생회는 축준위 운영 권한과 행사 운영 권한을 함께 갖고 수동 충전은 관리자만 한다', () => {
+  expect(donationOperatorRoles).toEqual(['admin1','admin2','admin3']);
+  expect(bingoOperatorRoles).toEqual(['admin1','admin3']);
+  expect(creditOperatorRoles).toEqual(['admin1']);
+  expect(boothStaffScope({role:'admin3',status:'suspended'}, {uid:'staff'}, {}, 'council')).toBeNull();
 });

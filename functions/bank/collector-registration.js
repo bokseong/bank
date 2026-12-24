@@ -87,7 +87,7 @@ export async function registerDevice(db, request, requireActiveRole) {
       await authorize(tx);
       const profile = await readProfile(db, user.uid, tx);
       if (!eligibleProfile(profile)) {
-        throw new HttpsError("failed-precondition", "담당 계정은 활성 상태인 1급 관리자 또는 입금 확인 담당자여야 합니다.");
+        throw new HttpsError("failed-precondition", "담당 계정은 활성 상태인 관리자 또는 입금 확인 담당자여야 합니다.");
       }
       const snap = await tx.get(ref);
       if (!snap.exists) {

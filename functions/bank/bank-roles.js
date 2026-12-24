@@ -9,7 +9,8 @@ export const autoTopupRoles = Object.freeze(['member', 'teacher', 'booth_rep']);
 export const adminRoles = Object.freeze(['admin1', 'admin2', 'admin3']);
 export const bingoOperatorRoles = Object.freeze(['admin1', 'admin3']);
 export const creditOperatorRoles = Object.freeze(['admin1']);
-export const donationOperatorRoles = Object.freeze(['admin1','admin2']);
+export const councilStaffRoles = Object.freeze(['admin2','admin3']);
+export const donationOperatorRoles = Object.freeze(['admin1', ...councilStaffRoles]);
 export const councilCatalogBooths = Object.freeze(['council-photo','council-keyring']);
 
 export function canCreditRole(actor, recipient) {
@@ -47,8 +48,8 @@ export function boothStaffScope(user, auth, booth, boothId) {
   const role = normalizeRole(user.role);
   if (role === 'admin1') return 'admin';
   if (boothId === 'council-donate') return null;
-  if (role === 'admin2' && councilCatalogBooths.includes(boothId)) return 'manager';
-  if (role === 'admin2' && boothId === 'council') return 'worker';
+  if (councilStaffRoles.includes(role) && councilCatalogBooths.includes(boothId)) return 'manager';
+  if (councilStaffRoles.includes(role) && boothId === 'council') return 'worker';
   if (role === 'booth_rep' && hasBoothSession(user, auth) &&
       user.boothSession.boothId === boothId && booth?.managerUids?.includes(auth.uid)) return 'manager';
   return null;

@@ -390,7 +390,7 @@ class _LoginPageState extends State<LoginPage> {
               ),
               const SizedBox(height: 8),
               const Text(
-                '1급 관리자와 입금 확인 담당자만 로그인할 수 있습니다. 자동 충전은 해당 계정으로 등록된 기기에서만 작동합니다.',
+                '관리자와 입금 확인 담당자만 로그인할 수 있습니다. 자동 충전은 해당 계정으로 등록된 기기에서만 작동합니다.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
@@ -779,7 +779,7 @@ class _CollectorHomeState extends State<CollectorHome>
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  [if (widget.email.isNotEmpty) widget.email, widget.isAdmin ? '1급 관리자' : '입금 확인 담당자'].join(' · '),
+                  [if (widget.email.isNotEmpty) widget.email, widget.isAdmin ? '관리자' : '입금 확인 담당자'].join(' · '),
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 12),

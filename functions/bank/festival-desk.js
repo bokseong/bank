@@ -7,6 +7,7 @@ import {pickupPolicy} from './pickup-policy.js';
 import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
 import { readProfile } from './profile-path.js';
+import { councilStaffRoles } from './bank-roles.js';
 import { classStates, ownWaits } from './booth-wait.js';
 import { getFirestore, FieldPath, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -130,9 +131,9 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       return {rows};
     }
     if (action === 'choices') {
-      if (!['admin1','admin2','booth_rep'].includes(role)) deny();
+      if (!['admin1',...councilStaffRoles,'booth_rep'].includes(role)) deny();
       const booths = db.collection('info/booths/items');
-      const query = role === 'admin2' ? booths.where(FieldPath.documentId(),'in',councilCatalogBooths)
+      const query = councilStaffRoles.includes(role) ? booths.where(FieldPath.documentId(),'in',councilCatalogBooths)
         : role === 'admin1' ? booths : booths.where('managerUids','array-contains',auth.uid);
       const result = await tx.get(query);
       return { booths: result.docs.filter(d=>!d.get('archived') && (role==='admin1' || d.id!=='council-donate')).map(d => ({ id:d.id, name:d.data().name })) };
@@ -142,7 +143,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       const boothRef = db.doc('info/booths/items/'+boothId);
       const booth = (await tx.get(boothRef)).data();
       if (boothId !== 'council' && (!booth || booth.archived)) throw new HttpsError('not-found','부스가 없습니다.');
-      // 1관리자는 모든 부스, 부스 관리자는 부스 모드로 들어간 자기 부스, 2급 관리자는 학생회 부스만.
+      // 관리자는 모든 부스, 부스 관리자는 부스 모드로 들어간 자기 부스, 축준위와 학생회는 학생회 부스만.
       if (!boothStaffScope(user,auth,booth,boothId)) deny();
       const ref = boothId === 'council' ? db.doc('reservation/council/settings/onsiteQr') : boothRef;
       const enabled = boothId === 'council' ? (await tx.get(ref)).get('onsiteQrEnabled') === true : booth.onsiteQrEnabled !== false;
@@ -202,7 +203,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       return {};
     }
     if (action === 'challenge' || action === 'enter') {
-      // 1관리자는 어느 부스든, 부스 관리자는 배정된 부스만 부스 모드로 들어간다.
+      // 관리자는 어느 부스든, 부스 관리자는 배정된 부스만 부스 모드로 들어간다.
       if (role !== 'admin1' && (role !== 'booth_rep' || !booth.managerUids?.includes(auth.uid))) deny();
       if (action === 'challenge') {
         tx.update(who, { boothChallenge:{ boothId, previous:auth.token.auth_time, since:Date.now() } });

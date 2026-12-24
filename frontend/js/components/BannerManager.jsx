@@ -71,7 +71,7 @@ export function BoothBanner({boothId}) {
   }
   return <section id="banner" className="bm-card banner-manager">
     <h3>홈 배너 신청</h3>
-    <p className="hint">부스당 한 건씩 신청할 수 있습니다. 승인 후 1급 관리자가 공개하면 홈에 표시됩니다.</p>
+    <p className="hint">부스당 한 건씩 신청할 수 있습니다. 승인 후 관리자가 공개하면 홈에 표시됩니다.</p>
     {pending ? <article><strong>승인 대기 중 · {pending.alt}</strong><img alt={pending.alt} src={pending.image}/>
       {pending.preferredTime && <p>희망 노출 시간대 · {pending.preferredTime}</p>}
       {pending.canCancel && <button type="button" className="danger" disabled={busy} onClick={cancel}>신청 취소</button>}

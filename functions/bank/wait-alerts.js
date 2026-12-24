@@ -228,7 +228,7 @@ export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'ba
     await notifyPersonal(db,request.ref,uid,'refund-request',name,'새 환불 요청이 있습니다.',link,{boothId,refund:true});
   }
   if(!sent) {
-    const roles=boothId==='council' || councilCatalogBooths.includes(boothId) ? ['admin1','admin','admin2','field_admin'] : ['admin1','admin'];
+    const roles=boothId==='council' || councilCatalogBooths.includes(boothId) ? ['admin1','admin','admin2','admin3','field_admin'] : ['admin1','admin'];
     const admins=await db.collection('users').where('role','in',roles).get();
     for(const admin of admins.docs) {
       const uid=admin.get('uid') || admin.id;
@@ -326,7 +326,7 @@ async function sendToDevices(db,ref,devices,uid,message,tag) {
           if((await tx.get(ref)).get('status')!=='awaiting_consent') return false;
           if(message.adminOnly) {
             const role=normalizeRole(user.get('role'));
-            if(role!=='admin1' && !(role==='admin2' && (message.boothId==='council' || councilCatalogBooths.includes(message.boothId)))) return false;
+            if(role!=='admin1' && !(['admin2','admin3'].includes(role) && (message.boothId==='council' || councilCatalogBooths.includes(message.boothId)))) return false;
           } else if(message.boothId==='council-donate' || normalizeRole(user.get('role'))!=='booth_rep' ||
               !(await tx.get(db.doc('info/booths/items/'+message.boothId))).get('managerUids')?.includes(uid)) return false;
         }
