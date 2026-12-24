@@ -199,6 +199,7 @@ function publicReservation(id, data) {
     })) : [],
     itemCount: Number(data.itemCount || 1),
     currentStatus: data.currentStatus,
+    paymentStatus: data.paymentStatus || null,
     paidWithPoints: data.paymentStatus === 'paid' && Boolean(data.paymentTransactionId),
     teamsAhead: data.teamsAhead ?? 0,
     holdCount: data.holdCount ?? 0,

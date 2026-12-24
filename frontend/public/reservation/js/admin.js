@@ -6,7 +6,7 @@ import { staffPasswordLogin } from '../../password-defense.js';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
 import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
-import { reservationHours, qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, formatDateTime, setBusy } from './shared.js?v=20261211-window';
+import { reservationHours, qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, ticketInfo, formatDateTime, setBusy } from './shared.js?v=20261224-details';
 import { availableMenuItems } from './menu.js';
 
 const staffAction = httpsCallable(functions, 'staffAction');
@@ -97,7 +97,16 @@ function heldList() {
     .sort((a, b) => Number(a.queueOrder || 0) - Number(b.queueOrder || 0));
 }
 
-// 대기열 한 줄: [순번] 예약번호·이름 / 주문 [수령][미수령][보류]. 한 화면에 많이 보이게 세로를 짧게 둔다.
+function ticketCard(item, title) {
+  return `<details class="order-card" data-ticket="${escapeHtml(item.id)}"><summary>${title}</summary><dl>${ticketInfo(item)}</dl></details>`;
+}
+
+// 실시간 목록 갱신과 미수령 카운트다운 중에도 펼친 주문은 유지한다.
+function refreshCards(list, render) {
+  const expanded = new Set(Array.from(list.querySelectorAll('details[open]'), d => d.dataset.ticket));
+  render();
+  if (expanded.size) list.querySelectorAll('details').forEach(d => { d.open = expanded.has(d.dataset.ticket); });
+}
 const SHORT_LABELS = { pickup: '수령', no_show: '미수령', hold: '보류' };
 function queueRow(item, { position = null, actions = [] } = {}) {
   const waiting = pending.get(item.id);
@@ -107,7 +116,7 @@ function queueRow(item, { position = null, actions = [] } = {}) {
   if (actions.length) {
     side = `<div class="q-row__actions">${actions.map((action) => `<button type="button" class="q-btn q-btn--${action}" data-q-action="${action}" data-q-id="${item.id}"${waiting ? ' disabled' : ''} aria-label="${escapeHtml(item.reservationNo)} ${ACTION_LABELS[action]}">${SHORT_LABELS[action]}</button>`).join('')}</div>`;
   }
-  return `<article class="q-row${waiting ? ' is-pending' : ''}${actions.length || waiting ? '' : ' q-row--later'}">${info}${side}</article>`;
+  return `<article class="q-row${waiting ? ' is-pending' : ''}${actions.length || waiting ? '' : ' q-row--later'}">${ticketCard(item, info)}${side}</article>`;
 }
 
 // 대기열 칸 위의 버튼(대기열·보류·미수령·최근 기록)으로 아래 목록을 바꾼다.
@@ -149,12 +158,17 @@ function noShowRows(rows) {
   if(serverAnchor===null) return '<div class="empty-state">서버 시간을 확인하고 있습니다.</div>';
   return rows.length ? rows.map(item=>{
     const left=item.left;
-    return `<article class="q-row"><div class="q-row__info"><strong>${escapeHtml(item.reservationNo)}</strong><small>${formatDateTime(item.missedAt)} · ${left>0 ? left+'초 남음' : '만료됨'}</small></div>${left>0 ? `<button type="button" class="q-btn q-btn--pickup" data-admin-late-pickup="${escapeHtml(item.id)}">수령</button>` : ''}</article>`;
+    return `<article class="q-row">${ticketCard(item, `<div class="q-row__info"><strong>${escapeHtml(item.reservationNo)} · ${escapeHtml(item.studentName)}</strong><small>${escapeHtml(orderText(item))}</small><small>${formatDateTime(item.missedAt)} · ${left>0 ? left+'초 남음' : '만료됨'}</small></div>`)}${left>0 ? `<button type="button" class="q-btn q-btn--pickup" data-admin-late-pickup="${escapeHtml(item.id)}">수령</button>` : ''}</article>`;
   }).join('') : '<div class="empty-state">미수령 팀이 없습니다.</div>';
 }
 
+function historyInfo(event, title) {
+  const ticket = reservations.find(r => r.id === event.reservationId || (r.reservationNo && r.reservationNo === event.reservationNo));
+  return ticket ? ticketCard(ticket, title) : title;
+}
+
 function historyList() {
-  return historyRows.length ? historyRows.map((item) => `<article class="q-row"><div class="q-row__info"><strong>${escapeHtml(item.reservationNo)} <span>${statusText(item.type)}</span></strong><small>${new Date(item.occurredAtKst || item.occurredAt).toLocaleString('ko-KR', {timeZone:'Asia/Seoul'})} KST · ${escapeHtml(item.actorNameSnapshot || '처리자 미확인')}${item.actorUid ? ' · UID '+escapeHtml(item.actorUid) : ''}</small></div>${item.undoable ? `<button type="button" class="q-btn" data-admin-undo="${escapeHtml(item.id)}">되돌리기</button>` : ''}</article>`).join('') : '<div class="empty-state">기록이 없습니다.</div>';
+  return historyRows.length ? historyRows.map((item) => `<article class="q-row">${historyInfo(item, `<div class="q-row__info"><strong>${escapeHtml(item.reservationNo)} <span>${statusText(item.type)}</span></strong><small>${new Date(item.occurredAtKst || item.occurredAt).toLocaleString('ko-KR', {timeZone:'Asia/Seoul'})} KST · ${escapeHtml(item.actorNameSnapshot || '처리자 미확인')}${item.actorUid ? ' · UID '+escapeHtml(item.actorUid) : ''}</small></div>`)}${item.undoable ? `<button type="button" class="q-btn" data-admin-undo="${escapeHtml(item.id)}">되돌리기</button>` : ''}</article>`).join('') : '<div class="empty-state">기록이 없습니다.</div>';
 }
 
 function renderBoard() {
@@ -172,21 +186,23 @@ function renderBoard() {
   });
   qs('#board-help').textContent = BOARD_HELP[boardView];
   const list = qs('#admin-queue-list');
-  if (boardView === 'held') {
-    list.innerHTML = held.length
-      ? held.map((item) => queueRow(item, { actions: canAct ? ['pickup', 'no_show'] : [] })).join('')
-      : '<div class="empty-state">보류한 팀이 없습니다.</div>';
-  } else if (boardView === 'no_show') {
-    list.innerHTML = noShowRows(missed);
-  } else if (boardView === 'history') {
-    list.innerHTML = historyRows === null ? '<div class="empty-state">불러오는 중…</div>' : historyList();
-  } else {
-    const front = queue.slice(0, PROCESS_WINDOW).map((item, index) => queueRow(item, { position: index + 1, actions: canAct ? ['pickup', 'no_show', 'hold'] : [] })).join('');
-    const later = queue.slice(PROCESS_WINDOW).map((item, index) => queueRow(item, { position: PROCESS_WINDOW + index + 1 })).join('');
-    list.innerHTML = queue.length
-      ? front + (later ? `<p class="q-list__divider">${PROCESS_WINDOW + 1}번째부터는 앞 팀이 빠지면 처리할 수 있어요</p>${later}` : '')
-      : '<div class="empty-state">현재 대기 중인 팀이 없습니다.</div>';
-  }
+  refreshCards(list, () => {
+    if (boardView === 'held') {
+      list.innerHTML = held.length
+        ? held.map((item) => queueRow(item, { actions: canAct ? ['pickup', 'no_show'] : [] })).join('')
+        : '<div class="empty-state">보류한 팀이 없습니다.</div>';
+    } else if (boardView === 'no_show') {
+      list.innerHTML = noShowRows(missed);
+    } else if (boardView === 'history') {
+      list.innerHTML = historyRows === null ? '<div class="empty-state">불러오는 중…</div>' : historyList();
+    } else {
+      const front = queue.slice(0, PROCESS_WINDOW).map((item, index) => queueRow(item, { position: index + 1, actions: canAct ? ['pickup', 'no_show', 'hold'] : [] })).join('');
+      const later = queue.slice(PROCESS_WINDOW).map((item, index) => queueRow(item, { position: PROCESS_WINDOW + index + 1 })).join('');
+      list.innerHTML = queue.length
+        ? front + (later ? `<p class="q-list__divider">${PROCESS_WINDOW + 1}번째부터는 앞 팀이 빠지면 처리할 수 있어요</p>${later}` : '')
+        : '<div class="empty-state">현재 대기 중인 팀이 없습니다.</div>';
+    }
+  });
 }
 
 async function loadHistory() {
@@ -239,11 +255,13 @@ function renderReservations() {
   const visible = filtered.slice(0, 100);
   const scope = '전체 예약';
   qs('#reservation-result-count').textContent = filtered.length > 100 ? `${scope} · 총 ${filtered.length}건 중 최근 100건을 표시합니다.` : `${scope} · 총 ${filtered.length}건`;
-  // 한 건 = 두 줄: 예약번호 이름 학번 · 상태 / 주문 · 가격 · 시각
-  qs('#admin-reservations').innerHTML = visible.map((item) => `<article class="record-row">
+  const list = qs('#admin-reservations');
+  refreshCards(list, () => {
+    list.innerHTML = visible.map((item) => ticketCard(item, `<div class="record-row">
     <div class="record-row__top"><strong>${escapeHtml(item.reservationNo)}</strong><span>${escapeHtml(item.studentName)} ${escapeHtml(item.studentIdNormalized)}</span><em>${item.paymentMethod === 'onsite' ? '현장 · ' : ''}${statusText(item.currentStatus)}</em></div>
     <small>${escapeHtml(orderText(item))} · ${Number.isFinite(Number(item.menuPrice)) ? `${Number(item.menuPrice).toLocaleString('ko-KR')}원` : '가격 없음'} · ${formatDateTime(item.createdAt)}</small>
-  </article>`).join('') || '<div class="empty-state">검색 결과가 없습니다.</div>';
+  </div>`)).join('') || '<div class="empty-state">검색 결과가 없습니다.</div>';
+  });
 }
 
 function renderSettings() {

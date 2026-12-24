@@ -136,3 +136,18 @@ export function statusText(status) {
   return ({ waiting: '수령 대기', called: '지금 차례', held: '보류', preparing: '조리 중', ready: '조리 완료', picked_up: '수령 완료', no_show: '미수령', cancelled: '취소됨', expired: '만료됨', apply: '신청', cooking_start: '조리 시작', cooking_complete: '조리 완료', pickup: '수령', cancel: '취소', hold: '보류', undo: '되돌리기', relookup: '다시조회' })[status] || status;
 }
 
+
+export function ticketInfo(item) {
+  const lines = item.items?.length
+    ? item.items.map(i => i.name + ' ×' + i.quantity)
+    : [item.menuName || '확인 불가'];
+  const payment = {paid:'결제 완료', onsite_unpaid:'현장 미결제', pending:'미결제',
+    checkout_created:'결제 대기', refund_authorized:'환불 승인', refunded:'환불 완료'}[item.paymentStatus];
+  const fields = [
+    ['주문자', item.studentName], ['상품', lines.join('\n')],
+    ['주문 금액', Number.isFinite(item.menuPrice) ? item.menuPrice.toLocaleString('ko-KR')+'원' : null],
+    ['결제 상태', payment || (item.paidWithPoints ? '결제 완료' : '확인 불가')],
+    ['주문 시간 (KST)', formatDateTime(item.createdAt)], ['예약 상태', statusText(item.currentStatus)]
+  ];
+  return fields.map(([k,v]) => '<dt>'+k+'</dt><dd>'+escapeHtml(v || '확인 불가')+'</dd>').join('');
+}

@@ -41,7 +41,7 @@
 .wt-row summary::-webkit-details-marker{display:none}
 .wt-row__body{flex:1;min-width:0;display:grid}
 .wt-row__body b{font-size:16px;font-weight:700}
-.wt-row__body small{font-size:13px;color:var(--color-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wt-row__body small{font-size:13px;color:var(--color-text-muted);overflow-wrap:anywhere;white-space:normal}
 .wt-row__chev{flex:none;color:var(--color-text-muted);transition:transform .15s}
 .wt-row[open] .wt-row__chev{transform:rotate(180deg)}
 .wt-row__more{display:grid;gap:8px;padding:0 14px 14px}
@@ -62,3 +62,13 @@
 .wt-tip{margin:10px 0 0;font-size:13px;line-height:1.55;color:var(--color-text-muted)}
 .wt-tip a{color:var(--color-primary-dark);font-weight:700}
 .wt-message{margin:0;padding:12px 14px;border-radius:12px;background:var(--color-danger-soft);color:var(--color-danger);font-weight:700;font-size:14px}
+
+.wt-ticket > summary { cursor: pointer; list-style: none; }
+.wt-ticket > summary::-webkit-details-marker { display: none; }
+.wt-ticket__stub { flex-direction: column; align-items: stretch; gap: 6px; overflow-wrap: anywhere; }
+.wt-ticket__stub::after { content: '상세 보기 ⌄'; font-size: 13px; font-weight: 700; }
+.wt-ticket[open] .wt-ticket__stub::after { content: '접기 ⌃'; }
+.wt-ticket__menu { text-align: left; }
+.wt-row__body small, .wt-pay small, .wt-done span { display: block; margin: 4px 0; font-size: 14px; white-space: normal; overflow-wrap: anywhere; line-height: 1.55; }
+.wt-row summary { min-height: 76px; overflow-wrap: anywhere; }
+.wt-done li, .wt-list li { min-width: 0; }

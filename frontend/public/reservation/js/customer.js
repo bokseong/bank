@@ -4,7 +4,7 @@ await bankAuth.authStateReady();
 if (bankAuth.currentUser?.emailVerified === false) location.replace('../index.html');
 import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
-import { reservationHours, watchReservationHours, qs, show, escapeHtml, operationId, friendlyError, showToast, setBusy } from './shared.js?v=20261211-window';
+import { reservationHours, watchReservationHours, ticketInfo, qs, show, escapeHtml, operationId, friendlyError, showToast, setBusy } from './shared.js?v=20261224-details';
 
 const STORAGE_KEY = 'bokseong-reservation-sessions-v2:' + bankAuth.currentUser?.uid;
 const LEGACY_STORAGE_KEY = 'bokseong-reservation-session-v1:' + bankAuth.currentUser?.uid;
@@ -235,6 +235,10 @@ function renderReservation(reservation, recovered) {
   show(qs('#reservation-view'), true);
   qs('#reservation-no').textContent = reservation.reservationNo;
   qs('#reservation-owner').textContent = `${reservation.studentIdNormalized} ${reservation.studentName} · ${reservation.menuName || settings?.serviceName || ''}`;
+  const detail = qs('#ticket-detail');
+  if (detail.dataset.id !== reservation.id) detail.open = false;
+  detail.dataset.id = reservation.id;
+  qs('#ticket-fields').innerHTML = ticketInfo(reservation);
   const status = reservation.currentStatus;
   const panel = qs('#status-panel');
   const label = qs('#status-label');
