@@ -8,7 +8,7 @@ const now = () => Date.now();
 const ago = (minutes) => new Date(now() - minutes * 60000).toISOString();
 const later = (minutes) => new Date(now() + minutes * 60000).toISOString();
 
-// 등급은 은행 미리보기와 함께 쓴다(role.js). admin: 1급 관리자, staff: 2급 관리자, member: 부스 담당자, out: 로그인 안 함
+// 등급은 은행 미리보기와 함께 쓴다(role.js). admin: 관리자, staff: 축준위, member: 부스 담당자, out: 로그인 안 함
 export const ROLE = STAFF_ROLE;
 // 실제 SDK는 로그인 상태를 sessionStorage에 남긴다. 미리보기 등급에 맞춰 같은 흔적을 만든다(예약 첫 화면의 운영실 버튼이 이 값을 본다).
 const AUTH_KEY = "firebase:authUser:mock:[DEFAULT]";
@@ -111,7 +111,7 @@ const mockBoothCategory = booth => ({
   category:booth.category === '게임' ? '체험' : booth.category === '전시' ? '기타' : festivalCategories.includes(booth.category) ? booth.category : '기타',
 });
 const profile = () => ({ uid: `mock-${ROLE}`, name: ROLE === "admin" ? "학생회장" : ROLE === "staff" ? "학생회 조리팀" : "부스 담당자", email: `${ROLE}@example.com`, role: ROLE, active: true, absoluteAdmin: false });
-const needAdmin = () => { if (ROLE !== "admin") throw fail("permission-denied", "1급 관리자만 할 수 있습니다."); };
+const needAdmin = () => { if (ROLE !== "admin") throw fail("permission-denied", "관리자만 할 수 있습니다."); };
 const needStaff = () => { if (!["admin", "staff"].includes(ROLE)) throw fail("permission-denied", "직원 계정이 아닙니다."); };
 
 const handlers = {
@@ -156,9 +156,9 @@ const handlers = {
     return {};
   },
   registerNotificationDevice() { return {}; },
-  getMemberSession() { return {profile:{...profile(),studentId:'2315',canReserve:!MOCK_BOOTH_SESSION && ['member','teacher','admin1','admin2','admin3','booth_rep'].includes(bankRole)}}; },
+  getMemberSession() { return {profile:{...profile(),studentId:'2315',canReserve:!MOCK_BOOTH_SESSION && ['member','teacher','admin1','support','council','booth_rep'].includes(bankRole)}}; },
   recentReservationHistory(_, state) { needAdmin(); return { rows: state.events.slice(0, 50) }; },
-  // 실제 서버(getProfile(request, "admin"))처럼 예약 운영실 세션은 1급 관리자만 연다. 2급 관리자는 은행 설정 화면의 현장 수령 처리만 한다.
+  // 실제 서버(getProfile(request, "admin"))처럼 예약 운영실 세션은 관리자만 연다. 축준위는 은행 설정 화면의 현장 수령 처리만 한다.
   getStaffSession() { needStaff(); return { profile: profile() }; },
   staffAction({ reservationId, action }, state) {
     needStaff();

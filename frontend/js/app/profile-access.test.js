@@ -2,9 +2,9 @@ import {describe,expect,it,vi} from 'vitest';
 import {profileAccess,canOpenCouncil,rememberRoute} from '../../public/profile-access.js';
 
 describe('예약 운영실의 실시간 권한',()=>{
-  it('활성 1·2급 관리자에게만 운영실을 표시한다',()=>{
-    for (const role of ['member','teacher','booth_rep','admin3','admin2','field_admin','admin1','admin']) {
-      expect(canOpenCouncil({role,status:'active'})).toBe(['admin1','admin','admin2','field_admin'].includes(role));
+  it('활성 관리자·축준위·학생회에게만 운영실을 표시한다',()=>{
+    for (const role of ['member','teacher','booth_rep','admin2','admin3','field_admin','admin1','admin']) {
+      expect(canOpenCouncil({role,status:'active'})).toBe(['admin1','admin','admin2','admin3','field_admin'].includes(role));
       expect(canOpenCouncil({role,status:'active'},'settings')).toBe(['admin1','admin'].includes(role));
       expect(canOpenCouncil({role,status:'suspended'})).toBe(false);
     }

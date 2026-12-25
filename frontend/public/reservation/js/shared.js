@@ -141,7 +141,9 @@ export function ticketInfo(item) {
   const lines = item.items?.length
     ? item.items.map(i => i.name + ' ×' + i.quantity)
     : [item.menuName || '확인 불가'];
-  const payment = {paid:'결제 완료', onsite_unpaid:'현장 미결제', pending:'미결제',
+  const payment = item.confirmingPayment ? '결제 완료 · 대기열 등록 중'
+    : item.menuPrice === 0 && (item.paymentStatus === 'paid' || item.paymentStatus === 'free') ? '무료(0원)'
+    : {paid:'결제 완료', onsite_unpaid:'현장 미결제', pending:'미결제',
     checkout_created:'결제 대기', refund_authorized:'환불 승인', refunded:'환불 완료'}[item.paymentStatus];
   const fields = [
     ['주문자', item.studentName], ['상품', lines.join('\n')],

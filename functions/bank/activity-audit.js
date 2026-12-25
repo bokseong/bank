@@ -88,7 +88,7 @@ export function activityRecord(event,database) {
   const parts=logical, path=parts.join('/'), root=parts[0], collection=parts.at(-2);
   if (technical.has(root)) return null;
   const old=before.data() || {}, next=after.data() || {};
-  const fields=[...new Set([...Object.keys(old),...Object.keys(next)])].filter(k=>!isDeepStrictEqual(old[k],next[k]));
+  const fields=[...new Set([...Object.keys(old),...Object.keys(next)])].filter(k=>!(root==='users' && k==='nameParts') && !isDeepStrictEqual(old[k],next[k]));
   if (before.exists && after.exists && (fields.length===0 || (root==='reservations' && fields.every(k=>k==='relookupCount')))) return null;
   const at=Date.parse(event.time), key=String(at).padStart(13,'0')+'-'+hash(event.source+'|'+event.id);
   const action=!before.exists?'create':!after.exists?'delete':'update';

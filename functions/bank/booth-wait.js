@@ -56,12 +56,13 @@ export function ticketDetails(row) {
   const items = Array.isArray(row.items) ? row.items : [];
   const total = items.length && items.every(i => Number.isSafeInteger(i.price) && Number.isSafeInteger(i.quantity))
     ? items.reduce((sum,i) => sum + i.price * i.quantity, 0) : null;
+  const totalPrice = row.menuPrice ?? total;
   const paid = row.source === 'onsite' || row.source === 'boothReservation';
   return {
     menu: items.length ? items.map(i => i.name + ' ×' + i.quantity).join(', ') : row.menu || row.menuName || row.productName || '',
     orderedAt: row.createdAt?.toMillis?.() ?? null,
-    paymentStatus: row.paymentStatus || (row.free === true ? 'free' : paid ? 'paid' : null),
-    totalPrice: row.menuPrice ?? total
+    paymentStatus: row.paymentStatus || (row.free === true || (paid && totalPrice === 0) ? 'free' : paid ? 'paid' : null),
+    totalPrice
   };
 }
 

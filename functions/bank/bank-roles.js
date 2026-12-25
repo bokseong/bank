@@ -1,15 +1,19 @@
-const aliases = new Map([['class_rep', 'booth_rep'], ['student', 'member'], ['booth', 'shop'], ['admin', 'admin1'], ['field_admin', 'admin2']]);
+const staffAliases = new Map([['admin2','support'],['admin3','council'],['field_admin','support']]);
+export const staffRole = role => staffAliases.get(role) ?? role;
+const aliases = new Map([['class_rep', 'booth_rep'], ['student', 'member'], ['booth', 'shop'], ['admin', 'admin1'], ...staffAliases]);
 
 export function normalizeRole(role) {
   return aliases.get(role) ?? role;
 }
 
-export const paymentRoles = Object.freeze(['member', 'teacher', 'booth_rep', 'admin1', 'admin2', 'admin3']);
-export const autoTopupRoles = Object.freeze(['member', 'teacher', 'booth_rep']);
-export const adminRoles = Object.freeze(['admin1', 'admin2', 'admin3']);
-export const bingoOperatorRoles = Object.freeze(['admin1', 'admin3']);
+export const paymentRoles = Object.freeze(['member', 'teacher', 'booth_rep', 'admin1', 'support', 'council']);
+export const councilStaffRoles = Object.freeze(['support','council']);
+export const autoTopupRoles = Object.freeze(['member', 'teacher', 'booth_rep', ...councilStaffRoles]);
+export const adminRoles = Object.freeze(['admin1', 'support', 'council']);
+export const bingoOperatorRoles = Object.freeze(['admin1', 'council']);
+export const collectorRoles = Object.freeze(['admin1', 'admin', 'deposit_checker']);
 export const creditOperatorRoles = Object.freeze(['admin1']);
-export const donationOperatorRoles = Object.freeze(['admin1','admin2']);
+export const donationOperatorRoles = Object.freeze(['admin1', ...councilStaffRoles]);
 export const councilCatalogBooths = Object.freeze(['council-photo','council-keyring']);
 
 export function canCreditRole(actor, recipient) {
@@ -47,8 +51,8 @@ export function boothStaffScope(user, auth, booth, boothId) {
   const role = normalizeRole(user.role);
   if (role === 'admin1') return 'admin';
   if (boothId === 'council-donate') return null;
-  if (role === 'admin2' && councilCatalogBooths.includes(boothId)) return 'manager';
-  if (role === 'admin2' && boothId === 'council') return 'worker';
+  if (councilStaffRoles.includes(role) && councilCatalogBooths.includes(boothId)) return 'manager';
+  if (councilStaffRoles.includes(role) && boothId === 'council') return 'worker';
   if (role === 'booth_rep' && hasBoothSession(user, auth) &&
       user.boothSession.boothId === boothId && booth?.managerUids?.includes(auth.uid)) return 'manager';
   return null;

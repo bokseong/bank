@@ -1,3 +1,4 @@
+import { councilStaffRoles } from '../app/shared';
 import { IncidentNotice } from "../components/IncidentNotice";
 import { AppCheckNotice } from "../components/AppCheckNotice";
 import {PaymentRecovery} from '../components/PaymentRecovery';
@@ -142,7 +143,7 @@ export function AuthenticatedApp() {
         <button onClick={() => signOut(auth)}>로그아웃</button>
       </main></WithTopBar>
     );
-  // 부스 대표와 1관리자는 부스 모드로 들어가면 부스 관리 화면만 쓴다.
+  // 부스 대표와 관리자는 부스 모드로 들어가면 부스 관리 화면만 쓴다.
   const shopMode = ["booth_rep", "admin1"].includes(profile.role) && !!profile.boothSession;
   let content;
   if (shopMode && !["reservations.html", "booth-management.html", "booth.html", "donation-qr.html"].includes(page)) {
@@ -150,8 +151,8 @@ export function AuthenticatedApp() {
       ? <BoothManager key={profile.boothSession.boothId} profile={profile} />
       : <AccessDenied />;
   } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} live={live} refreshBalance={refreshBalance} />;
-  // 부스 관리: 1관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
-  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || profile.role === 'admin2'
+  // 부스 관리: 관리자(모든 부스), 부스 관리자(배정된 부스), 현장 관리자(근무 부스의 판매·예약만).
+  else if (["booth-management.html","booth.html"].includes(page)) content = ['admin1','booth_rep'].includes(profile.role) || councilStaffRoles.includes(profile.role)
     ? <BoothManager key={JSON.stringify([profile.id,profile.role,profile.boothSession?.boothId,profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "bingo.html") content = paymentRoles.includes(profile.role) && config.bingoEnabled !== false ? <Bingo profile={profile} /> : <AccessDenied />;
   else if (page === "bingo-officer.html") content = bingoOperatorRoles.includes(profile.role) ? <BingoOfficer config={config} /> : <AccessDenied />;
@@ -195,7 +196,7 @@ export function AuthenticatedApp() {
       ) : <TopBar
         side={<><HelpLink href={helpHref} /><Inbox key={user.uid} uid={user.uid} announcement={config.announcement} /></>}
         title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
-        onBack={page === "admin.html" && (isAdmin1(profile) || profile.role === "admin2") ? navigateBackFromAdmin : undefined}
+        onBack={page === "admin.html" && (isAdmin1(profile) || councilStaffRoles.includes(profile.role)) ? navigateBackFromAdmin : undefined}
       />}
       {config.festivalEnded && <div role="status" className="announcement">축제가 종료되어 신규 충전·예약·결제가 중지됐습니다.</div>}
       {config.announcement && (

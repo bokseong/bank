@@ -1,3 +1,4 @@
+import { councilStaffRoles } from '../app/shared';
 import { ReservationDetails, ReservationInfo } from "../components/ReservationDetails";
 import "../../css/wait-tickets.css";
 import {useQueueRefresh} from '../app/useQueueRefresh';
@@ -61,7 +62,7 @@ export function CouncilWaits({ rows }) {
 
 export function ReservationLookup({ profile }) {
   const managerBooth = profile.boothSession?.boothId;
-  const workBooth = profile.role === 'admin2' && 'council';
+  const workBooth = councilStaffRoles.includes(profile.role) && 'council';
   const [scope, setScope] = useState(managerBooth || '');
   const [revision, setRevision] = useState(0);
   const [alerts,setAlerts] = useState(null);
@@ -95,7 +96,7 @@ export function ReservationLookup({ profile }) {
   const [result, setResult] = useState(null);
 
   useEffect(() => {
-    if (!['admin1','admin2'].includes(profile.role)) return;
+    if (!['admin1',...councilStaffRoles].includes(profile.role)) return;
     let current = true;
     httpsCallable(functions, 'festivalDesk')({ action: 'choices' }).then(({ data }) => {
       if (current) { setChoices(data.booths.filter(b=>b.id!=='council-donate')); setChoiceError(''); }
@@ -120,7 +121,7 @@ export function ReservationLookup({ profile }) {
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
   const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
   const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;
-  const managingQueue = managerBooth || (['admin1','admin2'].includes(profile.role) && scope && scope !== 'council');
+  const managingQueue = managerBooth || (['admin1',...councilStaffRoles].includes(profile.role) && scope && scope !== 'council');
   const visibleRows = managingQueue && otherRows
     ? [...otherRows.filter(row => row.next), ...otherRows.filter(row => !row.next)]
     : otherRows;
@@ -206,7 +207,7 @@ export function ReservationLookup({ profile }) {
     <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
     {scopePicker}
     {sync.text && <p className="hint" role="status">{sync.text}</p>}
-    {['admin1','admin2'].includes(profile.role) && !managerBooth && scope &&
+    {['admin1',...councilStaffRoles].includes(profile.role) && !managerBooth && scope &&
       <a className="bm-inline-link" href={base + 'booth-management.html?booth=' + encodeURIComponent(scope)}>이 부스 운영 설정 ›</a>}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
     {updateError && <p role="alert">{updateError}</p>}

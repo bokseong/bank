@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { joinBooth, createBookingTicket } from '../../functions/bank/booth-wait.js';
+import { priceLine } from '../../functions/bank/booth-products.js';
+import { joinBooth, createBookingTicket, ticketDetails } from '../../functions/bank/booth-wait.js';
 import { dueTimes, extraTimes, preference } from '../../functions/bank/wait-policy.js';
 
 test('현장 결제와 예약은 접수순이며 진행 중인 현장 추가 결제는 한 팀이다', async ()=>{
@@ -44,4 +45,17 @@ test('전체 설정 상속 및 부스별 예외',()=>{
   assert.deepEqual(preference(settings,'new'),{enabled:true,extra:[9]});
   assert.equal(preference(settings,'a').enabled,false);
   assert.deepEqual(preference(settings,'b').extra,[15,4]);
+});
+
+test('예약 상세는 선택한 옵션과 수량을 보존하고 0원과 미결제를 구분한다', () => {
+  const product = {name:'키링',price:0,optionGroups:[{options:[{name:'파랑',extra:0},{name:'빨강',extra:500}]}]};
+  const blue = {...priceLine(product, [[0]]), quantity:1};
+  const red = {...priceLine(product, [[1]]), quantity:2};
+  const row = {source:'onsite',items:[blue]};
+  assert.equal(ticketDetails(row).paymentStatus,'free');
+  assert.equal(ticketDetails({...row,paymentStatus:'onsite_unpaid'}).paymentStatus,'onsite_unpaid');
+  const details = ticketDetails({...row,items:[blue,red]});
+  assert.equal(details.menu,'키링 (파랑) ×1, 키링 (빨강) ×2');
+  assert.equal(details.totalPrice,1000);
+  assert.equal(details.paymentStatus,'paid');
 });

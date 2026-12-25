@@ -1,3 +1,4 @@
+import { councilStaffRoles } from '../app/shared';
 import { ReservationDetails } from "../components/ReservationDetails";
 import { BoothBanner } from "../components/BannerManager";
 import "../../css/booth-manager.css";
@@ -9,10 +10,10 @@ import {refundDeadline,refundWindow} from "../app/refund-window";
 import {serverTime,useServerTimer} from "../app/serverTime";
 // 부스 관리: 부스 선택 → 부스 카드(상태·휴식) → 탭(판매·예약·부스 정보·매출).
 // 누가 무엇을 하는지:
-// - 1관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
+// - 관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
 //   부스 대표처럼 한 부스의 부스 모드로 들어가 쓸 수도 있다.
 // - 부스 관리자(booth_rep): 배정된 부스만. '부스 모드'(비밀번호 재로그인)로 들어가야 관리할 수 있다.
-// - 2급 관리자: 먹거리·사진·키링 부스 운영과 개별 부스 설정.
+// - 축준위: 먹거리·사진·키링 부스 운영과 개별 부스 설정.
 // 서버(functions/bank/festival-desk.js, saveFestivalBooth)가 같은 규칙으로 다시 확인한다.
 import { useEffect, useRef, useState } from 'react';
 import { EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
@@ -47,12 +48,12 @@ async function loadProducts(boothId) {
 // 이 계정이 고를 수 있는 부스 목록과(관리 권한이 있으면) 부스 상세.
 async function loadBooths(profile) {
   const { role, boothSession } = profile;
-  if (role === 'admin1' || role === 'admin2' || (role === 'booth_rep' && boothSession)) {
+  if (role === 'admin1' || councilStaffRoles.includes(role) || (role === 'booth_rep' && boothSession)) {
     const data = await call('listManagedFestivalBooths', {includeArchived:role === 'admin1' && !boothSession});
     const booths = data.booths || [];
-    // 1관리자가 부스 모드로 들어가면 그 부스 하나만 부스 관리자처럼 다룬다.
+    // 관리자가 부스 모드로 들어가면 그 부스 하나만 부스 관리자처럼 다룬다.
     if (role === 'admin1' && boothSession) return { admin: false, categories: data.categories || [], booths: booths.filter((b) => b.id === boothSession.boothId) };
-    return { admin: !!data.admin, categories: data.categories || [], booths: role === 'admin2' ? [COUNCIL,...booths] : role === 'admin1' ? [...booths,COUNCIL] : booths };
+    return { admin: !!data.admin, categories: data.categories || [], booths: councilStaffRoles.includes(role) ? [COUNCIL,...booths] : role === 'admin1' ? [...booths,COUNCIL] : booths };
   }
   if (role === 'booth_rep') return { admin: false, categories: [], booths: (await desk('choices')).booths || [] };
   return { admin: false, categories: [], booths: [] };
@@ -109,7 +110,7 @@ export function BoothManager({ profile }) {
   const council = boothId === 'council' && !creating;
   const scope = role === 'admin1' ? 'admin'
     : role === 'booth_rep' ? (session?.boothId === boothId ? 'manager' : 'locked')
-    : role === 'admin2' ? (council ? 'worker' : booth?.donationQrEligible ? 'donation' : ['council-photo','council-keyring'].includes(boothId) ? 'manager' : null) : null;
+    : councilStaffRoles.includes(role) ? (council ? 'worker' : booth?.donationQrEligible ? 'donation' : ['council-photo','council-keyring'].includes(boothId) ? 'manager' : null) : null;
   const active = data.booths.filter(b => !b.archived);
   const archived = data.booths.filter(b => b.archived);
   const canPick = !session && active.length > 1;
@@ -117,7 +118,7 @@ export function BoothManager({ profile }) {
     <section className="bm">
       <h1 className="bm-title">부스 관리</h1>
       {session && <a className="bm-chip" href={`${base}festival/?view=list`}>예약하기</a>}
-      {data.booths.length === 0 && !creating && <p className="bm-note">관리할 부스가 없어요. 1관리자에게 부스 배정을 요청하세요.</p>}
+      {data.booths.length === 0 && !creating && <p className="bm-note">관리할 부스가 없어요. 관리자에게 부스 배정을 요청하세요.</p>}
       {(data.booths.length > 0 || data.admin) && (
         <BoothPicker booths={active} value={creating ? '' : boothId} canPick={canPick} admin={data.admin} creating={creating}
           onPick={(id) => { setCreating(false); setBoothId(id); setMessage(''); }} onCreate={() => { setCreating(true); setMessage(''); }} onCancel={() => { setCreating(false); setMessage(''); }} />
@@ -138,7 +139,7 @@ export function BoothManager({ profile }) {
         <a className="bm-chip" href={base+'donation-qr.html?booth='+encodeURIComponent(boothId)}>현장 기부 QR</a>}
       {booth && scope && scope !== 'locked' && (
         <BoothWorkspace key={(creating ? 'new' : boothId) + scope + !!booth.archived} booth={creating ? booth : { ...booth, id: boothId }} council={council} creating={creating}
-          scope={scope} rooms={rooms} categories={data.categories} admin={data.admin} councilAdmin={role === 'admin2'}
+          scope={scope} rooms={rooms} categories={data.categories} admin={data.admin} councilAdmin={councilStaffRoles.includes(role)}
           onChanged={refreshBooths} />
       )}
       {booth && role === 'admin1' && !session && !creating && !council && <AdminBoothMode key={boothId} boothId={boothId} boothName={booth.name} />}
@@ -260,7 +261,7 @@ function EnterBoothMode({ boothId, boothName, optional = false }) {
     <div className="bm-card bm-enter">
       <h2>부스 모드로 들어가기</h2>
       <p className="bm-sub">
-        {optional ? '1급 관리자는 일반 모드에서도 모든 부스를 관리할 수 있어요. 부스 전용 화면으로 전환하려면 다시 인증하세요.'
+        {optional ? '관리자는 일반 모드에서도 모든 부스를 관리할 수 있어요. 부스 전용 화면으로 전환하려면 다시 인증하세요.'
           : <><b>{boothName}</b>을(를) 관리하려면 본인 인증을 한 번 더 해요.</>}
         {' '}부스 모드에서는 결제·충전 같은 개인 기능이 잠겨요.
       </p>
@@ -275,7 +276,7 @@ function EnterBoothMode({ boothId, boothName, optional = false }) {
   );
 }
 
-// 1관리자는 관리 화면에서 바로 부스를 다룰 수 있지만, 부스 대표처럼 부스 모드로 바꿔 쓸 수도 있다.
+// 관리자는 관리 화면에서 바로 부스를 다룰 수 있지만, 부스 대표처럼 부스 모드로 바꿔 쓸 수도 있다.
 function AdminBoothMode({ boothId, boothName }) {
   const [open, setOpen] = useState(false);
   if (open) return <EnterBoothMode boothId={boothId} boothName={boothName} optional />;
@@ -455,7 +456,7 @@ function SellTab({ boothId, council, canStock, canSetQr }) {
     <div className="bm-panel">
       <div className="bm-card">
         <label className="bm-switch">
-          <span><b>현장 QR 결제</b><small>{canSetQr ? '끄면 이미 발급한 QR도 결제가 안 돼요' : '설정은 1급 관리자가 변경할 수 있어요'}</small></span>
+          <span><b>현장 QR 결제</b><small>{canSetQr ? '끄면 이미 발급한 QR도 결제가 안 돼요' : '설정은 관리자가 변경할 수 있어요'}</small></span>
           <input type="checkbox" role="switch" checked={enabled === true} disabled={!canSetQr || enabled === null || busy}
             onChange={(e) => { const next = e.target.checked; run(async () => { const r = await desk('setOnsiteQrEnabled', { boothId, enabled: next }); setEnabled(r.enabled); setQr(null); }); }} />
         </label>
@@ -573,7 +574,7 @@ function QueueTab({ boothId, council, scope }) {
   const sync=useQueueRefresh({scope:boothId,load:loadQueue});
   useActionProgress(Object.keys(busy).length > 0 || (rows === null && !sync.stale && !message), rows === null ? "예약 목록을 불러오고 있어요" : "예약 상태를 변경하고 있어요");
   const canDecide = council || scope !== 'worker';
-  // 학생회 기록은 학생회 예약 서버의 운영 기록을 쓰고, 1관리자만 볼 수 있다.
+  // 학생회 기록은 학생회 예약 서버의 운영 기록을 쓰고, 관리자만 볼 수 있다.
   const showHistory = !council || scope === 'admin' || scope === 'worker';
   async function loadQueue(current) {
     const result=await desk('queue',{boothId});

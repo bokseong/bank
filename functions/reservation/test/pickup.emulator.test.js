@@ -8,12 +8,14 @@ test('council staff can complete the first reservation without cooking steps', a
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
   const db = getFirestore();
-  await getFirestore().doc('users/operator').set({role:'admin2', name:'operator', status:'active'});
   await db.doc('reservation/council/settings/event').set({noShowGraceSeconds:60});
   const reservations = db.collection('reservation/council/tickets');
   const req={auth:{uid:'operator',token:{email_verified:true}},data:{}};
-  assert.equal((await getStaffSession.run(req)).profile.role,'staff');
-  await assert.rejects(updateSettings.run(req),{code:'permission-denied'});
+  for (const role of ['admin2','admin3','support','council']) {
+    await db.doc('users/operator').set({role, name:'operator', status:'active'});
+    assert.equal((await getStaffSession.run(req)).profile.role,'staff');
+    await assert.rejects(updateSettings.run(req),{code:'permission-denied'});
+  }
   await manageBooth.run({...req,data:{operationId:randomUUID(),action:'notice',notice:'테스트'}});
   const states = ['waiting','preparing','ready'];
   for (const [index, state] of states.entries()) {

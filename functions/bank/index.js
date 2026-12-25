@@ -1,3 +1,4 @@
+import { nameParts } from './member-search.js';
 // Set global options before any transitive import can register a function.
 import './runtime.js';
 import {windowRef} from './error-window.js';
@@ -29,7 +30,7 @@ import { assertProfileOwner, readProfile, readProfiles, routeRef, profileId, rel
 import { onInit } from 'firebase-functions/v2';
 import {planMissedRefunds, rejectMissedRefund, pickupRefundUntil} from './no-show.js';
 import { classStates, reservationCode, createBookingTicket, joinBooth, reconcileBoothRefund } from './booth-wait.js';
-import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount, councilCatalogBooths, donationOperatorRoles } from "./bank-roles.js";
+import { isRootUid, hasBoothSession, normalizeRole, paymentRoles, autoTopupRoles, bingoOperatorRoles, creditOperatorRoles, canCreditRole, isProtectedAccount, councilCatalogBooths, councilStaffRoles, donationOperatorRoles, collectorRoles } from "./bank-roles.js";
 import crypto from "node:crypto";
 import { getApp, initializeApp } from "firebase-admin/app";
 import { assessPassword } from './password-defense.js';
@@ -131,7 +132,7 @@ function rejectReplayedAppCheck(request) {
     throw new HttpsError("unauthenticated", "이미 사용된 보안 토큰입니다. 화면을 새로고침한 뒤 다시 시도해 주세요.");
   }
 }
-const boothManagementRoles = ["admin1", "admin2", "booth_rep"];
+const boothManagementRoles = ["admin1", ...councilStaffRoles, "booth_rep"];
 async function requireActiveRole(request, acceptedRoles, tx) {
   requireSignedIn(request);
   const profile = await readProfile(db, request.auth.uid, tx);
@@ -392,6 +393,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
       if ((await readProfile(db, uid, tx)).exists) return {state:'existing'};
       const profile = {uid, role:'admin1', studentId:'ADMIN', status:'active', balance:0,
         name:token.name || '최상위 관리자', createdAt:FieldValue.serverTimestamp(), updatedAt:FieldValue.serverTimestamp()};
+      profile.nameParts = nameParts(profile.name);
       const id = profileId(uid, profile);
       tx.create(db.collection('users').doc(id), profile);
       tx.set(routeRef(db, uid), {profileId:id});
@@ -426,7 +428,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
     }
     tx.set(routeRef(db, uid), {profileId:userRef.id});
     tx.create(userRef, {
-      uid, name,
+      uid, name, nameParts: nameParts(name),
       studentId,
       isTeacher,
       role: isTeacher ? "teacher" : "member",
@@ -579,7 +581,7 @@ async function withdrawAccount(request) {
   }
 }
 
-// 사용자는 요청만 만들 수 있고, 실제 이름·학번 변경은 1급 관리자의 승인 트랜잭션에서만 수행한다.
+// 사용자는 요청만 만들 수 있고, 실제 이름·학번 변경은 관리자의 승인 트랜잭션에서만 수행한다.
 export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
@@ -656,8 +658,9 @@ export const reviewProfileChangeRequest = operationalCall('reviewProfileChangeRe
       return { state: "rejected", reason: "target_unavailable" };
     }
     const requestedName = profileName(change.requestedName);
+    const nameUpdate = { name: requestedName, nameParts: nameParts(requestedName), updatedAt: FieldValue.serverTimestamp() };
     if (userSnap.get("isTeacher")) {
-      tx.update(userSnap.ref, {name: requestedName, updatedAt: FieldValue.serverTimestamp()});
+      tx.update(userSnap.ref, nameUpdate);
       tx.update(requestRef, {status: "approved", resolvedAt: FieldValue.serverTimestamp(), resolvedBy: request.auth.uid, resolutionReason: null});
       return { state: "approved" };
     }
@@ -678,7 +681,7 @@ export const reviewProfileChangeRequest = operationalCall('reviewProfileChangeRe
       tx.update(requestRef, { status: "rejected", resolvedAt: FieldValue.serverTimestamp(), resolvedBy: request.auth.uid, resolutionReason: "요청 학번이 이미 사용 중" });
       return { state: "rejected", reason: "student_id_taken" };
     }
-    relocateProfile(tx, db, uid, userSnap, { name: requestedName, studentId: requestedStudentId, updatedAt: FieldValue.serverTimestamp() });
+    relocateProfile(tx, db, uid, userSnap, { ...nameUpdate, studentId: requestedStudentId });
     if (changingStudentId && oldStudentIdRef && oldIdSnap?.exists && oldIdSnap.data().uid === uid) tx.delete(oldStudentIdRef);
     if (!newIdSnap.exists) tx.create(newStudentIdRef, { uid, createdAt: FieldValue.serverTimestamp() });
     tx.update(requestRef, { status: "approved", resolvedAt: FieldValue.serverTimestamp(), resolvedBy: request.auth.uid, resolutionReason: null });
@@ -689,7 +692,7 @@ export const reviewProfileChangeRequest = operationalCall('reviewProfileChangeRe
 
 // 권한·정지 변경은 브라우저의 직접 Firestore 쓰기가 아니라 서버 트랜잭션과
 // 감사 로그를 거치게 한다. 이력에는 민감한 계정 정보가 아닌 변경 전후 값만 남긴다.
-// 다른 사람이 먼저 가입해 차지한 학번을 1급 관리자가 풀어 준다.
+// 다른 사람이 먼저 가입해 차지한 학번을 관리자가 풀어 준다.
 // 차지한 계정은 학번을 비우고 정지하며, 잔액과 거래 기록은 그대로 둔다.
 export const releaseStudentId = operationalCall('releaseStudentId',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
@@ -752,7 +755,7 @@ export const updateUserAccess = operationalCall('updateUserAccess',{ region: REG
       new Set(targets.map(t => t.uid)).size !== targets.length) {
     throw new HttpsError("invalid-argument", "다른 사용자 1~50명을 중복 없이 선택하세요.");
   }
-  if (!["member", "teacher", "booth_rep", "admin2", "admin3", "admin1", "deposit_checker"].includes(role) ||
+  if (!["member", "teacher", "booth_rep", "support", "council", "admin1", "deposit_checker"].includes(role) ||
       (bulk ? data.status !== undefined : !["active", "suspended"].includes(data.status))) {
     throw new HttpsError("invalid-argument", "변경할 권한 또는 상태가 올바르지 않습니다.");
   }
@@ -773,7 +776,7 @@ export const updateUserAccess = operationalCall('updateUserAccess',{ region: REG
       const status = bulk ? account.status : data.status;
       const staleStatusAction = !bulk && data.expectedStatus !== undefined &&
         (role !== current || data.expectedStatus !== account.status);
-      if (staleStatusAction || (bulk && (item.role !== current || item.status !== status || !["active","suspended"].includes(status)))) {
+      if (staleStatusAction || (bulk && (normalizeRole(item.role) !== current || item.status !== status || !["active","suspended"].includes(status)))) {
         throw new HttpsError("failed-precondition", "계정 정보가 바뀌었습니다. 목록을 새로 불러온 뒤 다시 선택하세요.");
       }
       if (current === "teacher" && !["teacher", "member"].includes(role)) {
@@ -1449,7 +1452,7 @@ const topupLocks=db.collection('bank/topup/topUpUserLocks');
 
 function checkTopupApplicant(profile,auth) {
   if (profile?.status!=='active' || profile.withdrawalId || !autoTopupRoles.includes(normalizeRole(profile.role)) ||
-      hasBoothSession(profile,auth)) throw new HttpsError('permission-denied','일반회원 계정만 자동 충전을 신청할 수 있습니다.');
+      hasBoothSession(profile,auth)) throw new HttpsError('permission-denied','현재 계정 상태 또는 이용 모드에서는 자동 충전을 신청할 수 없습니다.');
 }
 
 // Check orders as well as the user lock, including requests predating the lock.
@@ -1750,7 +1753,7 @@ async function allocateTopUpOrderV2(request,cart,queueId) {
 export const createTopUpOrderV2 = operationalCall('createTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
-  if (Object.prototype.hasOwnProperty.call(request.data || {}, 'uid')) throw new HttpsError('invalid-argument','일반회원 충전은 본인 계정에만 신청할 수 있습니다.');
+  if (Object.prototype.hasOwnProperty.call(request.data || {}, 'uid')) throw new HttpsError('invalid-argument','자동 충전은 본인 계정에만 신청할 수 있습니다.');
   const cart = request.data?.test === true ? {quantities:{},total:0,test:true} : normalizeTopUpCart(request.data?.packageQuantities);
   return allocateTopUpOrderV2(request,cart);
 });
@@ -1837,7 +1840,7 @@ export const ingestDepositNotificationV2 = operationalCall('ingestDepositNotific
   const commit = () => db.runTransaction(async (tx) => {
     // Re-check both assignment and device in the transaction that credits points.
     try {
-      await requireActiveRole(request, ["deposit_checker", "admin1"], tx);
+      await requireActiveRole(request, collectorRoles, tx);
     } catch (error) {
       if (error.code === "permission-denied") rejectCollector("account_ineligible", error.message);
       throw error;
@@ -1983,7 +1986,7 @@ export const ingestDepositNotificationV2 = operationalCall('ingestDepositNotific
 // V2 충전 주문만 반환한다. 구형 경로는 배포된 이전 수집기와의 호환성을 위해
 // 남아 있으나, 현재 관리자 화면과 수집기 앱은 이 목록을 사용한다.
 export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV2',{ region: REGION, enforceAppCheck: true }, async (request) => {
-  await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
+  await requireActiveRole(request, collectorRoles);
   if(request.data?.exportPage || request.data?.countsOnly) {
     await requireActiveRole(request,['admin1']);
     const events=db.collection('bank/topup/depositEvents');
@@ -2015,14 +2018,11 @@ export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV
         {event:'deposit_csv',actorUid:request.auth.uid,count:rows.length,at:Date.now()});
       return {rows,next:page.size>150?docs.at(-1).id:null};
     }
-    const amount=request.data.total??5000;
-    if(!Number.isInteger(amount) || amount<1000 || amount>MAX_TOPUP_CART_TOTAL || amount%1000)
-      throw new HttpsError('invalid-argument','조회 금액을 확인하세요.');
-    const [open,waiting,pending,devices,available]=await Promise.all([
+    const [open,waiting,pending,devices]=await Promise.all([
       events.where('state','==','review_required').select('held','reason','amount').get(),
       topupQueues.where('status','==','waiting').where('expiresAt','>',Timestamp.now()).count().get(),
       topupOrders.where('status','==','pending').where('expiresAt','>',Timestamp.now()).count().get(),
-      deviceStatus(db),db.runTransaction(async tx=>(await availableAmounts(tx,{total:amount},Date.now())).length)
+      deviceStatus(db)
     ]);
     const review=open.docs.map(d=>d.data()),heldCount=review.filter(r=>r.held).length;
     const active=devices.filter(d=>d.status!=='inactive');
@@ -2031,7 +2031,6 @@ export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV
       expired:review.filter(r=>['deadline_elapsed','order_expired','late_receipt','received_after_deadline'].includes(r.reason)).length,
       ambiguous:review.filter(r=>['possible_duplicate','additional_deposit'].includes(r.reason)).length,
       unresolved:review.reduce((n,r)=>n+(noReceipt.includes(r.reason)?0:Number(r.amount||0)),0),
-      total:amount,available,capacity:MAX_TOPUP_DISCOUNT-MIN_TOPUP_DISCOUNT+1,
       online:active.filter(d=>d.status==='online').length,active:active.length};
   }
   const pageSize=25;
@@ -2085,13 +2084,13 @@ export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV
 
 export const confirmTopUpOrderV2 = operationalCall('confirmTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  const checker = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
+  const checker = await requireActiveRole(request, collectorRoles);
   const orderId = String(request.data?.orderId || "").trim();
   const confirmedAmount = positiveInteger(request.data?.confirmedAmount, "확인 금액");
   if (!orderId || orderId.length > 160) throw new HttpsError("invalid-argument", "충전 요청을 찾을 수 없습니다.");
   const orderRef = db.doc(`bank/topup/topUpOrders/${orderId}`), eventRef = db.doc(`bank/topup/depositEvents/manual-${orderId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
-    await requireActiveRole(request, ["deposit_checker","admin1"],tx);
+    await requireActiveRole(request, collectorRoles,tx);
     const [orderSnap, eventSnap] = await Promise.all([tx.get(orderRef), tx.get(eventRef)]);
     if (eventSnap.exists) return { state: "already_confirmed", transactionId: eventSnap.data().transactionId || null };
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
@@ -2133,7 +2132,7 @@ export const confirmTopUpOrderV2 = operationalCall('confirmTopUpOrderV2',{ regio
 // 알림과 은행 거래내역을 직접 대조한 뒤에만 이 경로로 처리할 수 있다.
 export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  const checker = await requireActiveRole(request, ["deposit_checker", "admin1", "admin"]);
+  const checker = await requireActiveRole(request, collectorRoles);
   // A dismissal must also fail closed on an older server that only accepts eventId.
   const decision=request.data?.decision || "confirm";
   if (!["confirm","distinct","duplicate","hold","close"].includes(decision)) throw new HttpsError("invalid-argument","검토 방법을 확인하세요.");
@@ -2142,7 +2141,7 @@ export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ reg
   if (!/^[a-f0-9]{64}$/.test(eventId)) throw new HttpsError("invalid-argument", "입금 검토 기록을 찾을 수 없습니다.");
   const eventRef = db.doc(`bank/topup/depositEvents/${eventId}`), transactionRef = db.collection("bank/ledger/transactions").doc();
   const result = await db.runTransaction(async (tx) => {
-    const actor=await requireActiveRole(request, ["deposit_checker","admin1"],tx);
+    const actor=await requireActiveRole(request, collectorRoles,tx);
     const eventSnap = await tx.get(eventRef);
     if (!eventSnap.exists) throw new HttpsError("not-found", "입금 검토 기록을 찾을 수 없습니다.");
     const event = eventSnap.data();
@@ -2156,14 +2155,14 @@ export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ reg
       const close=decision==='close';
       const linked=event.orderId ? await tx.get(db.collection("bank/topup/topUpOrders").doc(event.orderId)) : null;
       if (close && linked?.exists && linked.get('status')!=='paid' && actor.role!=='admin1') {
-        throw new HttpsError("permission-denied","충전 요청이 연결된 미지급 종결은 1급 관리자만 가능합니다.");
+        throw new HttpsError("permission-denied","충전 요청이 연결된 미지급 종결은 관리자만 가능합니다.");
       }
       // A pending order must not become manually payable by closing its review.
       if (close && linked?.get('status')==='pending' && linked.get('collectorReviewId')===eventId) {
         throw new HttpsError("failed-precondition","진행 중인 신청입니다. 보류 후 신청 취소 또는 기한 만료 처리가 끝나면 종결하세요.");
       }
       if(close && event.extraReview) {
-        if(actor.role!=='admin1') throw new HttpsError('permission-denied','추가 입금 종결은 1급 관리자만 가능합니다.');
+        if(actor.role!=='admin1') throw new HttpsError('permission-denied','추가 입금 종결은 관리자만 가능합니다.');
         tx.update(db.doc('bank/topup/topupAmountLocks/'+event.amount),{extraReviews:FieldValue.arrayRemove(eventId)});
       }
       if (close && linked?.get('collectorReviewId')===eventId) {
@@ -2205,7 +2204,7 @@ export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ reg
     if (event.reason==='deadline_elapsed') {
       if (actor.role!=='admin1' || order.status!=='expired' || order.collectorReviewId!==eventId ||
           request.data.confirmedAmount!==event.amount)
-        throw new HttpsError('failed-precondition','1급 관리자가 실제 은행 입금액을 확인해야 합니다.');
+        throw new HttpsError('failed-precondition','관리자가 실제 은행 입금액을 확인해야 합니다.');
     } else if (!createdAt || !expiresAt || !receivedAt || receivedAt < createdAt ||
         (receivedAt > expiresAt + NOTIFICATION_CLOCK_SKEW_MS && !(event.verifiedCollector && order.collectorReviewId===eventId))) throw new HttpsError("failed-precondition", "입금 알림 시각이 요청 유효 시간과 맞지 않습니다.");
     const site = await tx.get(db.doc("info/site"));
@@ -2232,7 +2231,7 @@ export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ reg
 // 함께 연장되어 다른 사용자에게 중복 발급되지 않는다.
 export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
-  const actor = await requireActiveRole(request, [...autoTopupRoles, "deposit_checker", "admin1"]);
+  const actor = await requireActiveRole(request, [...autoTopupRoles, ...collectorRoles]);
   const orderId = String(request.data?.orderId || "").trim();
   if (!orderId || orderId.length > 160) throw new HttpsError("invalid-argument", "충전 요청을 찾을 수 없습니다.");
   const orderRef = db.doc(`bank/topup/topUpOrders/${orderId}`);
@@ -2243,7 +2242,7 @@ export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
     if (!orderSnap.exists || orderSnap.data().version !== 2) throw new HttpsError("not-found", "충전 요청을 찾을 수 없습니다.");
     const order = orderSnap.data();
     if (order.test && site.get("topupTestEnabled")!==true) throw new HttpsError("failed-precondition","테스트 충전이 종료되었습니다.");
-    if (order.uid !== request.auth.uid && !["deposit_checker","admin1","admin"].includes(actor.role)) throw new HttpsError("permission-denied", "본인 충전 요청만 연장할 수 있습니다.");
+    if (order.uid !== request.auth.uid && !collectorRoles.includes(actor.role)) throw new HttpsError("permission-denied", "본인 충전 요청만 연장할 수 있습니다.");
     if (order.expiresAt.toMillis() <= Date.now()) throw new HttpsError("failed-precondition","입금 기한이 지났습니다.");
     if (order.status !== "pending") throw new HttpsError("failed-precondition", "이미 처리된 충전 요청입니다.");
     if (order.extensionCount >= 1) throw new HttpsError("failed-precondition", "이 충전 요청은 이미 한 번 연장되었습니다.");
@@ -2550,8 +2549,8 @@ function appreciationStudent(snap, operator) {
   const user = snap.data();
   if (!user || user.status !== 'active' || user.withdrawalId || user.systemMerchant || user.isTeacher ||
       !/^\d{1,10}$/.test(user.studentId || '') ||
-      !['member','booth_rep','admin1','admin2','admin3','deposit_checker'].includes(normalizeRole(user.role)) ||
-      (operator.role === 'admin2' && normalizeRole(user.role) === 'admin1')) return null;
+      !['member','booth_rep','admin1','support','council','deposit_checker'].includes(normalizeRole(user.role)) ||
+      (operator.role === 'support' && normalizeRole(user.role) === 'admin1')) return null;
   const count = user.appreciationCount ?? 0;
   if (!Number.isSafeInteger(count) || count < 0) throw new HttpsError('failed-precondition','기존 수량을 확인해 주세요.');
   return {uid:user.uid || snap.id, name:user.name || '', studentId:String(user.studentId), count};
@@ -2562,7 +2561,7 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
   const roles = ['admin1'];
   const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
   if (action==='donationFund') return db.runTransaction(async tx=>{
-    await requireActiveRole(request,['admin1','admin2','admin3'],tx);
+    await requireActiveRole(request,['admin1','support','council'],tx);
     return donationFundReport(tx,db);
   });
   if (['donationSettings','saveDonationSettings'].includes(action)) return db.runTransaction(async tx=>{
@@ -2727,7 +2726,7 @@ const boothVersion = doc => doc.updateTime.seconds + ':' + doc.updateTime.nanose
 export const listManagedFestivalBooths = operationalCall('listManagedFestivalBooths',{ region: REGION, enforceAppCheck: true }, async request => {
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
-  const booths = db.collection('info/booths/items'), scoped = profile.role === 'admin2';
+  const booths = db.collection('info/booths/items'), scoped = councilStaffRoles.includes(profile.role);
   const query = admin ? booths : scoped ? booths.where(FieldPath.documentId(),'in',[...councilCatalogBooths,'council-donate']) : booths.where('managerUids', 'array-contains', request.auth.uid);
   const snapshot = await query.limit(300).get();
   if (!admin && !scoped && (!profile.boothSession || profile.boothSession.authTime !== request.auth.token.auth_time)) throw new HttpsError('permission-denied', '부스 담당자 모드가 필요합니다.');
@@ -2783,7 +2782,7 @@ export const setFestivalBoothManager = operationalCall('setFestivalBoothManager'
       boothRef = existing.docs[0]?.ref || booths.doc(generatedId);
     } else boothRef = booths.doc(requestedId);
     const boothId = boothRef.id;
-    if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스는 1·2급 관리자가 운영합니다. 별도 담당자를 지정할 수 없습니다.');
+    if (assigned && boothId === 'council-donate') throw new HttpsError('permission-denied','기부 부스는 관리자·축준위·학생회가 운영합니다. 별도 담당자를 지정할 수 없습니다.');
     const users = await readProfiles(db, uids, tx, boothRef);
     const booth = users.pop();
     if (booth.get('archived')) throw new HttpsError('failed-precondition','운영 종료된 부스는 담당자를 지정할 수 없습니다.');
@@ -2882,11 +2881,11 @@ export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: R
   const admin = profile.role === 'admin1';
   const input = request.data || {}, requestedId = String(input.id || '').trim();
   if (input.action === 'delete' || input.action === 'archive') {
-    if (!admin) throw new HttpsError('permission-denied','1급 관리자만 부스를 삭제할 수 있습니다.');
+    if (!admin) throw new HttpsError('permission-denied','관리자만 부스를 삭제할 수 있습니다.');
     if (!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) throw new HttpsError('invalid-argument','부스 ID를 확인하세요.');
     return removeFestivalBooth(request,requestedId);
   }
-  const scoped = profile.role === 'admin2';
+  const scoped = councilStaffRoles.includes(profile.role);
   if (scoped && !councilCatalogBooths.includes(requestedId)) throw new HttpsError('permission-denied','학생회 사진·키링 부스만 설정할 수 있습니다.');
   if (requestedId==='council-donate') throw new HttpsError('failed-precondition','전용 기부 부스는 일반 부스로 변경할 수 없습니다.');
   if ((requestedId && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(requestedId)) || (!requestedId && !admin)) throw new HttpsError('invalid-argument', '올바른 부스 ID를 입력하세요.');
@@ -2944,9 +2943,9 @@ export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: R
     const old = current.data();
     if (old?.archived) throw new HttpsError('failed-precondition','운영 종료된 부스의 ID는 기록 보존을 위해 재사용할 수 없습니다.');
     if (scoped) {
-      await requireActiveRole(request,['admin2'],tx);
+      await requireActiveRole(request,councilStaffRoles,tx);
       if (!current.exists) throw new HttpsError('not-found','부스를 찾을 수 없습니다.');
-      if (input.bingoSpot !== undefined) throw new HttpsError('permission-denied','빙고 지정은 1급 관리자 전용입니다.');
+      if (input.bingoSpot !== undefined) throw new HttpsError('permission-denied','빙고 지정은 관리자 전용입니다.');
     } else if (admin) await requireActiveRole(request, ['admin1'], tx);
     else {
       const actor = (await readProfile(db, request.auth.uid, tx)).data();
@@ -2954,7 +2953,7 @@ export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: R
     }
     if (!admin && !scoped && (!current.exists || !Array.isArray(old.managerUids) || !old.managerUids.includes(request.auth.uid))) throw new HttpsError('permission-denied', '배정된 부스만 수정할 수 있습니다.');
     if (!admin && !scoped && councilCatalogBooths.includes(id) && !old.products?.length && products.length)
-      throw new HttpsError('permission-denied','첫 예약 상품과 가격은 1·2급 관리자가 등록해야 합니다.');
+      throw new HttpsError('permission-denied','첫 예약 상품과 가격은 관리자·축준위·학생회가 등록해야 합니다.');
     if (createInGym && !allocation) {
       if (!old) throw new HttpsError('not-found','이전에 등록한 부스가 삭제되었습니다. 등록 화면을 다시 열어 주세요.');
       return {ok:true, boothId:id, productIds:(old.products || []).map(p => p.productId)};
@@ -3296,7 +3295,7 @@ export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true 
   return { ...result, character: officer.character, characterName: character.name, emoji: character.emoji, team: officer.team || "" };
 });
 
-// 추첨용 응모 명단(1급 관리자).
+// 추첨용 응모 명단(관리자).
 export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
   await requireActiveRole(request, bingoOperatorRoles);
   const snapshot = await db.collection("bingo/state/boards").where("tickets", ">", 0).limit(2000).get();

@@ -25,13 +25,13 @@ test('on-site QR settings are limited to each staff member\'s own booth', async 
   assert.equal((await db.doc('info/booths/items/qr-other').get()).get('onsiteQrEnabled'),false);
 });
 
-test('second-grade administrators configure only the two fixed catalogs',async t=>{
+for (const role of ['admin2','admin3']) test(role+' configures only the two fixed catalogs',async t=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
-  const db=getFirestore(), uid='council-settings-a2';
+  const db=getFirestore(), uid='council-settings-'+role;
   const auth={uid,token:{email_verified:true,auth_time:3}};
   const save=data=>saveFestivalBooth.run({auth,data});
-  await db.doc('users/'+uid).set({role:'admin2',status:'active'});
+  await db.doc('users/'+uid).set({role,status:'active'});
   const ids=['council-keyring','council-photo'];
   for(const id of ids){
     const ref=db.doc('info/booths/items/'+id), original=await ref.get();

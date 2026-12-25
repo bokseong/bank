@@ -1,6 +1,6 @@
 import roomCodes from "../../../functions/booth-room-codes.json";
 // 미리보기 전용: 은행 '부스 관리' 화면이 부르는 서버 기능(festivalDesk, listManagedFestivalBooths, saveFestivalBooth 등)을 흉내 낸다.
-// 부스 대표(또는 1관리자)는 주소에 ?role=booth_rep&mode=booth 를 붙이면 '부스 모드'로 들어간 상태로 보인다.
+// 부스 대표(또는 관리자)는 주소에 ?role=booth_rep&mode=booth 를 붙이면 '부스 모드'로 들어간 상태로 보인다.
 import { ROLE } from "./public/role.js";
 
 const CATEGORIES = ["체험", "먹거리", "기타"];
@@ -53,7 +53,7 @@ let councilQr = true;
 const fail = (message) => Object.assign(new Error(message), { code: "functions/permission-denied" });
 const inBoothMode = () => ["booth_rep", "admin1"].includes(ROLE) && new URLSearchParams(location.search).get("mode") === "booth";
 export const MOCK_BOOTH_SESSION = inBoothMode() ? { boothId: "tteok-23", authTime: 1 } : null;
-const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep" && inBoothMode() && boothId === "tteok-23" ? "manager" : ROLE === "admin2" && boothId === "council" ? "worker" : null);
+const scopeOf = (boothId) => (ROLE === "admin1" ? "admin" : ROLE === "booth_rep" && inBoothMode() && boothId === "tteok-23" ? "manager" : ["support","council"].includes(ROLE) && boothId === "council" ? "worker" : null);
 const view = (b) => ({ ...b, products: b.products.map((p) => ({ ...p })) });
 const nextOf = { waiting: "picked_up", preparing: "ready", ready: "picked_up" };
 

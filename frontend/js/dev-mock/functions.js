@@ -1,5 +1,5 @@
 // 미리보기 전용 가짜 Cloud Functions. 화면에 필요한 응답만 흉내 낸다.
-import { CALLS, DB, ROLE } from "./data.js";
+import { CALLS, DB } from "./data.js";
 import { notifyChange, Timestamp } from "./firestore.js";
 import { BINGO_HANDLERS } from "./bingo.js";
 import { BOOTH_HANDLERS } from "./booth.js";
@@ -30,9 +30,9 @@ const HANDLERS = {
     const selected=types?rows.filter(r=>types.includes(r.type)):rows;
     return {rows:selected,category,done:true,count:selected.length,cutoff:Date.now(),booths:[]};
   },
-  listPendingTopUpOrdersV2: ({reviewFilter,countsOnly,exportPage,total})=>{
+  listPendingTopUpOrdersV2: ({reviewFilter,countsOnly,exportPage})=>{
     if(exportPage)return {rows:[{eventId:'demo',amount:4981,credited:0,corrected:0,state:'review_required'}],next:null};
-    if(countsOnly)return {total,available:total===5000?29:31,capacity:31,pending:2,waiting:0,expired:1,ambiguous:0,unresolved:4981,
+    if(countsOnly)return {pending:2,waiting:0,expired:1,ambiguous:0,unresolved:4981,
       newCount:1,heldCount:0,online:1,active:1};
     const data=CALLS.listPendingTopUpOrdersV2;
     const reviews=reviewFilter==='held'?[]:data.reviews;

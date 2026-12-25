@@ -4,7 +4,7 @@ import { functions } from './firebase.js?v=20261213-session';
 import { auth, db, signOutReservation } from './firebase-staff.js?v=20261213-session';
 import { staffPasswordLogin } from '../../password-defense.js';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
-import { collection, doc, onSnapshot, orderBy, query, where } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
+import { collection, doc, onSnapshot, orderBy, query } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { reservationHours, qs, qsa, show, escapeHtml, friendlyError, showToast, operationId, statusText, ticketInfo, formatDateTime, setBusy } from './shared.js?v=20261224-details';
 import { availableMenuItems } from './menu.js';
@@ -37,7 +37,7 @@ function orderText(item) {
 function loadAdmin(verifiedProfile) {
   profile = verifiedProfile;
   const isAdmin1 = profile.role === 'admin';
-  qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자 · 1급' : '1급 관리자') : '2급 관리자';
+  qs('#admin-role-label').textContent = isAdmin1 ? (profile.absoluteAdmin ? '절대 관리자' : '관리자') : ['council','admin3'].includes(profile.bankRole) ? '학생회' : '축준위';
   qs('#admin-scope-label').textContent = isAdmin1 ? '전체 예약을 관리합니다.' : '학생회 부스 예약을 조회하고 수령·보류·미수령을 처리합니다.';
   show(qs('#settings-link'), isAdmin1);
   show(qs('.booth-more'), isAdmin1);

@@ -47,13 +47,29 @@ test('same-name products keep distinct stock through edits, checkout, merged tic
   assert.equal((await user(buyer).get()).get('balance'),900);
 });
 
-test('signed deposits after suspension or a role change are retained for review without credit',async()=>{
+test('council staff can top up personally, suspended and ineligible accounts require review',async()=>{
   const checker='fix-checker';
   await Promise.all([site(),seed(checker,'deposit_checker')]);
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
   await doc('bank/topup/collectorDevices/fix-device').set({uid:checker,status:'active',allowedPackages:['bank.test'],
     publicKeySpki:publicKey.export({format:'der',type:'spki'}).toString('base64')});
-  for (const [reason,change,total] of [['account_suspended',{status:'suspended'},20000],['role_changed',{role:'admin2'},19000]]) {
+  for (const [role,total] of [['support',14000],['council',16000],['field_admin',17000]]) {
+    const uid='personal-topup-'+role;
+    await seed(uid,role);
+    const cart={packageQuantities:{1000:total/1000}};
+    await assert.rejects(call(bank.createTopUpOrderV2,uid,{...cart,uid:checker}),{code:'invalid-argument'});
+    const order=await call(bank.createTopUpOrderV2,uid,cart);
+    const event={deviceId:'fix-device',notificationKey:uid,sourcePackage:'bank.test',receivedAt:Date.now(),
+      amount:order.transferAmount,senderName:'',nonce:uid};
+    event.signature=sign('sha256',Buffer.from(Object.values(event).join('|')),privateKey).toString('base64');
+    const send=()=>call(bank.ingestDepositNotificationV2,checker,{event});
+    const paid=await send();
+    assert.equal(paid.state,'paid',paid.reason);
+    assert.equal((await send()).state,'duplicate');
+    assert.equal((await user(uid).get()).get('balance'),total);
+    await assert.rejects(call(bank.listPendingTopUpOrdersV2,uid),{code:'permission-denied'});
+  }
+  for (const [reason,change,total] of [['account_suspended',{status:'suspended'},20000],['role_changed',{role:'admin1'},19000]]) {
     const uid='fix-'+reason;
     await seed(uid);
     const order=await call(bank.createTopUpOrderV2,uid,{packageQuantities:{1000:total/1000}});
@@ -209,8 +225,8 @@ test('one role request handles 50 users and rejects oversized selections',async(
   const selected=targets.slice(0,50);
   const result=await change(selected);
   assert.equal(result.changes.length,50);
-  const docs=await db.getAll(...selected.map(t=>user('admin2-'+t.uid)));
-  assert.ok(docs.every(snapshot=>snapshot.get('role')==='admin2'));
+  const docs=await db.getAll(...selected.map(t=>user('support-'+t.uid)));
+  assert.ok(docs.every(snapshot=>snapshot.get('role')==='support'));
   assert.equal((await user(targets[50].uid).get()).get('role'),'member');
   const asRole = role => selected.map(t=>({...t,role}));
   await call(bank.updateUserAccess,editor,{targets:asRole('admin2'),role:'booth_rep'});

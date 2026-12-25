@@ -179,7 +179,7 @@ export function PointControl({ profile, config }) {
   const listLoading = loading;
   useActionProgress(listLoading || submitting, submitting ? "포인트를 충전하고 있어요" : "회원 목록을 불러오고 있어요");
   if (!fullAccess) return null;
-  return <><section className="panel point-control"><h2>포인트 충전</h2><p>1급 관리자는 일반회원·교사·부스 대표·관리자에게 충전할 수 있습니다. 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
+  return <><section className="panel point-control"><h2>포인트 충전</h2><p>관리자는 일반회원·교사·부스 대표·관리자에게 충전할 수 있습니다. 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
     <button type="button" className="secondary" onClick={() => {
       setMsg("");
       setForm(current => ({ ...current, uid: "" }));
