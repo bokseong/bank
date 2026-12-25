@@ -51,6 +51,21 @@ export function joinBooth(tx, ref, booth, uid, name, items, context) {
   return {rowId,number,status:'preparing'};
 }
 
+// Only expose display fields on authorized queue and personal reservation responses.
+export function ticketDetails(row) {
+  const items = Array.isArray(row.items) ? row.items : [];
+  const total = items.length && items.every(i => Number.isSafeInteger(i.price) && Number.isSafeInteger(i.quantity))
+    ? items.reduce((sum,i) => sum + i.price * i.quantity, 0) : null;
+  const totalPrice = row.menuPrice ?? total;
+  const paid = row.source === 'onsite' || row.source === 'boothReservation';
+  return {
+    menu: items.length ? items.map(i => i.name + ' ×' + i.quantity).join(', ') : row.menu || row.menuName || row.productName || '',
+    orderedAt: row.createdAt?.toMillis?.() ?? null,
+    paymentStatus: row.paymentStatus || (row.free === true || (paid && totalPrice === 0) ? 'free' : paid ? 'paid' : null),
+    totalPrice
+  };
+}
+
 // One confirmed reservation is one team, even when the same person orders twice.
 export function createBookingTicket(tx, ref, booth, uid, name, items) {
   const number = (booth.lastNumber || 0) + 1;
@@ -130,9 +145,10 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
   const rows = await Promise.all([...classes.docs,...council.docs].map(async doc=>{
     const r=doc.data(), isCouncil=doc.ref.parent.parent.id==='council';
     const states=isCouncil ? councilStates : classStates;
+    const details = includeCompleted ? {...ticketDetails(r), name:isCouncil ? r.studentName : r.name} : {};
     const status=isCouncil ? r.currentStatus : r.status;
     if (includeCompleted && !isCouncil && status === 'picked_up') {
-      return {id:doc.id, uid, boothId:doc.ref.parent.parent.id, booth:r.boothName, number:r.number, reservationNo:r.reservationNo || null, status};
+      return {...details, id:doc.id, uid, boothId:doc.ref.parent.parent.id, booth:r.boothName, number:r.number, reservationNo:r.reservationNo || null, status};
     }
     if (!states.includes(status) && status !== 'held') return null;
     const booth=isCouncil ? null : db.doc('info/booths/items/'+doc.ref.parent.parent.id);
@@ -142,8 +158,8 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
         .where(isCouncil?'queueOrder':'number','<',isCouncil?r.queueOrder:r.number).count().get(),
       booth?.get()
     ]);
-    return {id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
-      reservationNo:r.reservationNo || null, number:isCouncil?r.reservationNo:r.number, ...(isCouncil && r.menuName ? {menu:r.menuName} : {}), ahead:count.data().count, status, free:r.free === true, ...(r.menu ? {menu:r.menu} : {}),
+    return {...details, id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
+      reservationNo:r.reservationNo || null, number:isCouncil?r.reservationNo:r.number, ...(!includeCompleted && (r.menuName || r.menu) ? {menu:r.menuName || r.menu} : {}), ahead:count.data().count, status, free:r.free === true,
       observed:count.readTime.toMillis(), location:place?.get('floor') ? place.get('floor')+'층' : ''};
   }));
   return rows.filter(Boolean).sort((a,b)=>(a.ahead ?? Infinity)-(b.ahead ?? Infinity) || a.booth.localeCompare(b.booth));

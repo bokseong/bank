@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import {assignSettlement} from './booth-settlement.js';
 import { readProfile } from './profile-path.js';
 import { councilStaffRoles } from './bank-roles.js';
-import { classStates, ownWaits } from './booth-wait.js';
+import { classStates, ownWaits, ticketDetails } from './booth-wait.js';
 import { getFirestore, FieldPath, FieldValue, Timestamp, AggregateField } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { checkSession } from './operator-auth.js';
@@ -126,7 +126,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       for (const doc of unpaid.docs) {
         const order = doc.data();
         if (order.expiresAt.toMillis() > Date.now()) rows.push({id:doc.id,boothId:order.festivalBoothId,
-          booth:order.shopName,menu:order.productName,shopId:order.shopUid,status:'payment_pending'});
+          ...ticketDetails(order),totalPrice:order.amount ?? null,paymentStatus:'pending',booth:order.shopName,shopId:order.shopUid,status:'payment_pending'});
       }
       return {rows};
     }
@@ -169,7 +169,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
         tickets.where('currentStatus','==','no_show').get(),
       ]);
       const recent = missed.docs.filter(d => Date.now() - (d.data().missedAt?.toMillis?.() || 0) < policy.noShowListSeconds*1000);
-      return { ...policy,serverNow:Date.now(),rows: [...rows.docs, ...recent].map(d => { const t = d.data(); return {id:d.id, number:t.queueOrder, reservationNo:t.reservationNo || '', name:t.studentName, status:t.currentStatus, menu:t.menuName, missedAt:t.missedAt?.toMillis?.() || null}; }).sort((a,b)=>a.number-b.number) };
+      return { ...policy,serverNow:Date.now(),rows: [...rows.docs, ...recent].map(d => { const t = d.data(); return {...ticketDetails(t), id:d.id, number:t.queueOrder, reservationNo:t.reservationNo || '', name:t.studentName, status:t.currentStatus, missedAt:t.missedAt?.toMillis?.() || null}; }).sort((a,b)=>a.number-b.number) };
     }
     const ref = db.collection('info/booths/items').doc(boothId), booth = (await tx.get(ref)).data();
     if (!booth) throw new HttpsError('not-found','부스가 없습니다.');
@@ -262,11 +262,11 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       let activeCount = 0;
       return {...policy,serverNow:Date.now(),rows: rows.docs.map(doc => {
         const row = doc.data();
-        const {name, number, status, menu, missedAt} = row;
+        const {name, number, status, missedAt} = row;
         const outsideWindow = classStates.includes(status) && ++activeCount > processingWindow;
         const actions = outsideWindow ? {next:null, alternatives:[]} : queueActions(row, scope, policy);
         const undo = undoable(row, auth.uid, scope) ? {handledAt:row.handledAt.toMillis(), previous:row.undo.status} : {};
-        return {id:doc.id, name, number, reservationNo:row.reservationNo || null, ...actions, ...undo, menu:menu || '', onsite:row.source === 'onsite', status, missedAt:missedAt?.toMillis?.() || null};
+        return {...ticketDetails(row), id:doc.id, name, number, reservationNo:row.reservationNo || null, ...actions, ...undo, onsite:row.source === 'onsite', status, missedAt:missedAt?.toMillis?.() || null};
       })};
     }
     if (action === 'advance') {

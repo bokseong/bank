@@ -1,4 +1,5 @@
 import { councilStaffRoles } from '../app/shared';
+import { ReservationDetails } from "../components/ReservationDetails";
 import { BoothBanner } from "../components/BannerManager";
 import "../../css/booth-manager.css";
 import { BoothSearch, LocationSearch, locationOptions, boothLabel } from "../components/BoothSearch";
@@ -654,11 +655,13 @@ function QueueTab({ boothId, council, scope }) {
     const sending = sync.stale || !!busy[r.id];
     return (
       <li key={r.id} className={`bm-q${sending ? ' is-pending' : ''}${later ? ' bm-q--later' : ''}`}>
+        <ReservationDetails row={r}>
         {position ? <span className="bm-q__pos">{position}</span> : null}
         <span className="bm-q__info">
           <b>{label(r)} <span>{r.name || '예약'}</span></b>
           <small>{[r.onsite && '현장 결제', sub || r.menu, ['preparing','ready'].includes(r.status) && statusText[r.status]].filter(Boolean).join(' · ')}</small>
         </span>
+        </ReservationDetails>
         {actions.length > 0 && (
           <span className="bm-q__actions">
             {actions.map((next, i) => (
@@ -671,10 +674,11 @@ function QueueTab({ boothId, council, scope }) {
       </li>
     );
   }
-  function historyRow(key, title, sub, onUndo, sending) {
+  function historyRow(key, title, sub, onUndo, sending, ticket) {
+    const info = <span className="bm-q__info"><b>{title}</b><small>{sub}</small></span>;
     return (
       <li key={key} className={`bm-q${sending ? ' is-pending' : ''}`}>
-        <span className="bm-q__info"><b>{title}</b><small>{sub}</small></span>
+        {ticket ? <ReservationDetails row={ticket}>{info}</ReservationDetails> : info}
         {onUndo && <span className="bm-q__actions"><button type="button" disabled={sending} className="plain bm-qbtn bm-qbtn--undo" onClick={onUndo}>되돌리기</button></span>}
       </li>
     );
@@ -695,12 +699,12 @@ function QueueTab({ boothId, council, scope }) {
       list = history === null ? <p className="bm-note">기록을 불러오는 중이에요…</p>
         : history.length ? <ul className="bm-qlist">{history.slice(0, 30).map((h) => historyRow(h.id,
           <>{h.reservationNo} <span>{HISTORY_TYPES[h.type] || h.type}</span></>,
-          `${clock(h.occurredAt)} · ${h.actorNameSnapshot || '처리자 미확인'}`, h.undoable ? () => undoCouncil(h) : null, !!busy[h.id]))}</ul>
+          `${clock(h.occurredAt)} · ${h.actorNameSnapshot || '처리자 미확인'}`, h.undoable ? () => undoCouncil(h) : null, !!busy[h.id], all.find(r => r.id === h.reservationId || (r.reservationNo && r.reservationNo === h.reservationNo))))}</ul>
         : <p className="bm-empty">처리 기록이 없어요.</p>;
     } else {
       list = handled.length ? <ul className="bm-qlist">{handled.map((r) => historyRow(r.id,
         <>{label(r)} <span>{r.name || '예약'}</span></>,
-        `${clock(r.handledAt)} · ${statusText[r.previous] || r.previous} → ${DONE_LABELS[r.status] || statusText[r.status]}`, () => undoBooth(r), !!busy[r.id]))}</ul>
+        `${clock(r.handledAt)} · ${statusText[r.previous] || r.previous} → ${DONE_LABELS[r.status] || statusText[r.status]}`, () => undoBooth(r), !!busy[r.id], r))}</ul>
         : <p className="bm-empty">최근 10분 안에 처리한 팀이 없어요.</p>;
     }
   } else {

@@ -1,4 +1,5 @@
 import { councilStaffRoles } from '../app/shared';
+import { ReservationDetails, ReservationInfo } from "../components/ReservationDetails";
 import "../../css/wait-tickets.css";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { useActionProgress } from "../app/useActionProgress";
@@ -49,7 +50,7 @@ function WaitRow({ row, children }) {
     <summary><Badge row={row}/><span className="wt-row__body"><b>{boothName(row)}</b><small>{sub}</small></span>
       <svg className="wt-row__chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </summary>
-    <div className="wt-row__more"><p>{waitText(row)}</p>{children}</div>
+    <div className="wt-row__more"><ReservationInfo row={row}/><p>{waitText(row)}</p>{children}</div>
   </details></li>;
 }
 
@@ -107,7 +108,7 @@ export function ReservationLookup({ profile }) {
     const request=scope?{action:'queue',boothId:scope}:{action:'own'};
     try{
       const {data}=await httpsCallable(functions,'festivalDesk')(request);
-      if(live())setResult({scope,revision,rows:data.rows});
+      if(live())setResult({scope,revision,rows:scope ? data.rows : data.rows.map(row => ({...row, name:row.name || profile.name || "본인"}))});
       return data.rows.some(row=>!['picked_up','cancelled','no_show'].includes(row.status));
     }catch(error){
       if(live())setResult({scope,revision,error:'예약을 조회하지 못했습니다. 권한과 연결 상태를 확인해 주세요.'});
@@ -161,7 +162,8 @@ export function ReservationLookup({ profile }) {
       {choiceError && <p className="wt-message" role="alert">{choiceError}</p>}
       {current?.error && <p className="wt-message" role="alert">{current.error}</p>}
 
-      {hero && <section className="wt-ticket" aria-live="polite">
+      {hero && <details key={rowKey(hero, 0)} className="wt-ticket" aria-live="polite">
+        <summary>
         <div className="wt-ticket__top">
           <div className="wt-ticket__meta"><span className="wt-ticket__tag">지금 가세요</span>{hero.location && <span>{hero.location}</span>}</div>
           <strong className="wt-ticket__booth">{boothName(hero)}</strong>
@@ -172,11 +174,12 @@ export function ReservationLookup({ profile }) {
           <span><small>예약 번호</small><b>{numberText(hero)}</b></span>
           {hero.menu && <span className="wt-ticket__menu">{hero.menu}</span>}
         </div>
-        {hero.free && <details className="wt-ticket__more"><summary>예약 안내 · 취소</summary><div>{extras(hero)}</div></details>}
-      </section>}
+        </summary>
+        <div className="wt-ticket__more"><div><ReservationInfo row={hero}/>{hero.free && extras(hero)}</div></div>
+      </details>}
 
       {pending.map((row, index) => <section key={rowKey(row, index)} className="wt-pay">
-        <p><b>결제를 마쳐야 예약돼요</b><small>{[row.booth, row.menu].filter(Boolean).join(' · ')}</small></p>
+        <ReservationDetails row={row}><b>결제를 마쳐야 예약돼요</b><small>{[row.booth, row.menu].filter(Boolean).join(' · ')}</small></ReservationDetails>
         <div>
           <a className="wt-btn wt-btn--primary" href={base+'payment.html?'+new URLSearchParams({orderId:row.id,shopId:row.shopId})}>예약 결제하기</a>
           <button type="button" className="plain wt-btn wt-btn--danger" disabled={updating} onClick={()=>advance(row,null,'cancelPending')}>취소</button>
@@ -190,7 +193,7 @@ export function ReservationLookup({ profile }) {
       {current && !current.error && !lines.length && <div className="wt-empty"><b>기다리는 예약이 없어요</b><span>부스 지도에서 체험을 예약하면 여기에서 내 차례를 볼 수 있어요.</span><a className="wt-btn wt-btn--primary" href={base + 'festival/'}>부스 지도 보기</a></div>}
 
       {completed.length > 0 && <section className="wt-group"><h2>오늘 받은 것</h2><ul className="wt-done">{completed.map(row =>
-        <li key={JSON.stringify([row.boothId,row.id])}><b>{row.booth}</b><span>{numberText(row, scope)} · 수령 완료</span></li>
+        <li key={JSON.stringify([row.boothId,row.id])}><ReservationDetails row={row}><b>{row.booth}</b><span>{numberText(row, scope)} · 수령 완료</span>{row.menu}</ReservationDetails></li>
       )}</ul></section>}
 
       <section className="wt-group" aria-label="차례 알림"><h2>차례 알림</h2>
@@ -215,14 +218,14 @@ export function ReservationLookup({ profile }) {
     {!current ? <p role="status">예약을 불러오는 중입니다.</p>
       : current.error ? <p role="alert">{current.error}</p>
       : !council.length && !otherRows?.length ? <p>현재 대기 중인 팀이 없습니다.</p>
-      : !otherRows.length ? null : <ul>{visibleRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
-        <strong>{row.booth || row.name}</strong> · {numberText(row, scope)} · {row.status === 'preparing' && row.boothId !== 'council' && scope !== 'council' ? '예약 준비 중' : labels[row.status] || row.status}
-        {row.menu && <> · {row.menu}</>}
+      : !otherRows.length ? null : <ul className="order-list">{visibleRows.map((row, index) => <li key={JSON.stringify([row.boothId,row.id || index])}>
+        <ReservationDetails row={row}><strong>{row.booth || row.name}</strong> · {numberText(row, scope)} · {row.status === 'preparing' && row.boothId !== 'council' && scope !== 'council' ? '예약 준비 중' : labels[row.status] || row.status}
+        {row.menu && <> · {row.menu}</>}</ReservationDetails>
         {scope && scope !== 'council' && row.next && <button disabled={updating} onClick={()=>advance(row)}>{labels[row.next]} 처리</button>}
         {scope && row.alternatives?.map(next=><button key={next} disabled={updating} onClick={()=>advance(row,next)}>{labels[next]} 처리</button>)}
       </li>)}</ul>}
     {completed.length > 0 && <section><h2>수령 완료</h2><ul>{completed.map(row =>
-      <li key={JSON.stringify([row.boothId,row.id])}>{row.booth} · {numberText(row, scope)} · 수령 완료</li>
+      <li key={JSON.stringify([row.boothId,row.id])}><ReservationDetails row={row}>{row.booth} · {numberText(row, scope)} · 수령 완료 · {row.menu}</ReservationDetails></li>
     )}</ul></section>}
   </section>;
 }

@@ -1,0 +1,10 @@
+.order-details { width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.order-details > summary { display: block; min-height: 48px; cursor: pointer; line-height: 1.5; list-style: none; }
+.order-details > summary::-webkit-details-marker { display: none; }
+.order-details > summary::after { content: "상세 보기 ⌄"; display: block; margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--color-primary-dark); }
+.order-details[open] > summary::after { content: "접기 ⌃"; }
+.order-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 12px 0; margin: 8px 0 0; border-top: 1px solid var(--color-border); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.order-info dt { color: var(--color-text-muted); }
+.order-info dd { margin: 0; font-weight: 700; }
+.order-list { display: grid; gap: 12px; list-style: none; margin: 12px 0; padding: 0; }
+.order-list > li { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--color-border); border-radius: 14px; min-width: 0; }
