@@ -8,11 +8,17 @@ const file=key=>{
   return getStorage().bucket('hs-bokseong.firebasestorage.app').file(key);
 };
 
+// Check the signature before sharp parses the file. Its SVG and HEIF decoders must never see an upload.
+function acceptedImage(bytes) {
+  const text=(start,end)=>bytes.toString('latin1',start,end);
+  return text(0,8)==='\x89PNG\r\n\x1a\n' || text(0,3)==='\xff\xd8\xff' || (text(0,4)==='RIFF' && text(8,12)==='WEBP');
+}
+
 export async function encodeBanner(value) {
   const invalid=()=>new HttpsError('invalid-argument','5MB 이하의 PNG, JPEG, WebP 이미지를 선택하세요. 최대 1,600만 화소입니다.');
   if(typeof value!=='string' || !value.length || value.length>6990508) throw invalid();
   const input=Buffer.from(value,'base64');
-  if(input.length>5242880 || input.toString('base64')!==value) throw invalid();
+  if(input.length>5242880 || input.toString('base64')!==value || !acceptedImage(input)) throw invalid();
   const {default:sharp}=await import('sharp');
   try {
     const image=sharp(input,{limitInputPixels:16000000,failOn:'error'});
