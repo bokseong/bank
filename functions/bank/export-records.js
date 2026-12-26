@@ -1,5 +1,4 @@
 import {isRootUid} from './bank-roles.js';
-import {identityDeadline} from './access-identity.js';
 import {cloudPage} from './cloud-log-export.js';
 import {burstAllowed} from './service-health.js';
 import {FieldPath, Timestamp} from 'firebase-admin/firestore';
@@ -82,7 +81,7 @@ async function logPage(rt,job,source){
   if(payments) ordered.sort((a,b)=>(b.at??-Infinity)-(a.at??-Infinity) || (a.id<b.id?1:-1));
   else ordered.reverse();
   const rows=ordered.slice(0,limit), last=rows.at(-1);
-  if(access && last && (!job.minimal || job.subject) && Date.now()<identityDeadline){
+  if(access && last && (!job.minimal || job.subject)){
     const identities=await rt.ref('audit/access/identities').orderByKey().startAt(last.id).endAt(rows[0].id).get();
     for(const row of rows) Object.assign(row,identities.child(row.id).val());
   }

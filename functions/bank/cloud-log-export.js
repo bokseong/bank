@@ -1,5 +1,4 @@
 import {isIP} from 'node:net';
-import {identityDeadline} from './access-identity.js';
 import {createHash} from 'node:crypto';
 import {getApp} from 'firebase-admin/app';
 import {HttpsError} from 'firebase-functions/v2/https';
@@ -33,7 +32,7 @@ function httpDetails(http={},service){
   }catch{ /* Non-HTTP entries have no request URL. */ }
   const method=['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'].includes(http.requestMethod)?http.requestMethod:null;
   const latency=/^\d+(?:\.\d{1,9})?s$/.test(http.latency||'')?Math.round(parseFloat(http.latency)*1000):null;
-  const ip=Date.now()<identityDeadline && isIP(http.remoteIp||'')?http.remoteIp:null;
+  const ip=isIP(http.remoteIp||'')?http.remoteIp:null;
   return {method,path,latency,ip};
 }
 

@@ -1,31 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {accessIdentity,identityDeadline,purgeAccessIdentities} from '../bank/access-identity.js';
+import {accessIdentity} from '../bank/access-identity.js';
 import {cloudPage} from '../bank/cloud-log-export.js';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
 import {auditBankWrites, listActivityLogs, initialMemberView} from '../bank/index.js';
 
-test('access identity expires independently of anonymous events',async()=>{
+test('access identity remains available after the festival and validates IPs',t=>{
+  t.mock.method(Date, 'now', () => Date.parse('2027-01-01T00:00:00+09:00'));
   const auth={uid:'test',token:{email:'user@example.org'}};
-  const identity=accessIdentity(auth,{name:'sample'},'192.0.2.1',identityDeadline-1);
+  const identity=accessIdentity(auth,{name:'sample'},'192.0.2.1');
   assert.deepEqual(identity,{userUid:'test',userName:'sample',accessEmail:'user@example.org',accessIp:'192.0.2.1'});
-  assert.equal(accessIdentity(auth,{},'192.0.2.1',identityDeadline),null);
-  let patch,reads=0;
-  const rt={ref:path=>{
-    assert.equal(path,'audit/access');
-    return {update:value=>{patch=value;},child:()=>({get:async()=>{reads++;return {val:()=>patch?.purgedAt};}})};
-  }};
-  await purgeAccessIdentities(rt,identityDeadline-1);
-  assert.equal(patch,undefined);
-  await purgeAccessIdentities(rt,identityDeadline);
-  assert.deepEqual(patch,{identities:null,purgedAt:identityDeadline});
-  for(const minutes of [60,61,62]) await purgeAccessIdentities(rt,identityDeadline+minutes*60000);
-  assert.equal(reads,1);
-  assert.equal(patch.purgedAt,identityDeadline+3600000);
+  assert.equal(accessIdentity(auth,{},'invalid').accessIp,null);
 });
 
-test('Cloud Logging projection ignores payload, query input and foreign resources',async()=>{
+test('Cloud Logging projection ignores payload, query input and foreign resources',async t=>{
+  t.mock.method(Date, 'now', () => Date.parse('2027-01-01T00:00:00+09:00'));
   const job={until:Date.now(),filter:'ignored'};
   const first=await cloudPage(job,undefined,async body=>{
     assert.match(body.resourceNames[0],/views\/festival-runtime-export$/);
@@ -40,6 +30,10 @@ test('Cloud Logging projection ignores payload, query input and foreign resource
     entries:['cloud_run_revision','cloud_function','other'].map(type=>({...sample,resource:{type,labels}}))
   }));
   assert.deepEqual(next.rows,['demo','testFn'].map(service=>({at:job.until,service,severity:'ERROR',status:403,method:'POST',path:service==='testFn'?'/testFn':'/[redacted]',latency:12,ip:null})));
+  const projected=await cloudPage({until:job.until},null,async()=>({entries:[
+    {...sample,resource:{type:'cloud_function',labels},httpRequest:{remoteIp:'192.0.2.1'}}
+  ]}));
+  assert.equal(projected.rows[0].ip,'192.0.2.1');
 });
 
 test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열람', async t => {
@@ -154,12 +148,10 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   assert.equal(exported.rows[0].userUid,undefined);
   await db.doc('users/detail-admin').set({role:'admin1',status:'active'});
   const detail=await read('access',null,'detail-admin');
-  if(Date.now()<identityDeadline){
-    assert.equal(detail.rows[0].userName,'sample');
-    assert.equal(detail.rows[0].userUid,'csv-member');
-    assert.equal(detail.rows[0].accessIp,'192.0.2.1');
-    assert.equal(detail.rows[0].accessEmail,'user@example.org');
-  }
+  assert.equal(detail.rows[0].userName,'sample');
+  assert.equal(detail.rows[0].userUid,'csv-member');
+  assert.equal(detail.rows[0].accessIp,'192.0.2.1');
+  assert.equal(detail.rows[0].accessEmail,'user@example.org');
   const at=Date.now()-5000;
   const entries={};
   for(let i=0;i<203;i++) entries[at+'-page-'+String(i).padStart(3,'0')]={at,action:'web_access',accessRole:'member',method:'password'};

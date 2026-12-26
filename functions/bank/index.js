@@ -7,7 +7,7 @@ import {manageIncidents,notifyIncident,tryIncident} from './incidents.js';
 import { groupedReads, retryRefunds } from './refund-queue.js';
 import {operationalCall,reserveScan,checkServiceHealth,recordClientIssues,serviceReport} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
-import {accessIdentity,purgeAccessIdentities} from './access-identity.js';
+import {accessIdentity} from './access-identity.js';
 import {exportRecords,readAuditRows} from './export-records.js';
 import { getFunctions } from 'firebase-admin/functions';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
@@ -338,10 +338,10 @@ async function recordWebAccess(auth,member,ip) {
   const at=Date.now();
   try {
     const key=at+'-'+crypto.randomUUID();
-    const identity=accessIdentity(auth,member,ip,at);
+    const identity=accessIdentity(auth,member,ip);
     await rtdb.ref('audit/access').update({
       ['entries/'+key]:{at,action:'web_access',collection:'web',accessRole,method},
-      ...(identity ? {['identities/'+key]:identity} : {})
+      ['identities/'+key]:identity
     });
   } catch { logger.warn('web access log write failed'); }
 }
@@ -436,7 +436,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
       balance: 0,
       termsAcceptedAt: FieldValue.serverTimestamp(),
       privacyAcceptedAt: FieldValue.serverTimestamp(),
-      consentVersion: request.data.consentVersion === "2026-12-22" ? "2026-12-22" : "2026-12-03",
+      consentVersion: ["2026-12-26", "2026-12-22"].includes(request.data.consentVersion) ? request.data.consentVersion : "2026-12-03",
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
@@ -2334,7 +2334,6 @@ export const expireStaleTopUpRequests = onSchedule({
     topupQueues.where('status','==','waiting').select('requestedPoints').get()
   ]);
   const operations=[
-    ()=>purgeAccessIdentities(rtdb,now.toMillis()).catch(()=>logger.warn('access_identity_purge_failed')),
     ()=>checkCollectorHealth(db),
     ()=>checkServiceHealth(db,alertAdministrators).catch(()=>console.warn('service_health_check_failed')),
     ...unsent.docs.map(d=>()=>notifyTopupExpiry(db,d.ref)),
