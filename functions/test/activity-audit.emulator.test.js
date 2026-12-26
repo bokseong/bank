@@ -1,29 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {accessIdentity,identityDeadline,purgeAccessIdentities} from '../bank/access-identity.js';
+import {accessIdentity,identityDeadline} from '../bank/access-identity.js';
 import {cloudPage} from '../bank/cloud-log-export.js';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
 import {auditBankWrites, listActivityLogs, initialMemberView} from '../bank/index.js';
 
-test('access identity expires independently of anonymous events',async()=>{
+test('access identity collection stops at the KST cutoff',()=>{
   assert.equal(identityDeadline, Date.parse('2026-12-31T00:00:00+09:00'));
   const auth={uid:'test',token:{email:'user@example.org'}};
   const identity=accessIdentity(auth,{name:'sample'},'192.0.2.1',identityDeadline-1);
   assert.deepEqual(identity,{userUid:'test',userName:'sample',accessEmail:'user@example.org',accessIp:'192.0.2.1'});
   assert.equal(accessIdentity(auth,{},'192.0.2.1',identityDeadline),null);
-  let patch,reads=0;
-  const rt={ref:path=>{
-    assert.equal(path,'audit/access');
-    return {update:value=>{patch=value;},child:()=>({get:async()=>{reads++;return {val:()=>patch?.purgedAt};}})};
-  }};
-  await purgeAccessIdentities(rt,identityDeadline-1);
-  assert.equal(patch,undefined);
-  await purgeAccessIdentities(rt,identityDeadline);
-  assert.deepEqual(patch,{identities:null,purgedAt:identityDeadline});
-  for(const minutes of [60,61,62]) await purgeAccessIdentities(rt,identityDeadline+minutes*60000);
-  assert.equal(reads,1);
-  assert.equal(patch.purgedAt,identityDeadline+3600000);
+  assert.equal(accessIdentity(auth,{name:'sample'},'192.0.2.1',identityDeadline+3600000),null);
 });
 
 test('Cloud Logging projection ignores payload, query input and foreign resources',async()=>{

@@ -7,7 +7,7 @@ import {manageIncidents,notifyIncident,tryIncident} from './incidents.js';
 import { groupedReads, retryRefunds } from './refund-queue.js';
 import {operationalCall,reserveScan,checkServiceHealth,recordClientIssues,serviceReport} from './service-health.js';
 import {scanLedger} from './reconciliation.js';
-import {accessIdentity,purgeAccessIdentities} from './access-identity.js';
+import {accessIdentity} from './access-identity.js';
 import {exportRecords,readAuditRows} from './export-records.js';
 import { getFunctions } from 'firebase-admin/functions';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
@@ -2334,7 +2334,6 @@ export const expireStaleTopUpRequests = onSchedule({
     topupQueues.where('status','==','waiting').select('requestedPoints').get()
   ]);
   const operations=[
-    ()=>purgeAccessIdentities(rtdb,now.toMillis()).catch(()=>logger.warn('access_identity_purge_failed')),
     ()=>checkCollectorHealth(db),
     ()=>checkServiceHealth(db,alertAdministrators).catch(()=>console.warn('service_health_check_failed')),
     ...unsent.docs.map(d=>()=>notifyTopupExpiry(db,d.ref)),
