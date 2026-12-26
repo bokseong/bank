@@ -132,7 +132,7 @@ export function RecordDownload(){
       <input type="checkbox" checked={!!options.includeTechnical} disabled={locked} onChange={e=>change('includeTechnical',e.target.checked)}/>
     </label>}
     <label className="switch-row"><b>개인정보 최소화 (선택)</b><input type="checkbox" checked={minimal} disabled={locked} onChange={e=>change('minimal',e.target.checked)}/></label>
-    <p className="hint">{minimal?'이름·이메일·IP·사용자 UID·거래 식별자·메모·문서 경로와 변경 상세를 제외합니다.':'접속자 이름·이메일·UID·IP가 포함될 수 있습니다. 부정 이용 조사에만 사용하고 2026년 12월 31일에 사본도 파기하세요.'} 조회 조건과 처리 상태는 감사 로그에 남습니다.</p>
+    <p className="hint">{minimal?'이름·이메일·IP·사용자 UID·거래 식별자·메모·문서 경로와 변경 상세를 제외합니다.':'접속자 이름·이메일·UID·IP가 포함될 수 있습니다. 부정 이용 조사에만 사용하세요. 2026년 축제 기록의 사본은 12월 31일에, 초기화 후 수집한 기록의 사본은 조사 목적을 달성하면 지체 없이 파기하세요.'} 조회 조건과 처리 상태는 감사 로그에 남습니다.</p>
     </>}
     {job && !job.result && <p>5분 안에 기존 로그인 방식으로 본인 인증을 진행하세요.</p>}
     {job && !job.result && method==='password' && <label>현재 비밀번호<input type="password" autoComplete="current-password" required disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>}

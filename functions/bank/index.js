@@ -338,10 +338,10 @@ async function recordWebAccess(auth,member,ip) {
   const at=Date.now();
   try {
     const key=at+'-'+crypto.randomUUID();
-    const identity=accessIdentity(auth,member,ip,at);
+    const identity=accessIdentity(auth,member,ip);
     await rtdb.ref('audit/access').update({
       ['entries/'+key]:{at,action:'web_access',collection:'web',accessRole,method},
-      ...(identity ? {['identities/'+key]:identity} : {})
+      ['identities/'+key]:identity
     });
   } catch { logger.warn('web access log write failed'); }
 }
