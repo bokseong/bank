@@ -5,7 +5,8 @@ import { QuickNav, accountShortcuts } from "../components/QuickNav";
 
 export function About({ profile, config }) {
   useEffect(()=>{
-    if(location.hash==="#contact") document.getElementById("contact")?.scrollIntoView();
+    const section = location.hash.slice(1);
+    if (section) document.getElementById(section)?.scrollIntoView();
   },[]);
   const legal = {
     terms: document.getElementById("terms-content")?.innerHTML || "",
@@ -40,7 +41,7 @@ export function About({ profile, config }) {
           <article className="info-card legal-body" id="laws" dangerouslySetInnerHTML={{ __html: legal.laws }} />
         </section>
       </div>
-      <QuickNav shortcuts={accountShortcuts(profile,config)} />
+      {profile && <QuickNav shortcuts={accountShortcuts(profile,config)} />}
     </main>
   );
 }
