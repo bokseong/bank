@@ -111,6 +111,7 @@ export function AuthenticatedApp() {
         {user && <button onClick={() => signOut(auth)}>로그아웃</button>}
       </main></WithTopBar>
     );
+  if (!user && page === "about.html") return <About />;
   if (pendingEmail) return <WithTopBar page={page}><VerifyEmail key={pendingEmail.uid} user={pendingEmail} /></WithTopBar>;
   if (!user) return <WithTopBar page={page}><Auth /></WithTopBar>;
   if (page === "signup.html" && !profile) return <Signup key={user.uid} uid={user.uid} />;
