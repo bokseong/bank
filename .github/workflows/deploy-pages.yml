@@ -29,6 +29,9 @@ jobs:
       - run: npm test
       - run: npm run test:reservation
       - run: npm run build
+      # 로그인 없이 가짜 데이터로 보는 미리보기(/bank/preview/)를 함께 올린다. 실패해도 실제 사이트 배포는 계속한다.
+      - run: npm run build:preview
+        continue-on-error: true
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

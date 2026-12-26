@@ -3,6 +3,8 @@
 로그인 없이 가짜 데이터로 은행 화면을 띄우는 개발용 모드다. 실제 Firebase에는 전혀 연결하지 않는다.
 `npm run build`(배포 빌드)에는 포함되지 않는다.
 
+공개 미리보기: https://bokseong.github.io/bank/preview/ — `npm run build:preview`로 만들어 사이트와 함께 배포한다. 링크를 아는 사람은 누구나 모든 등급의 화면을 볼 수 있으므로 가짜 데이터에 실제 개인정보를 넣지 않는다.
+
 - 등급은 화면 아래 가운데의 **미리보기 선택칸**으로 고른다: 일반회원 `member`, 부스 대표 `booth_rep`, 상점 `shop`, 관리자 `admin1`, 축준위 `support`, 학생회 `council`, 입금 확인 `deposit_checker`
   - 예전 값(`field_admin`, `class_rep`, `admin`, `staff`)은 새 등급으로 바꿔 읽는다(`field_admin` → 축준위).
   - 고른 등급은 브라우저에 저장돼(`public/role.js`) 은행·학생회 부스·부스 지도 어느 화면으로 넘어가도 유지된다.
