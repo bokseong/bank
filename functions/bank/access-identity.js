@@ -1,7 +1,7 @@
 import {isIP} from 'node:net';
 
 // Keep the approved identifiers separate from the anonymous access events.
-export const identityDeadline=Date.parse('2026-12-30T00:00:00+09:00');
+export const identityDeadline=Date.parse('2026-12-31T00:00:00+09:00');
 export function accessIdentity(auth,member,ip,at){
   if(at>=identityDeadline) return null;
   return {

@@ -7,6 +7,7 @@ import {getFirestore} from 'firebase-admin/firestore';
 import {auditBankWrites, listActivityLogs, initialMemberView} from '../bank/index.js';
 
 test('access identity expires independently of anonymous events',async()=>{
+  assert.equal(identityDeadline, Date.parse('2026-12-31T00:00:00+09:00'));
   const auth={uid:'test',token:{email:'user@example.org'}};
   const identity=accessIdentity(auth,{name:'sample'},'192.0.2.1',identityDeadline-1);
   assert.deepEqual(identity,{userUid:'test',userName:'sample',accessEmail:'user@example.org',accessIp:'192.0.2.1'});

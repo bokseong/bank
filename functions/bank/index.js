@@ -436,7 +436,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
       balance: 0,
       termsAcceptedAt: FieldValue.serverTimestamp(),
       privacyAcceptedAt: FieldValue.serverTimestamp(),
-      consentVersion: request.data.consentVersion === "2026-12-22" ? "2026-12-22" : "2026-12-03",
+      consentVersion: ["2026-12-26", "2026-12-22"].includes(request.data.consentVersion) ? request.data.consentVersion : "2026-12-03",
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });

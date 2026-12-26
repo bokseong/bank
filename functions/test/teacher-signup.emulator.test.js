@@ -19,8 +19,10 @@ test('교사는 학번 없이 가입하고 일반회원과 같은 권한을 갖�
     name:'동명이인', termsAccepted:true, privacyAccepted:true, ...fields
   }});
   for (const uid of ['teacher-a','teacher-b']) {
-    await signup(uid, {isTeacher:true, role:'admin1'});
+    const consentVersion = uid === 'teacher-a' ? '2026-12-26' : '2026-12-22';
+    await signup(uid, {isTeacher:true, role:'admin1', consentVersion});
     const user = (await db.doc('users/t-'+uid).get()).data();
+    assert.equal(user.consentVersion, consentVersion);
     assert.equal(user.role,'teacher');
     assert.equal(user.balance,0);
     assert.equal(user.studentId,'');
