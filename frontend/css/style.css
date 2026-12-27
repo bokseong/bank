@@ -367,7 +367,8 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .scanner-close{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}
 .scanner-close svg{width:22px;height:22px}
 /* 홈 홍보 포스터(1:1, 자동 넘김) */
-.poster-carousel{position:relative;max-width:520px;margin:26px auto 0}
+.poster-carousel{position:relative;max-width:520px;margin:0 auto 16px}
+.content>*+.poster-carousel{margin-top:16px}
 .poster-track{display:flex;overflow-x:auto;border-radius:var(--radius-card);scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-y pinch-zoom}
 .poster-track[data-dragging]{scroll-snap-type:none}
 .poster-track::-webkit-scrollbar{display:none}
@@ -375,7 +376,7 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 .poster-slide a{display:block;height:100%}
 .poster-slide img{display:block;width:100%;height:100%;object-fit:cover;user-select:none;-webkit-user-drag:none}
 .poster-count{position:absolute;top:12px;right:12px;padding:4px 10px;border-radius:999px;background:var(--poster-overlay);color:var(--color-on-primary);font-size:12px;font-weight:700;pointer-events:none}
-.poster-dots{display:flex;justify-content:center;gap:2px;padding:6px 0 0;background:var(--color-bg)}
+.poster-dots{display:flex;min-height:34px;justify-content:center;gap:2px;padding:6px 0 0;background:var(--color-bg)}
 .shell .poster-dots button{width:22px;height:28px;padding:0;border-radius:0;background:none!important;position:relative}
 .shell .poster-dots button::after{content:"";position:absolute;left:50%;top:50%;width:7px;height:7px;border-radius:50%;background:var(--poster-dot);transform:translate(-50%,-50%);transition:width .2s}
 .shell .poster-dots button.active::after{width:20px;border-radius:4px;background:var(--color-primary)}
