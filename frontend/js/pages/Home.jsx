@@ -10,7 +10,7 @@ import { Suspense } from "react";
 import { parseOrderQr } from "../qr";
 import { parseDonationQr, donationUrl } from "../app/donationQr";
 import { detectInstallEnvironment } from "../install";
-import { usePosters } from "../app/posters";
+import { savedPosterCount, usePosters } from "../app/posters";
 import { PosterCarousel } from "../components/PosterCarousel";
 import { Scanner } from "../components/Scanner";
 import { won } from "../domain";
@@ -19,6 +19,14 @@ const BingoCard = lazyPage(() => import("./Bingo"), "BingoCard");
 
 function HomePosters() {
   const posters=usePosters();
+  // 포스터가 늦게 떠도 아래 포인트·메뉴가 밀리지 않게, 지난번에 포스터가 있었으면 자리를 비워 둔다.
+  if(!posters) {
+    const count=savedPosterCount();
+    return count ? <div className="poster-carousel" aria-hidden="true">
+      <div className="poster-track"><div className="poster-slide"/></div>
+      {count>1 && <div className="poster-dots"/>}
+    </div> : null;
+  }
   return posters.length ? <PosterCarousel key={posters.map(p=>p.id || p.image).join(",")} posters={posters}/> : null;
 }
 
@@ -111,6 +119,7 @@ export function HomeDashboard({ profile, config = {}, live = true, refreshBalanc
   );
   return (
     <>
+      <HomePosters />
       <section className="home-head">
         <h1>내 포인트</h1>
         <div className="home-balance">
@@ -131,7 +140,6 @@ export function HomeDashboard({ profile, config = {}, live = true, refreshBalanc
         </section>
       )}
       <section className="home-links" aria-label="주요 메뉴">{memberTiles.map(renderTile)}</section>
-      <HomePosters />
       {canPay && !scanning && (
         <a
           className="qr-shortcut"
