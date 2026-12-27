@@ -252,13 +252,12 @@ export function AccountWaitNotifications({uid, settingsPage}) {
   // 홈에서는 기기 연결 확인 중이거나 확인을 마쳤으면 설정 카드를 생략한다.
   if (!enabled || (canAutoConnect && connected !== false)) return null;
   if (!config && !message) return null;
-  return <section className="panel" aria-label="차례 알림">
-    <h2>차례 알림</h2>
-    {config && (ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
-      : !supported ? <p>이 브라우저에서는 푸시 알림을 지원하지 않습니다.</p>
-      : <p>이 휴대폰에서 알림을 켜면 사이트를 닫아도 내 차례와 자동 충전 입금 기한 만료를 알려 드려요.</p>)}
+  return <section className="panel wait-alert-card" aria-label="차례 알림">
+    <h2>{canConnect ? '내 차례가 오면 알려 드릴까요?' : '차례 알림'}</h2>
+    {config && !canConnect && (ios && !standalone ? <p>아이폰·아이패드는 홈 화면에 추가한 아이콘으로 열어 주세요. <a href={base+'download.html'}>설치 안내</a></p>
+      : <p>이 브라우저에서는 푸시 알림을 지원하지 않습니다.</p>)}
     <div className="wait-alert-actions">
-      {canConnect && <button type="button" disabled={busy} onClick={allow}>이 휴대폰에서 알림 받기</button>}
+      {canConnect && <button type="button" disabled={busy} onClick={allow}>차례 알림 켜기</button>}
       <a className="secondary" href={base+'settings.html'}><Settings size={18} aria-hidden="true"/>알림 설정</a>
     </div>
     {message && <p role="status">{message}</p>}
