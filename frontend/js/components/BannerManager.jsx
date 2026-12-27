@@ -181,10 +181,10 @@ export function BannerManager() {
     <form id="banner-form" onSubmit={submit}>
       <fieldset disabled={busy || !list}>
         <legend>{form.id ? "배너 수정 · "+form.id : "새 배너 등록"}</legend>
-        <ImageInput key={uploadKey} required={!form.id} onChange={value=>{
+        <ImageInput key={"input-"+uploadKey} required={!form.id} onChange={value=>{
           setPreview("");change({image:value || "",imageData:value?.split(",")[1] || null});
         }}/>
-        {image && <img key={uploadKey} alt="배너 미리보기" src={image} onLoad={()=>setPreview(image)} onError={()=>setPreview("!"+image)}/>}
+        {image && <img key={"preview-"+uploadKey} alt="배너 미리보기" src={image} onLoad={()=>setPreview(image)} onError={()=>setPreview("!"+image)}/>}
         {preview==="!"+image && <p role="alert">이미지를 불러올 수 없습니다. 파일을 다시 선택하거나 새로고침하세요.</p>}
         <label>배너 설명<input value={form.alt} required maxLength={100} onChange={e=>change({alt:e.target.value})}/></label>
         <label>부스 바로가기<select value={form.boothId} onChange={e=>change({boothId:e.target.value})}>
