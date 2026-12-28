@@ -4,10 +4,10 @@ import { DB, ME } from "./data.js";
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const CHARACTERS = {
-  santa: { name: "모자 쓴 임원", emoji: "🎩", rare: false },
-  rudolph: { name: "머리띠 한 임원", emoji: "🎀", rare: false },
-  snowman: { name: "망토 두른 임원", emoji: "🦸", rare: false },
-  teacher: { name: "산타 풀세트 선생님", emoji: "🎅", rare: true },
+  santa: { name: "크리스마스 모자 쓴 임원", emoji: "🎩", rare: false },
+  rudolph: { name: "크리스마스 머리띠 한 임원", emoji: "🎀", rare: false },
+  snowman: { name: "산타 망토 두른 임원", emoji: "🦸", rare: false },
+  teacher: { name: "크리스마스 소품 착용한 선생님", emoji: "🎅", rare: true },
 };
 const meet = (key) => ({ id: `meet-${key}`, kind: CHARACTERS[key].rare ? "rare" : "council", character: key, emoji: CHARACTERS[key].emoji, label: `${CHARACTERS[key].name} 만나기`, kindLabel: CHARACTERS[key].rare ? "레어 ★" : "학생회" });
 const CELLS = [

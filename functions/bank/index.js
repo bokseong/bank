@@ -3081,7 +3081,7 @@ function bingoView(board) {
   return {
     cells: board.cells.map((cell) => ({ ...refreshCell(cell), done: !!done[cell.id] })),
     ...boardSummary(board.cells, done),
-    next: nearestLine(board.cells, done),
+    next: nearestLine(board.cells.map(refreshCell), done),
   };
 }
 
