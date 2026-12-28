@@ -32,13 +32,9 @@
 /* 부스 카드 */
 .bm-head{margin-top:10px;background:var(--staff-panel-bg);color:var(--staff-panel-text);border-radius:18px;padding:16px}
 .bm-head h2{font-size:22px;line-height:1.3;word-break:keep-all}
-.bm-head>p{margin:4px 0 12px;color:var(--staff-panel-muted);font-size:14px}
-.bm-head__row,.bm-head__rest{display:flex;flex-wrap:wrap;gap:8px}
-.bm-head__rest{margin-top:10px}
-.bm-head__rest form,.bm-head__rest label{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0}
-.bm-head__rest form{width:100%}
-.bm-head__rest input{width:5rem;padding:8px}
-.bm-head__msg{margin:10px 0 0;color:var(--staff-panel-text);font-weight:700}
+.bm-head__top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.bm-head__top p{margin:4px 0 0;color:var(--staff-panel-muted);font-size:14px}
+.shell .bm button.bm-status{flex:none;width:auto;margin:0;border:0;font-size:14px;white-space:nowrap}
 .bm-status{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;font-weight:800;font-size:15px}
 .bm-status.open{background:var(--bm-open-bg);color:var(--bm-open-text)}
 .bm-status.rest{background:var(--bm-rest-bg);color:var(--bm-rest-text)}
@@ -64,6 +60,38 @@
 .bm-switch input[type=checkbox]:checked::before{transform:translateX(22px)}
 .bm-switch input:disabled{opacity:.5}
 .bm-card .bm-switch+.bm-switch,.bm-card .bm-sub+.bm-switch,.bm-card .bm-field+.bm-switch{margin-top:10px}
+/* 현재 부스 상태·차례 알림 */
+.bm-seg{display:flex;margin-top:10px;padding:4px;border-radius:14px;background:var(--color-primary-soft)}
+.shell .bm .bm-seg button{flex:1;width:auto;min-width:0;min-height:50px;margin:0;padding:0;border:0;border-radius:11px;background:transparent;color:var(--color-primary-dark);font-size:15px;font-weight:800;justify-content:center}
+.shell .bm .bm-seg button.on{background:var(--color-primary);color:var(--color-on-primary)}
+.bm-seg__note{margin:10px 0 0;font-size:14px;line-height:1.5}
+.bm-rest{margin-top:12px}
+.bm-rest b{font-size:15px}
+.bm-rest__row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px}
+.shell .bm .bm-rest__row button{width:100%;min-height:44px;margin:0;padding:0;border:1px solid var(--color-border);border-radius:11px;background:var(--color-surface);color:var(--color-text);font-size:15px;font-weight:700;justify-content:center}
+.bm-rest form{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.bm-rest label{display:flex;align-items:center;gap:6px;margin:0;font-size:14px;font-weight:700;white-space:nowrap}
+.bm-rest input{width:76px;min-height:44px;margin:0;padding:0 10px;font-size:16px}
+.bm-ahead{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;line-height:1.5;color:var(--color-text-muted);word-break:keep-all}
+.bm-ahead small{display:block;color:var(--color-primary-dark);font-weight:700}
+.bm-ahead__step{flex:none;display:flex;align-items:center;gap:6px}
+.shell .bm .bm-ahead__step button{width:44px;min-height:44px;margin:0;padding:0;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface);color:var(--color-text);font-size:22px;justify-content:center}
+.shell .bm .bm-ahead__step button:disabled{opacity:.4}
+.bm-ahead output{min-width:42px;text-align:center;font-size:17px;font-weight:800;color:var(--color-text)}
+/* 부스 정보: 한 번에 하나만 펼친다 */
+.bm-folds{padding-top:0;padding-bottom:0}
+.shell .bm .bm-folds{margin-bottom:12px}
+.bm-fold+.bm-fold{border-top:1px solid var(--color-border-soft)}
+.shell .bm .bm-fold__head{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:58px;margin:0;padding:0;border:0;background:transparent;color:var(--color-text);font-size:16px;text-align:left}
+.bm-fold__head b{flex:none}
+.bm-fold__head span{flex:1;min-width:0;text-align:right;font-size:14px;font-weight:500;color:var(--color-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bm-fold__head svg{flex:none;transition:transform .15s}
+.bm-fold__head[aria-expanded=true] svg{transform:rotate(180deg)}
+.bm-fold__body{padding-bottom:14px}
+.bm-fold__body .bm-field:first-child{margin-top:0}
+.bm-fold__body .banner-manager{margin:0;padding:0;border:0}
+.bm-fold>.bm-switch{min-height:62px}
+.shell .bm .bm-fold__save{margin-top:14px}
 /* 판매 */
 .bm-products{list-style:none;margin:0;padding:0}
 .bm-products li{display:flex;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--color-border-soft)}
@@ -89,8 +117,6 @@
 .bm-qr__items{color:var(--color-text-muted);font-size:15px;max-width:100%;word-break:keep-all}
 .bm-qr__code{flex-shrink:0;position:relative;width:min(84vw,43vh);aspect-ratio:1;padding:12px;background:#fff;border:3px solid var(--color-text);border-radius:18px}
 .bm-qr__code svg{display:block;width:100%;height:100%}
-.bm-queue-policy{display:grid;gap:12px}
-.bm-queue-policy input[type=number]{width:100%;min-height:44px;margin-top:6px}
 .bm-qr p{overflow-wrap:anywhere}
 .bm-qr__hint{font-size:16px}
 .bm-qr__timer{font-size:20px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--color-primary-dark)}
@@ -101,11 +127,6 @@
 .bm-field{display:block;margin:12px 0 0;font-size:14px;font-weight:700}
 .bm-field input,.bm-field select,.bm-field textarea{display:block;width:100%;min-height:48px;margin-top:6px;padding:10px 12px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-surface);color:var(--color-text);font:inherit;font-size:16px;font-weight:500}
 .bm-field textarea{resize:vertical}
-.bm-preview{margin-top:8px;padding:12px;border:2px dashed var(--color-border);border-radius:14px;background:var(--color-bg)}
-.bm-preview b{display:block;font-size:17px}
-.bm-preview small{color:var(--color-text-muted);font-size:14px}
-.bm-preview p{margin:6px 0 0;font-size:14px}
-.bm-preview ul{margin:6px 0 0;padding-left:18px;font-size:14px}
 /* 메뉴 편집: 한 번에 하나만 펼친다 */
 .bm-menus{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .bm-menu{border:1px solid var(--color-border);border-radius:14px;background:var(--color-surface);min-width:0;overflow:hidden}

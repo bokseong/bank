@@ -139,7 +139,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       return { booths: result.docs.filter(d=>!d.get('archived') && (role==='admin1' || d.id!=='council-donate')).map(d => ({ id:d.id, name:d.data().name })) };
     }
     const boothId = (input.boothId==='council-food' ? 'council' : id(input.boothId));
-    if (['onsiteQrSettings','setOnsiteQrEnabled','setQueueSettings','cancelOnsiteOrder'].includes(action)) {
+    if (['onsiteQrSettings','setOnsiteQrEnabled','setQueueSettings','setBoothMode','cancelOnsiteOrder'].includes(action)) {
       const boothRef = db.doc('info/booths/items/'+boothId);
       const booth = (await tx.get(boothRef)).data();
       if (boothId !== 'council' && (!booth || booth.archived)) throw new HttpsError('not-found','부스가 없습니다.');
@@ -160,18 +160,38 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       }
       const policy = boothId === 'council' ? (await tx.get(ref)).data() || {} : booth;
       const enabled = boothId === 'council' ? policy.onsiteQrEnabled === true : policy.onsiteQrEnabled !== false;
-      if (action === 'onsiteQrSettings') return {enabled,reservationEnabled:policy.reservationEnabled !== false,alertAhead:policy.alertAhead ?? 1};
+      if (action === 'onsiteQrSettings') return {enabled,reservationEnabled:policy.reservationEnabled !== false,alertAhead:policy.alertAhead ?? 1,acceptIssuedQr:policy.acceptIssuedQr !== false};
+      const changedBy = boothId !== 'council' && {updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()};
+      // 받을 방식을 한 번에 바꾼다. 휴식은 현장·예약 설정을 남겨 두어 끝나면 쉬기 전 방식으로 돌아간다.
+      if (action === 'setBoothMode') {
+        const {mode,minutes} = input;
+        if (mode === 'rest') {
+          if (boothId === 'council') throw new HttpsError('invalid-argument','학생회 먹거리 부스의 휴식은 예약 운영실에서 설정하세요.');
+          if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new HttpsError('invalid-argument','쉴 시간을 1~1440분으로 입력하세요.');
+          const breakUntil = Date.now()+minutes*60000;
+          tx.set(ref,{breakActive:false,breakUntil,...changedBy},{merge:true});
+          return {enabled,reservationEnabled:policy.reservationEnabled !== false,breakUntil};
+        }
+        if (!['all','onsite','book'].includes(mode)) throw new HttpsError('invalid-argument','부스 상태를 다시 선택하세요.');
+        const onsiteQrEnabled = mode !== 'book', reservationEnabled = mode !== 'onsite';
+        tx.set(ref,{onsiteQrEnabled,reservationEnabled,...(boothId !== 'council' && {breakActive:false,breakUntil:0}),...changedBy},{merge:true});
+        return {enabled:onsiteQrEnabled,reservationEnabled,breakUntil:0};
+      }
       if (action === 'setQueueSettings') {
-        const {reservationEnabled,alertAhead} = input;
-        if (typeof reservationEnabled !== 'boolean' || !Number.isInteger(alertAhead) || alertAhead < 1 || alertAhead > 99)
+        const {reservationEnabled,alertAhead,acceptIssuedQr} = input;
+        const next = {...(reservationEnabled !== undefined && {reservationEnabled}),...(alertAhead !== undefined && {alertAhead}),
+          ...(acceptIssuedQr !== undefined && boothId !== 'council' && {acceptIssuedQr})};
+        if (!Object.keys(next).length) throw new HttpsError('invalid-argument','바꿀 설정을 선택하세요.');
+        if (alertAhead !== undefined && (!Number.isInteger(alertAhead) || alertAhead < 1 || alertAhead > 99))
           throw new HttpsError('invalid-argument','알림 기준을 1~99팀으로 입력하세요.');
-        if (!reservationEnabled && !enabled) throw new HttpsError('failed-precondition','먼저 현장 QR 결제를 켜세요.');
-        tx.set(ref,{reservationEnabled,alertAhead},{merge:true});
-        return {reservationEnabled,alertAhead};
+        if ([reservationEnabled,acceptIssuedQr].some(value=>value !== undefined && typeof value !== 'boolean'))
+          throw new HttpsError('invalid-argument','설정값을 확인하세요.');
+        if (reservationEnabled === false && !enabled) throw new HttpsError('failed-precondition','먼저 현장 QR 결제를 켜세요.');
+        tx.set(ref,{...next,...changedBy},{merge:true});
+        return next;
       }
       if (typeof input.enabled !== 'boolean') throw new HttpsError('invalid-argument','현장 QR 결제 허용 여부를 선택하세요.');
-      tx.set(ref,{onsiteQrEnabled:input.enabled,
-        ...(boothId !== 'council' && {updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()})},{merge:true});
+      tx.set(ref,{onsiteQrEnabled:input.enabled,...changedBy},{merge:true});
       return {enabled:input.enabled};
     }
     const policyRef=db.doc('reservation/council/settings/event');
