@@ -1,7 +1,7 @@
 import {BulkManagers} from "../components/BulkManagers";
 import {ServiceHealth} from "../components/ServiceHealth";
 import "../../css/admin.css";
-import { BoothSearch, boothLabel, LocationSearch, locationOptions } from "../components/BoothSearch";
+import { atPhotoBridge, photoBridge, BoothSearch, boothLabel, LocationSearch, locationOptions } from "../components/BoothSearch";
 import { adminViews, currentView, navigateBackFromAdmin } from "../app/adminNavigation";
 import { AppreciationManager } from "../components/AppreciationManager";
 import { DonationRewards, DonationFund } from "../components/DonationRewards";
@@ -285,13 +285,14 @@ function FestivalBoothManagers({ users, refreshUser, changeRole }) {
     } catch (error) {setMessage(friendlyError(error));}
     finally {setBusy(false);}
   }
-  const places = locationOptions(rooms.filter(room => room.kind !== "etc" ||
+  const places = locationOptions([...rooms, photoBridge].filter(room => room.kind !== "etc" ||
     booths.some(b => b.floor === room.floor && b.roomId === room.id)), booths)
     .filter(item => item.booth?.id !== "council-donate");
   const eligible = users.filter(user => user.status === "active" && normalizeRole(user.role) === "booth_rep");
   const merchants = users.filter(u => !u.systemMerchant && normalizeRole(u.role) === "shop");
   function location(booth) {
     if (booth.id === 'council-donate') return '전용 기부 부스';
+    if (atPhotoBridge(booth)) return `2층 · ${photoBridge.name} · ${booth.name}`;
     if (!booth.floor) return booth.name+' · 장소 미정';
     const room = rooms.find(item => item.id === booth.roomId && item.floor === booth.floor);
     return `${booth.floor}층 · ${room?.name || booth.roomId} · ${booth.name}`;

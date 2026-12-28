@@ -16,23 +16,27 @@ const getCouncilSettings = httpsCallable(functions, 'getPublicSettings');
 // 학생회 먹거리 부스는 부스 목록(info/booths)이 아니라 예약 시스템에서 운영하므로 1층 연수실에 따로 붙인다.
 const COUNCIL_ROOM = { roomId: 'training', floor: 1 };
 const DONATION = { id: 'council-donate', name: '학생회 기부 부스', category: '학생회', floor: 2, roomId: 'ttoring-bridge', placeName: '연결복도(또링또링)' };
-// 정원은 사진 부스와 추첨 행사가 함께 쓰는 장소다.
+// 정원의 추첨 행사와 실제 입점 부스를 구분한다.
 const GARDEN = {
   id: 'garden', floor: 1, name: '가온 중앙 정원',
   events: [
     { emoji: '🎁', name: '빙고 추첨', when: '점심시간 (정확한 시간은 정해지면 알려 드려요)' },
   ],
-  keywords: ['포토', '사진', '추첨', '빙고', '경품', '정원'],
+  keywords: ['추첨', '빙고', '경품', '정원'],
 };
 function gardenDetail() {
   $('#detail-body').innerHTML = `<h2>${esc(GARDEN.name)}</h2><p>1층 · 학생회 행사 장소</p><ul class="spot-events">${GARDEN.events.map(e => `<li><span aria-hidden="true">${e.emoji}</span><span><b>${esc(e.name)}</b><small>${esc(e.when)}</small></span></li>`).join('')}</ul>`;
-  for (const booth of booths.filter(b => b.floor === GARDEN.floor && b.roomId === GARDEN.id)) {
+  showSpotBooths(booths.filter(b => b.floor === GARDEN.floor && b.roomId === GARDEN.id));
+}
+function showSpotBooths(choices) {
+  for (const booth of choices) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'spot-booth';
-    const icon = booth.id === 'council-photo' ? '📸' : '🏪';
+    const donation = booth.id === DONATION.id;
+    const icon = donation ? '💝' : booth.id === 'council-photo' ? '📸' : '🏪';
     button.innerHTML = `<span aria-hidden="true">${icon}</span>
-      <span><b>${esc(booth.name)}</b><small>상품·예약 보기</small></span>`;
+      <span><b>${esc(booth.name)}</b><small>${donation ? '기부 방법 보기' : '상품·예약 보기'}</small></span>`;
     button.onclick = () => detail(booth);
     const item = document.createElement('li');
     item.className = 'spot-action';
@@ -59,6 +63,8 @@ const roomIndex = new Map(), numbers = new Map(), boothPlaces = new Set();
 let orderedBooths = [];
 function indexBooths() {
   roomIndex.clear();
+  // 연결복도는 일반 부스 배정용 rooms.json에 없는 지도 전용 장소다.
+  roomIndex.set(locationKey(DONATION), {name: DONATION.placeName, order: -1});
   numbers.clear();
   boothPlaces.clear();
   rooms.forEach((room, order) => {
@@ -227,6 +233,10 @@ function renderMapBooths() {
     const open = () => {
       if (choices.length === 0) { $('#detail-body').innerHTML = `<h2>${esc(node.getAttribute('data-name'))}</h2><p>${floor}층</p><p>이 위치에 공개된 부스 정보가 없습니다.</p>`; $('#detail').showModal(); return; }
       if (choices.length === 1) return detail(choices[0]);
+      if (choices.some(b => b.id === DONATION.id)) {
+        $('#detail-body').innerHTML = `<h2>${esc(DONATION.placeName)}</h2><p>2층 · 학생회 부스 선택</p><ul class="spot-events"></ul>`;
+        return showSpotBooths(choices);
+      }
       $('#detail-body').innerHTML = `<h2>${esc(node.getAttribute('data-name'))} 부스 선택</h2>` + choices.map(b => `<p><button type="button" data-choice="${esc(b.id)}">${esc(b.name)}</button></p>`).join('');
       for (const button of $('#detail-body').querySelectorAll('[data-choice]')) {
         button.onclick = () => detail(choices.find(b => b.id === button.dataset.choice));
@@ -263,7 +273,7 @@ const has = (value, q) => forms(value, q).some(v => v.includes(q));
 const startsWith = (value, q) => forms(value, q).some(v => v.startsWith(q));
 // 부스 하나가 검색어(normalize된 값)에 맞는지: 이름·분류·장소·메뉴 이름을 본다.
 function matchBooth(b, q) {
-  const name = has(b.name, q);
+  const name = has(b.name, q) || (b.id === 'council-photo' && ['포토부스', '사진부스'].some(alias => has(alias, q)));
   const menu = (b.products || []).find(p => has(p.name, q));
   const other = [b.category, roomName(b)].some(field => has(field, q));
   return { any: name || Boolean(menu) || other, name, menu, score: startsWith(b.name, q) ? 0 : name ? 1 : 2 };

@@ -40,15 +40,21 @@ export function BoothSearch({booths, value, onPick, onEdit, disabled, stops, loc
   </div>;
 }
 
+// 연결복도는 일반 부스 신규 배정 대상에서 제외하고 현재 배정만 표시한다.
+export const photoBridge = {floor: 2, id: "ttoring-bridge", name: "연결복도(또링또링)", kind: "etc"};
+export function atPhotoBridge(booth) {
+  return booth.id === "council-photo" && booth.floor === photoBridge.floor && booth.roomId === photoBridge.id;
+}
+
 export function locationOptions(rooms, booths) {
   return rooms.flatMap(room => {
     const gym = room.floor === 3 && room.id === "gym";
     const code = roomCodes[room.floor + "/" + room.id];
-    if (!code && !gym) return [];
+    if (!code && !gym && room !== photoBridge) return [];
     const existing = booths?.filter(b => b.roomId === room.id && b.floor === room.floor) || [];
     const classroom = room.kind === "class" ? room.name.replace("-", "학년") + "반" : "";
     return (existing.length ? existing : [null]).map(booth => {
-      const planned = gym ? "booth-3200-gym-01~99" : "booth-" + code;
+      const planned = room === photoBridge ? "council-photo" : gym ? "booth-3200-gym-01~99" : "booth-" + code;
       const label = room.floor + "층 " + room.name + " · " + (booth ? boothLabel(booth) : "예정 " + planned);
       const terms = [label, classroom, room.id, code && "booth-" + code].filter(Boolean).map(t => t.toLowerCase().replace(/\s/g, ""));
       return {

@@ -4,7 +4,7 @@ import { BoothBanner } from "../components/BannerManager";
 import { AlertAhead, BoothStatusCard, Fold } from "../components/BoothStatus";
 import { BOOTH_MODES, boothMode } from "../app/booth-mode";
 import "../../css/booth-manager.css";
-import { BoothSearch, LocationSearch, locationOptions, boothLabel } from "../components/BoothSearch";
+import { atPhotoBridge, photoBridge, BoothSearch, LocationSearch, locationOptions, boothLabel } from "../components/BoothSearch";
 import {useQueueRefresh} from '../app/useQueueRefresh';
 import { withProgress } from "../../public/action-progress.js";
 import { useActionProgress } from "../app/useActionProgress";
@@ -71,7 +71,7 @@ function useRooms() {
   }, []);
   return rooms;
 }
-const roomName = (rooms, b) => rooms.find((r) => r.id === b?.roomId && r.floor === b?.floor)?.name || (b?.id === 'council' ? '연수실' : b?.roomId || '');
+const roomName = (rooms, b) => b && atPhotoBridge(b) ? photoBridge.name : rooms.find((r) => r.id === b?.roomId && r.floor === b?.floor)?.name || (b?.id === 'council' ? '연수실' : b?.roomId || '');
 
 export function BoothManager({ profile }) {
   const { role } = profile;
@@ -980,11 +980,12 @@ function InfoTab({ booth, creating, admin, councilAdmin, rooms, categories, onSa
         <button type="button" className="plain bm-btn bm-btn--add bm-btn--block" disabled={form.products.length >= 30}
           onClick={() => { set({ products: [...form.products, menuForm({})] }); setOpenMenu(form.products.length); }}>+ 메뉴 추가</button>
   </>;
+  const places = atPhotoBridge(booth) ? [...rooms, photoBridge] : rooms;
   const placeFields = <>
-          {admin ? <LocationSearch options={locationOptions(rooms)} value={form.room} disabled={busy} onPick={room => set({room})} /> :
+          {admin ? <LocationSearch options={locationOptions(places)} value={form.room} disabled={busy} onPick={room => set({room})} /> :
           <label className="bm-field">위치<select required={!['council-photo','council-keyring'].includes(booth.id)} value={form.room} onChange={(e) => set({ room: e.target.value })}>
             <option value="" disabled>장소를 고르세요</option>
-            {rooms.map((r) => <option key={`${r.floor}:${r.id}`} value={`${r.floor}:${r.id}`}>{r.floor}층 {r.name}</option>)}
+            {places.map((r) => <option key={`${r.floor}:${r.id}`} value={`${r.floor}:${r.id}`}>{r.floor}층 {r.name}</option>)}
           </select></label>}
           {creating && roomId === 'gym' && <p className="bm-sub">체육관에서는 동아리마다 새 부스를 등록하세요. 지도에 각각의 부스 이름이 표시됩니다.</p>}
           <label className="bm-switch">
