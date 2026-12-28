@@ -5,13 +5,13 @@ import {publicBoothCategory} from "./booth-categories.js";
 export const BINGO_QR_WINDOW_MS = 30 * 1000;
 export const BINGO_QR_PREFIX = "BINGO1";
 
-// 임원이 고를 수 있는 코스튬. rare는 레어 칸(산타 풀세트를 입은 선생님)이다.
+// 임원이 고를 수 있는 코스튬. rare는 레어 칸(크리스마스 소품을 착용한 선생님)이다.
 // 키(santa 등)는 이미 만들어진 빙고판·임원 설정과 맞추려고 그대로 두고, 이름과 그림만 바꾼다.
 export const BINGO_CHARACTERS = {
-  santa: { name: "모자 쓴 임원", emoji: "🎩", rare: false },
-  rudolph: { name: "머리띠 한 임원", emoji: "🎀", rare: false },
-  snowman: { name: "망토 두른 임원", emoji: "🦸", rare: false },
-  teacher: { name: "산타 풀세트 선생님", emoji: "🎅", rare: true },
+  santa: { name: "크리스마스 모자 쓴 임원", emoji: "🎩", rare: false },
+  rudolph: { name: "크리스마스 머리띠 한 임원", emoji: "🎀", rare: false },
+  snowman: { name: "산타 망토 두른 임원", emoji: "🦸", rare: false },
+  teacher: { name: "크리스마스 소품 착용한 선생님", emoji: "🎅", rare: true },
 };
 
 const CATEGORY_CELLS = {

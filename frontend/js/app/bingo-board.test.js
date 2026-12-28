@@ -108,7 +108,7 @@ const paymentCellFor = (category) => ({ id: `pay-${category}`, kind: 'booth', pa
 describe('코스튬 이름 바꾸기', () => {
   it('이미 만든 판의 만나기 칸도 지금 이름과 그림으로 보여 준다', () => {
     const old = { id: 'meet-teacher', kind: 'rare', character: 'teacher', emoji: '👨‍🏫', label: '산타 선생님 만나기', kindLabel: '레어 ★' };
-    expect(refreshCharacterCell(old)).toMatchObject({ id: 'meet-teacher', kind: 'rare', emoji: '🎅', label: '산타 풀세트 선생님 만나기' });
+    expect(refreshCharacterCell(old)).toMatchObject({ id: 'meet-teacher', kind: 'rare', emoji: '🎅', label: '크리스마스 소품 착용한 선생님 만나기' });
     const booth = { id: 'floor-3', kind: 'booth', floor: 3 };
     expect(refreshCharacterCell(booth)).toBe(booth);
   });
