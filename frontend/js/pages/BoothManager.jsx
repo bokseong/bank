@@ -10,7 +10,7 @@ import {refundDeadline,refundWindow} from "../app/refund-window";
 import {serverTime,useServerTimer} from "../app/serverTime";
 // 부스 관리: 부스 선택 → 부스 카드(상태·휴식) → 탭(판매·예약·부스 정보·매출).
 // 누가 무엇을 하는지:
-// - 관리자(admin1): 모든 부스와 학생회 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
+// - 관리자(admin1): 모든 부스와 학생회 먹거리 부스. 새 부스 등록, 위치·지도 공개도 여기서 한다.
 //   부스 대표처럼 한 부스의 부스 모드로 들어가 쓸 수도 있다.
 // - 부스 관리자(booth_rep): 배정된 부스만. '부스 모드'(비밀번호 재로그인)로 들어가야 관리할 수 있다.
 // - 축준위: 먹거리·사진·키링 부스 운영과 개별 부스 설정.
@@ -34,7 +34,7 @@ const desk = (action, data = {}) => call('festivalDesk', { action, ...data });
 // 서버 BINGO_SPOTS(functions/bank/bingo-board.js)와 같은 값.
 const BINGO_SPOT_OPTIONS = [['donation', '기부 부스'], ['photo', '학생회 포토부스'], ['keyring', '새해소원 부적 키링']];
 const won = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
-const COUNCIL = { id: 'council', name: '학생회 부스', floor: 1, roomId: 'training', category: '학생회' };
+const COUNCIL = { id: 'council', name: '학생회 먹거리 부스', floor: 1, roomId: 'training', category: '학생회' };
 const QR_SECONDS = 180;
 const statusText = { waiting: '대기', called: '호출', held: '보류', preparing: '준비 중', ready: '준비 완료', picked_up: '수령 완료', no_show: '미수령', cancelled: '취소' };
 const isResting = (b) => !!b && (b.breakActive === true || Number(b.breakUntil) > Date.now());

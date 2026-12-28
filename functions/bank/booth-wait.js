@@ -131,7 +131,7 @@ export async function activeLine(db, boothId) {
   const snap = await collection.where(council ? 'currentStatus' : 'status', 'in', council ? councilStates.filter(state=>state!=='held') : classStates).get();
   return snap.docs.map(doc => {
     const r = doc.data();
-    return {id:doc.id, boothId, observed:snap.readTime.toMillis(), uid:council ? r.customerUid : r.uid, booth:council ? '학생회 부스' : r.boothName,
+    return {id:doc.id, boothId, observed:snap.readTime.toMillis(), uid:council ? r.customerUid : r.uid, booth:council ? '학생회 먹거리 부스' : r.boothName,
       number:council ? r.reservationNo : r.number, order:council ? r.queueOrder : r.number,
       status:council ? r.currentStatus : r.status};
   }).sort((a,b)=>a.order-b.order || a.id.localeCompare(b.id)).map((row,ahead)=>({...row,ahead}));
@@ -153,12 +153,12 @@ export async function ownWaits(db, councilDb, uid, includeCompleted = false) {
     if (!states.includes(status) && status !== 'held') return null;
     const booth=isCouncil ? null : db.doc('info/booths/items/'+doc.ref.parent.parent.id);
     const [count,place]=await Promise.all([
-      // 학생회 부스의 보류(held) 팀은 줄에서 빠져 있으므로 앞 팀 수에 넣지 않는다.
+      // 학생회 먹거리 부스의 보류(held) 팀은 줄에서 빠져 있으므로 앞 팀 수에 넣지 않는다.
       doc.ref.parent.where(isCouncil?'currentStatus':'status','in',isCouncil ? states.filter(state=>state!=='held') : states)
         .where(isCouncil?'queueOrder':'number','<',isCouncil?r.queueOrder:r.number).count().get(),
       booth?.get()
     ]);
-    return {...details, id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 부스',
+    return {...details, id:doc.id, uid, boothId:booth?.id || 'council', booth:place?.get('name') || r.boothName || '학생회 먹거리 부스',
       reservationNo:r.reservationNo || null, number:isCouncil?r.reservationNo:r.number, ...(!includeCompleted && (r.menuName || r.menu) ? {menu:r.menuName || r.menu} : {}), ahead:count.data().count, status, free:r.free === true,
       observed:count.readTime.toMillis(), location:place?.get('floor') ? place.get('floor')+'층' : ''};
   }));

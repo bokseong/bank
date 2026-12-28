@@ -60,7 +60,7 @@ const nextOf = { waiting: "picked_up", preparing: "ready", ready: "picked_up" };
 
 // 내 대기 현황(개인 화면)에 보이는 예약. ?waits=none 이면 빈 화면을 본다.
 const ownRows = [
-  { id: "c1", boothId: "council", booth: "학생회 부스", number: "council-0017", menu: "떡볶이", ahead: 3, status: "waiting" },
+  { id: "c1", boothId: "council", booth: "학생회 먹거리 부스", number: "council-0017", menu: "떡볶이", ahead: 3, status: "waiting" },
   { id: "w1", boothId: "tteok-23", booth: "2학년 3반 떡볶이", number: 14, menu: "떡볶이 1 · 음료 1", ahead: 0, status: "waiting", location: "3층" },
   { id: "w2", boothId: "cafe-11", booth: "1학년 1반 카페", number: 8, menu: "아이스티", ahead: 5, status: "waiting", location: "2층", free: true },
   { id: "w3", boothId: "haunted-22", booth: "2학년 2반 귀신의 집", number: 21, status: "ready", ahead: 0, location: "3층" },
@@ -116,6 +116,8 @@ export const BOOTH_HANDLERS = {
   listManagedFestivalBooths: ({includeArchived} = {}) => {
     if (ROLE === "admin1") return { admin: true, categories: CATEGORIES, booths: Object.values(booths).filter(b => includeArchived || !b.archived).map(view) };
     if (inBoothMode()) return { admin: false, categories: CATEGORIES, booths: [view(booths["tteok-23"])] };
+    // 축준위·학생회는 부스 모드 없이 학생회 부스만 관리한다.
+    if (["support", "council"].includes(ROLE)) return { admin: false, categories: CATEGORIES, booths: Object.values(booths).filter(b => b.id.startsWith("council-") && !b.archived).map(view) };
     throw fail("부스 담당자 모드가 필요합니다.");
   },
   listFestivalBooths: () => ({ festivalName: "복성페이", categories: CATEGORIES, booths: Object.values(booths).filter((b) => b.visible).map(view) }),
@@ -156,7 +158,7 @@ export const BOOTH_HANDLERS = {
     return { ok: true, boothId: id };
   },
   getPublicSettings: () => ({
-    pause: null, waitingTeams: 3, eventName: "복성고 축제", serviceName: "학생회 부스",
+    pause: null, waitingTeams: 3, eventName: "복성고 축제", serviceName: "학생회 먹거리 부스",
     menus: [
       { id: "tteokbokki", name: "떡볶이", price: 3000, description: "매콤달콤한 떡볶이 1인분", emoji: "🌶️", paused: null },
       { id: "odeng", name: "오뎅", price: 1000, description: "따끈한 국물 오뎅 2꼬치", emoji: "🍢", paused: null },

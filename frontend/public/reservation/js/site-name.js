@@ -10,7 +10,7 @@ async function loadSiteName() {
     if (!name) return;
     const siteName = document.querySelector('#site-name');
     if (siteName) siteName.textContent = name;
-    document.title = `${document.body.classList.contains('kiosk-page') ? '예약 신청' : '학생회 부스'} · ${name}`;
+    document.title = `${document.body.classList.contains('kiosk-page') ? '예약 신청' : '학생회 먹거리 부스'} · ${name}`;
   } catch (error) {
     console.warn('사이트 이름을 불러오지 못했습니다.', error);
   }

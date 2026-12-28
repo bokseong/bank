@@ -1,4 +1,4 @@
-// 미리보기 모드 전용: 은행·학생회 부스·부스 지도가 함께 쓰는 등급.
+// 미리보기 모드 전용: 은행·학생회 먹거리 부스·부스 지도가 함께 쓰는 등급.
 // 고른 등급은 이 브라우저(localStorage)에 저장돼 다른 화면으로 넘어가도 그대로 유지된다.
 const KEY = "dev-mock-role";
 
@@ -28,6 +28,6 @@ export function switchRole(next) {
   location.replace(url);
 }
 
-// 학생회 부스 예약 서버의 직원 등급(functions/reservation/index.js의 getProfile과 같은 규칙):
+// 학생회 먹거리 부스 예약 서버의 직원 등급(functions/reservation/index.js의 getProfile과 같은 규칙):
 // 관리자 → admin(예약 운영실), 축준위·학생회 → staff(학생회 예약 운영), 부스 대표 → 배정 부스 관리자(member), 그 밖 → 직원 아님
 export const STAFF_ROLE = { admin1: "admin", support: "staff", council: "staff", booth_rep: "member" }[ROLE] || "out";

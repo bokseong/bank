@@ -81,7 +81,7 @@ export function StudentCouncilSummary() {
   };
   useEffect(() => { void load(); }, []);
   return <section className="panel">
-    <div className="section-heading"><div><h2>학생회 예약 결제 정산</h2><p className="hint">학생회 부스 예약 시스템을 통해 학생회 계정에 적립된 포인트입니다.</p></div><button className="secondary" type="button" onClick={load} disabled={loading}><RefreshCw /> {loading ? "불러오는 중…" : "새로고침"}</button></div>
+    <div className="section-heading"><div><h2>학생회 예약 결제 정산</h2><p className="hint">학생회 먹거리 부스 예약 시스템을 통해 학생회 계정에 적립된 포인트입니다.</p></div><button className="secondary" type="button" onClick={load} disabled={loading}><RefreshCw /> {loading ? "불러오는 중…" : "새로고침"}</button></div>
     {error ? <p className="error">{error}</p> : <div className="stats">
       <article><span>누적 예약 결제</span><strong>{summary ? won(summary.reservationPaymentTotal) : "-"}</strong></article>
       <article><span>현재 학생회 보유</span><strong>{summary ? won(summary.studentCouncilBalance) : "-"}</strong></article>
@@ -473,7 +473,7 @@ function BoothPaymentControl({config,booths}) {
   const runTask=useAdminTask();
   const [id,select]=useState(""), [busy,setBusy]=useState(false), [message,setMessage]=useState("");
   const stopped=config.paymentStops?.[id]===true;
-  const options=[{id:"council",name:"학생회 부스"},...(booths||[]).filter(b=>b.id!=="council")];
+  const options=[{id:"council",name:"학생회 먹거리 부스"},...(booths||[]).filter(b=>b.id!=="council")];
   const selected=options.find(b=>b.id===id);
   function choose(next) {
     select(next);
@@ -560,7 +560,7 @@ function AdminHome({ config, onOpen }) {
       <MenuLink to="booths" title="부스 담당자 지정" note={people ? `부스 대표 ${reps.length}명` : "반·특수실 부스 연결"} onOpen={onOpen} />
     </MenuGroup>
     <MenuGroup title="부스와 예약">
-      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
+      <MenuLink href={base + "reservation/admin.html"} title="학생회 먹거리 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
       <MenuLink href={base + "booth-management.html"} title="부스 운영 설정" note="부스 정보·상품·예약·현장 결제·매출 관리" />
     </MenuGroup>
     <MenuGroup title="결제와 정산">
@@ -789,7 +789,7 @@ export function Admin({ config, profile }) {
     const staff = ["support", "council"].includes(role);
     return <div className="adm">
       {staff && <MenuGroup title="학생회 부스와 예약">
-        <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약·수령·접수 중지 관리" />
+        <MenuLink href={base + "reservation/admin.html"} title="학생회 먹거리 부스 운영" note="예약·수령·접수 중지 관리" />
         <MenuLink href={base + "booth-management.html?booth=council-food"} title="학생회 부스 관리" note="먹거리·사진·키링 부스 운영 및 설정" />
       </MenuGroup>}
       <MenuGroup title="기부 부스">

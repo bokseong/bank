@@ -89,11 +89,11 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
     } catch (e) { window.alert(friendlyError(e)); }
   }
   async function refundReservation(transactionId) {
-    if (!window.confirm("학생회 부스에 환불을 요청할까요? 승인하면 수령 전 예약이 취소됩니다.")) return;
+    if (!window.confirm("학생회 먹거리 부스에 환불을 요청할까요? 승인하면 수령 전 예약이 취소됩니다.")) return;
     try {
       const call = httpsCallable(functions, "requestReservationRefund", { limitedUseAppCheckTokens: true });
       const { data } = await withProgress("예약 환불을 처리하고 있어요", () => call({ transactionId }));
-      window.alert(({ awaiting_consent:"학생회 부스의 승인을 기다리고 있습니다.", processing: "환불을 접수했습니다. 결제 내역에서 처리 결과를 확인하세요.", approved: "환불이 완료되었습니다.", declined: "기한이 지났거나 환불할 수 없는 예약입니다." })[data.status]);
+      window.alert(({ awaiting_consent:"학생회 먹거리 부스의 승인을 기다리고 있습니다.", processing: "환불을 접수했습니다. 결제 내역에서 처리 결과를 확인하세요.", approved: "환불이 완료되었습니다.", declined: "기한이 지났거나 환불할 수 없는 예약입니다." })[data.status]);
     } catch (e) { window.alert(friendlyError(e)); }
   }
   async function respondToCancellation(request, approved) {

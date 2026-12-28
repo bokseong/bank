@@ -101,7 +101,7 @@ export function HomeDashboard({ profile, config = {}, live = true, refreshBalanc
     { href: "festival/", icon: Map, title: "부스 지도" },
     { href: "donation/", icon: Map, title: "기부 부스 위치" },
     { href: "festival/?view=list", icon: CalendarCheck, title: "예약하기" },
-    ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 부스 예약" }] : []),
+    ...(!["deposit_checker","shop"].includes(profile.role) ? [{ href: "reservation/", icon: Utensils, title: "학생회 먹거리 부스 예약" }] : []),
     ...(canPay ? [{ href: "reservations.html", icon: ListOrdered, title: "내 대기 현황" }] : []),
     ...destinations,
     ...(detectInstallEnvironment().hideDownloads ? [] : [{ href: "download.html", icon: Download, title: "앱 다운로드" }]),

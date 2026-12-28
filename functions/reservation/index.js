@@ -48,7 +48,7 @@ const rtdb = getDatabase();
 
 const DEFAULT_SETTINGS = {
   eventName: '2026 복성고 학술문화제',
-  serviceName: '학생회 부스',
+  serviceName: '학생회 먹거리 부스',
   reservationStartAt: Timestamp.fromDate(new Date('2026-11-20T03:30:00.000Z')),
   reservationEndAt: Timestamp.fromDate(new Date('2026-11-20T07:30:00.000Z')),
   // A newly initialized project must never accept orders before an admin sets
@@ -94,7 +94,15 @@ function requireAuth(request) {
 
 async function ensureSettings() {
   const snapshot = await SETTINGS_REF.get();
-  if (snapshot.exists) return snapshot.data();
+  if (snapshot.exists) {
+    // 예전 기본 이름으로 저장된 설정은 새 이름으로 한 번 바꾼다. 관리자가 따로 정한 이름은 건드리지 않는다.
+    if (snapshot.get('serviceName') !== '학생회 부스') return snapshot.data();
+    const { serviceName } = DEFAULT_SETTINGS;
+    // 읽은 뒤 설정이 바뀌었으면 덮어쓰지 않는다. 다음 조회 때 다시 시도한다.
+    await SETTINGS_REF.update({ serviceName }, { lastUpdateTime: snapshot.updateTime })
+      .catch((error) => console.warn('service name rename skipped', error.code));
+    return { ...snapshot.data(), serviceName };
+  }
   await SETTINGS_REF.set(DEFAULT_SETTINGS);
   return (await SETTINGS_REF.get()).data();
 }
@@ -471,13 +479,13 @@ export const issueCouncilOnsiteOrder = checkedCall({consumeAppCheckToken:true}, 
     }
     if (operationId) tx.create(db.doc('bank/checkout/onsiteStatus/'+ref.id),{issuerUid,status:'pending'});
     if (!merchant.exists) {
-      tx.create(merchant.ref,{name:'복성고 학생회 부스',studentId:'SYSTEM',role:'settlement',status:'active',balance:0,systemMerchant:true,
+      tx.create(merchant.ref,{name:'복성고 학생회 먹거리 부스',studentId:'SYSTEM',role:'settlement',status:'active',balance:0,systemMerchant:true,
         createdAt:FieldValue.serverTimestamp()});
     }
 
     const seconds = config.get('qrExpirySeconds');
     const expiresAt = Date.now() + (Number.isInteger(seconds) && seconds >= 60 && seconds <= 300 ? seconds : 180) * 1000;
-    tx.create(ref,{...(operationId && {issuerUid,fingerprint}),source:'councilOnsite',shopUid:merchant.id,shopName:'복성고 학생회 부스',status:'pending',
+    tx.create(ref,{...(operationId && {issuerUid,fingerprint}),source:'councilOnsite',shopUid:merchant.id,shopName:'복성고 학생회 먹거리 부스',status:'pending',
       items:order.items,quantity:order.itemCount,amount:order.totalPrice,productName:order.menuName,
       createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(expiresAt)});
     return {...result,expiresAt};

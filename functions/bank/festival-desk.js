@@ -179,7 +179,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       if (['refundInbox','declineRefund'].includes(action)) {
         if (!boothStaffScope(user, auth, null, boothId) || user.withdrawalId) deny();
         return handleSales(tx,db,auth,input,db.doc('info/booths/items/council'),
-          {name:'학생회 부스',merchantUid:'reservation-system'},true);
+          {name:'학생회 먹거리 부스',merchantUid:'reservation-system'},true);
       }
       if (action !== 'queue' || !boothStaffScope(user, auth, null, boothId)) deny();
       const tickets = getFirestore().collection('reservation/council/tickets');

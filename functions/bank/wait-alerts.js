@@ -134,7 +134,7 @@ async function queueChanged(event,boothId) {
   }
   if(boothId==='council' && next?.customerUid && next.currentStatus==='called' && prev?.currentStatus!=='called')
     await notifyPersonal(getFirestore(),event.data.after.ref,next.customerUid,'called',
-      '학생회 부스','부스에서 호출했습니다. 수령하러 와 주세요.','reservations.html',{boothId});
+      '학생회 먹거리 부스','부스에서 호출했습니다. 수령하러 와 주세요.','reservations.html',{boothId});
   if (boothId !== 'council' && next?.uid && next.status !== prev?.status &&
       ['preparing','ready','picked_up'].includes(next.status)) {
     const db = getFirestore();
@@ -224,7 +224,7 @@ export const notifyBoothRefund=onDocumentCreated({region,retry:true,document:'ba
   const db=getFirestore();
   const booth=await db.doc('info/booths/items/'+boothId).get();
   const link='booth-management.html?booth='+encodeURIComponent(boothId)+'#refunds';
-  const name=boothId==='council'?'학생회 부스':booth.get('name') || '부스 관리';
+  const name=boothId==='council'?'학생회 먹거리 부스':booth.get('name') || '부스 관리';
   let sent=false;
   for (const uid of ['council','council-donate'].includes(boothId)?[]:booth.get('managerUids') || []) {
     const user=await readProfile(db,uid);

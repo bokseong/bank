@@ -8,7 +8,7 @@ export function accountLinks(profile, config) {
     return [["index.html", "Building2", "부스 관리"], ["reservations.html", "ClipboardCheck", "부스 예약"], ...(profile.role==="booth_rep"?[contact]:[])];
   }
   if (["member", "teacher", "booth_rep"].includes(profile.role)) {
-    return [home, ["reservation/", "Utensils", "학생회 부스"], ["topup.html", "Banknote", "충전"],
+    return [home, ["reservation/", "Utensils", "학생회 먹거리 부스"], ["topup.html", "Banknote", "충전"],
       ["history.html", "History", "내역"], contact];
   }
   if (["admin1", "support", "council"].includes(profile.role)) {
