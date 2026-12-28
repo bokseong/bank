@@ -392,6 +392,13 @@ function operationSummary(config) {
   return `${on.join("·")} 켜짐, ${off.join("·")} 멈춤`;
 }
 
+function MenuGroup({ title, children }) {
+  return <section className="adm-chapter" aria-label={title}>
+    <h2 className="adm-group">{title}</h2>
+    <div className="adm-list">{children}</div>
+  </section>;
+}
+
 function MenuLink({ to, href, title, note, onOpen }) {
   return <a className="adm-link" href={href ?? ("#" + to)} onClick={onOpen && (e => { e.preventDefault(); onOpen(to); })}>
     <span><b>{title}</b>{note && <small>{note}</small>}</span><span aria-hidden="true" className="adm-link__go">›</span>
@@ -427,7 +434,7 @@ function CollectorStopLink({config}) {
     note={config.collectorRecovered ? "수집기 연결 복구됨 · 은행 알림 확인 후 접수 재개하기" : "자동 충전 스위치와 별개로 중지됨 · 수집기 연결 확인하기"} />;
 }
 
-function DepositTasks({config}) {
+function DepositTasks({config,onOpen}) {
   const [counts,setCounts]=useState();
   useEffect(()=>{
     let live=true,loading=false;
@@ -458,6 +465,7 @@ function DepositTasks({config}) {
     </div>}
     <MenuLink href={base+"deposit.html?review=new"} title={"새 입금 검토 · "+count(counts?.newCount)} note="기한 만료와 대조가 필요한 입금" />
     <MenuLink href={base+"deposit.html?review=held"} title={"보류 중 · "+count(counts?.heldCount)} note="추가 확인이 필요한 입금" />
+    <MenuLink to="collector" title={adminViews.collector} note="자동 입금에 사용할 기기와 담당 계정 연결" onOpen={onOpen} />
   </div>;
 }
 
@@ -524,8 +532,8 @@ function AdminHome({ config, onOpen }) {
   }
   return <div className="adm">
     <p className={`adm-state ${healthy ? "" : "adm-state--off"}`}><span aria-hidden="true" />{config.festivalEnded ? "축제 종료 모드" : healthy ? "정상 운영 중" : !config.systemOpen ? "사이트 운영 멈춤" : !config.paymentsEnabled ? "결제 멈춤" : "신규 자동 충전 접수 중지"}</p>
-    <h2 className="adm-group">입금 확인</h2>
-    <DepositTasks config={config} />
+    <h2 className="adm-group">입금 확인과 수집기</h2>
+    <DepositTasks config={config} onOpen={onOpen} />
     <section className="adm-todo" aria-labelledby="adm-todo-title">
       <h2 id="adm-todo-title">계정·부스 처리 {!pending && !incomplete && <span className="adm-count">{total}</span>}</h2>
       {pending && <p className="adm-empty">확인하는 중…</p>}
@@ -543,36 +551,38 @@ function AdminHome({ config, onOpen }) {
       {msg && <p className="notice" role="status">{msg}</p>}
     </section>
     <BoothPaymentControl config={config} booths={booths} />
-    <h2 className="adm-group">운영</h2>
-    <div className="adm-list" role="group" aria-label="운영 메뉴">
-      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
-      <MenuLink to="banners" title={adminViews.banners} note="부스 신청 승인·이미지 등록·순서·노출 시간" onOpen={onOpen} />
+    <MenuGroup title="사이트 운영">
       <MenuLink to="settings" title="운영 설정" note={operationSummary(config)} onOpen={onOpen} />
+      <MenuLink to="banners" title={adminViews.banners} note="부스 신청 승인·이미지 등록·순서·노출 시간" onOpen={onOpen} />
+    </MenuGroup>
+    <MenuGroup title="회원과 권한">
+      <MenuLink to="accounts" title="계정과 등급" note={counts ? `${counts.total}명 · 활성 ${counts.active}명` : "등급 변경·계정 정지"} onOpen={onOpen} />
+      <MenuLink to="booths" title="부스 담당자 지정" note={people ? `부스 대표 ${reps.length}명` : "반·특수실 부스 연결"} onOpen={onOpen} />
+    </MenuGroup>
+    <MenuGroup title="부스와 예약">
+      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약 조회·수령·보류·미수령 처리" />
+      <MenuLink href={base + "booth-management.html"} title="부스 운영 설정" note="부스 정보·상품·예약·현장 결제·매출 관리" />
+    </MenuGroup>
+    <MenuGroup title="결제와 정산">
+      <MenuLink to="history" title="전체 결제 내역" onOpen={onOpen} />
       <MenuLink to="council" title="학생회 예약 정산" note={council ? `보유 ${won(council.studentCouncilBalance)} · ${council.reservationPaymentCount}건` : "누적 결제와 보유 포인트"} onOpen={onOpen} />
-      <MenuLink to="collector" title={adminViews.collector} note="자동 입금에 사용할 기기와 담당 계정 연결" onOpen={onOpen} />
       <MenuLink to="recovery" title="정산 불일치 검사 및 결제 처리 확인" note="API 사용량·App Check 오류 기록·계정 잔액·입금·주문·환불 대조" onOpen={onOpen} />
-    </div>
-    <h2 className="adm-group">사람과 부스</h2>
-    <div className="adm-list" role="group" aria-label="계정 메뉴">
-      <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={onOpen} />
+    </MenuGroup>
+    <MenuGroup title="기부와 행사">
       <MenuLink href={base + "donation-qr.html"} title="기부 QR" note="현장 기부 접수" />
       <MenuLink to="donationFund" title="기부금 조회" note="포인트 기부 접수액·환불액·순기부금" onOpen={onOpen} />
+      <MenuLink to="appreciation" title="응모권 관리" note="학생별 누적 수량 조회·추가" onOpen={onOpen} />
       <MenuLink to="donationRewards" title={adminViews.donationRewards} note="포인트 기부 단위와 지급 장수" onOpen={onOpen} />
-      <MenuLink to="accounts" title="계정과 등급" note={counts ? `${counts.total}명 · 활성 ${counts.active}명` : "등급 변경·계정 정지"} onOpen={onOpen} />
-      <MenuLink href={base + "booth-management.html"} title="부스 운영 설정" note="부스 정보·상품·예약·현장 결제·매출 관리" />
-      <MenuLink to="booths" title="부스 담당자 지정" note={people ? `부스 대표 ${reps.length}명` : "반·특수실 부스 연결"} onOpen={onOpen} />
-    </div>
+    </MenuGroup>
+    <MenuGroup title="문의와 기록">
+      <MenuLink to="errors" title="오류 문의 조회" onOpen={onOpen} />
+      <MenuLink to="audit" title="감사 로그" onOpen={onOpen} />
+      <MenuLink to="records" title="기록 다운로드" note="전체 로그·결제 내역·분야별 기록 CSV" onOpen={onOpen} />
+    </MenuGroup>
     <h2 className="adm-group">축제 종료</h2>
     <div className="panel admin-settings">
       <p className="hint">신규 충전·예약·결제와 QR 발급을 중지합니다. 기존 입금 대조, 수령, 환불과 정산은 기존 설정에 따라 가능합니다.</p>
       <button type="button" className="secondary" disabled={busy} onClick={()=>runTask(toggleFestival)}>{config.festivalEnded?"축제 종료 모드 해제":"축제 종료 모드 켜기"}</button>
-    </div>
-    <h2 className="adm-group">기록</h2>
-    <div className="adm-list" role="group" aria-label="기록 메뉴">
-      <MenuLink to="history" title="전체 결제 내역" onOpen={onOpen} />
-      <MenuLink to="errors" title="오류 문의 조회" onOpen={onOpen} />
-      <MenuLink to="audit" title="감사 로그" onOpen={onOpen} />
-      <MenuLink to="records" title="기록 다운로드" note="전체 로그·결제 내역·분야별 기록 CSV" onOpen={onOpen} />
     </div>
   </div>;
 }
@@ -774,16 +784,26 @@ export function Admin({ config, profile }) {
     </div>
     {view === "donationRewards" ? <DonationRewards /> : view === "banners" ? <BannerManager /> : <AppreciationManager />}
   </>;
-  if (!canManage) return <div className="adm-list">
-    <MenuLink to="donationFund" title="기부금 조회" note="포인트 기부 접수액·환불액·순기부금" onOpen={open} />
-    {["support","council"].includes(normalizeRole(profile.role)) && <>
-      <MenuLink href={base + "donation-qr.html"} title="기부 QR" note="현장 일회용 기부 QR 발급·상태 확인" />
-      <MenuLink href={base + "booth-management.html?booth=council-donate"} title="기부 내역" note="학생회 기부 부스의 포인트 기부 기록" />
-      <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약·수령·접수 중지 관리" />
-      <MenuLink href={base + "booth-management.html?booth=council-food"} title="학생회 부스 관리" note="먹거리·사진·키링 부스 운영 및 설정" />
-    </>}
-    {normalizeRole(profile.role) === "council" && <MenuLink href={base + "bingo-officer.html"} title="학생회를 찾아라" note="행사 운영·임원 QR·응모 명단" />}
-  </div>;
+  if (!canManage) {
+    const role = normalizeRole(profile.role);
+    const staff = ["support", "council"].includes(role);
+    return <div className="adm">
+      {staff && <MenuGroup title="학생회 부스와 예약">
+        <MenuLink href={base + "reservation/admin.html"} title="학생회 부스 운영" note="예약·수령·접수 중지 관리" />
+        <MenuLink href={base + "booth-management.html?booth=council-food"} title="학생회 부스 관리" note="먹거리·사진·키링 부스 운영 및 설정" />
+      </MenuGroup>}
+      <MenuGroup title="기부 부스">
+        <MenuLink to="donationFund" title="기부금 조회" note="포인트 기부 접수액·환불액·순기부금" onOpen={open} />
+        {staff && <>
+          <MenuLink href={base + "donation-qr.html"} title="기부 QR" note="현장 일회용 기부 QR 발급·상태 확인" />
+          <MenuLink href={base + "booth-management.html?booth=council-donate"} title="기부 내역" note="학생회 기부 부스의 포인트 기부 기록" />
+        </>}
+      </MenuGroup>
+      {role === "council" && <MenuGroup title="행사 운영">
+        <MenuLink href={base + "bingo-officer.html"} title="학생회를 찾아라" note="행사 운영·임원 QR·응모 명단" />
+      </MenuGroup>}
+    </div>;
+  }
 
   if (!view) return <AdminHome config={config} onOpen={open} />;
   return (

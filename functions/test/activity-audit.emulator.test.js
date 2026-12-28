@@ -1,17 +1,19 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
+import {getAuth} from 'firebase-admin/auth';
 import assert from 'node:assert/strict';
 import {accessIdentity} from '../bank/access-identity.js';
 import {cloudPage} from '../bank/cloud-log-export.js';
 import {getDatabase} from 'firebase-admin/database';
 import {getFirestore} from 'firebase-admin/firestore';
-import {auditBankWrites, listActivityLogs, initialMemberView} from '../bank/index.js';
+import {auditBankWrites, listActivityLogs, initialMemberView, sendAccountEmail} from '../bank/index.js';
 
-test('access identity remains available after the festival and validates IPs',t=>{
+test('access identity remains available after the festival without recording IPs',t=>{
   t.mock.method(Date, 'now', () => Date.parse('2027-01-01T00:00:00+09:00'));
   const auth={uid:'test',token:{email:'user@example.org'}};
   const identity=accessIdentity(auth,{name:'sample'},'192.0.2.1');
-  assert.deepEqual(identity,{userUid:'test',userName:'sample',accessEmail:'user@example.org',accessIp:'192.0.2.1'});
-  assert.equal(accessIdentity(auth,{},'invalid').accessIp,null);
+  assert.deepEqual(identity,{userUid:'test',userName:'sample',accessEmail:'user@example.org'});
+  assert.equal('accessIp' in identity,false);
 });
 
 test('Cloud Logging projection ignores payload, query input and foreign resources',async t=>{
@@ -29,11 +31,11 @@ test('Cloud Logging projection ignores payload, query input and foreign resource
   const next=await cloudPage(job,first.continuation,async()=>({
     entries:['cloud_run_revision','cloud_function','other'].map(type=>({...sample,resource:{type,labels}}))
   }));
-  assert.deepEqual(next.rows,['demo','testFn'].map(service=>({at:job.until,service,severity:'ERROR',status:403,method:'POST',path:service==='testFn'?'/testFn':'/[redacted]',latency:12,ip:null})));
+  assert.deepEqual(next.rows,['demo','testFn'].map(service=>({at:job.until,service,severity:'ERROR',status:403,method:'POST',path:service==='testFn'?'/testFn':'/[redacted]',latency:12})));
   const projected=await cloudPage({until:job.until},null,async()=>({entries:[
     {...sample,resource:{type:'cloud_function',labels},httpRequest:{remoteIp:'192.0.2.1'}}
   ]}));
-  assert.equal(projected.rows[0].ip,'192.0.2.1');
+  assert.equal('ip' in projected.rows[0],false);
 });
 
 test('감사 로그 분류, 중복 전달, 비공개 필드, 1급 관리자 열람', async t => {
@@ -147,10 +149,13 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   assert.equal(exported.rows[0].accessIp,undefined);
   assert.equal(exported.rows[0].userUid,undefined);
   await db.doc('users/detail-admin').set({role:'admin1',status:'active'});
+  const identityRef=rt.ref('audit/access/identities/'+access[0].id);
+  assert.equal((await identityRef.child('accessIp').get()).exists(),false);
+  await identityRef.update({accessIp:'192.0.2.1'});
   const detail=await read('access',null,'detail-admin');
   assert.equal(detail.rows[0].userName,'sample');
   assert.equal(detail.rows[0].userUid,'csv-member');
-  assert.equal(detail.rows[0].accessIp,'192.0.2.1');
+  assert.equal('accessIp' in detail.rows[0],false);
   assert.equal(detail.rows[0].accessEmail,'user@example.org');
   const at=Date.now()-5000;
   const entries={};
@@ -229,4 +234,22 @@ test('CSV pages require grade 1, preserve free sales, and merge old and current 
   assert.equal(audit.status,'download_requested');
   assert.equal(audit.count,1);
   assert.ok(Object.values((await rt.ref('audit/operations/entries').get()).val()).some(r=>r.actorUid==='csv-admin1' && r.collection==='csv_ledger'));
+});
+
+test('비밀번호 재설정은 IP를 읽지 않고 수신 주소별로 재발송을 제한한다',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const email='quota-test@example.org';
+  const send=t.mock.method(getAuth(),'generatePasswordResetLink',async()=>{
+    throw Object.assign(new Error('missing'),{code:'auth/user-not-found'});
+  });
+  const ref=getFirestore().collection('authMailLimits').doc(createHash('sha256').update('reset:'+email).digest('hex'));
+  await ref.delete();
+  for(const address of [email,email.toUpperCase()]){
+    const response=await sendAccountEmail.run({data:{kind:'reset',email:address},rawRequest:{get ip(){throw Error('IP read');}}});
+    assert.deepEqual(response,{ok:true});
+  }
+  assert.equal(send.mock.callCount(),1);
+  assert.equal((await ref.get()).get('count'),1);
+  await ref.delete();
 });

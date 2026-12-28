@@ -329,7 +329,7 @@ async function readInitialViews(batch) {
 }
 
 // Only use verified account fields and the server-observed address.
-async function recordWebAccess(auth,member,ip) {
+async function recordWebAccess(auth,member) {
   const token=auth.token, provider=token.firebase?.sign_in_provider;
   const method=provider==='custom' && token.passkeyLogin ? 'passkey' :
     ['password','google.com','github.com'].includes(provider) ? provider : 'other';
@@ -338,7 +338,7 @@ async function recordWebAccess(auth,member,ip) {
   const at=Date.now();
   try {
     const key=at+'-'+crypto.randomUUID();
-    const identity=accessIdentity(auth,member,ip);
+    const identity=accessIdentity(auth,member);
     await rtdb.ref('audit/access').update({
       ['entries/'+key]:{at,action:'web_access',collection:'web',accessRole,method},
       ['identities/'+key]:identity
@@ -371,7 +371,7 @@ export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},req
       const completed = await Promise.race([
         Promise.all([
           issues ? recordClientIssues(request.auth.uid,issues).catch(()=>false) : false,
-          access ? recordWebAccess(request.auth,result.member,request.rawRequest?.ip) : null
+          access ? recordWebAccess(request.auth,result.member) : null
         ]),
         new Promise(resolve=>{timer=setTimeout(()=>resolve(null),250);})
       ]);
@@ -436,7 +436,7 @@ export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: tr
       balance: 0,
       termsAcceptedAt: FieldValue.serverTimestamp(),
       privacyAcceptedAt: FieldValue.serverTimestamp(),
-      consentVersion: ["2026-12-26", "2026-12-22"].includes(request.data.consentVersion) ? request.data.consentVersion : "2026-12-03",
+      consentVersion: ["2026-12-28", "2026-12-26", "2026-12-22"].includes(request.data.consentVersion) ? request.data.consentVersion : "2026-12-03",
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });

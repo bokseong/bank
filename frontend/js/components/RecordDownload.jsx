@@ -120,7 +120,7 @@ export function RecordDownload(){
     {report==='all' && <p className="hint">접속 기록, 운영·거래·예약 감사 로그와 결제·환불 로그를 포함합니다. 한 거래가 여러 로그에 남을 수 있습니다. 매출 집계는 서버 기록을 사용하세요.</p>}
     {report==='ledger' && <p className="hint">Firestore 거래 원장에서 결제·충전·환불·정정 내역을 조회합니다.</p>}
     {report==='combined' && <p className="hint">RTDB 로그와 Firestore 원장을 시각순으로 합칩니다. 한 거래가 여러 행에 표시될 수 있어 합계는 원장만 사용합니다.</p>}
-    {report==='cloud' && <p className="hint">Functions·Cloud Run의 시각·서비스·심각도와 HTTP 메서드·경로·상태·소요 시간·IP를 내려받습니다. 본문과 URL 쿼리는 제외됩니다. 시작일을 비우면 조회 종료 시점부터 최근 24시간을 조회합니다.</p>}
+    {report==='cloud' && <p className="hint">Functions·Cloud Run의 시각·서비스·심각도와 HTTP 메서드·경로·상태·소요 시간을 내려받습니다. 본문과 URL 쿼리는 제외됩니다. 시작일을 비우면 조회 종료 시점부터 최근 24시간을 조회합니다.</p>}
     <label>시작일<input type="date" disabled={locked} value={from} onChange={e=>change('from',e.target.value)}/></label>
     <label>종료일<input type="date" disabled={locked} value={to} min={from} onChange={e=>change('to',e.target.value)}/></label>
     <p className="hint">한국 시각 기준으로 종료일을 포함합니다.</p>
@@ -132,7 +132,7 @@ export function RecordDownload(){
       <input type="checkbox" checked={!!options.includeTechnical} disabled={locked} onChange={e=>change('includeTechnical',e.target.checked)}/>
     </label>}
     <label className="switch-row"><b>개인정보 최소화 (선택)</b><input type="checkbox" checked={minimal} disabled={locked} onChange={e=>change('minimal',e.target.checked)}/></label>
-    <p className="hint">{minimal?'이름·이메일·IP·사용자 UID·거래 식별자·메모·문서 경로와 변경 상세를 제외합니다.':'접속자 이름·이메일·UID·IP가 포함될 수 있습니다. 부정 이용 조사에만 사용하세요. 2026년 축제 기록의 사본은 12월 31일에, 초기화 후 수집한 기록의 사본은 조사 목적을 달성하면 지체 없이 파기하세요.'} 조회 조건과 처리 상태는 감사 로그에 남습니다.</p>
+    <p className="hint">{minimal?'이름·이메일·사용자 UID·거래 식별자·메모·문서 경로와 변경 상세를 제외합니다.':'접속자 이름·이메일·UID가 포함될 수 있습니다. 부정 이용 조사에만 사용하세요. 2026년 축제 기록의 사본은 12월 31일에, 초기화 후 수집한 기록의 사본은 조사 목적을 달성하면 지체 없이 파기하세요.'} 조회 조건과 처리 상태는 감사 로그에 남습니다.</p>
     </>}
     {job && !job.result && <p>5분 안에 기존 로그인 방식으로 본인 인증을 진행하세요.</p>}
     {job && !job.result && method==='password' && <label>현재 비밀번호<input type="password" autoComplete="current-password" required disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>}
