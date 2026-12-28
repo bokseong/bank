@@ -11,9 +11,13 @@ import "./Contact.css";
 
 const normalize = text => text.toLowerCase().replace(/\s/g, "");
 
-function Issue({ id, title }) {
+function Issue({ id, title, advice }) {
   return <details className="contact-issue" name="contact-issue">
     <summary><span>{title}</span><ChevronDown aria-hidden="true" /></summary>
+    <div className="contact-advice">
+      <strong>먼저 확인해 보세요</strong>
+      <p>{advice}</p>
+    </div>
     <ContactLinks issue={id} />
   </details>;
 }
@@ -29,7 +33,7 @@ export function Contact({ profile, config }) {
     <TopBar title="문의하기" fallback={base} />
     <div className="about-content contact-guide">
       <h2>어떤 도움이 필요하세요?</h2>
-      <p>상황을 선택하면 담당자와 문의 방법이 나와요.</p>
+      <p>상황을 선택해 대처 방법을 먼저 확인하세요. 해결되지 않으면 아래 담당자에게 문의하세요.</p>
       <label className="contact-search">
         <Search aria-hidden="true" />
         <input type="search" aria-label="문의 상황 또는 오류 코드 검색" placeholder="예) 입금, 예약 취소, BS-PAY-41"
@@ -40,12 +44,12 @@ export function Contact({ profile, config }) {
         <p role="status">{errors.length + matches.length
           ? `검색 결과 ${errors.length + matches.length}건`
           : "일치하는 항목이 없어요. 다른 키워드로 검색해 주세요."}</p>
-        {errors.map(code => <Issue key={code} id={codeTopics[code]} title={label(code) + " · " + codes[code][1]} />)}
-        {matches.map(([id, title]) => <Issue key={id} id={id} title={title} />)}
+        {errors.map(code => <Issue key={code} id={codeTopics[code]} advice={codes[code][2]} title={label(code) + " · " + codes[code][1]} />)}
+        {matches.map(([id, title, advice]) => <Issue key={id} id={id} advice={advice} title={title} />)}
       </> : topics.map(({ title, issues }) =>
         <details key={title} name="contact-topic">
           <summary><span>{title}</span><ChevronDown aria-hidden="true" /></summary>
-          {issues.map(([id, text]) => <Issue key={id} id={id} title={text} />)}
+          {issues.map(([id, text, advice]) => <Issue key={id} id={id} advice={advice} title={text} />)}
         </details>)}
     </div>
     <QuickNav shortcuts={accountShortcuts(profile, config)} />
