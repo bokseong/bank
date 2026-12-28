@@ -368,7 +368,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
         </div>
       )}
       {tab === 'sell' && <SellTab key={booth.id} boothId={booth.id} council={council} canStock={full && !council} enabled={policy ? policy.enabled : null} resting={resting} onRefresh={() => setPolicyRevision((n) => n + 1)}
-        settings={council && <>{statusCard}{alertAhead && <div className="bm-card"><h3>차례 알림</h3>{alertAhead}</div>}</>} />}
+        settings={council && <>{statusCard}{alertAhead && <div className="bm-card"><h3>차례 알림</h3>{alertAhead}</div>}<CouncilIntro /></>} />}
       {tab === 'queue' && <QueueTab boothId={booth.id} council={council} scope={scope} />}
       {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} councilAdmin={councilAdmin} rooms={rooms} categories={categories} onSaved={onChanged}
         statusCard={statusCard} policy={policy} alertAhead={alertAhead} savePolicy={savePolicy}
@@ -869,6 +869,38 @@ function MenuEditor({ menu, index, open, onToggle, onChange, onDelete }) {
         </div>
       )}
     </section>
+  );
+}
+
+// 학생회 먹거리 부스는 부스 정보가 예약 서버에 있어 지도 소개만 따로 고친다. 펼칠 때만 읽는다.
+function CouncilIntro() {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function load() {
+    setMessage('');
+    try { setText((await call('getPublicSettings')).description || ''); } catch (error) { setMessage(friendlyError(error)); }
+  }
+  async function save(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setMessage('');
+    try { await call('manageBooth', { action: 'description', description: text, operationId: crypto.randomUUID() }); setMessage('저장했어요.'); }
+    catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
+  }
+  return (
+    <div className="bm-card bm-folds">
+      <Fold name="지도 소개" value="" open={open} onToggle={() => { setOpen(!open); if (!open && text === null) void load(); }}>
+        <form className="bm-form" onSubmit={save} inert={busy}>
+          {text === null ? !message && <p className="bm-note" role="status">소개를 불러오는 중이에요…</p>
+            : <label className="bm-field">부스 지도에 보일 소개<textarea maxLength={500} rows={3} value={text} onChange={(e) => { setText(e.target.value); setMessage(''); }} /></label>}
+          {message && <p className="bm-message" role="status">{message}</p>}
+          {text === null ? message && <button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" onClick={load}>다시 불러오기</button>
+            : <button type="submit" className="plain bm-btn bm-btn--primary bm-btn--block bm-fold__save" disabled={busy}>소개 저장</button>}
+        </form>
+      </Fold>
+    </div>
   );
 }
 
