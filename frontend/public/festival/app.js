@@ -622,7 +622,7 @@ function finishBoothLoad() {
   else renderedFloor = undefined;
   if (mode === 'list') renderList();
 }
-// 은행 부스 관리 화면의 '지도에서 보기'는 ?booth=부스id로 열어 그 부스 위치를 바로 보여 준다.
+// ?booth=부스id로 열면 그 부스 위치를 바로 보여 준다.
 function focusBoothFromUrl() {
   const id = new URLSearchParams(location.search).get('booth');
   const booth = id && booths.find(b => b.id === id);

@@ -458,6 +458,7 @@ export const issueCouncilOnsiteOrder = checkedCall({consumeAppCheckToken:true}, 
   const order = normalizeOrderItems(request.data?.items);
   return db.runTransaction(async tx => {
     const [settings, policy, config, merchant] = await tx.getAll(SETTINGS_REF, db.doc('reservation/council/settings/onsiteQr'), db.doc('info/site'), db.doc('users/reservation-system'));
+    if (config.get('onsitePaymentsEnabled') === false) throw new HttpsError('failed-precondition','관리자가 전체 현장 결제를 중지했습니다.');
     const pauses = activePauses(settings.get('pauses'));
     if (policy.get('onsiteQrEnabled') !== true || settings.get('breakActive') === true || pauses.all ||
         order.items.some(item=>pauses[item.menuId]) || config.get('festivalEnded') === true || config.get('systemOpen') === false || config.get('paymentStops.council') === true || config.get('paymentsEnabled') === false ||

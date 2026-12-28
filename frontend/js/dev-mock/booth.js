@@ -76,9 +76,16 @@ function festivalDesk({ action, boothId, ...input }) {
   if (action === "enter") { location.search = `?role=${ROLE}&mode=booth`; return {}; }
   if (!scopeOf(boothId)) throw fail("이 작업을 할 권한이 없습니다.");
   if (action === "setQueueSettings") {
-    const policy = {reservationEnabled:input.reservationEnabled,alertAhead:input.alertAhead};
-    queuePolicies.set(boothId,policy);
-    return policy;
+    queuePolicies.set(boothId,{...queuePolicies.get(boothId),...input});
+    return input;
+  }
+  if (action === "setBoothMode") {
+    const { mode, minutes } = input;
+    const setQr = (on) => { if (boothId === "council") councilQr = on; else booths[boothId].onsiteQrEnabled = on; };
+    if (mode !== "rest") { setQr(mode !== "book"); queuePolicies.set(boothId,{...queuePolicies.get(boothId),reservationEnabled:mode !== "onsite"}); }
+    const breakUntil = mode === "rest" ? Date.now() + minutes * 60000 : 0;
+    if (boothId !== "council") Object.assign(booths[boothId], { breakActive: false, breakUntil });
+    return { enabled: boothId === "council" ? councilQr : booths[boothId].onsiteQrEnabled !== false, reservationEnabled: queuePolicies.get(boothId)?.reservationEnabled !== false, breakUntil };
   }
   if (action === "cancelOnsiteOrder") return {status:"cancelled"};
   if (action === "onsiteQrSettings") return { ...queuePolicies.get(boothId), enabled: boothId === "council" ? councilQr : booths[boothId].onsiteQrEnabled !== false };

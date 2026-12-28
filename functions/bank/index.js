@@ -840,6 +840,7 @@ function normalizeOperationalConfig(input) {
     qrExpirySeconds: integer(source.qrExpirySeconds, "QR 유효 시간", 60, 300),
     topupOrderExpirySeconds: ORDER_TTL_MS / 1000,
     ...(typeof source.reservationsEnabled === 'boolean' ? {reservationsEnabled:source.reservationsEnabled} : {}),
+    ...(typeof source.onsitePaymentsEnabled === 'boolean' ? {onsitePaymentsEnabled:source.onsitePaymentsEnabled} : {}),
     systemOpen: source.systemOpen === true, paymentsEnabled: source.paymentsEnabled === true,
     topupEnabled: source.topupEnabled === true, autoTopupEnabled: source.autoTopupEnabled === true,
     ...(typeof source.newTopupsEnabled==='boolean' ? {newTopupsEnabled:source.newTopupsEnabled} : {}),
@@ -2475,6 +2476,9 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
     const paymentBooth=order.source==='councilOnsite' || order.shopUid===RESERVATION_MERCHANT_UID ? 'council' : order.festivalBoothId;
     if (paymentBooth && config.paymentStops?.[paymentBooth]===true)
       throw new HttpsError('failed-precondition','이 부스는 결제가 일시 중지되었습니다.');
+    // 예약 결제가 아닌 주문은 모두 현장 QR 주문이다. 설정값이 없으면 켜진 것으로 본다.
+    if (order.source !== 'boothReservation' && config.onsitePaymentsEnabled === false)
+      throw new HttpsError('failed-precondition','현장 결제가 중지되었습니다.');
     const freeBoothOrder = order.amount === 0 && order.source !== "councilOnsite" && order.festivalBoothId && order.items?.length > 0 &&
       order.items.every(item => item.price === 0 && Number.isSafeInteger(item.quantity) && item.quantity > 0);
     if (config.festivalEnded === true || config.systemOpen === false || config.paymentsEnabled === false || (order.source === "boothReservation" && config.reservationsEnabled === false) || !Number.isSafeInteger(amount) || (!freeBoothOrder && amount < Number(config.minPayment || 1)) || amount > Number(config.maxPayment || 1000000)) throw new HttpsError("failed-precondition", "현재 결제할 수 없는 주문입니다.");

@@ -59,6 +59,7 @@ export const defaultConfig = {
   announcement: "",
   systemOpen: true,
   reservationsEnabled: true,
+  onsitePaymentsEnabled: true,
   paymentsEnabled: true,
   topupEnabled: true,
   refundEnabled: true,

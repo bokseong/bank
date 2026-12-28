@@ -53,3 +53,43 @@ for (const role of ['admin2','admin3']) test(role+' configures only the two fixe
   await assert.rejects(updateSettings.run({auth,data:{}}),{code:'permission-denied'});
   for(const id of ['', 'qr-other', 'council-donate']) await assert.rejects(save({id,name:'시험',products:[]}),{code:'permission-denied'});
 });
+
+test('booth mode changes onsite, reservation and rest together',async t=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), ref=db.doc('info/booths/items/mode-mine'), council=db.doc('reservation/council/settings/onsiteQr');
+  const before=await council.get();
+  t.after(async()=>{ await ref.delete(); if(before.exists) await council.set(before.data()); else await council.delete(); });
+  await ref.set({name:'상태 부스',managerUids:['mode-rep'],floor:2,roomId:'c1-2',visible:true,products:[{name:'체험',price:100}]});
+  await db.doc('users/mode-rep').set({role:'booth_rep',status:'active',boothSession:{boothId:'mode-mine',authTime:7}});
+  await db.doc('users/mode-member').set({role:'member',status:'active'});
+  await db.doc('users/mode-support').set({role:'support',status:'active'});
+  const run=(uid,action,data={},boothId='mode-mine')=>festivalDesk.run({auth:{uid,token:{email_verified:true,auth_time:7}},data:{action,boothId,...data}});
+  const mode=(value,minutes)=>run('mode-rep','setBoothMode',{mode:value,minutes});
+  const flags=async()=>{const d=(await ref.get()).data();return [d.onsiteQrEnabled,d.reservationEnabled];};
+  assert.deepEqual(await mode('onsite'),{enabled:true,reservationEnabled:false,breakUntil:0});
+  assert.deepEqual(await flags(),[true,false]);
+  // 휴식은 쉬기 전 방식을 남겨 두고 새 결제를 막는다.
+  const rest=await mode('rest',10);
+  assert.ok(rest.breakUntil>Date.now()+590000);
+  assert.deepEqual(await flags(),[true,false]);
+  await assert.rejects(run('mode-rep','order',{items:[{index:0,name:'체험',price:100,quantity:1}]}),{code:'failed-precondition'});
+  // 현장만 → 예약만도 한 번에 바뀌고 휴식이 끝난다.
+  await mode('book');
+  assert.deepEqual(await flags(),[false,true]);
+  assert.equal((await ref.get()).get('breakUntil'),0);
+  await mode('all');
+  assert.deepEqual(await flags(),[true,true]);
+  for(const [value,minutes] of [['none'],[undefined],['rest'],['rest',0],['rest',1441],['rest',1.5]]) await assert.rejects(mode(value,minutes),{code:'invalid-argument'});
+  await assert.rejects(run('mode-member','setBoothMode',{mode:'book'}),{code:'permission-denied'});
+  await assert.rejects(run('mode-rep','setBoothMode',{mode:'book'},'council'),{code:'permission-denied'});
+  assert.equal((await run('mode-support','setBoothMode',{mode:'book'},'council')).enabled,false);
+  await assert.rejects(run('mode-support','setBoothMode',{mode:'rest',minutes:10},'council'),{code:'invalid-argument'});
+  // 알림 기준과 기존 QR 접수는 받을 방식을 건드리지 않고 따로 저장한다.
+  await mode('onsite');
+  assert.deepEqual(await run('mode-rep','setQueueSettings',{alertAhead:3}),{alertAhead:3});
+  assert.deepEqual(await run('mode-rep','setQueueSettings',{acceptIssuedQr:false}),{acceptIssuedQr:false});
+  await assert.rejects(run('mode-rep','setQueueSettings',{}),{code:'invalid-argument'});
+  await assert.rejects(run('mode-rep','setQueueSettings',{acceptIssuedQr:'no'}),{code:'invalid-argument'});
+  assert.deepEqual(await run('mode-rep','onsiteQrSettings'),{enabled:true,reservationEnabled:false,alertAhead:3,acceptIssuedQr:false});
+});
