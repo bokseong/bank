@@ -10,12 +10,12 @@ export function preference(settings, boothId) {
   return {enabled: booth?.enabled ?? settings.enabled ?? true, extra: booth?.extra ?? settings.extra ?? []};
 }
 
-// 모든 부스는 앞에 한 팀 남았을 때와 내 차례에만 대기 알림을 보낸다.
-export function alertThresholds() {
-  return [0, 1];
+// 내 차례 알림은 부스별 사전 알림과 독립적으로 유지한다.
+export function alertThresholds(ahead) {
+  return [0, Number.isInteger(ahead) && ahead >= 1 && ahead <= 99 ? ahead : 1];
 }
 
-export function dueTimes(ahead, previous, delivered) {
-  return alertThresholds().filter(n=>!delivered.includes(n) && (n === ahead ||
+export function dueTimes(ahead, previous, delivered, alertAhead) {
+  return alertThresholds(alertAhead).filter(n=>!delivered.includes(n) && (n === ahead ||
     (Number.isInteger(previous) && previous > n && ahead < n)));
 }

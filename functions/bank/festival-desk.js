@@ -139,15 +139,36 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       return { booths: result.docs.filter(d=>!d.get('archived') && (role==='admin1' || d.id!=='council-donate')).map(d => ({ id:d.id, name:d.data().name })) };
     }
     const boothId = (input.boothId==='council-food' ? 'council' : id(input.boothId));
-    if (['onsiteQrSettings','setOnsiteQrEnabled'].includes(action)) {
+    if (['onsiteQrSettings','setOnsiteQrEnabled','setQueueSettings','cancelOnsiteOrder'].includes(action)) {
       const boothRef = db.doc('info/booths/items/'+boothId);
       const booth = (await tx.get(boothRef)).data();
       if (boothId !== 'council' && (!booth || booth.archived)) throw new HttpsError('not-found','부스가 없습니다.');
       // 관리자는 모든 부스, 부스 관리자는 부스 모드로 들어간 자기 부스, 축준위와 학생회는 학생회 부스만.
       if (!boothStaffScope(user,auth,booth,boothId)) deny();
       const ref = boothId === 'council' ? db.doc('reservation/council/settings/onsiteQr') : boothRef;
-      const enabled = boothId === 'council' ? (await tx.get(ref)).get('onsiteQrEnabled') === true : booth.onsiteQrEnabled !== false;
-      if (action === 'onsiteQrSettings') return {enabled};
+      if (boothId === 'council-donate') deny();
+      if (action === 'cancelOnsiteOrder') {
+        const orderRef = db.collection('bank/checkout/orders').doc(id(input.orderId));
+        const order = (await tx.get(orderRef)).data();
+        if (!order || order.issuerUid !== auth.uid ||
+            (boothId === 'council' ? order.source !== 'councilOnsite' : order.source || order.festivalBoothId !== boothId)) deny();
+        if (order.status === 'cancelled') return {status:'cancelled'};
+        if (order.status !== 'pending') throw new HttpsError('failed-precondition','이미 처리된 주문입니다. 결제 내역을 확인하세요.');
+        tx.update(orderRef,{status:'cancelled',cancelledAt:FieldValue.serverTimestamp()});
+        tx.update(db.doc('bank/checkout/onsiteStatus/'+orderRef.id),{status:'cancelled'});
+        return {status:'cancelled'};
+      }
+      const policy = boothId === 'council' ? (await tx.get(ref)).data() || {} : booth;
+      const enabled = boothId === 'council' ? policy.onsiteQrEnabled === true : policy.onsiteQrEnabled !== false;
+      if (action === 'onsiteQrSettings') return {enabled,reservationEnabled:policy.reservationEnabled !== false,alertAhead:policy.alertAhead ?? 1};
+      if (action === 'setQueueSettings') {
+        const {reservationEnabled,alertAhead} = input;
+        if (typeof reservationEnabled !== 'boolean' || !Number.isInteger(alertAhead) || alertAhead < 1 || alertAhead > 99)
+          throw new HttpsError('invalid-argument','알림 기준을 1~99팀으로 입력하세요.');
+        if (!reservationEnabled && !enabled) throw new HttpsError('failed-precondition','먼저 현장 QR 결제를 켜세요.');
+        tx.set(ref,{reservationEnabled,alertAhead},{merge:true});
+        return {reservationEnabled,alertAhead};
+      }
       if (typeof input.enabled !== 'boolean') throw new HttpsError('invalid-argument','현장 QR 결제 허용 여부를 선택하세요.');
       tx.set(ref,{onsiteQrEnabled:input.enabled,
         ...(boothId !== 'council' && {updatedBy:auth.uid,operatorChangedAt:FieldValue.serverTimestamp()})},{merge:true});
@@ -222,7 +243,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       const site = action === 'catalog' ? await tx.get(db.doc('info/site')) : null;
       const awaitingProducts=['council-photo','council-keyring'].includes(boothId) && !booth.products?.length;
       if (action === 'catalog') return {
-        awaitingProducts,boothName:booth.name, acceptingNow:!awaitingProducts && site.get('festivalEnded')!==true && !paused && site.get('paymentStops')?.[boothId]!==true && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
+        awaitingProducts,onsiteOnly:booth.reservationEnabled===false,boothName:booth.name, acceptingNow:booth.reservationEnabled!==false && !awaitingProducts && site.get('festivalEnded')!==true && !paused && site.get('paymentStops')?.[boothId]!==true && site.get('systemOpen') !== false && site.get('reservationsEnabled') !== false && site.get('paymentsEnabled') !== false,
         menus:catalogProducts(booth.products).map((p,index)=>({id:String(index), productId:p.productId, name:p.name, price:p.price,
           description:p.description || '', optionGroups:p.optionGroups || [], paused:p.soldOut ? {label:'품절'} : null}))
       };
@@ -313,8 +334,17 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       if (!booking && booth.onsiteQrEnabled === false) throw new HttpsError('failed-precondition','현장 QR 결제가 중지되었습니다.');
       const orders = db.collection('bank/checkout/orders');
       const key = booking ? createHash('sha256').update(JSON.stringify([auth.uid, boothId, id(input.operationId)])).digest('hex') : null;
-      const order = booking ? orders.doc(key) : orders.doc();
-      const prior = booking ? (await tx.get(order)).data() : null;
+      const onsiteKey = !booking && input.operationId != null
+        ? createHash('sha256').update(JSON.stringify(['onsite',auth.uid,boothId,id(input.operationId)])).digest('hex') : null;
+      const order = key || onsiteKey ? orders.doc(key || onsiteKey) : orders.doc();
+      const prior = key || onsiteKey ? (await tx.get(order)).data() : null;
+      const fingerprint = onsiteKey ? createHash('sha256').update(JSON.stringify(input.items ?? [input.index,input.productId,input.name])).digest('hex') : null;
+      if (prior && !booking) {
+        if (prior.fingerprint !== fingerprint || prior.status !== 'pending' || prior.expiresAt.toMillis() <= Date.now())
+          throw new HttpsError('already-exists','기존 주문 상태를 확인한 뒤 새로 발급하세요.');
+        return {orderId:order.id,shopId:prior.shopUid,amount:prior.amount,expiresAt:prior.expiresAt.toMillis()};
+      }
+      if (booking && booth.reservationEnabled === false) throw new HttpsError('failed-precondition','현장 결제만 가능합니다.');
       // 연장 후에도 동일한 주문 ID와 현재 유효한 만료 시각을 돌려준다.
       if (prior) return {...prior.bookingResult, expiresAt:prior.expiresAt.toMillis()};
       const config = (await tx.get(db.doc('info/site'))).data() || {};
@@ -349,6 +379,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
         amount += priced.price * line.quantity;
         quantity += line.quantity;
         return {productId:product.productId,name:priced.name,price:priced.price,quantity:line.quantity,
+          ...(!booking && product.optionGroups?.length && {choiceKey:priced.key}),
           ...(priced.options.length ? {baseName:product.name,options:priced.options} : {})};
       });
       if (booking && (quantity > 30 || amount > 500000)) throw new HttpsError('invalid-argument','한 예약의 수량 또는 금액 한도를 넘었습니다.');
@@ -363,7 +394,11 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       const result = {orderId:order.id,shopId:merchantUid,expiresAt:until};
       // catalogProducts derives the same legacy IDs on every read. Persist them only on a catalog edit.
       if (booking) tx.set(guard,{lastAt:now,pending:[...pending,{id:order.id,until}]});
-      tx.create(order,{...(booking ? {source:'boothReservation',bookingUid:auth.uid,bookingResult:result} : {}),shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(until)});
+      if (onsiteKey) {
+        result.amount = amount;
+        tx.create(db.doc('bank/checkout/onsiteStatus/'+order.id),{issuerUid:auth.uid,status:'pending'});
+      }
+      tx.create(order,{...(onsiteKey && {issuerUid:auth.uid,fingerprint}),...(booking ? {source:'boothReservation',bookingUid:auth.uid,bookingResult:result} : {}),shopUid:merchantUid,shopName:booth.name,festivalBoothId:boothId,productName,items,quantity,amount,status:'pending',createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(until)});
       return result;
     }
     return handleSales(tx,db,auth,input,ref,booth,false);

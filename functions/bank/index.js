@@ -15,7 +15,7 @@ import { beforeUserSignedIn } from 'firebase-functions/v2/identity';
 import { lockExposed, registerKey, startKey, verifyKey } from './passkeys.js';
 import { grantRef, paymentSecurity, requireApproval } from './payment-security.js';
 import { checkLoginStatus, checkSession } from './operator-auth.js';
-import {catalogProducts,legacyMatch,normalizeOptionGroups,saveProducts} from './booth-products.js';
+import {catalogProducts,legacyMatch,priceLine,normalizeOptionGroups,saveProducts} from './booth-products.js';
 import {inboxRef,ledgerNotice} from './inbox.js';
 import {heartbeat,legacyNotification,deviceStatus,checkCollectorHealth,resumeCollectors} from './collector-health.js';
 import {alertAdministrators,notifyPersonal,notifyTopupExpiry,topupNotice,notifyOperations} from './wait-alerts.js';
@@ -2516,7 +2516,10 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
         return !matched[i] || matched[i].soldOut;
       });
       if (blocked) throw new HttpsError('failed-precondition','품절되거나 판매가 종료된 상품은 결제할 수 없습니다.');
-      const available = lines.every((line,i) => matched[i]?.name === line.name && matched[i]?.price === line.price && !matched[i]?.soldOut);
+      const available = () => lines.every((line,i) => {
+        const current = priceLine(matched[i],line.choiceKey ? JSON.parse(line.choiceKey) : undefined);
+        return current.name === line.name && current.price === line.price;
+      });
       if (order.source === 'boothReservation') {
         if (!booth.visible || booth.breakActive || booth.breakUntil > Date.now() || payerSnap.get('withdrawalId')) throw new HttpsError('failed-precondition','지금은 예약을 확정할 수 없습니다.');
         const guard = db.doc('reservation/'+boothRef.id).collection('bookingLimits').doc(request.auth.uid);
@@ -2525,7 +2528,7 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
         if (limits) tx.update(guard,{pending:limits.pending.filter(entry=>entry.id !== orderId)});
       } else {
         if (booth.onsiteQrEnabled === false) throw new HttpsError("failed-precondition","현장 QR 결제가 중지되었습니다.");
-        if (booth.acceptIssuedQr === false && (booth.breakActive || booth.breakUntil > Date.now() || !available)) {
+        if (booth.acceptIssuedQr === false && (booth.breakActive || booth.breakUntil > Date.now() || !available())) {
           throw new HttpsError("failed-precondition","휴식 또는 품절로 기존 QR 결제가 마감되었습니다.");
         }
         waitRowId = joinBooth(tx, boothRef, booth, request.auth.uid, payerSnap.get('name'), order.items || [],ctx).rowId;
@@ -2537,6 +2540,9 @@ async function payOne(tx,ctx,{request,orderId,orderRef,transactionRef,shopUid,bo
       tx.update(payerSnap.ref, { balanceVersion:FieldValue.increment(1), balance: Number(payerSnap.data().balance || 0) - amount, lastTransactionId: transactionRef.id, updatedAt: FieldValue.serverTimestamp() });
       ctx.total+=amount;
       ctx.lastId=transactionRef.id;
+    }
+    if (order.issuerUid && order.fingerprint) {
+      tx.update(db.doc('bank/checkout/onsiteStatus/'+orderId),{status:'paid',amount,receipt:waitRowId || transactionRef.id});
     }
     tx.update(orderRef, { ...(waitRowId ? {waitRowId,...reservation} : {}), status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp() });
     tx.create(transactionRef, { ...reservation, ...(freeBoothOrder ? {free:true} : {}), type:order.source === "councilOnsite" ? "reservation_payment" : "payment", payerUid: request.auth.uid, boothUid: order.shopUid, boothName: String(order.shopName || "상점").slice(0, 60), buyerStudentId: String(payerSnap.get("studentId") || ""), amount, memo: `${String(order.productName || "상품").slice(0, 80)} ${Number(order.quantity || 1)}개`.slice(0, 120), orderId, participantUids: [request.auth.uid, order.shopUid], createdAt: FieldValue.serverTimestamp() });

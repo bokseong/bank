@@ -99,14 +99,18 @@ export const waitAlertSettings = onCall({region,enforceAppCheck:true},async requ
   });
 });
 
-async function evaluate(row, observed) {
+async function boothAlert(boothId) {
+  const path = boothId === 'council' ? 'reservation/council/settings/onsiteQr' : 'info/booths/items/'+boothId;
+  return (await getFirestore().doc(path).get()).get('alertAhead');
+}
+async function evaluate(row, observed, alertAhead) {
   if (!row.uid || row.status === 'held') return;
   const db=getFirestore(), ref=db.collection('reservation/_alerts/waitAlertProgress').doc(digest(JSON.stringify([row.boothId,row.id])));
   await db.runTransaction(async tx=>{
     const stateDoc=await tx.get(ref);
     const state=stateDoc.data() || {};
     if (state.observed > observed) return;
-    const due=dueTimes(row.ahead,state.ahead,state.sent || []);
+    const due=dueTimes(row.ahead,state.ahead,state.sent || [],alertAhead);
     if (!due.length && state.ahead === row.ahead) return;
     tx.set(ref,{observed,ahead:row.ahead,sent:[...(state.sent || []),...due]});
     if (due.length) {
@@ -150,13 +154,15 @@ async function queueChanged(event,boothId) {
   const rows=await activeLine(queueDb(boothId),boothId);
   const appended = boothId !== 'council' && !prev && next;
   const affected = appended ? rows.filter(r=>r.id===event.params.id) : rows;
-  for(let i=0;i<affected.length;i+=25) await Promise.all(affected.slice(i,i+25).map(r=>evaluate(r,r.observed)));
+  if (!affected.length) return;
+  const alertAhead = await boothAlert(boothId);
+  for(let i=0;i<affected.length;i+=25) await Promise.all(affected.slice(i,i+25).map(r=>evaluate(r,r.observed,alertAhead)));
 }
 export const classWaitChanged=onDocumentWritten({region,retry:true,document:'reservation/{boothId}/tickets/{id}'},e=>e.params.boothId==='council' ? null : queueChanged(e,e.params.boothId));
 export const councilWaitChanged=onDocumentWritten({region,retry:true,document:'reservation/council/tickets/{id}'},e=>queueChanged(e,'council'));
 export const waitPreferencesChanged=onDocumentWritten({region,retry:true,document:'reservation/_alerts/waitAlertSettings/{uid}'},async e=>{
   const rows=await ownWaits(getFirestore(),getFirestore(),e.params.uid);
-  await Promise.all(rows.map(row=>evaluate(row,row.observed)));
+  await Promise.all(rows.map(async row=>evaluate(row,row.observed,await boothAlert(row.boothId))));
 });
 export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reservation/_alerts/waitAlertProgress/{ticket}/waitDeliveries/{id}'},async e=>{
   const ref=e.data.ref, job=e.data.data(), db=getFirestore();
@@ -174,7 +180,7 @@ export const sendWaitPush=onDocumentCreated({region,retry:true,document:'reserva
     message = {booth:reservation.boothName,status:job.status,number:reservation.reservationNo || reservation.number};
   } else {
     const row=source.find(r=>r.id===job.rowId && r.uid===job.uid);
-    if (!row || row.ahead !== job.ahead || !alertThresholds().includes(job.threshold)) return;
+    if (!row || row.ahead !== job.ahead || !alertThresholds(await boothAlert(job.boothId)).includes(job.threshold)) return;
     message = {booth:row.booth,ahead:row.ahead};
   }
   const text=job.status ? {preparing:'예약 준비 중입니다.',ready:'준비가 완료되었습니다. 부스에서 수령해 주세요.',picked_up:'수령이 완료되었습니다.'}[job.status]

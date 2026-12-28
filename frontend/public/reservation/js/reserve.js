@@ -84,6 +84,7 @@ function renderReservationScreen() {
     ? '메뉴를 미리 선택할 수 있습니다. 예약을 완료하려면 인터넷 연결이 필요합니다.'
     : settings?.acceptingNow ? '' : settings?.pause ? `지금은 예약을 잠시 받지 않아요 · ${settings.pause.label} · ${pauseUntilText(settings.pause.until)}` : '현재 새 예약 접수가 중지되었습니다. 기존 예약은 조회할 수 있습니다.';
   if (!boothId && !settings?.backendUnavailable && !settings?.pause) qs('#reserve-state').textContent = reservationHours(settings);
+  if (settings?.onsiteOnly) qs('#reserve-state').textContent = '현장 결제만 받습니다. 기존 예약은 조회할 수 있습니다.';
   if (settings?.awaitingProducts) qs('#reserve-state').textContent = '관리자가 예약 상품과 가격을 등록하면 접수를 시작합니다.';
   show(qs('#reserve-state'), !boothId || !settings?.acceptingNow || settings?.backendUnavailable);
   show(qs('#reserve-card'), true);

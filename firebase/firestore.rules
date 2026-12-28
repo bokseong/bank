@@ -77,6 +77,9 @@ service cloud.firestore {
       allow read: if canReadLedgerEntry();
       allow update,delete: if false;
     }
+    match /bank/checkout/onsiteStatus/{id} {
+      allow get: if activeUser() && resource.data.issuerUid == request.auth.uid;
+    }
     match /bank/checkout/orders/{id} {
       allow get: if admin1() || (payer() && (resource.data.get('payerUid',null) == request.auth.uid || openOrder()));
       allow list: if admin1();

@@ -335,7 +335,7 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
           ))}
         </div>
       )}
-      {tab === 'sell' && <SellTab boothId={booth.id} council={council} canStock={full && !council} canSetQr={full || councilAdmin} />}
+      {tab === 'sell' && <SellTab key={booth.id} boothId={booth.id} council={council} canStock={full && !council} canSetQr={full || councilAdmin} />}
       {tab === 'queue' && <QueueTab boothId={booth.id} council={council} scope={scope} />}
       {tab === 'info' && <InfoTab booth={booth} creating={creating} admin={admin} councilAdmin={councilAdmin} rooms={rooms} categories={categories} onSaved={onChanged} />}
       {tab === 'info' && scope==='manager' && !councilAdmin && !admin && !creating && !booth.archived && <BoothBanner key={booth.id} boothId={booth.id} />}
@@ -396,6 +396,10 @@ function BoothHeader({ booth, council, rooms, canRest, onChanged }) {
 
 function SellTab({ boothId, council, canStock, canSetQr }) {
   const [enabled, setEnabled] = useState(null);
+  const [onsiteOnly, setOnsiteOnly] = useState(false);
+  const [ahead, setAhead] = useState('1');
+  const pending = useRef(null);
+  const running = useRef(false);
   const [products, setProducts] = useState(null);
   const [cart, setCart] = useState([]);
   const [picking, setPicking] = useState(null);
@@ -417,7 +421,11 @@ function SellTab({ boothId, council, canStock, canSetQr }) {
   useEffect(() => {
     let current = true;
     desk('onsiteQrSettings', { boothId }).then((settings) => {
-      if (current) setEnabled(settings.enabled);
+      if (current) {
+        setEnabled(settings.enabled);
+        setOnsiteOnly(settings.reservationEnabled === false);
+        setAhead(String(settings.alertAhead ?? 1));
+      }
     }).catch((error) => { if (current) setSettingsError(friendlyError(error)); });
     loadProducts(boothId).then((list) => {
       if (current) setProducts(list);
@@ -425,9 +433,10 @@ function SellTab({ boothId, council, canStock, canSetQr }) {
     return () => { current = false; };
   }, [boothId, revision]);
   async function run(work) {
-    if (busy) return;
+    if (running.current) return;
+    running.current = true;
     setBusy(true); setMessage('');
-    try { await work(); } catch (error) { setMessage(friendlyError(error)); } finally { setBusy(false); }
+    try { await work(); } catch (error) { setMessage(friendlyError(error)); } finally { running.current = false; setBusy(false); }
   }
   // 담은 줄: 같은 메뉴라도 옵션이 다르면 다른 줄이다.
   const items = cart.filter((line) => products?.[line.index] && !products[line.index].soldOut)
@@ -445,11 +454,26 @@ function SellTab({ boothId, council, canStock, canSetQr }) {
   }
   const stepLine = (key, delta) => setCart((prev) => prev.map((line) => line.key === key ? { ...line, quantity: Math.min(99, line.quantity + delta) } : line).filter((line) => line.quantity > 0));
   const plainKey = (index) => lineKey(index, []);
+  const limited = index => council && (countOf(index) >= 10 || count >= 30 ||
+    (!countOf(index) && items.length >= 10) || total + products[index].price > 500000);
   async function issue() {
-    const order = council
-      ? await call('issueCouncilOnsiteOrder', { items: items.map((line) => ({ menuId: products[line.index].id, quantity: line.quantity })) }, { limitedUseAppCheckTokens: true })
-      : await desk('order', { boothId, items: items.map(({ index, productId, name, price, quantity, choices }) => ({ index, productId, name, price, quantity, ...(choices.length ? { choices } : {}) })) });
-    setQr({ value: order.paymentUrl || makePaymentUrl(order), total, items: items.map((line) => ({ name: line.label, quantity: line.quantity })), issuedAt: serverTime(), expiresAt: order.expiresAt });
+    const lines = council
+      ? items.map(line => ({menuId:products[line.index].id,quantity:line.quantity}))
+      : items.map(({index,productId,name,price,quantity,choices}) => ({index,productId,name,price,quantity,...(choices.length ? {choices} : {})}));
+    const key = JSON.stringify(lines);
+    if (pending.current?.key !== key) pending.current = {key,operationId:crypto.randomUUID()};
+    const payload = {items:lines,operationId:pending.current.operationId};
+    let order;
+    try {
+      order = council
+        ? await call('issueCouncilOnsiteOrder', payload, { limitedUseAppCheckTokens: true })
+        : await desk('order', { boothId, ...payload });
+    } catch (error) {
+      if (error.code === 'functions/already-exists') pending.current = null;
+      throw error;
+    }
+    pending.current = null;
+    setQr({ boothId, orderId:order.orderId, value: order.paymentUrl || makePaymentUrl(order), total:order.amount ?? total, items: items.map((line) => ({ name: line.label, quantity: line.quantity })), issuedAt: serverTime(), expiresAt: order.expiresAt });
     setCart([]);
   }
   return (
@@ -462,7 +486,26 @@ function SellTab({ boothId, council, canStock, canSetQr }) {
         </label>
         {settingsError && <p className="bm-message" role="status">QR 설정을 불러오지 못했어요. {settingsError}</p>}
       </div>
+      {canSetQr && enabled !== null && <form className="bm-card bm-queue-policy" onSubmit={e => {
+        e.preventDefault();
+        run(async () => {
+          await desk('setQueueSettings',{boothId,reservationEnabled:!onsiteOnly,alertAhead:Number(ahead)});
+          setMessage('예약·알림 설정을 저장했어요.');
+        });
+      }}>
+        <label className="bm-switch"><span><b>현장 결제만 받기</b><small>새 예약을 막고 기존 예약은 유지해요.</small></span>
+          <input type="checkbox" role="switch" checked={onsiteOnly} disabled={busy} onChange={e=>setOnsiteOnly(e.target.checked)} />
+        </label>
+        <label>앞에 몇 팀 남으면 알릴까요?
+          <input type="number" min="1" max="99" required inputMode="numeric" value={ahead} disabled={busy} onChange={e=>setAhead(e.target.value)} />
+        </label>
+        <small>1~99팀 중 선택해요. 기본은 1팀이고 내 차례에도 알려요.</small>
+        {onsiteOnly && !enabled && <small>현장 결제를 받으려면 위의 현장 QR 결제를 켜세요.</small>}
+        <button className="plain bm-btn bm-btn--ghost" disabled={busy || (onsiteOnly && !enabled)}>예약·알림 설정 저장</button>
+        {message && <span role="status">{message}</span>}
+      </form>}
       <div className="bm-card">
+        {council && <small>메뉴당 10개 · 최대 10종, 총 30개 · 500,000원까지</small>}
         <div className="bm-card__head"><h3>결제할 상품 선택</h3><button type="button" className="plain bm-btn bm-btn--ghost bm-btn--sm" disabled={busy} onClick={refresh}>새로고침</button></div>
         <p className="bm-sub">{enabled === false ? '현장 QR 결제가 꺼져 있어 결제 QR을 띄울 수 없어요.' : '수량을 정하고 아래 버튼으로 결제 QR을 띄워요.'}</p>
         {productsError ? <p className="bm-message" role="status">상품 목록을 불러오지 못했어요. {productsError}</p>
@@ -486,7 +529,7 @@ function SellTab({ boothId, council, canStock, canSetQr }) {
                   <span className="bm-stepper" aria-label={`${p.name} 수량`}>
                     <button type="button" className="plain" aria-label={`${p.name} 하나 빼기`} disabled={!countOf(index) || enabled === false} onClick={() => stepLine(plainKey(index), -1)}>−</button>
                     <output>{countOf(index)}</output>
-                    <button type="button" className="plain" aria-label={`${p.name} 하나 더하기`} disabled={enabled === false} onClick={() => addLine(index)}>+</button>
+                    <button type="button" className="plain" aria-label={`${p.name} 하나 더하기`} disabled={enabled !== true || limited(index)} onClick={() => addLine(index)}>+</button>
                   </span>
                 ))}
               </li>
@@ -510,7 +553,7 @@ function SellTab({ boothId, council, canStock, canSetQr }) {
           </ul>
         </div>
       )}
-      {message && <p className="bm-message" role="status">{message}</p>}
+      {!canSetQr && message && <p className="bm-message" role="status">{message}</p>}
       {picking !== null && products?.[picking] && <OptionSheet product={products[picking]} onClose={() => setPicking(null)} onAdd={(choices) => { addLine(picking, choices); setPicking(null); }} />}
       <div className="bm-paybar">
         <span><small>합계 {count}개</small><strong>{won(total)}</strong></span>
@@ -521,26 +564,53 @@ function SellTab({ boothId, council, canStock, canSetQr }) {
   );
 }
 
-// 구매자가 휴대폰으로 찍기 쉽게 QR을 화면 가득 크게 띄운다. 발급 후 3분 동안 유효하다.
+// 구매자가 휴대폰으로 찍기 쉽게 QR을 화면 가득 크게 띄운다. 서버가 지정한 시각에 만료된다.
 function PaymentQrSheet({ qr, onClose }) {
   const now=useServerTimer();
-  useEffect(() => {
-    let lock;
-    navigator.wakeLock?.request('screen').then((l) => { lock = l; }).catch(() => {});
-    return () => { lock?.release?.().catch(() => {}); };
-  }, []);
+  const [result,setResult] = useState(null);
+  const [warning,setWarning] = useState('');
+  const [cancelling,setCancelling] = useState(false);
   const left = Math.max(0, Math.ceil(((qr.expiresAt || qr.issuedAt + QR_SECONDS * 1000) - now) / 1000));
+  const live = left > 0 && !result;
+  useEffect(() => {
+    if (!live) return;
+    let lock, closed = false;
+    navigator.wakeLock?.request('screen').then(l => {
+      if (closed) return l.release();
+      lock = l;
+    }).catch(() => {});
+    const stop = onSnapshot(doc(db,'bank','checkout','onsiteStatus',qr.orderId), snap => {
+      if (snap.metadata?.fromCache) return;
+      const status = snap.data();
+      if (['paid','cancelled'].includes(status?.status)) setResult(status);
+      else if (!status) setWarning('결제 내역에서 입금 여부를 확인하세요.');
+    }, () => setWarning('실시간 확인이 중단됐어요. 결제 내역을 확인하세요.'));
+    return () => { closed = true; stop(); lock?.release?.().catch(() => {}); };
+  }, [live,qr.orderId]);
+  async function cancel() {
+    if (cancelling || !window.confirm('이 QR을 취소할까요? 취소하면 결제할 수 없어요.')) return;
+    setCancelling(true);
+    try {
+      setResult(await desk('cancelOnsiteOrder',{boothId:qr.boothId,orderId:qr.orderId}));
+    } catch { setWarning('취소를 확인하지 못했어요. 결제 내역을 먼저 확인하세요.'); }
+    finally { setCancelling(false); }
+  }
   return (
     <div className="bm-qr" role="dialog" aria-modal="true" aria-label="현장 결제 QR">
-      <p className="bm-qr__amount">{won(qr.total)}</p>
+      <p className="bm-qr__amount">{won(result?.amount ?? qr.total)}</p>
       <p className="bm-qr__items">{qr.items.map((line) => `${line.name} ${line.quantity}개`).join(' · ')}</p>
-      <div className={`bm-qr__code${left === 0 ? ' expired' : ''}`}>
-        <QRCodeSVG value={qr.value} size={512} level="M" title={`${won(qr.total)} 현장 결제 QR`} />
-        {left === 0 && <span>시간이 지났어요. 닫고 다시 띄워 주세요.</span>}
-      </div>
-      <p className="bm-qr__hint">구매자가 복성페이 앱의 <b>QR 결제</b>로 찍어요</p>
-      <p className={`bm-qr__timer${left <= 30 ? ' soon' : ''}`}>{left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} 남음` : '만료됨'}</p>
-      <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" onClick={onClose}>닫기</button>
+      {live ? <>
+        <div className="bm-qr__code">
+          <QRCodeSVG value={qr.value} size={512} level="M" title={`${won(qr.total)} 현장 결제 QR`} />
+        </div>
+        <p className="bm-qr__hint">구매자가 복성페이 앱의 <b>QR 결제</b>로 찍어요</p>
+        <p className={`bm-qr__timer${left <= 30 ? ' soon' : ''}`}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} 남음</p>
+        <small>닫아도 만료 전까지 결제할 수 있어요.</small>
+        <button type="button" className="plain bm-btn bm-btn--ghost" disabled={cancelling} onClick={cancel}>주문 취소</button>
+      </> : <p role="status">{result?.status === 'paid' ? '결제 완료 · 영수증 '+result.receipt :
+        result ? '주문을 취소했어요.' : 'QR이 만료됐어요. 결제 내역을 확인하세요.'}</p>}
+      {!result && warning && <p role="alert">{warning}</p>}
+      <button type="button" className="plain bm-btn bm-btn--primary bm-btn--block" disabled={cancelling} onClick={onClose}>{result ? '다음 결제' : '닫기'}</button>
     </div>
   );
 }

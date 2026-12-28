@@ -32,10 +32,10 @@ test('알림 시점은 1팀 전·내 차례·부스가 정한 팀 수뿐이다',
   assert.deepEqual(dueTimes(2,6,[]),[]);
   assert.deepEqual(dueTimes(1,null,[]),[1]);
 });
-test('예전 회차 설정과 발송 기록이 있어도 1팀 전과 내 차례에만 알린다',()=>{
-  assert.deepEqual(dueTimes(5,6,[],5),[]);
-  assert.deepEqual(dueTimes(4,6,[],5),[]);
-  assert.deepEqual(dueTimes(1,2,[5],5),[1]);
+test('부스가 지정한 팀 수를 통과해도 한 번만 알리고 내 차례 알림을 유지한다',()=>{
+  assert.deepEqual(dueTimes(5,6,[],5),[5]);
+  assert.deepEqual(dueTimes(4,6,[],5),[5]);
+  assert.deepEqual(dueTimes(1,2,[5],5),[]);
   assert.deepEqual(dueTimes(0,1,[5,1],5),[0]);
   assert.deepEqual(dueTimes(0,0,[5,1,0]),[]);
 });

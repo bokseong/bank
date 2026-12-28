@@ -51,3 +51,25 @@ test('보류 중 설정 변경은 내 차례 알림을 소진하지 않고 복�
   await refresh();
   assert.deepEqual((await deliveries.get()).docs.map(d=>d.get('threshold')),[0]);
 });
+
+test('부스별 사전 알림 시점에 한 번만 보내고 내 차례 알림은 유지한다', async () => {
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const db=getFirestore(), uid='ahead-user', boothId='ahead-booth', id='ahead-ticket';
+  await db.doc('info/booths/items/'+boothId).set({alertAhead:3});
+  const tickets=db.collection('reservation/'+boothId+'/tickets');
+  await tickets.doc(id).set({uid,number:4,status:'preparing'});
+  const front=[1,2,3].map(n=>tickets.doc('front'+n));
+  await Promise.all(front.map((ref,i)=>ref.set({uid:'user'+i,number:i+1,status:'preparing'})));
+  const key=createHash('sha256').update(JSON.stringify([boothId,id])).digest('hex');
+  const deliveries=db.collection('reservation/_alerts/waitAlertProgress/'+key+'/waitDeliveries');
+  const refresh=()=>waitPreferencesChanged.run({params:{uid}});
+  await refresh();
+  await refresh();
+  assert.ok((await deliveries.doc('3').get()).exists);
+  for (const ref of front) {
+    await ref.update({status:'picked_up'});
+    await refresh();
+  }
+  assert.deepEqual((await deliveries.get()).docs.map(d=>d.get('threshold')),[0,3]);
+});
