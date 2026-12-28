@@ -218,7 +218,7 @@ function OrderPay({ profile, config, refreshBalance }) {
       refund==="approved"?"환불이 완료되었습니다." : refund==="processing"?"환불 처리 중입니다." :
       paid?"이미 결제가 완료된 주문입니다." : "결제 기한이 지났습니다.";
     return <section className="panel pay">
-      <h2>학생회 부스 결제</h2>
+      <h2>학생회 먹거리 부스 결제</h2>
       <div className="invoice">
         <strong role="status">{title}</strong>
         {reservationCheckout?.reservationNo && <p>예약 번호 <strong>{reservationCheckout.reservationNo}</strong></p>}
@@ -236,7 +236,7 @@ function OrderPay({ profile, config, refreshBalance }) {
   }
   return (
     <section className="panel pay">
-      <h2>{reservationCheckout ? "학생회 부스 결제" : booking ? "부스 예약 결제" : "QR 결제"}</h2>
+      <h2>{reservationCheckout ? "학생회 먹거리 부스 결제" : booking ? "부스 예약 결제" : "QR 결제"}</h2>
       {reservationCheckout?.reservationNo && <p>예약 번호 <strong>{reservationCheckout.reservationNo}</strong></p>}
       {config.festivalEnded || !config.paymentsEnabled ? (
         <div className="error">현재 결제가 중지되어 있습니다.</div>
@@ -258,7 +258,7 @@ function OrderPay({ profile, config, refreshBalance }) {
             <form onSubmit={pay} className="invoice">
               <div className="invoice-title">
                 <span>결제 상점</span>
-                <strong>{reservationCheckout ? "복성고 학생회 부스" : invoice.shopName}</strong>
+                <strong>{reservationCheckout ? "복성고 학생회 먹거리 부스" : invoice.shopName}</strong>
               </div>
               <div className="invoice-amount">
                 <span>결제 금액</span>

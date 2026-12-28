@@ -913,7 +913,7 @@ function councilBookingDeadline(settings, now = Date.now()) {
   const end = settings?.reservationEndAt?.toMillis?.();
   if (settings?.acceptingReservations !== true || settings.breakActive || councilPauseActive(settings, "all") ||
       !(start <= now && now < end)) {
-    throw new HttpsError("failed-precondition", "현재 학생회 부스 예약 접수 시간이 아니거나 접수가 중지되었습니다.");
+    throw new HttpsError("failed-precondition", "현재 학생회 먹거리 부스 예약 접수 시간이 아니거나 접수가 중지되었습니다.");
   }
   return end;
 }
@@ -953,7 +953,7 @@ export const createReservationCheckout = onRequest({ region: REGION, serviceAcco
       }
       // 기존 예약 결제 상점의 누적 잔액은 절대 초기화하지 않는다.
       if (!merchantSnap.exists) {
-        tx.create(merchantRef, { name: "복성고 학생회 부스", studentId: "SYSTEM", role: "settlement", status: "active", balance: 0, systemMerchant: true, updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() });
+        tx.create(merchantRef, { name: "복성고 학생회 먹거리 부스", studentId: "SYSTEM", role: "settlement", status: "active", balance: 0, systemMerchant: true, updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() });
       }
       const expiresAt = Math.min(ticket.createdAt.toMillis() + RESERVATION_CHECKOUT_TTL_MS, deadline);
       if (expiresAt <= Date.now()) throw new HttpsError("failed-precondition", "예약 결제 시간이 만료되었습니다.");
@@ -1116,7 +1116,7 @@ async function payCouncilGroup(jobs) {
       total += checkout.amount;
       latest = transactionRef.id;
       tx.update(checkoutRef, { status: "paid", payerUid: request.auth.uid, transactionId: transactionRef.id, paidAt: FieldValue.serverTimestamp(), callbackState: "delivered", callbackDeliveredAt: FieldValue.serverTimestamp() });
-      tx.create(transactionRef, { type: "reservation_payment", festivalBoothId:'council-food', payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 학생회 부스", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, reservationNo: checkout.reservationNo, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
+      tx.create(transactionRef, { type: "reservation_payment", festivalBoothId:'council-food', payerUid: request.auth.uid, boothUid: RESERVATION_MERCHANT_UID, boothName: "복성고 학생회 먹거리 부스", amount: checkout.amount, memo: `${checkout.menuName} 예약 결제`.slice(0, 120), reservationId: checkout.reservationId, reservationNo: checkout.reservationNo, checkoutId: checkoutRef.id, participantUids: [request.auth.uid, RESERVATION_MERCHANT_UID], createdAt: FieldValue.serverTimestamp() });
       return { alreadyPaid: false, transactionId: transactionRef.id, checkout: { id: checkoutSnap.id, ...checkout } };
     });
     if(latest){
@@ -1395,7 +1395,7 @@ export const respondPaymentReversal = operationalCall('respondPaymentReversal',{
     if (!requestSnap.exists) throw new HttpsError("not-found", "환불·취소 요청을 찾을 수 없습니다.");
     const reversal = requestSnap.data();
     if (reversal.status !== "awaiting_consent") throw new HttpsError("failed-precondition", "이미 처리된 환불·취소 요청입니다.");
-    if (reversal.channel==='reservation') throw new HttpsError('permission-denied','학생회 부스에서 처리하세요.');
+    if (reversal.channel==='reservation') throw new HttpsError('permission-denied','학생회 먹거리 부스에서 처리하세요.');
     if (reversal.requesterUid === request.auth.uid || ![reversal.payerUid, reversal.shopUid].includes(request.auth.uid)) throw new HttpsError("permission-denied", "결제 상대방만 동의 또는 거절할 수 있습니다.");
     if (!approve) {
       tx.update(requestRef, { status: "declined", declinedBy: request.auth.uid, declinedAt: FieldValue.serverTimestamp() });
@@ -3061,7 +3061,7 @@ async function recordAuditRead(uid,collection,actorName) {
 
 // ── 학생회를 찾아라 빙고 ─────────────────────────────────────────────
 // 빙고판: bingo/state/boards/{uid} (본인만 읽기). 임원 상태: bingo/state/officers/{uid} (서버만).
-// 부스 칸은 결제 기록, 학생회 부스 칸은 예약 수령 기록으로 자동 체크하고, 학생회 칸만 임원 QR로 찍는다.
+// 부스 칸은 결제 기록, 학생회 먹거리 부스 칸은 예약 수령 기록으로 자동 체크하고, 학생회 칸만 임원 QR로 찍는다.
 const bingoBoardRef = (uid) => db.doc(`bingo/state/boards/${uid}`);
 const bingoOfficerRef = (uid) => db.doc(`bingo/state/officers/${uid}`);
 const BINGO_PAYMENT_TYPES = ["payment", "external_payment"];

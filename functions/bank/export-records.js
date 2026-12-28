@@ -192,7 +192,7 @@ export async function exportRecords(db,rt,{auth,data},actorName){
     if(!job.seq && category==='ledger'){
       booths=(await db.collection('info/booths/items').select('merchantUid','name').get()).docs
         .filter(d=>d.get('merchantUid')).map(d=>[d.get('merchantUid'),d.id,d.get('name')||'']);
-      booths.push(['reservation-system','council','학생회 부스']);
+      booths.push(['reservation-system','council','학생회 먹거리 부스']);
     }
     await save({...init,count,index:page.next?index:index+1,cursor:page.next,
       status:done?(count?'ready':'empty'):'loading'});

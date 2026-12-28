@@ -13,7 +13,7 @@ const meet = (key) => ({ id: `meet-${key}`, kind: CHARACTERS[key].rare ? "rare" 
 const CELLS = [
   meet("santa"),
   { id: "pay-먹거리", kind: "booth", payment: true, category: "먹거리", emoji: "🍡", label: "반 먹거리 부스에서 결제", kindLabel: "결제" },
-  { id: "council-booth", kind: "councilBooth", emoji: "🏫", label: "학생회 부스 들르기", kindLabel: "학생회" },
+  { id: "council-booth", kind: "councilBooth", emoji: "🏫", label: "학생회 먹거리 부스 들르기", kindLabel: "학생회" },
   { id: "spot-photo", kind: "booth", spot: "photo", emoji: "📸", label: "학생회 포토부스", kindLabel: "체험" },
   meet("teacher"),
   meet("rudolph"),

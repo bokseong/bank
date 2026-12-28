@@ -60,13 +60,13 @@ describe('개편한 빙고판(모든 학생 같은 구성)', () => {
   ];
   const paid = (cells) => cells.filter((cell) => cell.payment);
 
-  it('결제 1칸, 기부·포토부스·부적 키링, 학생회 부스, 임원 4칸으로 만든다', () => {
+  it('결제 1칸, 기부·포토부스·부적 키링, 학생회 먹거리 부스, 임원 4칸으로 만든다', () => {
     for (let i = 0; i < 200; i += 1) {
       const cells = createBoardCells(festival);
       expect(paid(cells)).toHaveLength(1);
       expect(cells.filter((cell) => cell.spot).map((cell) => cell.id).sort()).toEqual(['donation', 'spot-keyring', 'spot-photo']);
       expect(cells.filter((cell) => cell.join)).toHaveLength(0);
-      expect(cells.find((cell) => cell.kind === 'councilBooth')).toMatchObject({ label: '학생회 부스 들르기', kindLabel: '학생회' });
+      expect(cells.find((cell) => cell.kind === 'councilBooth')).toMatchObject({ label: '학생회 먹거리 부스 들르기', kindLabel: '학생회' });
       expect(cells.filter((cell) => cell.kind === 'council' || cell.kind === 'rare')).toHaveLength(4);
       for (const line of BINGO_LINES) expect(line.some((index) => isPlace(cells[index]))).toBe(true);
     }
@@ -97,9 +97,9 @@ describe('개편한 빙고판(모든 학생 같은 구성)', () => {
     expect(matchingBoothCells(legacy, {}, festival[1], 1000).map((cell) => cell.id)).toEqual(['join-체험']);
   });
 
-  it('이미 만든 판의 학생회 부스 칸도 새 이름으로 보여 준다', () => {
+  it('이미 만든 판의 학생회 먹거리 부스 칸도 새 이름으로 보여 준다', () => {
     const old = { id: 'council-booth', kind: 'councilBooth', emoji: '🍢', label: '학생회 먹거리 받기', kindLabel: '학생회 부스' };
-    expect(refreshCell(old)).toMatchObject({ id: 'council-booth', label: '학생회 부스 들르기', kindLabel: '학생회' });
+    expect(refreshCell(old)).toMatchObject({ id: 'council-booth', label: '학생회 먹거리 부스 들르기', kindLabel: '학생회' });
   });
 });
 

@@ -12,7 +12,7 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 messaging.onBackgroundMessage((payload) => {
-  const title = payload.notification?.title || '복성고 학생회 부스 · 조리 완료';
+  const title = payload.notification?.title || '복성고 학생회 먹거리 부스 · 조리 완료';
   const options = {
     icon: new URL('../icons/app-icon-192.png', self.location.href).href,
     badge: new URL('../icons/notification-badge.png', self.location.href).href,

@@ -308,7 +308,7 @@ qs('#refund-ticket').addEventListener('click', async ({ currentTarget: button })
   button.disabled = true;
   try {
     const { data } = await withProgress('환불을 처리하고 있어요', () => refundReservation({ transactionId }));
-    showToast(({ awaiting_consent: '학생회 부스의 환불 승인을 기다리고 있습니다.', processing: '환불을 접수했습니다. 결제 내역에서 결과를 확인하세요.',
+    showToast(({ awaiting_consent: '학생회 먹거리 부스의 환불 승인을 기다리고 있습니다.', processing: '환불을 접수했습니다. 결제 내역에서 결과를 확인하세요.',
       approved: '환불이 완료되었습니다.', declined: '기한이 지났거나 환불할 수 없는 예약입니다.' })[data.status], 5000);
   } catch (error) { showToast(friendlyError(error), 5000); }
   finally { button.disabled = false; }

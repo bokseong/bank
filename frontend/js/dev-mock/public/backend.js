@@ -1,4 +1,4 @@
-// 미리보기 모드 전용: 학생회 부스 예약(reservation/)·부스 지도(festival/)가 부르는 Firebase를 대신하는 가짜 서버.
+// 미리보기 모드 전용: 학생회 먹거리 부스 예약(reservation/)·부스 지도(festival/)가 부르는 Firebase를 대신하는 가짜 서버.
 // 상태는 이 탭의 sessionStorage에 저장돼 화면을 옮겨도 이어진다. 화면 아래 '초기화'로 처음 상태로 되돌린다.
 import { ROLE as bankRole, STAFF_ROLE } from "./role.js";
 import { MOCK_BOOTH_SESSION } from "../booth.js";
@@ -33,7 +33,7 @@ function initialState() {
   return {
     seq: 17, eventSeq: 4,
     settings: {
-      eventName: "2026 복성고 학술문화제", serviceName: "학생회 부스", notice: "점심시간에는 대기가 길 수 있어요.",
+      eventName: "2026 복성고 학술문화제", serviceName: "학생회 먹거리 부스", notice: "점심시간에는 대기가 길 수 있어요.",
       acceptingReservations: true, breakActive: false, breakReason: "", breakPlannedEndAt: null,
       reservationStartAt: ago(120), reservationEndAt: later(240), noShowGraceSeconds: 60, noShowListSeconds: 600, maxHoldCount: 2,
     },

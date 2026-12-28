@@ -2,7 +2,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import {httpsCallable} from '../app/deviceCall';
 import { ChevronRight, QrCode, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { cellsFromBoard, isBingoToken, lineIndexes, rewardRows, stampText } from "../app/bingo";
+import { BINGO_PRIZES, cellsFromBoard, isBingoToken, lineIndexes, rewardRows, stampText } from "../app/bingo";
 import { base } from "../app/shared";
 import { Scanner } from "../components/Scanner";
 import { functions } from "../firebase";
@@ -103,8 +103,8 @@ function BingoHelp() {
           <p>학생회 임원은 모자·머리띠·망토를 하고 축제 곳곳에 있어요. 마주치면 임원 폰에 뜬 QR을 찍어 주세요.</p>
           <h3>결제 칸</h3>
           <p>칸에 적힌 부스(아무 부스 또는 반 먹거리 부스)에서 결제하면 채워져요. 포토부스·부적 키링·기부 칸은 그 부스에서 결제하면 채워져요.</p>
-          <h3>학생회 부스 칸</h3>
-          <p>학생회 부스에서 음식을 받으면 채워져요.</p>
+          <h3>학생회 먹거리 부스 칸</h3>
+          <p>학생회 먹거리 부스에서 음식을 받으면 채워져요.</p>
           <h3>주의할 점</h3>
           <p>0원 결제는 칸을 채우지 않아요. 환불하면 그 칸은 다시 비워져요.</p>
         </div>
@@ -186,6 +186,12 @@ export function Bingo({ profile }) {
             <span>{row.label}</span>
             <span><b>{row.reward}</b> · {row.ok ? <span className="ok">받음</span> : <span className="no">{row.left}</span>}</span>
           </div>
+        ))}
+      </div>
+      <div className="bingo-panel">
+        <h3>추첨 상품</h3>
+        {BINGO_PRIZES.map((prize) => (
+          <div className="bingo-reward" key={prize.name}><span>{prize.name}</span><b className="bingo-prize-count">{prize.count}개</b></div>
         ))}
       </div>
       <BingoHelp />

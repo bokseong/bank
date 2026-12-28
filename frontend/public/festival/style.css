@@ -68,11 +68,14 @@
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 3px;
+  gap: 1px;
   min-height: 48px;
   color: var(--color-primary-text);
-  font-size: min(.78rem, 3.5vw);
-  white-space: nowrap;
+  font-size: min(.72rem, 3.2vw);
+  line-height: 1.1;
+  text-align: center;
+  word-break: keep-all;
+  text-wrap: balance;
   font-weight: 700;
   text-decoration: none;
   border-radius: 10px;

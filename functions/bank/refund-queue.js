@@ -23,7 +23,7 @@ async function checkActor(db,reader,item) {
   const council=boothId==='council';
   const [actor,booth]=await Promise.all([
     readProfile(db,uid,reader).then(s=>s.data()),
-    council ? {merchantUid:'reservation-system',name:'학생회 부스'} :
+    council ? {merchantUid:'reservation-system',name:'학생회 먹거리 부스'} :
       reader.get(db.doc('info/booths/items/'+boothId)).then(s=>s.data())
   ]);
   if (!booth || actor?.status!=='active' || actor.withdrawalId || actor.systemMerchant ||

@@ -48,7 +48,7 @@ const rtdb = getDatabase();
 
 const DEFAULT_SETTINGS = {
   eventName: '2026 복성고 학술문화제',
-  serviceName: '학생회 부스',
+  serviceName: '학생회 먹거리 부스',
   reservationStartAt: Timestamp.fromDate(new Date('2026-11-20T03:30:00.000Z')),
   reservationEndAt: Timestamp.fromDate(new Date('2026-11-20T07:30:00.000Z')),
   // A newly initialized project must never accept orders before an admin sets
@@ -471,13 +471,13 @@ export const issueCouncilOnsiteOrder = checkedCall({consumeAppCheckToken:true}, 
     }
     if (operationId) tx.create(db.doc('bank/checkout/onsiteStatus/'+ref.id),{issuerUid,status:'pending'});
     if (!merchant.exists) {
-      tx.create(merchant.ref,{name:'복성고 학생회 부스',studentId:'SYSTEM',role:'settlement',status:'active',balance:0,systemMerchant:true,
+      tx.create(merchant.ref,{name:'복성고 학생회 먹거리 부스',studentId:'SYSTEM',role:'settlement',status:'active',balance:0,systemMerchant:true,
         createdAt:FieldValue.serverTimestamp()});
     }
 
     const seconds = config.get('qrExpirySeconds');
     const expiresAt = Date.now() + (Number.isInteger(seconds) && seconds >= 60 && seconds <= 300 ? seconds : 180) * 1000;
-    tx.create(ref,{...(operationId && {issuerUid,fingerprint}),source:'councilOnsite',shopUid:merchant.id,shopName:'복성고 학생회 부스',status:'pending',
+    tx.create(ref,{...(operationId && {issuerUid,fingerprint}),source:'councilOnsite',shopUid:merchant.id,shopName:'복성고 학생회 먹거리 부스',status:'pending',
       items:order.items,quantity:order.itemCount,amount:order.totalPrice,productName:order.menuName,
       createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(expiresAt)});
     return {...result,expiresAt};

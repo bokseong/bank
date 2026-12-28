@@ -13,7 +13,7 @@ const listBooths = httpsCallable(functions, 'listFestivalBooths');
 // 부스 관리는 은행 앱 '부스 관리' 화면에서만 한다. 지도는 관리 권한이 있는 사람에게 바로가기만 보여 준다.
 const listDeskChoices = () => httpsCallable(functions, 'festivalDesk')({ action: 'choices' });
 const getCouncilSettings = httpsCallable(functions, 'getPublicSettings');
-// 학생회 부스는 부스 목록(info/booths)이 아니라 예약 시스템에서 운영하므로 1층 연수실에 따로 붙인다.
+// 학생회 먹거리 부스는 부스 목록(info/booths)이 아니라 예약 시스템에서 운영하므로 1층 연수실에 따로 붙인다.
 const COUNCIL_ROOM = { roomId: 'training', floor: 1 };
 const DONATION = { id: 'council-donate', name: '학생회 기부 부스', category: '학생회', floor: 2, roomId: 'ttoring-bridge', placeName: '연결복도(또링또링)' };
 // 정원은 사진 부스와 추첨 행사가 함께 쓰는 장소다.
@@ -44,8 +44,8 @@ function gardenDetail() {
 async function councilBooth() {
   const s = await getCouncilSettings().then(r => r.data, () => null);
   return {
-    id: 'council-food', ...COUNCIL_ROOM, name: '학생회 부스', category: '학생회',
-    description: [s?.serviceName !== '학생회 부스' && s?.serviceName, s?.waitingTeams ? `대기 ${s.waitingTeams}팀` : ''].filter(Boolean).join(' · '),
+    id: 'council-food', ...COUNCIL_ROOM, name: '학생회 먹거리 부스', category: '학생회',
+    description: [!['학생회 부스', '학생회 먹거리 부스'].includes(s?.serviceName) && s?.serviceName, s?.waitingTeams ? `대기 ${s.waitingTeams}팀` : ''].filter(Boolean).join(' · '),
     products: (s?.menus || []).map(m => ({ name: [m.emoji, m.name].filter(Boolean).join(' '), price: m.price, description: m.description || '', soldOut: Boolean(m.paused) })),
     breakActive: Boolean(s?.pause), shortcutUrl: ''
   };

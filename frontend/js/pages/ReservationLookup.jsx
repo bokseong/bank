@@ -19,7 +19,7 @@ const labels = {
 const urgent = (row) => row.status === 'ready' || (row.ahead === 0 && !['held', 'payment_pending'].includes(row.status));
 const rank = (row) => (urgent(row) ? 0 : row.status === 'held' ? 2 : 1);
 const rowKey = (row, index) => JSON.stringify([row.boothId, row.id || index]);
-const boothName = (row) => (row.boothId === 'council' ? '학생회 부스' : row.booth);
+const boothName = (row) => (row.boothId === 'council' ? '학생회 먹거리 부스' : row.booth);
 const numberText = (row, scope) => {
   if (row.reservationNo) return row.reservationNo;
   const booth = row.boothId || scope;
@@ -32,7 +32,7 @@ const numberText = (row, scope) => {
 function waitText(row) {
   const council = row.boothId === 'council';
   if (row.status === 'held') return '보류 중입니다. 부스 담당자에게 문의하세요.';
-  if (urgent(row)) return council ? '내 차례입니다. 학생회 부스에서 수령해 주세요.' : row.status === 'ready' ? '준비됐어요. 부스에서 번호를 보여 주세요.' : '내 차례입니다. 부스로 와서 번호를 보여 주세요.';
+  if (urgent(row)) return council ? '내 차례입니다. 학생회 먹거리 부스에서 수령해 주세요.' : row.status === 'ready' ? '준비됐어요. 부스에서 번호를 보여 주세요.' : '내 차례입니다. 부스로 와서 번호를 보여 주세요.';
   if (row.ahead === 1) return '앞에 1팀 남았습니다. 수령을 준비해 주세요.';
   return `앞에 ${row.ahead}팀이 있습니다.`;
 }
@@ -55,7 +55,7 @@ function WaitRow({ row, children }) {
 }
 
 export function CouncilWaits({ rows }) {
-  return <section className="wt-group" aria-label="학생회 부스 대기 알림">
+  return <section className="wt-group" aria-label="학생회 먹거리 부스 대기 알림">
     <ul className="wt-list" aria-live="polite">{rows.map(row => <WaitRow key={row.id} row={{ ...row, boothId: 'council' }}/>)}</ul>
   </section>;
 }
@@ -128,8 +128,8 @@ export function ReservationLookup({ profile }) {
   const scopePicker = (workBooth || profile.role === 'admin1') && <label className={personal ? 'wt-scope' : undefined}>조회 대상
       <select value={scope} onChange={event => setScope(event.target.value)}>
         <option value="">내 예약</option>
-        {workBooth && <option value={workBooth}>학생회 부스</option>}
-        {profile.role === 'admin1' && <option value="council">학생회 부스</option>}
+        {workBooth && <option value={workBooth}>학생회 먹거리 부스</option>}
+        {profile.role === 'admin1' && <option value="council">학생회 먹거리 부스</option>}
         {choices.map(booth => <option key={booth.id} value={booth.id}>{booth.name}</option>)}
       </select>
     </label>;

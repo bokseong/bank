@@ -461,12 +461,12 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .top-bar-back { justify-self: start; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--accent-deep); }
 .top-bar-back:active { background: var(--accent-soft); }
 .top-bar-back:focus-visible { outline: 3px solid var(--point); outline-offset: 2px; }
-.top-bar-title { margin: 0; min-width: 0; color: var(--text); font-size: 17px; font-weight: 800; letter-spacing: -.02em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-bar-title { margin: 0; min-width: 0; color: var(--text); font-size: 17px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; text-align: center; word-break: keep-all; text-wrap: balance; }
 .top-bar .app-bar-user, .top-bar-side { justify-self: end; }
 .top-bar .app-bar-user__name { display: none; }
 .top-bar .app-bar-logout { min-height: 44px; }
 
-/* 상단 도움말 버튼: 사용 설명서의 학생회 부스 설명으로 연다. 은행 상단 버튼과 같은 모양. */
+/* 상단 도움말 버튼: 사용 설명서의 학생회 먹거리 부스 설명으로 연다. 은행 상단 버튼과 같은 모양. */
 .top-bar-side { display: flex; align-items: center; gap: 6px; }
 .top-bar-help { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 36px; min-width: 36px; padding: 0 5px; border-radius: 10px; background: var(--accent-soft); color: var(--text); text-decoration: none; }
 .top-bar-help small { font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: -0.2px; }
@@ -484,8 +484,8 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
   border-top: 1px solid var(--line-soft); background: var(--surface);
 }
 .reservation-shortcuts a {
-  display: grid; justify-items: center; align-content: center; min-width: 0; gap: 3px;
-  font-size: min(.78rem, 3.45vw); font-weight: 700; white-space: nowrap; text-decoration: none;
+  display: grid; justify-items: center; align-content: center; min-width: 0; gap: 1px;
+  font-size: min(.72rem, 3.2vw); font-weight: 700; line-height: 1.1; text-align: center; word-break: keep-all; text-wrap: balance; text-decoration: none;
   color: var(--accent-dark); border-radius: 10px;
 }
 .reservation-shortcuts a:is(:hover,:focus-visible) { background: var(--accent-soft); }

@@ -31,4 +31,11 @@ export function rewardRows(lines, doneCount) {
   ];
 }
 
+// 중앙정원 추첨 상품. 이름이나 개수가 바뀌면 여기만 고친다.
+export const BINGO_PRIZES = [
+  { name: "치이카와 우사기 봉제인형 쿠션 (75cm)", count: 2 },
+  { name: "고개를 흔드는 핑구 블루투스 스피커", count: 1 },
+  { name: "담요", count: 2 },
+];
+
 export const stampText = (cell) => (cell.kind === "council" || cell.kind === "rare" ? "만났다!" : "완료");

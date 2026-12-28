@@ -52,19 +52,19 @@ export function refreshCharacterCell(cell) {
   return cell?.character && BINGO_CHARACTERS[cell.character] ? { ...cell, ...characterCell(cell.character) } : cell;
 }
 
-// 학생회 부스 칸. 반 부스의 "먹거리" 결제 칸과 헷갈리지 않게 이름에서 '먹거리'를 빼고 학생회 색으로 보인다.
+// 학생회 먹거리 부스 칸. 반 부스의 "먹거리" 결제 칸과 헷갈리지 않게 학생회 색으로 보인다.
 export function councilBoothCell() {
-  return { id: "council-booth", kind: "councilBooth", emoji: "🏫", label: "학생회 부스 들르기", kindLabel: "학생회" };
+  return { id: "council-booth", kind: "councilBooth", emoji: "🏫", label: "학생회 먹거리 부스 들르기", kindLabel: "학생회" };
 }
 
-// 저장된 판의 학생회 부스 칸 이름도 지금 이름으로 맞춘다.
+// 저장된 판의 학생회 먹거리 부스 칸 이름도 지금 이름으로 맞춘다.
 export function refreshCell(cell) {
   if (cell?.kind === "councilBooth") return { ...cell, ...councilBoothCell() };
   return refreshCharacterCell(cell);
 }
 
 // ---- 새 판(2026-12 개편): 모든 학생이 같은 구성 ----
-// 임원 4 + 학생회 부스 1 + 결제 1(아무 부스 또는 반 먹거리 부스) + 지정 부스 3(기부·포토부스·부적 키링).
+// 임원 4 + 학생회 먹거리 부스 1 + 결제 1(아무 부스 또는 반 먹거리 부스) + 지정 부스 3(기부·포토부스·부적 키링).
 // 모든 부스 칸은 돈을 낸 결제로만 채운다(0원 결제는 어느 칸도 채우지 않는다).
 const PAYMENT_LABELS = { 먹거리: "반 먹거리 부스에서 결제", 체험: "체험 부스에서 결제", 전시: "전시 부스에서 결제", 기타: "기타 부스에서 결제" };
 
@@ -121,7 +121,7 @@ function shuffle(items, random) {
 export const BINGO_BOARD_VERSION = 4;
 
 // 3×3 판을 만든다. 임원 4칸만으로 한 줄이 완성되지 않게 해서
-// 모든 줄에 장소 칸(결제·참여·기부·학생회 부스)이 하나 이상 들어가게 한다.
+// 모든 줄에 장소 칸(결제·참여·기부·학생회 먹거리 부스)이 하나 이상 들어가게 한다.
 export function createBoardCells(booths, random = Math.random) {
   const choices = paymentChoices(booths);
   const pay = choices[Math.floor(random() * choices.length)] ?? null;
