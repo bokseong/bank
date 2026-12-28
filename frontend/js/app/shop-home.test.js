@@ -20,19 +20,19 @@ async function renderPage() {
   return new Response(stream).text();
 }
 afterEach(() => vi.unstubAllGlobals());
-it('부스 모드의 홈은 부스 관리 화면이고 아래 탭은 부스 관리·부스 예약뿐이다', async () => {
+it('부스 모드의 홈은 부스 관리 화면이고 아래 탭에 부스 예약이 없다', async () => {
   vi.stubGlobal('location', { pathname: '/bank/', search: '' });
   const html = await renderPage();
-  for (const label of ['복성페이', '<nav>', '<h1 class="bm-title">부스 관리</h1>', '부스 예약']) {
+  for (const label of ['복성페이', '<nav>', '<h1 class="bm-title">부스 관리</h1>']) {
     expect(html).toContain(label);
   }
-  expect((html.match(/href="[^"]*reservations\.html"/g) || []).length).toBe(1);
+  expect(html).not.toContain('reservations.html');
   expect(html).not.toContain('href="/bank/booth-management.html"');
   expect(html).not.toContain('href="/bank/topup.html"');
 });
-it('상점 모드에서 예약 메뉴를 열면 부스 예약을 표시한다', async () => {
-  vi.stubGlobal('location', { pathname: '/bank/reservations.html' });
+it('부스 모드에서 예전 부스 예약 주소를 열면 부스 관리를 표시한다', async () => {
+  vi.stubGlobal('location', { pathname: '/bank/reservations.html', search: '' });
   const html = await renderPage();
-  expect(html).toContain('<h1>부스 예약</h1>');
+  expect(html).toContain('<h1 class="bm-title">부스 관리</h1>');
   expect(html).not.toContain('내 대기 현황');
 });

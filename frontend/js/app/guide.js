@@ -23,7 +23,7 @@ const sections = {
   "bingo-officer.html": { staff: "officer" },
 };
 
-// 부스 모드에서 열리는 화면(부스 관리·현장 결제·부스 예약)
+// 부스 모드에서 열리는 화면(부스 관리·현장 결제, 예약 탭으로 여는 옛 부스 예약 주소)
 const shopSections = { "booth-management.html": "boothmode", "booth.html": "qr", "reservations.html": "resv" };
 
 export function guideHref(page, role, { shopMode = false } = {}) {

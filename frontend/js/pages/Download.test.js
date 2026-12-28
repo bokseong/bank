@@ -10,7 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const member = ["index.html", "reservation/", "topup.html", "history.html", "contact.html"];
 const admin = ["index.html", "admin.html", "points.html", "history.html", "settings.html"];
-const booth = ["index.html", "reservations.html"];
+const booth = ["index.html"];
 
 it.each([
   [null, true, ["index.html"]],

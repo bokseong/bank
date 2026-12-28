@@ -149,8 +149,9 @@ export function AuthenticatedApp() {
   // 부스 대표와 관리자는 부스 모드로 들어가면 부스 관리 화면만 쓴다.
   const shopMode = ["booth_rep", "admin1"].includes(profile.role) && !!profile.boothSession;
   let content;
-  if (shopMode && !["reservations.html", "booth-management.html", "booth.html", "donation-qr.html"].includes(page)) {
-    content = page === "index.html"
+  if (shopMode && !["booth-management.html", "booth.html", "donation-qr.html"].includes(page)) {
+    // 예전 '부스 예약' 주소(reservations.html)는 부스 관리의 예약 탭으로 연다.
+    content = ["index.html", "reservations.html"].includes(page)
       ? <BoothManager key={profile.boothSession.boothId} profile={profile} />
       : <AccessDenied />;
   } else if (page === "index.html") content = <HomeDashboard profile={profile} config={config} live={live} refreshBalance={refreshBalance} />;
@@ -162,7 +163,7 @@ export function AuthenticatedApp() {
   else if (page === "donation-qr.html") content = donationOperatorRoles.includes(profile.role)
     ? <DonationDesk key={profile.id} profile={profile} /> : <AccessDenied />;
   else if (page === "reservations.html") content = paymentRoles.includes(profile.role)
-    ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth, profile.boothSession?.boothId])} profile={profile} /> : <AccessDenied />;
+    ? <ReservationLookup key={JSON.stringify([profile.id, profile.role, profile.workBooth])} profile={profile} /> : <AccessDenied />;
   else if (page === "history.html")
     content = <React.Fragment key={profile.id + profile.role}><HistoryList uid={profile.id} admin={isAdmin1(profile)} canPay={paymentRoles.includes(profile.role)} canCancel={paymentRoles.includes(profile.role)} />{isAdmin1(profile) && <PaymentAuditList />}</React.Fragment>;
   else if (page === "settings.html") content = <UserSettings key={user.uid} profile={profile} onWithdrawalBusy={setWithdrawalBusy} />;
@@ -198,7 +199,7 @@ export function AuthenticatedApp() {
         </header>
       ) : <TopBar
         side={<><HelpLink href={helpHref} /><Inbox key={user.uid} uid={user.uid} announcement={config.announcement} /></>}
-        title={shopMode && page === "reservations.html" ? "부스 예약" : pageTitles[page] || config.festivalName}
+        title={shopMode && page === "reservations.html" ? "부스 관리" : pageTitles[page] || config.festivalName}
         onBack={page === "admin.html" && (isAdmin1(profile) || councilStaffRoles.includes(profile.role)) ? navigateBackFromAdmin : undefined}
       />}
       {config.festivalEnded && <div role="status" className="announcement">축제가 종료되어 신규 충전·예약·결제가 중지됐습니다.</div>}

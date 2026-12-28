@@ -61,13 +61,12 @@ export function CouncilWaits({ rows }) {
 }
 
 export function ReservationLookup({ profile }) {
-  const managerBooth = profile.boothSession?.boothId;
   const workBooth = councilStaffRoles.includes(profile.role) && 'council';
-  const [scope, setScope] = useState(managerBooth || '');
+  const [scope, setScope] = useState('');
   const [revision, setRevision] = useState(0);
   const [alerts,setAlerts] = useState(null);
   const [alertError,setAlertError] = useState(false);
-  const personal = !scope && !managerBooth;
+  const personal = !scope;
   useEffect(() => {
     if (!personal) return;
     let current = true;
@@ -121,7 +120,7 @@ export function ReservationLookup({ profile }) {
   const council = personal ? current?.rows?.filter(row => row.boothId === 'council') || [] : [];
   const completed = personal ? current?.rows?.filter(row => row.status === 'picked_up') || [] : [];
   const otherRows = personal ? current?.rows?.filter(row => row.boothId !== 'council' && row.status !== 'picked_up') : current?.rows;
-  const managingQueue = managerBooth || (['admin1',...councilStaffRoles].includes(profile.role) && scope && scope !== 'council');
+  const managingQueue = ['admin1',...councilStaffRoles].includes(profile.role) && scope && scope !== 'council';
   const visibleRows = managingQueue && otherRows
     ? [...otherRows.filter(row => row.next), ...otherRows.filter(row => !row.next)]
     : otherRows;
@@ -203,17 +202,17 @@ export function ReservationLookup({ profile }) {
       </section>
     </section>;
   }
-  return <section className={managerBooth ? "panel shop-home shop-reservations" : "panel"}>
-    <h1>{managerBooth ? '부스 예약' : '내 대기 현황'}</h1>
+  return <section className="panel">
+    <h1>내 대기 현황</h1>
     {scopePicker}
     {sync.text && <p className="hint" role="status">{sync.text}</p>}
-    {['admin1',...councilStaffRoles].includes(profile.role) && !managerBooth && scope &&
+    {['admin1',...councilStaffRoles].includes(profile.role) && scope &&
       <a className="bm-inline-link" href={base + 'booth-management.html?booth=' + encodeURIComponent(scope)}>이 부스 운영 설정 ›</a>}
     <button className="secondary" onClick={() => setRevision(value => value + 1)}>새로고침</button>
     {updateError && <p role="alert">{updateError}</p>}
     {choiceError && <p role="alert">{choiceError}</p>}
     {council.length > 0 && <CouncilWaits rows={council}/>}
-    {!managerBooth && (!council.length || otherRows?.length > 0) && <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>}
+    {(!council.length || otherRows?.length > 0) && <h2>{scope ? '부스 예약 명단' : '체험 대기 중인 부스'}</h2>}
     {managingQueue && otherRows?.some(row => row.next) && <p>대기 중인 앞 10팀은 순서와 관계없이 선택해 처리할 수 있습니다.</p>}
     {!current ? <p role="status">예약을 불러오는 중입니다.</p>
       : current.error ? <p role="alert">{current.error}</p>
