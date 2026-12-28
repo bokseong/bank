@@ -94,7 +94,15 @@ function requireAuth(request) {
 
 async function ensureSettings() {
   const snapshot = await SETTINGS_REF.get();
-  if (snapshot.exists) return snapshot.data();
+  if (snapshot.exists) {
+    // 예전 기본 이름으로 저장된 설정은 새 이름으로 한 번 바꾼다. 관리자가 따로 정한 이름은 건드리지 않는다.
+    if (snapshot.get('serviceName') !== '학생회 부스') return snapshot.data();
+    const { serviceName } = DEFAULT_SETTINGS;
+    // 읽은 뒤 설정이 바뀌었으면 덮어쓰지 않는다. 다음 조회 때 다시 시도한다.
+    await SETTINGS_REF.update({ serviceName }, { lastUpdateTime: snapshot.updateTime })
+      .catch((error) => console.warn('service name rename skipped', error.code));
+    return { ...snapshot.data(), serviceName };
+  }
   await SETTINGS_REF.set(DEFAULT_SETTINGS);
   return (await SETTINGS_REF.get()).data();
 }

@@ -116,6 +116,8 @@ export const BOOTH_HANDLERS = {
   listManagedFestivalBooths: ({includeArchived} = {}) => {
     if (ROLE === "admin1") return { admin: true, categories: CATEGORIES, booths: Object.values(booths).filter(b => includeArchived || !b.archived).map(view) };
     if (inBoothMode()) return { admin: false, categories: CATEGORIES, booths: [view(booths["tteok-23"])] };
+    // 축준위·학생회는 부스 모드 없이 학생회 부스만 관리한다.
+    if (["support", "council"].includes(ROLE)) return { admin: false, categories: CATEGORIES, booths: Object.values(booths).filter(b => b.id.startsWith("council-") && !b.archived).map(view) };
     throw fail("부스 담당자 모드가 필요합니다.");
   },
   listFestivalBooths: () => ({ festivalName: "복성페이", categories: CATEGORIES, booths: Object.values(booths).filter((b) => b.visible).map(view) }),
