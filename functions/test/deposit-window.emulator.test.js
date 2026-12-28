@@ -279,3 +279,44 @@ test('registered grade 1 and legacy admin devices can auto-credit, revoked devic
   }
   assert.equal((await db.doc('users/'+buyer).get()).get('balance'),5000);
 });
+
+test('topup amounts descend by one per total, skip held slots and wrap without reusing active amounts', async t => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  const db=getFirestore(),counter=db.doc('bank/topup/topUpQueueCounters/19000');
+  const lock=n=>db.doc('bank/topup/topupAmountLocks/'+n);
+  const batch=db.batch();
+  batch.set(db.doc('info/site'),{autoTopupEnabled:true});
+  t.after(async()=>{
+    const cleanup=db.batch();
+    for(const n of [19000,18999,18998,18997,18996,18970,18000]) cleanup.delete(lock(n));
+    cleanup.delete(counter);
+    cleanup.delete(db.doc('bank/topup/topUpQueueCounters/18000'));
+    const ids=Array.from({length:7},(_,i)=>'descending-'+i);
+    for(const id of ids) {
+      cleanup.delete(db.doc('users/'+id));
+      cleanup.delete(db.doc('bank/topup/topUpUserLocks/'+id));
+    }
+    const orders=await db.collection('bank/topup/topUpOrders').where('uid','in',ids).get();
+    for(const doc of orders.docs) cleanup.delete(doc.ref);
+    await cleanup.commit();
+  });
+  batch.set(counter,{nextSequence:42});
+  for(let i=0;i<7;i++) batch.set(db.doc('users/descending-'+i),{role:'member',status:'active',balance:0});
+  batch.set(lock(18998),{state:'review'});
+  await batch.commit();
+  const issue=(i,n=19)=>createTopUpOrderV2.run({
+    auth:{uid:'descending-'+i,token:{email_verified:true}},data:{packageQuantities:{1000:n}}
+  });
+  assert.equal((await issue(0)).transferAmount,19000);
+  await lock(19000).update({state:'paid'});
+  assert.equal((await issue(1)).transferAmount,18999);
+  assert.equal((await issue(2,18)).transferAmount,18000);
+  const pair=await Promise.all([issue(3),issue(4)]);
+  assert.deepEqual(pair.map(x=>x.transferAmount).sort(),[18996,18997]);
+  assert.ok(pair.every(x=>x.requestedPoints===19000 && x.subsidyAmount===19000-x.transferAmount));
+  await counter.update({lastTransferAmount:18971});
+  assert.equal((await issue(5)).transferAmount,18970);
+  assert.equal((await issue(6)).transferAmount,19000);
+  assert.equal((await counter.get()).get('nextSequence'),42);
+});

@@ -1676,6 +1676,10 @@ async function allocateGroup(jobs) {
     const assigned=jobs.map(job=>job.queueId && lookup(topupQueues.doc(job.queueId)).get('orderId')).filter(Boolean);
     const replay=await snapshots(tx,assigned.map(id=>topupOrders.doc(id)));
     const slots=await availableAmounts(tx,basket,now);
+    // 충전 총액별로 직전 발급액 바로 아래부터 순환한다. 대기·재조회는 순서를 소모하지 않는다.
+    slots.sort((a,b)=>Number(b.id)-Number(a.id));
+    let lastAmount=lookup(counter).get('lastTransferAmount') ?? Infinity;
+    let issued=false;
     const waiting=await eligibleQueue(tx,queued,slots.length);
     let sequence=Number(lookup(counter).get('nextSequence')||0),added=0;
     const responses=jobs.map(({uid,cart,queueId,accept})=>{
@@ -1700,7 +1704,11 @@ async function allocateGroup(jobs) {
       if(!position) throw new HttpsError('failed-precondition','대기 요청을 확인하세요.');
       if(position<=slots.length && (!q || accept)) {
         if(q) waiting.splice(position-1,1);
-        return issueTopup(tx,uid,cart,slots.splice(crypto.randomInt(slots.length),1)[0],config,q?.ref);
+        const next=slots.findIndex(slot=>Number(slot.id)<lastAmount);
+        const [slot]=slots.splice(next<0?0:next,1);
+        lastAmount=Number(slot.id);
+        issued=true;
+        return issueTopup(tx,uid,cart,slot,config,q?.ref);
       }
       if(q) return {queued:true,queueId,position,ahead:position-1,requestedPoints:cart.total,offerUntil:q.get('offeredAt')?q.get('expiresAt').toMillis():
         position<=slots.length?Math.min(q.get('expiresAt').toMillis(),now+30000):null};
@@ -1712,7 +1720,11 @@ async function allocateGroup(jobs) {
       return {queued:true,queueId:entry.id,requestedPoints:cart.total,position,ahead:position-1,sequence};
     });
     offerPlaces(tx,waiting,slots.length,now);
-    if(added) tx.set(counter,{nextSequence:sequence,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+    if(added || issued) tx.set(counter,{
+      ...(added && {nextSequence:sequence}),
+      ...(issued && {lastTransferAmount:lastAmount}),
+      updatedAt:FieldValue.serverTimestamp()
+    },{merge:true});
     return responses;
   });
   await Promise.all(results.map(async (result,i)=>{
