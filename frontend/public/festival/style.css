@@ -305,7 +305,7 @@ dialog .detail-manage { display: flex; align-items: center; justify-content: cen
 .map .building rect { fill: none; stroke: var(--map-building); stroke-width: .8; stroke-dasharray: 3 2; }
 .map .building text { fill: var(--map-building-text); font-weight: 800; }
 .map #buildings { pointer-events: none; }
-/* 가온 중앙정원: 포토부스·빙고 추첨 안내를 여는 행사 장소 */
+/* 학생회 행사 장소와 연결복도의 부스 선택 카드 */
 :root { --map-spot-badge: #e5482b; --map-spot-stroke: #3f7a2a; }
 .map .plain.garden.event-spot { cursor: pointer; }
 .map .plain.bridge[data-booth] { cursor: pointer; }
