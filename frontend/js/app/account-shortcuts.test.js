@@ -7,7 +7,7 @@ const paths = (role, extra = {}, systemOpen = true) =>
 
 it('홈과 부스 지도는 계정에 맞는 충전 및 조회 경로를 사용한다', () => {
   for (const role of ["member", "teacher", "booth_rep"])
-    expect(paths(role)).toEqual(['index.html', 'reservation/', 'topup.html', 'history.html', 'about.html#contact']);
+    expect(paths(role)).toEqual(['index.html', 'reservation/', 'topup.html', 'history.html', 'contact.html']);
   for (const role of ['support', 'council']) {
     expect(autoTopupRoles).toContain(role);
     expect(creditOperatorRoles).not.toContain(role);
@@ -21,7 +21,7 @@ it('홈과 부스 지도는 계정에 맞는 충전 및 조회 경로를 사용�
 
 it('부스 대표는 상점 모드에서도 문의 창구를 열 수 있다', () => {
   for (const role of ['booth_rep', 'admin1'])
-    expect(paths(role, { boothSession: { boothId: 'room1' } })).toEqual(['index.html', 'reservations.html', ...(role==='booth_rep'?['about.html#contact']:[])]);
+    expect(paths(role, { boothSession: { boothId: 'room1' } })).toEqual(['index.html', 'reservations.html', ...(role==='booth_rep'?['contact.html']:[])]);
 });
 
 it('로그아웃, 이용 정지, 정산 계정과 운영 중지 시 제한을 적용한다', () => {

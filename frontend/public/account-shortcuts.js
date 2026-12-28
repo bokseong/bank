@@ -1,6 +1,6 @@
 // 홈과 정적 부스 지도가 파일 경로, 아이콘, 표시 순서를 공유합니다.
 const home = ["index.html", "Building2", "홈"];
-const contact = ["about.html#contact", "MessageCircle", "문의"];
+const contact = ["contact.html", "MessageCircle", "문의"];
 export function accountLinks(profile, config) {
   if (previousRoles.has(profile?.role)) profile = {...profile, role:previousRoles.get(profile.role)};
   if (profile?.status !== "active" || profile.systemMerchant || (!config.systemOpen && profile.role !== "admin1")) return [home];

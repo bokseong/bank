@@ -1,0 +1,44 @@
+.about-page .contact-guide {
+  max-width: 640px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  padding-bottom: calc(132px + env(safe-area-inset-bottom));
+}
+.contact-guide h2 { margin: 0; }
+.contact-guide p { color: var(--color-text-muted); margin: 8px 0 16px; line-height: 1.55; }
+.contact-search { position: relative; display: block; }
+.contact-search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); }
+.contact-search input { padding-left: 44px; margin: 0; font-size: 16px; }
+.contact-guide .contact-safety { margin: 16px 0; font-size: 14px; }
+.contact-guide > details {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-soft);
+  border-radius: 16px;
+  margin-bottom: 10px;
+}
+.contact-guide summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  line-height: 1.45;
+  cursor: pointer;
+  font-weight: 750;
+  list-style: none;
+}
+.contact-guide summary::-webkit-details-marker { display: none; }
+.contact-guide svg { flex: none; color: var(--color-primary-strong); width: 20px; }
+.contact-guide summary span { flex: 1; }
+.contact-guide details[open] { border-color: var(--color-primary); }
+.contact-guide details[open] > summary { color: var(--color-primary-dark); }
+.contact-guide details[open] > summary svg { transform: rotate(180deg); }
+.contact-guide details .contact-issue { border-top: 1px solid var(--color-border-soft); }
+.contact-guide .contact-issue summary { font-weight: 550; }
+.contact-guide .contact-assignees { display: grid; gap: 8px; padding: 0 16px 16px; }
+.contact-guide .contact-assignees p { margin: 0; }
+.contact-guide .contact-assignees a {
+  margin: 0;
+  background: var(--color-primary);
+  color: var(--color-surface);
+  border-radius: 12px;
+}

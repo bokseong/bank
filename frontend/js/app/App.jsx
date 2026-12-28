@@ -46,6 +46,7 @@ const BingoOfficer = lazyPage(() => import("../pages/BingoOfficer"), "BingoOffic
 const DonationDesk = lazyPage(() => import("../pages/DonationDesk"), "DonationDesk");
 const HistoryList = lazyPage(() => import("../components/HistoryList"), "HistoryList");
 const PaymentAuditList = lazyPage(() => import("../components/HistoryList"), "PaymentAuditList");
+const Contact = lazyPage(() => import("../pages/Contact"), "Contact");
 const About = lazyPage(() => import("../pages/About"), "About");
 const DownloadPage = lazyPage(() => import("../pages/Download"), "DownloadPage");
 const Signup = lazyPage(() => import("../pages/Signup"), "Signup");
@@ -134,6 +135,7 @@ export function AuthenticatedApp() {
       </main></WithTopBar>
     );
   if (page === "about.html") return <About profile={profile} config={config} />;
+  if (page === "contact.html") return <Contact profile={profile} config={config} />;
   if (page === "download.html") return <DownloadPage profile={profile} config={config} />;
   if (!config.systemOpen && !isAdmin1(profile))
     return (

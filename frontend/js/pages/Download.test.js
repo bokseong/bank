@@ -8,7 +8,7 @@ vi.mock("../firestoreClient", () => ({ db:{} }));
 vi.mock("../firebase", () => ({ auth: {}, db: {}, functions: {} }));
 afterEach(() => vi.unstubAllGlobals());
 
-const member = ["index.html", "reservation/", "topup.html", "history.html", "about.html#contact"];
+const member = ["index.html", "reservation/", "topup.html", "history.html", "contact.html"];
 const admin = ["index.html", "admin.html", "points.html", "history.html", "settings.html"];
 const booth = ["index.html", "reservations.html"];
 
@@ -17,7 +17,7 @@ it.each([
   [{ role: "teacher" }, true, member],
   [{ role: "member" }, true, member],
   [{ role: "booth_rep" }, true, member],
-  [{ role: "booth_rep", boothSession: {} }, true, [...booth,"about.html#contact"]],
+  [{ role: "booth_rep", boothSession: {} }, true, [...booth,"contact.html"]],
   [{ role: "admin1", boothSession: {} }, true, booth],
   [{ role: "admin2" }, true, admin.map(x => x === "points.html" ? "reservation/admin.html" : x)],
   [{ role: "admin3" }, true, admin.map(x => x === "points.html" ? "bingo-officer.html" : x)],
