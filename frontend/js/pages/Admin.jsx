@@ -361,7 +361,8 @@ function FestivalBoothManagers({ users, refreshUser, changeRole }) {
 // 휴대폰의 뒤로 가기로 첫 화면에 돌아올 수 있다.
 const operationSwitches = [
   ["systemOpen", "사이트 운영"],
-  ["paymentsEnabled", "결제"],
+  ["paymentsEnabled", "결제 전체"],
+  ["onsitePaymentsEnabled", "현장 QR 결제"],
   ["reservationsEnabled", "온라인 예약·예약 결제"],
   ["topupEnabled", "충전 신청·지급"],
   ["autoTopupEnabled", "은행 알림 자동 충전"],
@@ -369,7 +370,7 @@ const operationSwitches = [
   ["refundEnabled", "환불·결제 취소"],
   ["topupTestEnabled", "1원 테스트 충전"],
 ];
-const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", reservationsEnabled: "온라인 예약", topupEnabled: "충전", autoTopupEnabled: "자동 충전", newTopupsEnabled: "신규 접수", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
+const operationShort = { systemOpen: "사이트", paymentsEnabled: "결제", onsitePaymentsEnabled: "현장 결제", reservationsEnabled: "온라인 예약", topupEnabled: "충전", autoTopupEnabled: "자동 충전", newTopupsEnabled: "신규 접수", refundEnabled: "환불", topupTestEnabled: "테스트 충전" };
 const roleOptions = ["member", "teacher", "booth_rep", "support", "council", "deposit_checker", "admin1"];
 
 function useAdminView() {
@@ -839,7 +840,7 @@ export function Admin({ config, profile }) {
         <label>입금 받을 계좌번호<input value={form.bankAccountNumber || ""} maxLength={32} inputMode="numeric" placeholder="예: 000-0000-0000-00" onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} /></label>
         <p className="hint">충전 송금 안내에 이 계좌가 나옵니다. '1원 테스트 충전'을 켜면 충전 화면에 테스트 버튼이 생겨 1원부터 보낸 만큼 포인트로 충전됩니다. 테스트가 끝나면 꺼 주세요.</p>
         <p className="hint">자동 충전은 3분 안에 입금해야 하며, 만료 전에 한 번만 2분 연장할 수 있습니다. 지급이 완료된 금액은 즉시 다시 배정할 수 있습니다. 미입금 상태로 만료된 금액은 관리자가 확인하고 처리할 때까지 잠깁니다.</p>
-        <p className="hint">온라인 예약을 끄면 새 예약과 미결제 예약의 연장·결제가 중지됩니다. 현장 QR은 결제 설정을 따릅니다. 중지 중 수신한 입금 알림은 지급 전에 검토하세요.</p>
+        <p className="hint">현장 결제와 온라인 예약은 따로 끌 수 있고, '결제 전체'를 끄면 기부까지 모두 중지됩니다. 현장 QR 결제를 끄면 모든 부스의 QR 발급과 이미 띄운 QR의 결제가 중지되며, 기부 QR은 그대로 받습니다. 온라인 예약을 끄면 새 예약과 미결제 예약의 연장·결제가 중지됩니다. 중지 중 수신한 입금 알림은 지급 전에 검토하세요.</p>
         <button>운영 설정 저장</button>
       </form>}
     </>

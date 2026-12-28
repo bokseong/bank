@@ -294,3 +294,50 @@ test('council checkout uses the original five-minute deadline and cannot be reop
   assert.equal(await open(),400);
   assert.equal((await ref.get()).get('expiresAt').toMillis(),expiredAt);
 });
+
+test('site-wide onsite and reservation switches stop only their own payments',async(t)=>{
+  assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+  const {saveOperationalConfig}=await import('../bank/index.js');
+  const {issueCouncilOnsiteOrder}=await import('../reservation/index.js');
+  const db=getFirestore(), users=db.collection('users'), site=db.doc('info/site');
+  const admin=users.doc(), buyer=users.doc(), booker=users.doc();
+  await admin.set({role:'admin1',status:'active'});
+  for(const ref of [buyer,booker]) await ref.set({role:'member',name:'회원',status:'active',balance:5000});
+  const call=(fn,actor,data)=>fn.run({auth:{uid:actor.id,token:{auth_time:1,email_verified:true}},data});
+  const boothId='switch-'+randomUUID().slice(0,8), booth=db.doc('info/booths/items/'+boothId);
+  const original=(await site.get()).data(), policy=db.doc('reservation/council/settings/onsiteQr');
+  t.after(async()=>{ await booth.delete(); if(original) await site.set(original); else await site.delete(); });
+  await policy.set({onsiteQrEnabled:true},{merge:true});
+  await db.doc('reservation/council/settings/event').set({breakActive:false,pauses:{}},{mergeFields:['breakActive','pauses']});
+  await booth.set({name:'스위치 부스',visible:true,products:[],roomId:'garden',floor:1});
+  await call(saveFestivalBooth,admin,{id:boothId,name:'스위치 부스',visible:true,roomId:'garden',floor:1,products:[{name:'체험',price:100}]});
+  const save=change=>call(saveOperationalConfig,admin,{config:{festivalName:'축제',minPayment:1,maxPayment:1000000,maxTopupAmount:50000,
+    qrExpirySeconds:60,systemOpen:true,paymentsEnabled:true,refundEnabled:true,topupEnabled:true,autoTopupEnabled:true,...change}});
+  const items=[{index:0,name:'체험',price:100,quantity:1}];
+  const sell=()=>call(festivalDesk,admin,{action:'order',boothId,items});
+  const book=()=>call(festivalDesk,booker,{action:'reserve',boothId,operationId:randomUUID(),items});
+  const council=()=>call(issueCouncilOnsiteOrder,admin,{items:[{menuId:'tteokbokki',quantity:1}]});
+  const pay=(actor,order)=>call(processOrderPayment,actor,{orderId:order.orderId});
+  const stopped={code:'failed-precondition',message:/현장 결제/};
+
+  await save({onsitePaymentsEnabled:true,reservationsEnabled:true});
+  const shown=await sell(), shownCouncil=await council();
+  await save({onsitePaymentsEnabled:false,reservationsEnabled:true});
+  await assert.rejects(sell(),stopped);
+  await assert.rejects(council(),stopped);
+  await assert.rejects(pay(buyer,shown),stopped);
+  await assert.rejects(pay(buyer,shownCouncil),stopped);
+  assert.equal((await buyer.get()).get('balance'),5000);
+  assert.equal((await pay(booker,await book())).ok,true);
+
+  await save({onsitePaymentsEnabled:true,reservationsEnabled:false});
+  await assert.rejects(book(),{code:'failed-precondition'});
+  assert.equal((await pay(buyer,shown)).ok,true);
+  assert.equal((await pay(buyer,shownCouncil)).ok,true);
+
+  // 이 설정을 모르는 이전 화면에서 저장해도 꺼 둔 상태가 풀리지 않는다.
+  await save({onsitePaymentsEnabled:false,reservationsEnabled:true});
+  await save({});
+  assert.equal((await site.get()).get('onsitePaymentsEnabled'),false);
+});

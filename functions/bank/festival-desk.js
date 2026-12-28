@@ -349,6 +349,7 @@ export const festivalDesk = operationalCall('festivalDesk',options, async reques
       if (prior) return {...prior.bookingResult, expiresAt:prior.expiresAt.toMillis()};
       const config = (await tx.get(db.doc('info/site'))).data() || {};
       if (config.festivalEnded === true || config.systemOpen === false || config.paymentStops?.[boothId]===true || config.paymentsEnabled === false || (booking && config.reservationsEnabled === false)) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
+      if (!booking && config.onsitePaymentsEnabled === false) throw new HttpsError('failed-precondition','관리자가 전체 현장 결제를 중지했습니다.');
       const guard = booking ? db.doc('reservation/'+boothId).collection('bookingLimits').doc(auth.uid) : null;
       const recent = guard ? (await tx.get(guard)).data() : null;
       const now = Date.now();

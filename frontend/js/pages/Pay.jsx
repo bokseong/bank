@@ -75,6 +75,9 @@ function OrderPay({ profile, config, refreshBalance }) {
   const timedBooking = timedOrder && !!booking;
   const now = useServerTimer(timedOrder);
   const remaining = timedOrder ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null;
+  const stopped = config.festivalEnded || !config.paymentsEnabled ? "현재 결제가 중지되어 있습니다."
+    : booking ? config.reservationsEnabled === false && "현재 온라인 예약 결제가 중지되어 있습니다."
+    : invoice && config.onsitePaymentsEnabled === false && "현재 현장 결제가 중지되어 있습니다.";
   async function extendPayment() {
     if (!timedBooking || busy || expiresAt <= serverTime()) return;
     setBusy(true);
@@ -159,7 +162,7 @@ function OrderPay({ profile, config, refreshBalance }) {
     const payable = reservationCheckout || invoice;
     let submitted=false;
     if (pending.current || checking || uncertain || payable?.status!=="pending") return;
-    if (busy || !payable || config.festivalEnded || !config.paymentsEnabled || (timedOrder && expiresAt <= serverTime())) return;
+    if (busy || !payable || stopped || (timedOrder && expiresAt <= serverTime())) return;
     // A recent credit may still be in transit. Both transactions check the live balance.
     setBusy(true);
     setMsg("");
@@ -238,8 +241,8 @@ function OrderPay({ profile, config, refreshBalance }) {
     <section className="panel pay">
       <h2>{reservationCheckout ? "학생회 먹거리 부스 결제" : booking ? "부스 예약 결제" : "QR 결제"}</h2>
       {reservationCheckout?.reservationNo && <p>예약 번호 <strong>{reservationCheckout.reservationNo}</strong></p>}
-      {config.festivalEnded || !config.paymentsEnabled ? (
-        <div className="error">현재 결제가 중지되어 있습니다.</div>
+      {stopped ? (
+        <div className="error">{stopped}</div>
       ) : (
         <>
           {scanning ? (
