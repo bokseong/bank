@@ -28,7 +28,7 @@ describe('내 대기 현황',()=>{
     const html=renderToStaticMarkup(React.createElement(WaitAlertPanel,{config:{settings:{enabled:true,extra:[17]}},onSave:()=>{},booths:[]}));
     expect(html).toContain('차례 알림 받기');
     expect(html).toContain('role="switch"');
-    expect(html).toContain('앞에 1팀 남았을 때와 내 차례');
+    expect(html).toContain('부스에서 정한 시점(기본 앞에 1팀)과 내 차례');
     expect(html).not.toContain('17팀 전');
     expect(html).not.toContain('type="number"');
   });

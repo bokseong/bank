@@ -49,22 +49,15 @@ export async function deliverMail({kind, email, link, template, loops, zoho, fro
   return 'zoho';
 }
 
-// Reserve both quotas in one transaction before looking up an account.
-// Same public result for throttled and unknown password-reset recipients.
-async function reserve(kind, email, ip) {
+// Reserve per recipient and mail type. Never read the network address.
+async function reserve(kind, email) {
   const db = getFirestore();
-  const rules = [[kind+':'+email, 60000, 1]];
-  // Signed-in students may all use the same school Wi-Fi during signup.
-  if (kind === 'reset') rules.push(['ip:'+ip, 600000, 100]);
-  const refs = rules.map(([key])=>db.collection('authMailLimits').doc(createHash('sha256').update(key).digest('hex')));
+  const ref = db.collection('authMailLimits').doc(createHash('sha256').update(kind+':'+email).digest('hex'));
   return db.runTransaction(async tx => {
-    const snaps = await tx.getAll(...refs);
+    const prior = await tx.get(ref);
     const now = Date.now();
-    const next = snaps.map((s,i) => s.exists && s.get('until')>now
-      ? {until:s.get('until'), count:s.get('count')+1} : {until:now+rules[i][1],count:1});
-    const retryAfterMs = Math.max(0, ...next.map((v,i) => v.count > rules[i][2] ? v.until - now : 0));
-    if (retryAfterMs) return retryAfterMs;
-    next.forEach((v,i)=>tx.set(refs[i],v));
+    if (prior.exists && prior.get('until') > now) return prior.get('until') - now;
+    tx.set(ref, {until:now+60000,count:1});
     return 0;
   });
 }
@@ -88,7 +81,7 @@ export const sendAccountEmail = onCall({region:'asia-northeast3', enforceAppChec
     email=String(req.data?.email || '').trim();
     if (email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError('invalid-argument','이메일 주소를 확인하세요.');
   }
-  const retryAfterMs = await reserve(kind,email.toLowerCase(),req.rawRequest.ip);
+  const retryAfterMs = await reserve(kind,email.toLowerCase());
   if (retryAfterMs) return kind === 'reset' ? {ok:true} : {ok:false,retryAfterMs};
   try {
     const firebaseLink = kind === 'verify' ? await auth.generateEmailVerificationLink(email) : await auth.generatePasswordResetLink(email);

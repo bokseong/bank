@@ -46,16 +46,18 @@ it('exports approved identifiers only in detailed access files',async()=>{
         rows:[row],category:'access',done:true,count:1,cutoff:2000
       }),()=>{},new AbortController().signal);
       const text=await result.blob.text();
-      for(const value of [row.userName,row.userUid,row.accessEmail,row.accessIp]) expect(text.includes(value)).toBe(!minimal);
+      expect(text).not.toContain(row.accessIp);
+      expect(text).not.toContain('접속 IP');
+      for(const value of [row.userName,row.userUid,row.accessEmail]) expect(text.includes(value)).toBe(!minimal);
     }
   }
 });
 it('fills blank log cells with a dash while preserving zero and false',async()=>{
   const result=await recordCsv({report:'cloud'},async()=>({
     category:'cloud',done:true,count:1,cutoff:3000,
-    rows:[{service:'  ',severity:'',status:null,method:false,latency:0}]
+    rows:[{service:'  ',severity:'',status:null,method:false,latency:0,ip:"192.0.2.1"}]
   }),()=>{},new AbortController().signal);
-  expect((await result.blob.text()).split('\r\n')[1]).toBe('"-","-","-","-","false","-","0","-"');
+  expect((await result.blob.text()).split('\r\n')[1]).toBe('"-","-","-","-","false","-","0"');
 });
 it('passes cloud pagination in memory and exports HTTP columns',async()=>{
   const result=await recordCsv({report:'cloud'},async({seq,continuation})=>{

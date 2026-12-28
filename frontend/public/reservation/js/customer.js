@@ -102,7 +102,7 @@ async function loadSettings() {
 function renderSettings() {
   if (!settings) return;
   scheduleRefresh();
-  qs('#reservation-hours').textContent = reservationHours(settings);
+  qs('#reservation-hours').textContent = settings.onsiteOnly ? '현장 결제만 받습니다. 기존 예약은 조회할 수 있습니다.' : reservationHours(settings);
   const link = qs('#new-reservation');
   if (settings.acceptingNow) link.href = './reserve.html';
   else link.removeAttribute('href');

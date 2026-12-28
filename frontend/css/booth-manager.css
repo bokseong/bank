@@ -83,14 +83,15 @@
 .bm-paybar strong{font-size:22px}
 .shell .bm .bm-paybar .bm-btn{margin-left:auto;min-height:52px;font-size:17px}
 /* 결제 QR 전체 화면 */
-.bm-qr{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px 20px calc(20px + env(safe-area-inset-bottom));background:var(--color-surface);color:var(--color-text);text-align:center}
+.bm-qr{overflow-y:auto;position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:10px;padding:20px 20px calc(20px + env(safe-area-inset-bottom));background:var(--color-surface);color:var(--color-text);text-align:center}
 .bm-qr p{margin:0}
 .bm-qr__amount{font-size:38px;font-weight:900;letter-spacing:-.5px}
 .bm-qr__items{color:var(--color-text-muted);font-size:15px;max-width:100%;word-break:keep-all}
-.bm-qr__code{position:relative;width:min(84vw,52vh);aspect-ratio:1;padding:12px;background:#fff;border:3px solid var(--color-text);border-radius:18px}
+.bm-qr__code{flex-shrink:0;position:relative;width:min(84vw,43vh);aspect-ratio:1;padding:12px;background:#fff;border:3px solid var(--color-text);border-radius:18px}
 .bm-qr__code svg{display:block;width:100%;height:100%}
-.bm-qr__code.expired svg{opacity:.12}
-.bm-qr__code span{position:absolute;inset:0;display:grid;place-items:center;padding:20px;font-size:18px;font-weight:800;color:var(--color-danger)}
+.bm-queue-policy{display:grid;gap:12px}
+.bm-queue-policy input[type=number]{width:100%;min-height:44px;margin-top:6px}
+.bm-qr p{overflow-wrap:anywhere}
 .bm-qr__hint{font-size:16px}
 .bm-qr__timer{font-size:20px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--color-primary-dark)}
 .bm-qr__timer.soon{color:var(--color-danger)}

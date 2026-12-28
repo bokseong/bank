@@ -1,11 +1,10 @@
-import {isIP} from 'node:net';
 import {createHash} from 'node:crypto';
 import {getApp} from 'firebase-admin/app';
 import {HttpsError} from 'firebase-functions/v2/https';
 
 const project='hs-bokseong';
 const view='projects/'+project+'/locations/global/buckets/_Default/views/festival-runtime-export';
-const fields='nextPageToken,entries(timestamp,severity,resource(type,labels),httpRequest(status,requestMethod,requestUrl,latency,remoteIp))';
+const fields='nextPageToken,entries(timestamp,severity,resource(type,labels),httpRequest(status,requestMethod,requestUrl,latency))';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const levels=new Set(['DEFAULT','DEBUG','INFO','NOTICE','WARNING','ERROR','CRITICAL','ALERT','EMERGENCY']);
 
@@ -32,8 +31,7 @@ function httpDetails(http={},service){
   }catch{ /* Non-HTTP entries have no request URL. */ }
   const method=['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'].includes(http.requestMethod)?http.requestMethod:null;
   const latency=/^\d+(?:\.\d{1,9})?s$/.test(http.latency||'')?Math.round(parseFloat(http.latency)*1000):null;
-  const ip=isIP(http.remoteIp||'')?http.remoteIp:null;
-  return {method,path,latency,ip};
+  return {method,path,latency};
 }
 
 export async function cloudPage(job,continuation,list=listEntries){

@@ -30,7 +30,7 @@ export function Signup({ uid }) {
     try {
       const {data} = await httpsCallable(functions, "provisionUserProfile")({
         name: name.trim(), isTeacher, ...(isTeacher ? {} : {studentId}),
-        consentVersion: "2026-12-26", termsAccepted: form.has("terms"), privacyAccepted: form.has("privacy"),
+        consentVersion: "2026-12-28", termsAccepted: form.has("terms"), privacyAccepted: form.has("privacy"),
       });
       if (auth.currentUser?.uid === uid) {
         if (data?.state === 'created') rememberRoute(db, uid, isTeacher ? 't-' + uid : data.studentId);

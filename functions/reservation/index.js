@@ -414,7 +414,7 @@ function pickupPolicy(settings={}) {
 }
 
 export const getPublicSettings = checkedCall(async () => {
-  const [settings, site] = await Promise.all([ensureSettings(), db.doc("info/site").get()]);
+  const [settings, site, policy] = await Promise.all([ensureSettings(), db.doc("info/site").get(), db.doc('reservation/council/settings/onsiteQr').get()]);
   // 예약 첫 화면에 보여 줄 대기 팀 수(결제가 끝나 줄에 선 예약). 문서를 읽지 않고 개수만 센다.
   const waiting = await db.collection('reservation/council/tickets').where('currentStatus', 'in', IN_LINE).count().get();
   const now = Date.now();
@@ -431,7 +431,8 @@ export const getPublicSettings = checkedCall(async () => {
     menus: availableMenuItems().map(({ id, name, price, description, emoji }) => ({ id, name, price, description, emoji, paused: publicPause(pauses[id]) })),
     acceptingReservations: settings.acceptingReservations === true,
     serverNow: now,
-    acceptingNow: site.get("paymentStops.council") !== true && site.get("festivalEnded") !== true && site.get("systemOpen") !== false && site.get("reservationsEnabled") !== false && site.get("paymentsEnabled") !== false && open && !boothPause,
+    onsiteOnly: policy.get("reservationEnabled") === false,
+    acceptingNow: policy.get("reservationEnabled") !== false && site.get("paymentStops.council") !== true && site.get("festivalEnded") !== true && site.get("systemOpen") !== false && site.get("reservationsEnabled") !== false && site.get("paymentsEnabled") !== false && open && !boothPause,
     reservationStartAt: Number.isFinite(start) ? new Date(start).toISOString() : null,
     reservationEndAt: Number.isFinite(end) ? new Date(end).toISOString() : null,
     notice: settings.notice || '',
@@ -455,18 +456,31 @@ export const issueCouncilOnsiteOrder = checkedCall({consumeAppCheckToken:true}, 
         order.totalPrice < (config.get('minPayment') || 1) || order.totalPrice > (config.get('maxPayment') || 1000000)) {
       throw new HttpsError('failed-precondition','현재 선택한 상품은 현장 QR 결제를 받을 수 없습니다.');
     }
+    const issuerUid = request.auth.uid;
+    const operationId = request.data.operationId == null ? null : parseOperationId(request.data.operationId);
+    const orders = db.collection('bank/checkout/orders');
+    const ref = operationId ? orders.doc(createHash('sha256').update(JSON.stringify(['food',issuerUid,operationId])).digest('hex')) : orders.doc();
+    const fingerprint = createHash('sha256').update(JSON.stringify(order.items)).digest('hex');
+    const query = new URLSearchParams({orderId:ref.id,shopId:merchant.id});
+    const result = {orderId:ref.id,shopId:merchant.id,amount:order.totalPrice,paymentUrl:`https://bokseong.github.io/bank/payment.html?${query}`};
+    const prior = operationId && (await tx.get(ref)).data();
+    if (prior) {
+      if (prior.fingerprint !== fingerprint || prior.status !== 'pending' || prior.expiresAt.toMillis() <= Date.now())
+        throw new HttpsError('already-exists','기존 주문 상태를 확인한 뒤 새로 발급하세요.');
+      return {...result,expiresAt:prior.expiresAt.toMillis()};
+    }
+    if (operationId) tx.create(db.doc('bank/checkout/onsiteStatus/'+ref.id),{issuerUid,status:'pending'});
     if (!merchant.exists) {
       tx.create(merchant.ref,{name:'복성고 학생회 부스',studentId:'SYSTEM',role:'settlement',status:'active',balance:0,systemMerchant:true,
         createdAt:FieldValue.serverTimestamp()});
     }
-    const ref = db.collection('bank/checkout/orders').doc();
+
     const seconds = config.get('qrExpirySeconds');
     const expiresAt = Date.now() + (Number.isInteger(seconds) && seconds >= 60 && seconds <= 300 ? seconds : 180) * 1000;
-    tx.create(ref,{source:'councilOnsite',shopUid:merchant.id,shopName:'복성고 학생회 부스',status:'pending',
+    tx.create(ref,{...(operationId && {issuerUid,fingerprint}),source:'councilOnsite',shopUid:merchant.id,shopName:'복성고 학생회 부스',status:'pending',
       items:order.items,quantity:order.itemCount,amount:order.totalPrice,productName:order.menuName,
       createdAt:FieldValue.serverTimestamp(),expiresAt:Timestamp.fromMillis(expiresAt)});
-    const query = new URLSearchParams({orderId:ref.id,shopId:merchant.id});
-    return {orderId:ref.id,shopId:merchant.id,expiresAt,paymentUrl:`https://bokseong.github.io/bank/payment.html?${query}`};
+    return {...result,expiresAt};
   });
 });
 
@@ -500,7 +514,8 @@ export const createReservation = checkedCall(async (request) => {
     if (String(latest.studentId || '') !== studentId || latest.name !== studentName)
       throw new HttpsError('aborted','회원 정보가 변경되었습니다. 다시 예약해 주세요.');
     if (latest.withdrawalId) throw new HttpsError('failed-precondition','탈퇴 처리 중에는 예약할 수 없습니다.');
-    const [settingsSnapshot, site] = await transaction.getAll(SETTINGS_REF, db.doc('info/site'));
+    const [settingsSnapshot, site, policy] = await transaction.getAll(SETTINGS_REF, db.doc('info/site'), db.doc('reservation/council/settings/onsiteQr'));
+    if (policy.get('reservationEnabled') === false) throw new HttpsError('failed-precondition','현장 결제만 가능합니다.');
     if (site.get('festivalEnded') === true || site.get('systemOpen') === false || site.get('reservationsEnabled') === false || site.get('paymentStops.council') === true || site.get('paymentsEnabled') === false) throw new HttpsError('failed-precondition','운영이 중지되었습니다.');
     if (!settingsSnapshot.exists) throw new HttpsError('failed-precondition', '행사 설정이 아직 준비되지 않았습니다.');
     const settings = settingsSnapshot.data();

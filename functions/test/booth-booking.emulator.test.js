@@ -215,7 +215,14 @@ test('council onsite QR obeys the booth switch and settles as one council ticket
   await assert.rejects(()=>issue(admin.id),{code:'failed-precondition'});
   await toggle(true);
   await assert.rejects(()=>issue(buyer.id),{code:'permission-denied'});
-  const adminOrder=await issue(admin.id);
+  const options={action:'setQueueSettings',boothId:'council-food',reservationEnabled:false,alertAhead:3};
+  await call(festivalDesk,staff.id,options);
+  const {getPublicSettings}=await import('../reservation/index.js');
+  assert.equal((await call(getPublicSettings,buyer.id,{})).onsiteOnly,true);
+  const data={operationId:crypto.randomUUID(),items:[{menuId:'tteokbokki',quantity:1}]};
+  const adminOrder=await call(issueCouncilOnsiteOrder,admin.id,data);
+  assert.deepEqual(await call(issueCouncilOnsiteOrder,admin.id,data),adminOrder);
+  await call(festivalDesk,admin.id,{...options,reservationEnabled:true,alertAhead:1});
   const adminQr=await db.doc('bank/checkout/orders/'+adminOrder.orderId).get();
   assert.equal(adminQr.get('source'),'councilOnsite');
   assert.equal(adminQr.get('items')[0].menuId,'tteokbokki');

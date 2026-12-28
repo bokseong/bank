@@ -83,7 +83,13 @@ async function logPage(rt,job,source){
   const rows=ordered.slice(0,limit), last=rows.at(-1);
   if(access && last && (!job.minimal || job.subject)){
     const identities=await rt.ref('audit/access/identities').orderByKey().startAt(last.id).endAt(rows[0].id).get();
-    for(const row of rows) Object.assign(row,identities.child(row.id).val());
+    // Historical identity records can contain fields no longer exported.
+    for(const row of rows){
+      const identity=identities.child(row.id).val();
+      if(!identity) continue;
+      const {userUid,userName,accessEmail}=identity;
+      Object.assign(row,{userUid,userName,accessEmail});
+    }
   }
   return {rows,next:ordered.length>limit?{key:last.id,at:last.at??null}:null};
 }

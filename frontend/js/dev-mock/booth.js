@@ -4,6 +4,7 @@ import roomCodes from "../../../functions/booth-room-codes.json";
 import { ROLE } from "./public/role.js";
 
 const CATEGORIES = ["체험", "먹거리", "기타"];
+const queuePolicies = new Map();
 const booths = {
   "tteok-23": {
     id: "tteok-23", name: "2학년 3반 떡볶이", floor: 3, roomId: "c2-3", category: "먹거리", visible: true, managerUids: ["me"],
@@ -74,7 +75,13 @@ function festivalDesk({ action, boothId, ...input }) {
   if (action === "challenge" || action === "leave") return {};
   if (action === "enter") { location.search = `?role=${ROLE}&mode=booth`; return {}; }
   if (!scopeOf(boothId)) throw fail("이 작업을 할 권한이 없습니다.");
-  if (action === "onsiteQrSettings") return { enabled: boothId === "council" ? councilQr : booths[boothId].onsiteQrEnabled !== false };
+  if (action === "setQueueSettings") {
+    const policy = {reservationEnabled:input.reservationEnabled,alertAhead:input.alertAhead};
+    queuePolicies.set(boothId,policy);
+    return policy;
+  }
+  if (action === "cancelOnsiteOrder") return {status:"cancelled"};
+  if (action === "onsiteQrSettings") return { ...queuePolicies.get(boothId), enabled: boothId === "council" ? councilQr : booths[boothId].onsiteQrEnabled !== false };
   if (action === "setOnsiteQrEnabled") { if (boothId === "council") councilQr = input.enabled; else booths[boothId].onsiteQrEnabled = input.enabled; return { enabled: input.enabled }; }
   if (action === "queue") {
     if (boothId === "council") return { rows: councilQueue.filter((r) => r.status !== "picked_up").sort((a, b) => a.number - b.number) };
