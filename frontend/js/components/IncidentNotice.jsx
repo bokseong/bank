@@ -1,3 +1,5 @@
+import { ContactLinks } from "./ContactLinks";
+import { codeTopics } from "../app/contactRouting";
 import {useEffect,useRef,useState} from 'react';
 import {codes,label,validCode,ticketPattern} from '../../../functions/bank/bs-codes.js';
 
@@ -30,8 +32,7 @@ export function IncidentNotice(){
     <strong>{label(code)}</strong>
     {ticket?<><p>문의 번호 <b>{ticket}</b></p><button type="button" onClick={copy}>문의 번호 복사</button>
       <p role="status">{feedback}</p></>:<p>문의할 때 오류 코드와 발생 시각을 알려 주세요.</p>}
-    <a className="auth-link" href="https://open.kakao.com/me/jw_astro09" target="_blank"
-      rel="noopener noreferrer" style={{padding:"12px 0"}}>관리자에게 문의하기</a>
+    <ContactLinks issue={codeTopics[code]} />
     <button type="button" className="secondary" onClick={()=>ref.current.close()}>닫기</button>
   </dialog>;
 }

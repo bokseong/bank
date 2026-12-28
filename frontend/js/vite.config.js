@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 const root=fileURLToPath(new URL('..',import.meta.url));
-const pages=['index','account-action','suspended','signup','bingo','bingo-officer','donation-qr','wallet','booth-management','reservations','payment','history','settings','booth','admin','points','topup','deposit','about','download'];
+const pages=['index','account-action','suspended','signup','bingo','bingo-officer','donation-qr','wallet','booth-management','reservations','payment','history','settings','booth','admin','points','topup','deposit','about','contact','download'];
 const appBase='/bank/';
 // Let the browser fetch only the requested route while authentication runs.
 // Preloading does not evaluate the module or mount a protected screen.
@@ -14,7 +14,7 @@ const routeModules = new Map(Object.entries({
   'settings.html':'Settings', 'reservations.html':'ReservationLookup',
   'admin.html':'Admin', 'deposit.html':'DepositReview', 'points.html':'PointControl',
   'booth-management.html':'BoothManager', 'booth.html':'BoothManager',
-  'about.html':'About', 'download.html':'Download', 'signup.html':'Signup',
+  'about.html':'About', 'contact.html':'Contact', 'download.html':'Download', 'signup.html':'Signup',
 }));
 function preloadRoute(html, name, bundle, base) {
   const target = routeModules.get(name);
