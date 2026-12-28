@@ -10,9 +10,9 @@ const menu = (id, name, price, description = '', emoji = '🍴', available = tru
 
 export const MENU_ITEMS = Object.freeze([
   //menu('id-code', '표시 이름', 가격, '설명', '이모지', 판매여부)
-  menu('tteokbokki', '떡볶이', 3000, '매콤달콤한 떡볶이 1인분', '🌶️', true, 'images/tteokbokki.svg'),
-  menu('odeng', '오뎅', 1000, '따끈한 국물 오뎅 2꼬치', '🍢', true, 'images/odeng.svg'),
-  menu('takoyaki', '타코야끼', 3000, '문어가 들어간 타코야끼 6알', '🐙', true, 'images/takoyaki.svg')
+  menu('tteokbokki', '떡볶이', 1500, '매콤달콤한 떡볶이 1인분', '🌶️', true, 'images/tteokbokki.svg'),
+  menu('takoyaki', '타코야끼', 1500, '문어가 들어간 타코야끼 4알', '🐙', true, 'images/takoyaki.svg'),
+  menu('odeng', '어묵', 500, '따끈한 국물에 담은 어묵', '🍢', true, 'images/odeng.svg')
 ]);
 
 export function availableMenuItems() {

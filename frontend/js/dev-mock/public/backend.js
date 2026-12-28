@@ -25,9 +25,9 @@ const reservation = (n, studentId, name, items, status, extra = {}) => {
     createdAt: ago(60 - n * 4), ...extra,
   };
 };
-const TTEOK = { menuId: "tteokbokki", name: "떡볶이", price: 3000 };
-const TEST1 = { menuId: "odeng", name: "오뎅", price: 1000 };
-const TEST2 = { menuId: "takoyaki", name: "타코야끼", price: 3000 };
+const TTEOK = { menuId: "tteokbokki", name: "떡볶이", price: 1500 };
+const TEST1 = { menuId: "odeng", name: "어묵", price: 500 };
+const TEST2 = { menuId: "takoyaki", name: "타코야끼", price: 1500 };
 
 function initialState() {
   return {
