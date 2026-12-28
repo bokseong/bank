@@ -21,7 +21,7 @@ it('홈과 부스 지도는 계정에 맞는 충전 및 조회 경로를 사용�
 
 it('부스 대표는 상점 모드에서도 문의 창구를 열 수 있다', () => {
   for (const role of ['booth_rep', 'admin1'])
-    expect(paths(role, { boothSession: { boothId: 'room1' } })).toEqual(['index.html', 'reservations.html', ...(role==='booth_rep'?['contact.html']:[])]);
+    expect(paths(role, { boothSession: { boothId: 'room1' } })).toEqual(['index.html', ...(role==='booth_rep'?['contact.html']:[])]);
 });
 
 it('로그아웃, 이용 정지, 정산 계정과 운영 중지 시 제한을 적용한다', () => {
@@ -35,7 +35,7 @@ it('로그아웃, 이용 정지, 정산 계정과 운영 중지 시 제한을 �
 it('학생회 예약 화면은 현재 인증 시각과 일치하는 부스 모드에만 운영 메뉴를 표시한다', () => {
   const menu=(data,time=20)=>accountLinks(shortcutProfile({status:'active',...data},time),{systemOpen:true}).map(x=>x[2]);
   const rep={role:'class_rep',boothSession:{boothId:'booth-3124',authTime:20}};
-  expect(menu(rep)).toEqual(['부스 관리','부스 예약','문의']);
+  expect(menu(rep)).toEqual(['부스 관리','문의']);
   expect(menu(rep,21)).toEqual(['홈','학생회 먹거리 부스','충전','내역','문의']);
   expect(menu({role:'student'})).toEqual(menu({role:'teacher'}));
   expect(menu({role:'admin'})).toEqual(['홈','관리','충전','거래','설정']);

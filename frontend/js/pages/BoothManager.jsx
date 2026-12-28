@@ -303,7 +303,8 @@ function BoothWorkspace({ booth, council, creating, scope, rooms, categories, ad
   const openSettings = !booth.archived && (admin || councilAdmin) && !council && booth.id!=='council-donate' && location.pathname.endsWith('/booth-management.html');
   const showRefunds=canRefund && !creating && location.hash==='#refunds' &&
     new URLSearchParams(location.search).get('booth')===booth.id;
-  const [tab, setTab] = useState(showRefunds || booth.archived ? 'sales' : (openSettings || (location.hash==='#banner' && scope==='manager' && !council)) ? 'info' : tabs[0][0]);
+  const [tab, setTab] = useState(showRefunds || booth.archived ? 'sales' : (openSettings || (location.hash==='#banner' && scope==='manager' && !council)) ? 'info'
+    : location.pathname.endsWith('/reservations.html') && tabs.some(([key]) => key === 'queue') ? 'queue' : tabs[0][0]);
   const [requests, setRequests] = useState([]);
   const [inboxMessage, setInboxMessage] = useState('');
   const [revision, setRevision] = useState(0);

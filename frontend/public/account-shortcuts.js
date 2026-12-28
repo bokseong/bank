@@ -5,7 +5,7 @@ export function accountLinks(profile, config) {
   if (previousRoles.has(profile?.role)) profile = {...profile, role:previousRoles.get(profile.role)};
   if (profile?.status !== "active" || profile.systemMerchant || (!config.systemOpen && profile.role !== "admin1")) return [home];
   if (["booth_rep", "admin1"].includes(profile.role) && profile.boothSession) {
-    return [["index.html", "Building2", "부스 관리"], ["reservations.html", "ClipboardCheck", "부스 예약"], ...(profile.role==="booth_rep"?[contact]:[])];
+    return [["index.html", "Building2", "부스 관리"], ...(profile.role==="booth_rep"?[contact]:[])];
   }
   if (["member", "teacher", "booth_rep"].includes(profile.role)) {
     return [home, ["reservation/", "Utensils", "학생회 먹거리 부스"], ["topup.html", "Banknote", "충전"],
