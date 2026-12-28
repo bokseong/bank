@@ -8,6 +8,9 @@ import {createReservationCheckout} from '../../bank/index.js';
 import {getFirestore, Timestamp} from 'firebase-admin/firestore';
 import {issueCouncilOnsiteOrder, manageBooth, createReservation, getPublicSettings, startReservationPayment, getCustomerReservation, lookupReservation} from '../index.js';
 import {processOrderPayment, payReservationCheckout, extendReservationPayment, getReservationCheckout} from '../../bank/index.js';
+import {findMenu} from '../menu.js';
+
+const price=findMenu('odeng').price;
 
 test('council stock exhaustion blocks issued and new QR until reopened',async()=>{
   assert.equal(process.env.GCLOUD_PROJECT,'demo-festival-bank');
@@ -35,7 +38,7 @@ test('council stock exhaustion blocks issued and new QR until reopened',async()=
   const first=await call(processOrderPayment,buyer,{orderId});
   const repeat=await call(processOrderPayment,buyer,{orderId});
   assert.equal(first.transactionId,repeat.transactionId);
-  assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);
+  assert.equal((await db.doc('users/'+buyer).get()).get('balance'),2000-price);
 });
 
 test('council checkout verifies owner, deadline, amount and commits the queue with exactly one debit without HTTP',async t=>{
@@ -78,7 +81,7 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   delete legacy.bookingUid;
   await order.set(legacy);
   await assert.rejects(call(getReservationCheckout,data,other),{code:'permission-denied'});
-  assert.equal((await call(getReservationCheckout,data)).checkout.amount,1000);
+  assert.equal((await call(getReservationCheckout,data)).checkout.amount,price);
   for (const change of [{amount:999},{expiresAt:null},{reservationNo:'council-99999999'},{reservationNo:'R-0001'},{reservationId:'other-0001'}]) {
     await order.set({...original,...change});
     await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
@@ -87,7 +90,7 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   await config.update({reservationsEnabled:false});
   await assert.rejects(call(createReservation,{customerToken,menuId:'odeng',operationId:randomUUID()}),{code:'failed-precondition'});
   await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
-  await config.update({reservationsEnabled:true,maxPayment:900});
+  await config.update({reservationsEnabled:true,maxPayment:price-1});
   await assert.rejects(call(payReservationCheckout,data),{code:'failed-precondition'});
   assert.equal((await merchant.get()).get('balance'),0);
   await config.update({maxPayment:1000000});
@@ -105,8 +108,8 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   assert.equal(ticket.paymentTransactionId,(await order.get()).get('transactionId'));
   assert.equal((await order.get()).get('callbackState'),'delivered');
   assert.equal((await db.doc('reservation/council/tickets/'+id).get()).get('paymentStatus'),'paid');
-  assert.equal((await db.doc('users/'+buyer).get()).get('balance'),1000);
-  assert.equal((await merchant.get()).get('balance'),1000);
+  assert.equal((await db.doc('users/'+buyer).get()).get('balance'),2000-price);
+  assert.equal((await merchant.get()).get('balance'),price);
 
   // A bad checkout in one burst must not block any other payer or skip a
   // queue position. Check both counters and the combined merchant credit.
@@ -136,7 +139,7 @@ test('council checkout verifies owner, deadline, amount and commits the queue wi
   assert.equal(new Set(paid.map(d=>d.get('lastEventId'))).size,5);
   assert.deepEqual(paid.map(d=>d.get('queueOrder')).sort((a,b)=>a-b),[1,2,3,4,5].map(n=>ticket.queueOrder+n));
   assert.equal((await charge(rows[0],0)).alreadyPaid,true);
-  assert.equal((await merchant.get()).get('balance'),6000);
+  assert.equal((await merchant.get()).get('balance'),price*6);
 });
 
 test('council online window gates display, creation, checkout, extension and final debit',async t=>{

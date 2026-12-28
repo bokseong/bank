@@ -38,8 +38,8 @@ const queues = {
 const councilQueue = [
   { id: "r3", number: 3, reservationNo: "council-0003", name: "김민준", menu: "떡볶이", status: "ready" },
   { id: "r4", number: 4, reservationNo: "council-0004", name: "이서연", menu: "타코야끼", status: "preparing" },
-  { id: "r5", number: 5, reservationNo: "council-0005", name: "최지우", menu: "오뎅", status: "waiting" },
-  { id: "r2", number: 2, reservationNo: "council-0002", name: "정하준", menu: "오뎅", status: "held" },
+  { id: "r5", number: 5, reservationNo: "council-0005", name: "최지우", menu: "어묵", status: "waiting" },
+  { id: "r2", number: 2, reservationNo: "council-0002", name: "정하준", menu: "어묵", status: "held" },
 ];
 const councilHistory = [];
 const sales = {
@@ -168,8 +168,8 @@ export const BOOTH_HANDLERS = {
   getPublicSettings: () => ({
     description: councilIntro, pause: null, waitingTeams: 3, eventName: "복성고 축제", serviceName: "학생회 먹거리 부스",
     menus: [
-      { id: "tteokbokki", name: "떡볶이", price: 3000, description: "매콤달콤한 떡볶이 1인분", emoji: "🌶️", paused: null },
-      { id: "odeng", name: "오뎅", price: 1000, description: "따끈한 국물 오뎅 2꼬치", emoji: "🍢", paused: null },
+      { id: "tteokbokki", name: "떡볶이", price: 1500, description: "매콤달콤한 떡볶이 1인분", emoji: "🌶️", paused: null },
+      { id: "odeng", name: "어묵", price: 500, description: "따끈한 국물에 담은 어묵", emoji: "🍢", paused: null },
     ],
   }),
   manageBooth: ({ action, description }) => { if (action === "description") councilIntro = description.trim(); return { ok: true }; },
