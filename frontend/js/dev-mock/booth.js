@@ -51,6 +51,7 @@ const sales = {
   ],
 };
 let councilQr = true;
+let councilIntro = "";
 const fail = (message) => Object.assign(new Error(message), { code: "functions/permission-denied" });
 const inBoothMode = () => ["booth_rep", "admin1"].includes(ROLE) && new URLSearchParams(location.search).get("mode") === "booth";
 export const MOCK_BOOTH_SESSION = inBoothMode() ? { boothId: "tteok-23", authTime: 1 } : null;
@@ -165,12 +166,13 @@ export const BOOTH_HANDLERS = {
     return { ok: true, boothId: id };
   },
   getPublicSettings: () => ({
-    pause: null, waitingTeams: 3, eventName: "복성고 축제", serviceName: "학생회 먹거리 부스",
+    description: councilIntro, pause: null, waitingTeams: 3, eventName: "복성고 축제", serviceName: "학생회 먹거리 부스",
     menus: [
       { id: "tteokbokki", name: "떡볶이", price: 3000, description: "매콤달콤한 떡볶이 1인분", emoji: "🌶️", paused: null },
       { id: "odeng", name: "오뎅", price: 1000, description: "따끈한 국물 오뎅 2꼬치", emoji: "🍢", paused: null },
     ],
   }),
+  manageBooth: ({ action, description }) => { if (action === "description") councilIntro = description.trim(); return { ok: true }; },
   issueCouncilOnsiteOrder: () => ({ orderId: "mockCouncil00001", shopId: "mockShop00000001" }),
   staffAction: ({ reservationId, action }) => {
     const row = councilQueue.find((r) => r.id === reservationId);

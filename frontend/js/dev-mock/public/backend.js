@@ -183,9 +183,10 @@ const handlers = {
     item.currentStatus = event.previousStatus; event.undoable = false; addEvent(state, "undo", item);
     return {};
   },
-  manageBooth({ action, notice, targets = [], reason, note = "", minutes = null, target }, state) {
+  manageBooth({ action, notice, description, targets = [], reason, note = "", minutes = null, target }, state) {
     needAdmin();
     const s = state.settings;
+    if (action === "description") { s.description = String(description || "").trim(); return {}; }
     if (action === "notice") { s.notice = String(notice || "").trim().slice(0, 100); return {}; }
     const pauses = mockActivePauses(s.pauses);
     if (action === "pause") {

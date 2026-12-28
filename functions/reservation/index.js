@@ -444,6 +444,7 @@ export const getPublicSettings = checkedCall(async () => {
     reservationStartAt: Number.isFinite(start) ? new Date(start).toISOString() : null,
     reservationEndAt: Number.isFinite(end) ? new Date(end).toISOString() : null,
     notice: settings.notice || '',
+    description: settings.description || '',
     // 부스 전체 중지는 예전 쉬는 시간 칸으로도 알려 이전 화면에서도 안내가 보이게 한다.
     breakActive: Boolean(boothPause) || settings.breakActive === true,
     breakReason: boothPause ? pauseLabel(boothPause) : settings.breakReason || null,
@@ -979,6 +980,12 @@ export const manageBooth = checkedCall(async (request) => {
   const stamp = { updatedBy: profile.uid, updatedAt: FieldValue.serverTimestamp() };
   if (action === 'notice') {
     await SETTINGS_REF.set({ notice: String(data.notice || '').trim().slice(0, 100), operationKind: 'notice', ...stamp }, { merge: true });
+    return { ok: true };
+  }
+  // 부스 지도에 보이는 소개. 예약·결제에는 쓰지 않는다.
+  if (action === 'description') {
+    if (typeof data.description !== 'string' || data.description.trim().length > 500) throw new HttpsError('invalid-argument', '소개는 500자까지 쓸 수 있어요.');
+    await SETTINGS_REF.set({ description: data.description.trim(), operationKind: 'description', ...stamp }, { merge: true });
     return { ok: true };
   }
   const validTarget = (target) => target === 'all' || MENU_ITEMS.some((menu) => menu.id === target);

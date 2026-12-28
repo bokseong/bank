@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getFirestore} from 'firebase-admin/firestore';
-import {staffAction, getStaffSession, updateSettings, manageBooth} from '../index.js';
+import {staffAction, getStaffSession, updateSettings, manageBooth, getPublicSettings} from '../index.js';
 
 test('council staff can complete the first reservation without cooking steps', async () => {
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-festival-bank');
@@ -17,6 +17,19 @@ test('council staff can complete the first reservation without cooking steps', a
     await assert.rejects(updateSettings.run(req),{code:'permission-denied'});
   }
   await manageBooth.run({...req,data:{operationId:randomUUID(),action:'notice',notice:'테스트'}});
+  // 지도 소개는 소개 글만 바꾸고 다른 운영 설정은 그대로 둔다.
+  const settingsRef=db.doc('reservation/council/settings/event');
+  const intro=(description,uid='operator')=>manageBooth.run({auth:{uid,token:{email_verified:true}},data:{operationId:randomUUID(),action:'description',description}});
+  const before=(await settingsRef.get()).data();
+  await intro(' 갓 만든 떡볶이 ');
+  const {description,operationKind,updatedAt,updatedBy,...rest}=(await settingsRef.get()).data();
+  assert.equal(description,'갓 만든 떡볶이');
+  for(const key of Object.keys(rest)) assert.deepEqual(rest[key],before[key]);
+  for(const bad of [undefined,3,'가'.repeat(501)]) await assert.rejects(intro(bad),{code:'invalid-argument'});
+  await db.doc('users/intro-member').set({role:'member',name:'member',status:'active'});
+  await assert.rejects(intro('바꾸기','intro-member'),{code:'permission-denied'});
+  assert.equal((await getPublicSettings.run(req)).description,'갓 만든 떡볶이');
+  await intro('');
   const states = ['waiting','preparing','ready'];
   for (const [index, state] of states.entries()) {
     await reservations.doc(state).set({currentStatus:state, queueOrder:index+1, reservationNo:state});

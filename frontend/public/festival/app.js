@@ -45,7 +45,7 @@ async function councilBooth() {
   const s = await getCouncilSettings().then(r => r.data, () => null);
   return {
     id: 'council-food', ...COUNCIL_ROOM, name: '학생회 먹거리 부스', category: '학생회',
-    description: [!['학생회 부스', '학생회 먹거리 부스'].includes(s?.serviceName) && s?.serviceName, s?.waitingTeams ? `대기 ${s.waitingTeams}팀` : ''].filter(Boolean).join(' · '),
+    description: [s?.description, !['학생회 부스', '학생회 먹거리 부스'].includes(s?.serviceName) && s?.serviceName, s?.waitingTeams ? `대기 ${s.waitingTeams}팀` : ''].filter(Boolean).join(' · '),
     products: (s?.menus || []).map(m => ({ name: [m.emoji, m.name].filter(Boolean).join(' '), price: m.price, description: m.description || '', soldOut: Boolean(m.paused) })),
     breakActive: Boolean(s?.pause), shortcutUrl: ''
   };
