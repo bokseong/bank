@@ -1,6 +1,6 @@
 import { doc, onSnapshot } from "firebase/firestore";
 import {httpsCallable} from '../app/deviceCall';
-import { ChevronRight, QrCode } from "lucide-react";
+import { ChevronRight, QrCode, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cellsFromBoard, isBingoToken, lineIndexes, rewardRows, stampText } from "../app/bingo";
 import { base } from "../app/shared";
@@ -82,6 +82,37 @@ function MeetModal({ result, onClose }) {
   );
 }
 
+// 칸 채우는 방법. 누르면 창으로 열리고 X(또는 창 바깥)를 누르면 빙고판으로 돌아간다.
+function BingoHelp() {
+  const dialog = useRef(null);
+  const close = () => dialog.current.close();
+  return (
+    <>
+      <button type="button" className="plain bingo-help-open" aria-haspopup="dialog" onClick={() => dialog.current.showModal()}>
+        <span aria-hidden="true">💡</span>
+        <span>빙고 칸은 어떻게 채우나요?</span>
+        <ChevronRight aria-hidden="true" />
+      </button>
+      <dialog ref={dialog} className="bingo-help" aria-labelledby="bingo-help-title" onClick={(event) => event.target === event.currentTarget && close()}>
+        <div className="bingo-help-body">
+          <div className="bingo-help-head">
+            <h2 id="bingo-help-title">빙고 칸 채우는 방법</h2>
+            <button type="button" className="plain bingo-help-close" aria-label="닫기" onClick={close}><X aria-hidden="true" /></button>
+          </div>
+          <h3>학생회 칸</h3>
+          <p>학생회 임원은 모자·머리띠·망토를 하고 축제 곳곳에 있어요. 마주치면 임원 폰에 뜬 QR을 찍어 주세요.</p>
+          <h3>결제 칸</h3>
+          <p>칸에 적힌 부스(아무 부스 또는 반 먹거리 부스)에서 결제하면 채워져요. 포토부스·부적 키링·기부 칸은 그 부스에서 결제하면 채워져요.</p>
+          <h3>학생회 부스 칸</h3>
+          <p>학생회 부스에서 음식을 받으면 채워져요.</p>
+          <h3>주의할 점</h3>
+          <p>0원 결제는 칸을 채우지 않아요. 환불하면 그 칸은 다시 비워져요.</p>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 export function Bingo({ profile }) {
   const [board, setBoard] = useState(null);
   const [error, setError] = useState("");
@@ -157,10 +188,7 @@ export function Bingo({ profile }) {
           </div>
         ))}
       </div>
-      <div className="bingo-panel bingo-hint">
-        <span aria-hidden="true">💡</span>
-        <span>학생회 임원은 모자·머리띠·망토를 하고 축제 곳곳에 있어요. 마주치면 임원 폰에 뜬 QR을 찍어 주세요. 결제 칸은 칸에 적힌 부스(아무 부스 또는 반 먹거리 부스)에서, 포토부스·부적 키링·기부 칸은 그 부스에서 결제하면 채워지고, 학생회 부스 칸은 학생회 부스에서 음식을 받으면 채워져요. 0원 결제는 칸을 채우지 않아요. 환불하면 그 칸은 다시 비워져요.</span>
-      </div>
+      <BingoHelp />
       <button type="button" className="bingo-scan" onClick={() => setScanning(true)}><QrCode aria-hidden="true" />학생회 QR 찍기</button>
       <p className="bingo-foot">추첨은 점심시간에 1층 가온 중앙정원에서 해요</p>
       {scanning && (
