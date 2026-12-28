@@ -26,3 +26,11 @@ it("공동 담당자는 모두 표시하고 연락 수단이 지정된 사람만
   expect(linked("other")).toEqual(["김도영", "이정우"]);
   for (const id of ["07-11", "06-14", "07-04", "04-06", "unknown"]) expect(linked(id)).toEqual([]);
 });
+
+it("모든 문의 상황과 BS 코드에 대처 방법이 있다", () => {
+  const advice = new Map(topics.flatMap(topic => topic.issues.map(([id, , tip]) => [id, tip])));
+  for (const tip of advice.values()) expect(tip).toMatch(/\S/);
+  for (const [, , tip] of Object.values(codes)) expect(tip).toMatch(/\S/);
+  expect(advice.get("03-06")).toContain("다시 송금하지");
+  expect(advice.get("04-13")).toContain("재결제하지");
+});

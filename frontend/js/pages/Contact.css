@@ -34,6 +34,14 @@
 .contact-guide details[open] > summary svg { transform: rotate(180deg); }
 .contact-guide details .contact-issue { border-top: 1px solid var(--color-border-soft); }
 .contact-guide .contact-issue summary { font-weight: 550; }
+.contact-guide .contact-advice {
+  margin: 0 16px 16px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-border-soft);
+  border-radius: 4px 12px 12px 4px;
+}
+.contact-guide .contact-advice p { color: inherit; margin: 6px 0 0; line-height: 1.65; }
 .contact-guide .contact-assignees { display: grid; gap: 8px; padding: 0 16px 16px; }
 .contact-guide .contact-assignees p { margin: 0; }
 .contact-guide .contact-assignees a {
