@@ -14,7 +14,9 @@ it.each([["admin1",true],["admin2",false],["admin3",false]])(
     expect(markup.includes("충전 정정")).toBe(visible);
     expect(markup).toContain("충전 확인 및 저장");
     expect(markup).toContain("학번 또는 이름 검색");
-    expect(markup.match(/role="combobox"/g)).toHaveLength(1);
+    expect(markup.match(/role="combobox"/g)).toHaveLength(2);
+    expect(markup).toContain('id="correction-search"');
+    expect(markup).toMatch(/<button type="button" class="secondary">충전 내역 조회/);
     expect(markup).not.toMatch(/id="recipient-search"[^>]+(?:inputMode="numeric"|maxLength="4")/i);
     expect(markup).not.toContain("<select");
     expect(markup).toMatch(/<button disabled="">충전 확인 및 저장/);

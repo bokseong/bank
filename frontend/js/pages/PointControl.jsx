@@ -9,13 +9,31 @@ import { collection, getDocs, query, where } from "firebase/firestore";
 import { functions } from "../firebase";
 import { db } from "../firestoreClient";
 
-function TopUpCorrection({user,refreshUser}) {
+function TopUpCorrection({users,initialUid,refreshUser,disabled}) {
+  const [uid,setUid]=useState(initialUid);
+  const user=users.find(u=>u.id===uid);
+  return <section className="panel point-control">
+    <h2>충전 정정</h2>
+    <p>원거래당 한 번만 전액 또는 일부를 회수할 수 있습니다. 계좌로 돈이 이체되지는 않습니다.</p>
+    <RecipientPicker prefix="correction" users={users} selected={user} disabled={disabled} onSelect={setUid} />
+    <CorrectionHistory key={uid} user={user} refreshUser={refreshUser} disabled={disabled} />
+  </section>;
+}
+
+function CorrectionHistory({user,refreshUser,disabled}) {
   const [rows,setRows]=useState(null), [selected,setSelected]=useState("");
   const [amount,setAmount]=useState(""), [reason,setReason]=useState("");
   const [busy,setBusy]=useState(false), [message,setMessage]=useState("");
   const credit=rows?.find(row=>row.id===selected);
   useActionProgress(busy, "충전 내역을 처리하고 있어요");
   async function load() {
+    if (busy || disabled) return;
+    if (!user) {
+      setMessage("학번이나 이름을 입력하고 검색 결과에서 회원을 선택하세요.");
+      document.getElementById("correction-search")?.focus();
+      return;
+    }
+    setRows(null);
     setBusy(true); setMessage(""); setSelected(""); setAmount(""); setReason("");
     try {
       const history=await getDocs(query(collection(db,"bank/ledger/transactions"),where("uid","==",user.id)));
@@ -28,7 +46,7 @@ function TopUpCorrection({user,refreshUser}) {
   }
   async function correct(e) {
     e.preventDefault();
-    if (busy || !credit) return;
+    if (busy || disabled || !credit) return;
     const points=validAmount(amount,credit.amount);
     if (!points || !reason.trim()) return setMessage("원래 충전 금액 이내에서 회수할 포인트와 사유를 입력하세요.");
     if (!window.confirm(`${user.name}님의 ${credit.amount.toLocaleString()}P 충전에서 ${points.toLocaleString()}P를 회수할까요?\n일부만 회수해도 같은 거래는 다시 정정할 수 없습니다.`)) return;
@@ -42,10 +60,8 @@ function TopUpCorrection({user,refreshUser}) {
     } catch(error) {setMessage(friendlyError(error));}
     finally {setBusy(false);}
   }
-  return <section className="panel point-control">
-    <h2>충전 정정</h2>
-    <p>위에서 학번이나 이름으로 검색해 선택하세요. 원거래당 한 번만 전액 또는 일부를 회수할 수 있습니다. 계좌로 돈이 이체되지는 않습니다.</p>
-    <button type="button" className="secondary" disabled={!user || busy} onClick={load}>{user ? user.name+"님 " : ""}충전 내역 조회</button>
+  return <>
+    <button type="button" className="secondary" disabled={busy || disabled} onClick={load}>{user ? user.name+"님 " : ""}충전 내역 조회</button>
     {rows && (rows.length ? <form onSubmit={correct}>
       <label>원래 충전 거래<select required disabled={busy} value={selected} onChange={e=>{setSelected(e.target.value);setMessage("");setAmount("");setReason("");}}>
         <option value="">선택하세요</option>
@@ -55,11 +71,11 @@ function TopUpCorrection({user,refreshUser}) {
         <small style={{overflowWrap:"anywhere"}}>{credit.memo} · 거래 ID {credit.id}</small>
         <label>회수할 포인트<input inputMode="numeric" required disabled={busy} value={amount} onChange={e=>setAmount(e.target.value.replace(/\D/g,""))} /></label>
         <label>정정 사유<input required maxLength={80} disabled={busy} value={reason} onChange={e=>setReason(e.target.value)} /></label>
-        <button className="danger" disabled={busy}>포인트 회수</button>
+        <button className="danger" disabled={busy || disabled}>포인트 회수</button>
       </>}
     </form> : <p>정정할 수 있는 충전이 없습니다.</p>)}
     {message && <p role="status" className="notice">{message}</p>}
-  </section>;
+  </>;
 }
 
 export function searchRecipients(users, term) {
@@ -77,7 +93,7 @@ function recipientLabel(user) {
   return `${user.studentId || "학번 없음"} · ${user.name || "이름 미등록"}`;
 }
 
-function RecipientPicker({ users, selected, onSelect, disabled }) {
+function RecipientPicker({ users, selected, onSelect, disabled, prefix = "recipient" }) {
   const [term, setTerm] = useState("");
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(-1);
@@ -105,6 +121,7 @@ function RecipientPicker({ users, selected, onSelect, disabled }) {
     if (e.key === "Enter" && !selected) {
       e.preventDefault();
       if (active) choose(active);
+      else if (results.length === 1) choose(results[0]);
       else setOpen(true);
     }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && results.length) {
@@ -116,10 +133,10 @@ function RecipientPicker({ users, selected, onSelect, disabled }) {
   }
 
   return <div className="recipient-picker">
-    <label htmlFor="recipient-search">학번 또는 이름 검색</label>
-    <input id="recipient-search" role="combobox" autoComplete="off"
-      aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? "recipient-options" : undefined}
-      aria-activedescendant={active ? "recipient-" + index : undefined}
+    <label htmlFor={prefix + "-search"}>{prefix === "correction" ? "정정 대상 학번 또는 이름 검색" : "학번 또는 이름 검색"}</label>
+    <input id={prefix + "-search"} role="combobox" autoComplete="off"
+      aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? prefix + "-options" : undefined}
+      aria-activedescendant={active ? prefix + "-" + index : undefined}
       placeholder="예: 1101 또는 홍길동" disabled={disabled} required
       value={selected ? recipientLabel(selected) : term}
       onFocus={e => { if (selected) e.target.select(); else setOpen(true); }}
@@ -132,8 +149,8 @@ function RecipientPicker({ users, selected, onSelect, disabled }) {
         setOpen(true);
       }} />
     {expanded && <div className="recipient-dropdown">
-      <ul id="recipient-options" role="listbox" aria-label="충전 대상 검색 결과" ref={list}>
-        {results.map((user, i) => <li key={user.id} role="option" id={"recipient-" + i}
+      <ul id={prefix + "-options"} role="listbox" aria-label={prefix === "correction" ? "정정 대상 검색 결과" : "충전 대상 검색 결과"} ref={list}>
+        {results.map((user, i) => <li key={user.id} role="option" id={prefix + "-" + i}
           aria-selected={active === user} onMouseDown={e => e.preventDefault()} onClick={() => choose(user)}>
           <strong>{user.studentId || "학번 없음"}</strong> {user.name || "이름 미등록"}
         </li>)}
@@ -146,6 +163,7 @@ function RecipientPicker({ users, selected, onSelect, disabled }) {
 export function PointControl({ profile, config }) {
   const [form, setForm] = useState({ uid: "", amount: "", memo: "" }),
     [msg, setMsg] = useState("");
+  const [lastCredit,setLastCredit] = useState("");
   const fullAccess = isAdmin1(profile);
   const manualLimit = 50000;
   const sending = useRef(false);
@@ -170,6 +188,7 @@ export function PointControl({ profile, config }) {
       await httpsCallable(functions, "adjustUserBalance")({uid:form.uid,amount,memo,operationId});
       sessionStorage.removeItem(key);
       if (fullAccess) void refreshUser(form.uid);
+      setLastCredit(form.uid);
       setForm({ uid: "", amount: "", memo: "" });
       setMsg("포인트 조절을 기록했습니다.");
     } catch (e) { setMsg(friendlyError(e)); } finally { sending.current=false; setSubmitting(false); }
@@ -182,16 +201,18 @@ export function PointControl({ profile, config }) {
   return <><section className="panel point-control"><h2>포인트 충전</h2><p>관리자는 일반회원·교사·부스 대표·관리자에게 충전할 수 있습니다. 모든 처리는 감사 로그에 남습니다.</p><form onSubmit={adjust}>
     <button type="button" className="secondary" onClick={() => {
       setMsg("");
+      setLastCredit("");
       setForm(current => ({ ...current, uid: "" }));
       void reload();
     }} disabled={listLoading || submitting}><RefreshCw /> {listLoading ? "불러오는 중…" : "계정 목록 새로고침"}</button>
     <RecipientPicker users={eligible} selected={recipient} disabled={listLoading || submitting}
-      onSelect={uid => { setMsg(""); setForm(current => ({ ...current, uid })); }} />
+      onSelect={uid => { setLastCredit(""); setMsg(""); setForm(current => ({ ...current, uid })); }} />
     {fullAccess && recipient && <small>{roles[displayRole(recipient)] || recipient.role} · {won(recipient.balance)}</small>}
     <label>충전 금액 · 1회 최대 {won(manualLimit)}<input required inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/\D/g, "") })} placeholder="예: 1000" /></label>
     <label>사유<input maxLength="80" value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="예: 환전소 수기 정산" /></label>
     <button disabled={!recipient || listLoading || submitting || config.festivalEnded}>충전 확인 및 저장</button>
   </form>{msg && <p className="notice">{msg}</p>}</section>
-  {fullAccess && <TopUpCorrection key={form.uid} user={recipient} refreshUser={refreshUser} />}
+  {fullAccess && <TopUpCorrection key={form.uid ? "selected-"+form.uid : "credit-"+lastCredit} users={eligible} initialUid={form.uid || lastCredit}
+    disabled={listLoading || submitting} refreshUser={refreshUser} />}
   </>;
 }
