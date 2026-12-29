@@ -67,6 +67,7 @@ it.each([
 ])('stops before Firebase authentication on a leak or failed check', async (verdict, call, message) => {
   const {result, field, stop, signIn} = attempt(verdict, call);
   await expect(result).rejects.toThrow(message);
+  await expect(result).rejects.toMatchObject({bsCode:verdict?'SEC-22':'SEC-21'});
   expect(signIn).not.toHaveBeenCalled();
   expect(stop).toHaveBeenCalledOnce();
   expect(field).toEqual({value:'',disabled:false});
@@ -78,6 +79,7 @@ it('releases the form and the worker after timeout', async () => {
   const rejected = expect(result).rejects.toThrow(/확인할 수 없어/);
   await vi.advanceTimersByTimeAsync(18000);
   await rejected;
+  await expect(result).rejects.toMatchObject({bsCode:'SEC-23'});
   expect(signIn).not.toHaveBeenCalled();
   expect(stop).toHaveBeenCalledOnce();
   expect(field.disabled).toBe(false);

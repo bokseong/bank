@@ -1,3 +1,4 @@
+import {validLoginIssue} from './bs-codes.js';
 import {serviceFailure,tryIncident} from './incidents.js';
 import {HttpsError} from 'firebase-functions/v2/https';
 import { onCall } from './verified-call.js';
@@ -95,9 +96,11 @@ export async function recordClientIssues(uid, rows, now=Date.now()) {
   const minute=Math.floor(now/60000);
   const changes={};
   for (const row of rows) {
-    if (!Number.isInteger(row?.minute) || row.minute<=minute-2880 || row.minute>minute+1 ||
-        !["admin","login","site"].includes(row.area) ||
-        !["denied","throttled","recaptcha","network","other"].includes(row.reason)) continue;
+    if (!Number.isInteger(row?.minute) || row.minute<=minute-2880 || row.minute>minute+1) continue;
+    if (row.area==="auth") {
+      if (!validLoginIssue(row.reason)) continue;
+    } else if (!["admin","login","site"].includes(row.area) ||
+               !["denied","throttled","recaptcha","network","other"].includes(row.reason)) continue;
     changes[row.minute+"/"+row.area+"/"+row.reason]=ServerValue.increment(1);
   }
   if (!Object.keys(changes).length) return false;

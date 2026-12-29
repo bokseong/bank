@@ -116,6 +116,13 @@ test('service report separates limited calls from validated, coarse client diagn
   const report=await serviceReport(now);
   assert.deepEqual(report.recent,[{at:minute*60000,area:'admin',reason:'denied',count:1}]);
   assert.equal(report.hour.updateUserAccess.limited,1);
+  const login={minute,area:'auth',reason:'device:SEC-34',message:'private'};
+  assert.equal(await recordClientIssues('diagnostics2',[login,login,
+    ...['bad/path:SEC-34','device:SEC-34:private','device:PAY-41','token:SEC-00'].map(reason=>({...login,reason}))
+  ],now),true);
+  const saved=await root.child('clientIssues/'+minute+'/auth').get();
+  assert.deepEqual(saved.val(),{'device:SEC-34':1});
+  assert.ok((await serviceReport(now)).recent.some(r=>r.area==='auth' && r.reason==='device:SEC-34'));
   assert.equal((await root.child('clientIssues/'+(minute-2881)).get()).exists(),false);
   await root.remove();
 });

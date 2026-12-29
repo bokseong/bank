@@ -49,10 +49,11 @@ export function Auth() {
   async function runLogin(method, authenticate) {
     if (lock.current) return;
     lock.current = true;
+    let stage=method==="google.com"?"google":method==="github.com"?"github":method;
     setMethod(method);
     setError("");
     try {
-      await authenticate();
+      await authenticate(next => { stage=next; });
       // On success the session switches screens and unmounts this modal.
     } catch (error) {
       if (isAccountSuspended(error)) {
@@ -64,7 +65,7 @@ export function Auth() {
       lock.current = false;
       setMethod("");
       if (!["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(error.code)) {
-        setError(friendlyError(error,undefined,loginAttempt));
+        setError(friendlyError(error,undefined,loginAttempt,stage));
       }
     }
   }
@@ -74,7 +75,8 @@ export function Auth() {
     if (lock.current) return;
     const address = email.trim();
     if (!address || !password) return setError("이메일과 비밀번호를 입력하세요.");
-    return runLogin("email", async () => {
+    return runLogin("email", async setStage => {
+      setStage("password");
       try {
         if (!recaptchaStarted.current) {
           recaptchaStarted.current = true;
@@ -88,18 +90,20 @@ export function Auth() {
         throw error;
       }
       try {
+        setStage("email");
         await signInWithEmailAndPassword(auth, address, password);
       } catch (error) {
         if (!["auth/user-not-found", "auth/invalid-credential"].includes(error.code)) throw error;
+        setStage("signup");
         await createUserWithEmailAndPassword(auth, address, password);
       }
     });
   }
 
   function passkey() {
-    return runLogin("passkey", () => {
+    return runLogin("passkey", setStage => {
       setPassword("");
-      return loginWithKey();
+      return loginWithKey(setStage);
     });
   }
 
@@ -119,7 +123,7 @@ export function Auth() {
       setEmail(resetEmail);
       alert("등록된 주소라면 재설정 메일이 전송됩니다. 받은편지함과 스팸함을 확인해 주세요.");
     } catch (e) {
-      setError(friendlyError(e,undefined,loginAttempt));
+      setError(friendlyError(e,undefined,loginAttempt,"reset"));
     } finally {
       lock.current = false;
       setResetBusy(false);
