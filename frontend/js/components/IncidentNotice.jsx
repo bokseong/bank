@@ -1,7 +1,7 @@
 import { ContactLinks } from "./ContactLinks";
 import { codeTopics } from "../app/contactRouting";
 import {useEffect,useRef,useState} from 'react';
-import {codes,label,validCode,ticketPattern} from '../../../functions/bank/bs-codes.js';
+import {codes,label,loginStages,validCode,ticketPattern} from '../../../functions/bank/bs-codes.js';
 
 export function IncidentNotice(){
   const ref=useRef(null);
