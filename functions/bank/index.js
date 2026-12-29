@@ -2052,18 +2052,32 @@ export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV
       !/^[\w-]{0,160}$/.test(ordersAfter) || (reviewsAfter && !/^[0-3]:[\w-]{1,160}$/.test(reviewsAfter))) {
     throw new HttpsError("invalid-argument","목록을 새로고침하세요.");
   }
-  const open=db.collection("bank/topup/topUpOrders").where("status","==","pending").where("version","==",2);
+  const {studentId=''}=request.data || {};
+  if(typeof studentId!=='string' || (studentId && !/^\d{4}$/.test(studentId)))
+    throw new HttpsError('invalid-argument','학번 네 자리를 입력하세요.');
+  let open=topupOrders.where("status","==","pending").where("version","==",2);
+  let studentOrders;
+  if(studentId) {
+    const matches=await db.collection("users").where("studentId","==",studentId).select("uid").limit(2).get();
+    if(matches.size!==1) return {orders:[],reviews:[],orderCount:0,reviewCount:0,heldCount:0,newCount:0,ordersNext:null,reviewsNext:null};
+    const uid=matches.docs[0].get("uid") || matches.docs[0].id;
+    studentOrders=topupOrders.where("uid","==",uid);
+    open=open.where("uid","==",uid);
+  }
   const ordered=open.orderBy(FieldPath.documentId());
-  const [pending, total, reviewIndex, site]=await Promise.all([
+  const [pending, total, reviewIndex, site, linked]=await Promise.all([
     (ordersAfter ? ordered.startAfter(ordersAfter) : ordered).limit(pageSize+1).get(),
     open.count().get(),
     // Older unmatched events lack orderId. An orderBy('orderId') would silently drop them.
     db.collection("bank/topup/depositEvents").where("state","==","review_required").select("orderId","held").get(),
-    db.doc("info/site").get()
+    db.doc("info/site").get(),
+    studentOrders?.select().get()
   ]);
-  const heldCount=reviewIndex.docs.filter(d=>d.get('held')).length;
+  const ids=linked && new Set(linked.docs.map(d=>d.id));
+  const visible=ids ? reviewIndex.docs.filter(d=>ids.has(d.get('orderId'))) : reviewIndex.docs;
+  const heldCount=visible.filter(d=>d.get('held')).length;
   const filter=request.data?.reviewFilter;
-  const filtered=reviewIndex.docs.filter(d=>filter==='held'?d.get('held'):filter==='new'?!d.get('held'):true);
+  const filtered=visible.filter(d=>filter==='held'?d.get('held'):filter==='new'?!d.get('held'):true);
   const byPriority=filtered.map(doc=>({
     key:((doc.get('held') ? 2 : 0)+(doc.get('orderId') ? 0 : 1))+':'+doc.id, ref:doc.ref
   })).filter(item=>item.key>reviewsAfter).sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
@@ -2090,7 +2104,7 @@ export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV
     const event = item.data(), order = event.orderId ? orderRefs.get(event.orderId) : null;
     return { id: item.id, extraReview:!!event.extraReview, relatedOrderId:event.relatedOrderId||null, receiptId:event.receiptId || null, held:!!event.held, note:event.reviewNote || "", verifiedCollector:event.verifiedCollector===true, orderId: String(event.orderId || ""), amount: Number(event.amount || 0), receivedAt: Number(event.receivedAt || 0) || null, sourcePackage: String(event.sourcePackage || ""), reason: String(event.reason || "unknown"), createdAt: event.createdAt?.toMillis?.() || null, order: order ? orderView(order) : null };
   });
-  return {orders,reviews,orderCount:total.data().count,reviewCount:filtered.length,heldCount,newCount:reviewIndex.size-heldCount,
+  return {orders,reviews,orderCount:total.data().count,reviewCount:filtered.length,heldCount,newCount:visible.length-heldCount,
     ordersNext:pending.size>pageSize ? pendingPage.at(-1).id : null,
     reviewsNext:byPriority.length>pageSize ? page.at(-1).key : null};
 });

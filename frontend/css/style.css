@@ -605,3 +605,9 @@ body:has(.qr-shortcut) .site-footer{padding-bottom:calc(180px + env(safe-area-in
 dialog.legal-modal { margin: auto; border: 0; text-align: left; overflow-wrap: anywhere; color: var(--color-text); }
 dialog.legal-modal::backdrop { background: #18284aaa; }
 dialog.legal-modal > button:first-child { margin: 0 0 1rem; }
+
+.deposit-search,.deposit-filters{margin-block:16px}
+.deposit-search .deposit-order-actions,.deposit-filters{display:flex;flex-wrap:wrap;gap:8px}
+.deposit-search button,.deposit-filters button{flex:1 0 auto;min-height:44px;padding:10px 12px;margin:0}
+.deposit-filters button[aria-pressed="true"]{outline:2px solid var(--color-primary);outline-offset:-2px}
+.deposit-review .deposit-order button{white-space:normal;word-break:keep-all}

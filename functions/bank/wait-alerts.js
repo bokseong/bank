@@ -269,7 +269,7 @@ export async function notifyTopupExpiry(db,ref) {
   if(order.get('expiryNotice')!=='pending') return;
   const uid=order.get('uid');
   if(uid && order.get('status')==='expired') await remember(db,uid,ref.path+'/expired',
-    '입금 기한 만료','이전 금액으로 송금하지 마세요. 이미 보냈다면 운영 본부에 문의하세요.','topup.html');
+    '입금 기한 만료','이전 금액으로 송금하지 마세요. 이미 보냈다면 기부부스에 문의하세요.','topup.html');
   let outcome='skipped';
   if(uid && order.get('status')==='expired' && Date.now()-order.get('expiresAt').toMillis()<5*60000) {
     const [user,prefs,devices]=await Promise.all([readProfile(db,uid),
@@ -296,7 +296,7 @@ export async function topupNotice(db,ref,kind,until=0) {
     offer:['충전 차례 안내','충전 화면에서 남은 시간 안에 배정을 확인해 주세요.'],
     assigned:['입금 금액 배정','충전 화면에서 송금할 금액과 남은 시간을 확인하세요.'],
     warning:['입금 마감 임박','입금 기한이 30초 이내에 끝납니다. 이미 보냈다면 다시 송금하지 마세요.'],
-    review:['입금 확인 중','운영 본부에서 확인 중입니다. 다시 송금하지 마세요.']
+    review:['입금 확인 중','기부부스에서 확인 중입니다. 다시 송금하지 마세요.']
   }[kind];
   const item=await remember(db,uid,ref.path+'/'+kind+'/'+until,title,body,'topup.html',until);
   if(!item) return;

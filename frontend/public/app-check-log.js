@@ -7,7 +7,8 @@ export function pendingIssues(now = Date.now()) {
     const rows = JSON.parse(localStorage.getItem(key) || "[]");
     const minute = Math.floor(now/60000);
     const valid = rows.filter(r => Number.isInteger(r?.minute) && r.minute <= minute &&
-      r.minute > minute-2880 && areas.includes(r.area) && reasons.includes(r.reason))
+      r.minute > minute-2880 && ((areas.includes(r.area) && reasons.includes(r.reason)) ||
+        (r.area==="auth" && typeof r.reason==="string" && /^[a-z]{3,12}:(SEC|SYS)-[0-9]{2}$/.test(r.reason))))
       .slice(-20).map(({minute,area,reason}) => ({minute,area,reason}));
     if (valid.length !== rows.length) write(valid);
     return valid;
@@ -29,6 +30,9 @@ export function recordAppCheck(error, now = Date.now()) {
   const page = globalThis.location?.pathname?.split("/").pop();
   const area = page === "admin.html" ? "admin" :
     ["","index.html","signup.html","account-action.html"].includes(page) ? "login" : "site";
+  recordIssue(area,reason,now);
+}
+export function recordIssue(area,reason,now=Date.now()) {
   const rows = pendingIssues(now);
   const row = {minute:Math.floor(now/60000),area,reason};
   if (!rows.some(r => id(r) === id(row))) write([...rows,row]);

@@ -22,22 +22,39 @@ const reasons = {
 const firstPage = {orders:[],reviews:[]};
 export function DepositReview({fullAccess=false}) {
   const [orders, setOrders] = useState([]), [reviews, setReviews] = useState([]), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
-  const filter=new URLSearchParams(window.location.search).get("review");
+  const [filter,setFilter]=useState(()=>new URLSearchParams(window.location.search).get("review"));
+  const [draft,setDraft]=useState(""), [studentId,setStudentId]=useState("");
   const filtered=["new","held"].includes(filter);
   const [cursors,setCursors] = useState(firstPage), [info,setInfo] = useState({});
   useActionProgress(busy, "입금 내역을 확인하고 있어요");
-  const load = async (page=firstPage) => {
+  const load = async (page=firstPage, search=studentId, reviewFilter=filter) => {
     setBusy(true);
     try {
       const call = httpsCallable(functions, "listPendingTopUpOrdersV2", { limitedUseAppCheckTokens: true });
-      const {data} = await call({reviewFilter:filter,ordersAfter:page.orders.at(-1) || "",reviewsAfter:page.reviews.at(-1) || ""});
+      const {data} = await call({reviewFilter,studentId:search,ordersAfter:page.orders.at(-1) || "",reviewsAfter:page.reviews.at(-1) || ""});
+      if(search && (data.orders?.some(o=>o.studentId!==search) || data.reviews?.some(r=>r.order?.studentId!==search)))
+        throw new Error("학번 검색 결과를 확인할 수 없습니다. 잠시 후 다시 조회하세요.");
       setOrders(data.orders || []);
       setReviews(data.reviews || []);
       setInfo(data);
       setCursors(page);
-    } catch (error) { setMsg(friendlyError(error)); }
+      setStudentId(search);
+      setDraft(search);
+      setFilter(reviewFilter);
+      if(reviewFilter!==filter) {
+        const url=new URL(window.location.href);
+        if(reviewFilter) url.searchParams.set("review",reviewFilter);
+        else url.searchParams.delete("review");
+        window.history.replaceState(window.history.state,"",url);
+      }
+    } catch (error) { setDraft(studentId); setMsg(friendlyError(error)); }
     finally { setBusy(false); }
   };
+  function searchFor(value,reviewFilter=filter) {
+    if(busy) return;
+    setMsg("");
+    void load(firstPage,value,reviewFilter);
+  }
   function pages(key) {
     const stack=cursors[key], next=info[key+"Next"];
     if (!stack.length && !next) return null;
@@ -131,14 +148,25 @@ export function DepositReview({fullAccess=false}) {
   }
   return <section className="panel deposit-review">
     <div className="deposit-review-heading"><div><h2>입금 확인 · {info.orderCount ?? orders.length}건</h2><p>은행 거래내역의 입금 금액과 아래 고유 금액이 정확히 일치할 때만 확정하세요. 확정 처리는 감사 로그에 남습니다.</p></div><button className="secondary" disabled={busy} onClick={()=>load()}><RefreshCw /> 새로고침</button></div>
+    <form className="deposit-search" role="search" onSubmit={e=>{e.preventDefault();searchFor(draft);}}>
+      <label>학번으로 입금 조회
+        <input inputMode="numeric" autoComplete="off" placeholder="학번 4자리" maxLength={4}
+          value={draft} disabled={busy} onChange={e=>setDraft(e.target.value.replace(/\D/g,"").slice(0,4))} />
+      </label>
+      <div className="deposit-order-actions">
+        <button type="submit" disabled={busy || draft.length!==4}>조회</button>
+        <button type="button" className="secondary" disabled={busy || (!draft && !studentId)} onClick={()=>searchFor("")}>초기화</button>
+      </div>
+      <p className="hint" role="status">{studentId ? studentId+" 학번의 신청과 연결된 알림만 표시합니다." : "전체 학번을 표시합니다."}</p>
+    </form>
     {fullAccess && <button type="button" className="secondary" disabled={busy} onClick={download}>전체 입금 대조 CSV 다운로드</button>}
     {!filtered && <>{orders.length === 0 && !busy ? <p className="empty">확인할 보류 충전 요청이 없습니다.</p> : <div className="deposit-order-list">{orders.map((order) => <article className="deposit-order" key={order.id}><div><strong>{order.name}</strong><span>{order.studentId || "학번 미등록"}</span><small>지급 {Number(order.requestedPoints).toLocaleString("ko-KR")}P · 실제 입금 {won(order.transferAmount)} · 차감 {won(Number(order.subsidyAmount || 0))}</small><small>요청 시각 {order.createdAt ? new Date(order.createdAt).toLocaleString("ko-KR") : "확인 중"}</small><small>기한 {order.expiresAt ? new Date(order.expiresAt).toLocaleTimeString("ko-KR") : "확인 중"}{order.extensionCount ? " · 연장됨" : ""}</small></div><div className="deposit-order-actions"><button disabled={busy || order.accountBlocked || order.needsReview || order.collectorOnly} onClick={() => confirmOrder(order)}>{order.collectorOnly ? "입금 확인기 전용" : order.needsReview ? "아래 알림 검토 필요" : "입금 확인·지급"}</button><button className="secondary" disabled={busy || order.collectorOnly || order.extensionCount === 1} onClick={() => extendOrder(order)}>2분 연장</button></div></article>)}</div>}
     {pages("orders")}</>}
-    <nav className="deposit-order-actions" aria-label="검토 필터">
-      <a href="deposit.html">전체</a>
-      <a href="?review=new">신규 {info.newCount ?? "–"}</a>
-      <a href="?review=held">보류 {info.heldCount ?? "–"}</a>
-    </nav>
+    <div className="deposit-filters" role="group" aria-label="검토 필터">
+      <button type="button" className="secondary" disabled={busy} aria-pressed={!filtered} onClick={()=>searchFor(studentId,null)}>전체</button>
+      <button type="button" className="secondary" disabled={busy} aria-pressed={filter==="new"} onClick={()=>searchFor(studentId,"new")}>신규 {info.newCount ?? "–"}</button>
+      <button type="button" className="secondary" disabled={busy} aria-pressed={filter==="held"} onClick={()=>searchFor(studentId,"held")}>보류 {info.heldCount ?? "–"}</button>
+    </div>
     <div className="deposit-review-heading late-review-heading">
       <div><h3>{filter==="new"?"새 입금 검토":filter==="held"?"보류 중":"입금 알림 검토"} · {info.reviewCount ?? reviews.length}건</h3>
       <p>주문이 연결된 알림부터 표시합니다. 보류한 알림은 목록 뒤에서 확인하세요. 주문이 연결되지 않았다면 은행 내역부터 대조하세요.</p></div>

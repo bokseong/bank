@@ -14,7 +14,7 @@ export function checkLoginStatus(profile) {
   // A new account has no profile yet.
   if (profile?.status === 'suspended') throw accountSuspendedError();
   if (profile?.withdrawalId || profile?.systemMerchant)
-    throw new HttpsError('permission-denied','현재 로그인할 수 없는 계정입니다. 운영 본부에 문의하세요.');
+    throw new HttpsError('permission-denied','현재 로그인할 수 없는 계정입니다. 기부부스에 문의하세요.');
 }
 
 export function passkeySession(profile,auth) {

@@ -11,24 +11,28 @@ async function invoke(name,action,data={}) {
 export const paymentAction=(action,data)=>invoke('paymentVerification',action,data);
 const keyAction=(action,data)=>invoke('accountPasskey',action,data);
 
-function requireDevice() {
-  if (!passkeySupport(window)) throw new Error('이 앱에서는 패스키를 열 수 없습니다. Chrome 또는 Safari에서 진행해 주세요.');
+function requireDevice(login=false) {
+  if (!passkeySupport(window)) throw Object.assign(new Error('이 앱에서는 패스키를 열 수 없습니다. Chrome 또는 Safari에서 진행해 주세요.'),login?{bsCode:'SEC-33'}:{});
 }
 
 async function device(operation, optionsJSON, title) {
   try { return await promptDevice(operation,optionsJSON,title); }
   catch (error) {
     if (error.name === 'InvalidStateError') throw new Error('기기에 이미 등록된 패스키가 있는지 확인해 주세요.');
-    if (error.name === 'NotAllowedError') throw new Error('패스키 인증이 취소되었거나 브라우저에서 허용되지 않았습니다. 다시 시도하거나 외부 브라우저에서 열어 주세요.');
+    if (['NotAllowedError','AbortError'].includes(error.name)) throw Object.assign(new Error('패스키 인증이 취소되었거나 브라우저에서 허용되지 않았습니다. 다시 시도하거나 외부 브라우저에서 열어 주세요.'),{name:error.name});
     throw new Error('패스키를 사용할 수 없습니다. 기기 잠금을 확인하고 Chrome 또는 Safari에서 다시 시도해 주세요.');
   }
 }
 
-export async function loginWithKey() {
-  requireDevice();
+export async function loginWithKey(setStage=()=>{}) {
+  setStage("challenge");
+  requireDevice(true);
   const {requestId,options}=await keyAction('startLogin');
+  setStage("device");
   const response=await device(startAuthentication,options,'패스키로 로그인할까요?');
+  setStage('verify');
   const {token}=await keyAction('login',{requestId,response});
+  setStage('token');
   return signInWithCustomToken(auth,token);
 }
 

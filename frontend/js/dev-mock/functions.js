@@ -30,13 +30,15 @@ const HANDLERS = {
     const selected=types?rows.filter(r=>types.includes(r.type)):rows;
     return {rows:selected,category,done:true,count:selected.length,cutoff:Date.now(),booths:[]};
   },
-  listPendingTopUpOrdersV2: ({reviewFilter,countsOnly,exportPage})=>{
+  listPendingTopUpOrdersV2: ({reviewFilter,countsOnly,exportPage,studentId})=>{
     if(exportPage)return {rows:[{eventId:'demo',amount:4981,credited:0,corrected:0,state:'review_required'}],next:null};
     if(countsOnly)return {pending:2,waiting:0,expired:1,ambiguous:0,unresolved:4981,
       newCount:1,heldCount:0,online:1,active:1};
     const data=CALLS.listPendingTopUpOrdersV2;
-    const reviews=reviewFilter==='held'?[]:data.reviews;
-    return {...data,reviews,reviewCount:reviews.length,newCount:data.reviews.length,heldCount:0};
+    const orders=data.orders.filter(o=>!studentId || o.studentId===studentId);
+    const linked=data.reviews.filter(r=>!studentId || r.order?.studentId===studentId);
+    const reviews=reviewFilter==='held'?[]:linked;
+    return {orders,orderCount:orders.length,reviews,reviewCount:reviews.length,newCount:linked.length,heldCount:0};
   },
   listCollectorAccounts: ({devicesOnly}) => devicesOnly ? {devices:[
     {id:"demo-device",status:"online",sync:"synced",lastHeartbeatAt:Date.now(),packages:["com.kakaobank.channel"]},
