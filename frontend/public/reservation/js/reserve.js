@@ -2,7 +2,7 @@ import { withProgress } from '../../action-progress.js';
 import { auth as bankAuth } from './firebase-staff.js?v=20261213-session';
 await bankAuth.authStateReady();
 if (bankAuth.currentUser?.emailVerified === false) location.replace('../index.html');
-import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
+import { functions } from './firebase.js?v=20261213-session';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { reservationHours, watchReservationHours, qs, show, escapeHtml, customerToken, operationId, friendlyError, showToast } from './shared.js?v=20261211-window';
 import { availableMenuItems, findMenu, formatPrice } from './menu.js';
@@ -93,7 +93,6 @@ function renderReservationScreen() {
 
 async function reconnectBackend() {
   try {
-    await ensureAppCheck();
     const response = await getPublicSettings();
     settings = { ...response.data, backendUnavailable: false };
     renderReservationScreen();
@@ -257,7 +256,6 @@ async function initialize() {
     return;
   }
   try {
-    await ensureAppCheck();
     const response = await getPublicSettings();
     settings = { ...response.data, backendUnavailable: false };
     renderReservationScreen();

@@ -41,7 +41,7 @@ function checkPersonalMode(user,auth) {
     throw new HttpsError('permission-denied','개인 모드에서만 알림을 설정할 수 있습니다.');
   }
 }
-export const waitAlertSettings = onCall({region,enforceAppCheck:true},async request=>{
+export const waitAlertSettings = onCall({region,enforceAppCheck:false},async request=>{
   const uid=request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated','로그인하세요.');
   if(request.data?.action==='clock') return {serverNow:Date.now()};

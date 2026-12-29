@@ -14,7 +14,7 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { checkSession } from './operator-auth.js';
 import { normalizeRole, paymentRoles, hasBoothSession, boothStaffScope, passedBoothChallenge, councilCatalogBooths, donationOperatorRoles } from './bank-roles.js';
 
-const options = { region: 'asia-northeast3', enforceAppCheck: true };
+const options = { region: 'asia-northeast3', enforceAppCheck: false };
 const processingWindow = 10;
 const nextStatus = {waiting:'picked_up', preparing:'ready', ready:'picked_up'};
 function queueActions(row, scope, policy) {

@@ -30,7 +30,7 @@ export function DepositReview({fullAccess=false}) {
   const load = async (page=firstPage, search=studentId, reviewFilter=filter) => {
     setBusy(true);
     try {
-      const call = httpsCallable(functions, "listPendingTopUpOrdersV2", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "listPendingTopUpOrdersV2");
       const {data} = await call({reviewFilter,studentId:search,ordersAfter:page.orders.at(-1) || "",reviewsAfter:page.reviews.at(-1) || ""});
       if(search && (data.orders?.some(o=>o.studentId!==search) || data.reviews?.some(r=>r.order?.studentId!==search)))
         throw new Error("학번 검색 결과를 확인할 수 없습니다. 잠시 후 다시 조회하세요.");
@@ -68,7 +68,7 @@ export function DepositReview({fullAccess=false}) {
     if(!window.confirm("입금 시각과 금액이 포함된 대조 자료입니다. 운영 담당자만 보관하세요. 대조액에는 미입금과 중복 의심 건도 포함됩니다."))return;
     setBusy(true);
     try {
-      const call=httpsCallable(functions,"listPendingTopUpOrdersV2",{limitedUseAppCheckTokens:true});
+      const call=httpsCallable(functions,"listPendingTopUpOrdersV2");
       const rows=[];
       let after="";
       do {
@@ -94,7 +94,7 @@ export function DepositReview({fullAccess=false}) {
     if (close && !window.confirm(`${won(review.amount)} 입금 알림을 포인트 지급 없이 종결할까요? 은행 거래내역을 먼저 확인하세요.`)) return;
     setBusy(true);
     try {
-      const call=httpsCallable(functions,"resolveTopUpReviewV2",{limitedUseAppCheckTokens:true});
+      const call=httpsCallable(functions,"resolveTopUpReviewV2");
       const {data}=await call({decision,reviewEventId:review.id,receiptId:review.receiptId,reason:reason.trim()});
       setMsg(data.state==="held" ? "입금 알림을 보류했습니다." : "이 알림을 추가 지급 없이 종결했습니다.");
       await load();
@@ -105,7 +105,7 @@ export function DepositReview({fullAccess=false}) {
     if (!window.confirm(`${order.name} (${order.studentId || "학번 없음"})의 실제 입금 ${won(order.transferAmount)}을 은행 거래내역에서 직접 확인했습니까?\n확정 후에는 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P가 즉시 지급됩니다.`)) return;
     setBusy(true); setMsg("");
     try {
-      const call = httpsCallable(functions, "confirmTopUpOrderV2", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "confirmTopUpOrderV2");
       const result = await call({ orderId: order.id, confirmedAmount: order.transferAmount });
       setMsg(result.data?.state === "cancelled_unpaid" ? "사용자 취소 · 포인트 미지급" : result.data?.state === "expired_unpaid" ? "처리됨 · 기한 만료 (미지급)" : result.data?.state === "already_confirmed" ? "이미 처리된 충전 요청입니다." : `${order.name} 계정에 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P를 지급했습니다.`);
       await load();
@@ -115,7 +115,7 @@ export function DepositReview({fullAccess=false}) {
     if (!window.confirm(`${order.name}의 고유 입금 금액 유효 시간을 2분 연장합니까?`)) return;
     setBusy(true); setMsg("");
     try {
-      const call = httpsCallable(functions, "extendTopUpOrderV2", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "extendTopUpOrderV2");
       const result = await call({ orderId: order.id });
       setMsg(`${order.name}의 입금 기한을 ${new Date(result.data.expiresAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}까지 연장했습니다.`);
       await load();
@@ -139,7 +139,7 @@ export function DepositReview({fullAccess=false}) {
     if (!window.confirm(prompt)) return;
     setBusy(true); setMsg("");
     try {
-      const call = httpsCallable(functions, "resolveTopUpReviewV2", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "resolveTopUpReviewV2");
       const result = await call(duplicate ? { duplicateEventId: review.id, decision } : { eventId: review.id, decision, receiptId:review.receiptId || null, ...(confirmedAmount && {confirmedAmount}) });
       setMsg(result.data?.state === "duplicate" ? "중복 알림으로 처리했습니다. 포인트는 지급되지 않았습니다." :
         result.data?.state === "already_confirmed" ? "이미 처리된 입금 기록입니다." : `${order.name} 계정에 ${Number(order.requestedPoints).toLocaleString("ko-KR")}P를 지급했습니다.`);

@@ -1,6 +1,6 @@
 import { accountEmail } from "../app/accountEmail";
 import { StudentIdInput } from "../components/StudentIdInput";
-import { EmailAuthProvider, deleteUser, initializeRecaptchaConfig, reauthenticateWithCredential, reauthenticateWithPopup } from "firebase/auth";
+import { EmailAuthProvider, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup } from "firebase/auth";
 import {httpsCallable} from '../app/deviceCall';
 import { checkPassword } from "../../public/password-defense.js";
 import { useEffect, useState } from "react";
@@ -21,7 +21,7 @@ export function ProfileChangeRequestForm({ profile }) {
     setBusy(true);
     setMsg("");
     try {
-      await httpsCallable(functions, "requestProfileChange", { limitedUseAppCheckTokens: true })({
+      await httpsCallable(functions, "requestProfileChange")({
         name: form.name.trim(),
         studentId: form.studentId,
       });
@@ -112,11 +112,7 @@ export function UserSettings({ profile, onWithdrawalBusy }) {
         if (providerId === "password") {
           if (!password) throw new Error("탈퇴하려면 비밀번호를 입력해 주세요.");
           setPassword("");
-          await Promise.all([
-            checkPassword(functions, httpsCallable, user.email, password),
-            // The SDK still performs its automatic challenge if preloading fails.
-            initializeRecaptchaConfig(auth).catch(() => {}),
-          ]);
+          await checkPassword(functions, httpsCallable, user.email, password);
           await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
         } else if (providerId === "google.com") {
           await reauthenticateWithPopup(user, googleProvider);
@@ -129,7 +125,7 @@ export function UserSettings({ profile, onWithdrawalBusy }) {
       }
       if (auth.currentUser !== user) throw new Error("로그인 계정이 변경되었습니다. 다시 로그인해 주세요.");
       onWithdrawalBusy(true);
-      const {data} = await httpsCallable(functions, "deleteOwnProfile", { limitedUseAppCheckTokens: true })({
+      const {data} = await httpsCallable(functions, "deleteOwnProfile")({
         confirmationFlow:true, forfeitBalance:forfeit, confirmedBalance,
       });
       if (data?.state === "confirm_balance" && Number.isSafeInteger(data.balance) && data.balance > 0) {

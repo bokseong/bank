@@ -1,10 +1,9 @@
-import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
+import { functions } from './firebase.js?v=20261213-session';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 
 // The public booth list exposes only the site name, not the private bank settings.
 async function loadSiteName() {
   try {
-    await ensureAppCheck();
     const { data } = await httpsCallable(functions, 'listFestivalBooths')();
     const name = typeof data?.festivalName === 'string' ? data.festivalName.trim() : '';
     if (!name) return;

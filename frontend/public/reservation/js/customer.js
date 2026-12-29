@@ -2,7 +2,7 @@ import { withProgress } from '../../action-progress.js';
 import { auth as bankAuth } from './firebase-staff.js?v=20261213-session';
 await bankAuth.authStateReady();
 if (bankAuth.currentUser?.emailVerified === false) location.replace('../index.html');
-import { functions, ensureAppCheck } from './firebase.js?v=20261213-session';
+import { functions } from './firebase.js?v=20261213-session';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js';
 import { reservationHours, watchReservationHours, ticketInfo, qs, show, escapeHtml, operationId, friendlyError, showToast, setBusy } from './shared.js?v=20261224-details';
 
@@ -20,7 +20,7 @@ let settings = null;
 let recoveredTimer = null;
 let recoveredReservations = [];
 let noShowTimer = null, paymentTimer;
-const refundReservation = httpsCallable(functions, 'requestReservationRefund', { limitedUseAppCheckTokens: true });
+const refundReservation = httpsCallable(functions, 'requestReservationRefund');
 
 function readSessions() {
   try {
@@ -71,7 +71,6 @@ function renderSavedReservations() {
 
 async function initialize() {
   try {
-    await ensureAppCheck();
     const member = bankAuth.currentUser && (await httpsCallable(functions,'getMemberSession')()).data.profile;
     if (!member?.canReserve) {
       showLanding();

@@ -1,7 +1,7 @@
 import { StudentIdInput } from "./StudentIdInput";
 import {useState,useRef,useEffect} from 'react';
 import {httpsCallable} from '../app/deviceCall';
-import {EmailAuthProvider,initializeRecaptchaConfig,reauthenticateWithCredential,reauthenticateWithPopup} from 'firebase/auth';
+import {EmailAuthProvider,reauthenticateWithCredential,reauthenticateWithPopup} from 'firebase/auth';
 import {auth,functions} from '../firebase';
 import {googleProvider,githubProvider,isRootAdmin} from '../app/shared';
 import {checkPassword} from '../../public/password-defense.js';
@@ -12,7 +12,7 @@ const downloadTypes=['all','ledger','combined','cloud'];
 const request=async data=>(await httpsCallable(functions,'listActivityLogs')({...data,exportPage:true})).data;
 async function verify(user,method,password){
   if(method==='password'){
-    await Promise.all([checkPassword(functions,httpsCallable,user.email,password),initializeRecaptchaConfig(auth).catch(()=>{})]);
+    await checkPassword(functions,httpsCallable,user.email,password);
     await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,password));
   }else if(['google.com','github.com'].includes(method)){
     await reauthenticateWithPopup(user,method==='google.com'?googleProvider:githubProvider);

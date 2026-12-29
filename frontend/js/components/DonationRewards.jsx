@@ -3,7 +3,7 @@ import {httpsCallable} from '../app/deviceCall';
 import {functions} from '../firebase';
 import {friendlyError} from '../domain';
 
-const call=data=>httpsCallable(functions,'manageAppreciation',{limitedUseAppCheckTokens:true})(data);
+const call=data=>httpsCallable(functions,'manageAppreciation')(data);
 export function DonationFund() {
   const [report,setReport]=useState(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
   useEffect(()=>{

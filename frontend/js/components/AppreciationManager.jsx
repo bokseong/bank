@@ -32,7 +32,7 @@ export function AppreciationManager() {
     setBusy(true);
     reset();
     try {
-      const call = httpsCallable(functions, "manageAppreciation", { limitedUseAppCheckTokens:true });
+      const call = httpsCallable(functions, "manageAppreciation");
       const { data } = await call(add
         ? { action, uid:student.uid, name:student.name, studentId:student.studentId, expected:student.count, quantity }
         : { action, term:term.trim() });

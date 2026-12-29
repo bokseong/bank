@@ -366,10 +366,6 @@ h1, h2, h3, p, strong, small, .button { word-break: keep-all; }
 .site-footer p { margin: 4px 0; color: inherit; line-height: 1.5; }
 .site-footer a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .site-footer .site-footer__staff { text-decoration: none; }
-.recaptcha-protection { display: flex; align-items: center; justify-content: center; gap: 9px; margin: 18px auto 6px; }
-.recaptcha-protection span { display: flex; flex-direction: column; text-align: left; line-height: 1.25; }
-.recaptcha-protection b { font-size: 13px; }
-.recaptcha-protection small, .recaptcha-legal { font-size: 11px; }
 .site-footer .about-button { display: inline-block; margin-top: 16px; padding: 10px 16px; border-radius: var(--radius-button); background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; }
 .site-footer .about-button:hover { background: var(--accent-deep); }
 /* 예약 신청: 아래 고정 장바구니 줄에 가리지 않게 */

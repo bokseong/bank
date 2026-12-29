@@ -1,6 +1,6 @@
 import { isAccountSuspended } from "../../public/account-suspension.js";
 import { accountEmail } from "../app/accountEmail";
-import { createUserWithEmailAndPassword, initializeRecaptchaConfig, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { CalendarCheck, Map, QrCode } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useActionProgress } from "../app/useActionProgress";
@@ -25,7 +25,6 @@ export function Auth() {
   const [loginAttempt]=useState(loginCounter);
   const lock = useRef(false);
   const preparedWorker = useRef(null);
-  const recaptchaStarted = useRef(false);
   useEffect(() => () => preparedWorker.current?.terminate(), []);
 
   function preparePasswordWorker() {
@@ -78,10 +77,6 @@ export function Auth() {
     return runLogin("email", async setStage => {
       setStage("password");
       try {
-        if (!recaptchaStarted.current) {
-          recaptchaStarted.current = true;
-          void initializeRecaptchaConfig(auth).catch(() => { recaptchaStarted.current = false; });
-        }
         const worker = preparedWorker.current;
         preparedWorker.current = null;
         await checkPassword(functions, httpsCallable, address, password, worker);

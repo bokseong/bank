@@ -73,7 +73,7 @@ export const validateFestivalSignIn = beforeUserSignedIn({region: REGION}, async
 
 const pinKey = defineSecret('PAYMENT_PIN_KEY');
 export const accountPasskey = onCall({
-  region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,maxInstances:6
+  region:REGION,enforceAppCheck:false,consumeAppCheckToken:true,maxInstances:6
 }, async request=>{
   rejectReplayedAppCheck(request);
   const {auth,data}=request;
@@ -87,20 +87,19 @@ export const accountPasskey = onCall({
 });
 
 export const paymentVerification = onCall({
-  region:REGION,enforceAppCheck:true,consumeAppCheckToken:true,secrets:[pinKey]
+  region:REGION,enforceAppCheck:false,consumeAppCheckToken:true,secrets:[pinKey]
 }, async request=>{
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   return paymentSecurity(db,request.auth,request.data,Buffer.from(pinKey.value(),'base64'));
 });
 
-// Before sign-in there is no Firebase user yet. Require a one-use App Check token.
+// The web client checks exposure before sign-in. Keep validation and concurrency limits on this relay.
 export const checkPasswordExposure = onCall({
-  region: REGION, enforceAppCheck: true, consumeAppCheckToken: true,
+  region: REGION, enforceAppCheck: false, consumeAppCheckToken: true,
   timeoutSeconds: 15, maxInstances: 4, concurrency: 40
 }, async request => {
   rejectReplayedAppCheck(request);
-  if (!request.app?.appId) throw new HttpsError('unauthenticated','앱 확인이 필요합니다.');
   if (demoProject || process.env.FUNCTIONS_EMULATOR)
     throw new HttpsError('unavailable','로컬 시험에서는 외부 유출 검사를 호출하지 않습니다.');
   return assessPassword(request.data, process.env.GCLOUD_PROJECT, getApp().options.credential);
@@ -346,7 +345,7 @@ async function recordWebAccess(auth,member) {
   } catch { logger.warn('web access log write failed'); }
 }
 
-export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},request=>{
+export const initialMemberView = onCall({region:REGION,enforceAppCheck:false},request=>{
   requireSignedIn(request);
   const access=request.data?.webAccess===true;
   const accessOnly=access && request.data.accessOnly===true;
@@ -383,7 +382,7 @@ export const initialMemberView = onCall({region:REGION,enforceAppCheck:true},req
 
 // 학생 식별번호는 Admin SDK 트랜잭션에서만 등록한다. 레지스트리와 기존 사용자
 // 조회를 함께 확인해 동시 가입과 과거 계정 모두에서 중복 학번을 막는다.
-export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const provisionUserProfile = onCall({ region: REGION, enforceAppCheck: false }, async (request) => {
   requireSignedIn(request);
   if (request.data?.bootstrapRoot === true) {
     const {uid, token} = request.auth;
@@ -461,7 +460,7 @@ async function requireSettledDeposits(tx, uid) {
   }
 }
 
-export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const deleteOwnProfile = onCall({ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   try {
     const result=await withdrawAccount(request);
     if(result.state==='confirm_balance') logger.info('withdrawal_pending',{reason:'balance_consent'});
@@ -582,7 +581,7 @@ async function withdrawAccount(request) {
 }
 
 // 사용자는 요청만 만들 수 있고, 실제 이름·학번 변경은 관리자의 승인 트랜잭션에서만 수행한다.
-export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   if (await isRootUid(request.auth.uid)) throw new HttpsError("permission-denied","최상위 관리자 프로필은 변경할 수 없습니다.");
@@ -618,7 +617,7 @@ export const requestProfileChange = onCall({ region: REGION, enforceAppCheck: tr
   return result;
 });
 
-export const listProfileChangeRequests = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const listProfileChangeRequests = onCall({ region: REGION, enforceAppCheck: false }, async (request) => {
   await requireActiveRole(request, ["admin1"]);
   const snapshot = await db.collection("users/_directory/profileChangeRequests").where("status", "==", "pending").limit(100).get();
   const requests = snapshot.docs.map((item) => {
@@ -636,7 +635,7 @@ export const listProfileChangeRequests = onCall({ region: REGION, enforceAppChec
   return { requests };
 });
 
-export const reviewProfileChangeRequest = operationalCall('reviewProfileChangeRequest',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const reviewProfileChangeRequest = operationalCall('reviewProfileChangeRequest',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1"]);
   const uid = String(request.data?.uid || "").trim();
@@ -694,7 +693,7 @@ export const reviewProfileChangeRequest = operationalCall('reviewProfileChangeRe
 // 감사 로그를 거치게 한다. 이력에는 민감한 계정 정보가 아닌 변경 전후 값만 남긴다.
 // 다른 사람이 먼저 가입해 차지한 학번을 관리자가 풀어 준다.
 // 차지한 계정은 학번을 비우고 정지하며, 잔액과 거래 기록은 그대로 둔다.
-export const releaseStudentId = operationalCall('releaseStudentId',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const releaseStudentId = operationalCall('releaseStudentId',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1"]);
   const uid = String(request.data?.uid || "").trim();
@@ -742,7 +741,7 @@ export const syncReservationBankStatus = onDocumentWritten({
   }
 });
 
-export const updateUserAccess = operationalCall('updateUserAccess',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const updateUserAccess = operationalCall('updateUserAccess',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
   const data = request.data || {};
@@ -848,7 +847,7 @@ function normalizeOperationalConfig(input) {
     topupTestEnabled: source.topupTestEnabled === true,
   };
 }
-export const saveOperationalConfig = operationalCall('saveOperationalConfig',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const saveOperationalConfig = operationalCall('saveOperationalConfig',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   if (typeof request.data?.bingoEnabled === 'boolean') {
     const bingoEnabled = request.data.bingoEnabled;
@@ -891,7 +890,7 @@ export const saveOperationalConfig = operationalCall('saveOperationalConfig',{ r
 });
 
 // Only first-level administrators may see the reservation-system merchant's settlement figures.
-export const getStudentCouncilSummary = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const getStudentCouncilSummary = onCall({ region: REGION, enforceAppCheck: false }, async (request) => {
   await requireActiveRole(request, ["admin1"]);
   const merchantRef = db.doc(`users/${RESERVATION_MERCHANT_UID}`);
   const payments = db.collection("bank/ledger/transactions").where("type", "==", "reservation_payment");
@@ -969,7 +968,7 @@ export const createReservationCheckout = onRequest({ region: REGION, serviceAcco
   }
 });
 
-export const getReservationCheckout = operationalCall('getReservationCheckout',{ region: REGION, enforceAppCheck: true }, async (request) => {
+export const getReservationCheckout = operationalCall('getReservationCheckout',{ region: REGION, enforceAppCheck: false }, async (request) => {
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
   if (!/^[A-Za-z0-9_-]{8,160}$/.test(checkoutId)) throw new HttpsError("invalid-argument", "결제 요청을 찾을 수 없습니다.");
@@ -993,7 +992,7 @@ export const getReservationCheckout = operationalCall('getReservationCheckout',{
   return { checkout: { id: snapshot.id, refundStatus, reservationNo: item.reservationNo, menuName: item.menuName, amount: item.amount, status: item.status, expiresAt: expiresAt || null } };
 });
 
-export const extendReservationPayment = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const extendReservationPayment = onCall({ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const {id, council, expiresAt: expectedExpiry} = request.data || {};
@@ -1041,7 +1040,7 @@ function councilPauseActive(settings, key) {
   return !Number.isFinite(until) || until > Date.now();
 }
 
-export const payReservationCheckout = operationalCall('payReservationCheckout',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async (request) => {
+export const payReservationCheckout = operationalCall('payReservationCheckout',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const checkoutId = String(request.data?.checkoutId || "").trim();
@@ -1148,7 +1147,7 @@ export const retryReservationCallbacks = onSchedule({ region: REGION, schedule: 
   logger.info("reservation callback retry completed", { retried: due.length, refunds });
 });
 
-export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: false }, async request => {
   const admin=await requireActiveRole(request, ["admin", "admin1"]);
   const before = request.data?.before;
   if (before != null && (typeof before !== "string" || !/^[\w-]{1,160}$/.test(before))) throw new HttpsError("invalid-argument","잘못된 조회 위치입니다.");
@@ -1158,7 +1157,7 @@ export const listPaymentAudit = onCall({ region: REGION, enforceAppCheck: true }
   return {rows,more:merged.size>50};
 });
 
-export const listPaymentRecovery = operationalCall('listPaymentRecovery',{ region: REGION, enforceAppCheck: true }, async request => {
+export const listPaymentRecovery = operationalCall('listPaymentRecovery',{ region: REGION, enforceAppCheck: false }, async request => {
   const admin=await requireActiveRole(request, ["admin1", "admin"]);
   if(request.data?.scanNow===true){
     await reserveScan(db);
@@ -1184,7 +1183,7 @@ export const listPaymentRecovery = operationalCall('listPaymentRecovery',{ regio
   return { health, rows: [...rows(refunds, "refund").filter(row => refunds.docs.find(doc => doc.id === row.id)?.data().channel === "reservation"), ...rows(reservationCallbacks, "reservation"), ...missingLogs] };
 });
 
-export const retryPaymentRecovery = operationalCall('retryPaymentRecovery',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
+export const retryPaymentRecovery = operationalCall('retryPaymentRecovery',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["admin1", "admin"]);
   const id = String(request.data?.id || "");
@@ -1213,7 +1212,7 @@ export const retryPaymentRecovery = operationalCall('retryPaymentRecovery',{ reg
   throw new HttpsError("invalid-argument", "처리 종류를 확인해 주세요.");
 });
 
-export const requestReservationRefund = operationalCall('requestReservationRefund',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
+export const requestReservationRefund = operationalCall('requestReservationRefund',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true, serviceAccount: paymentRuntime, secrets: [reservationPaymentSecret] }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   const id = request.data?.transactionId;
@@ -1366,7 +1365,7 @@ async function submitReversals(batch) {
   }
 }
 
-export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   const transactionId = String(request.data?.transactionId || "").trim();
@@ -1384,7 +1383,7 @@ export const createPaymentReversalRequest = onCall({ region: REGION, enforceAppC
   return {status:"awaiting_consent", kind};
 });
 
-export const respondPaymentReversal = operationalCall('respondPaymentReversal',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const respondPaymentReversal = operationalCall('respondPaymentReversal',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ["member", "teacher", "booth_rep", "student", "shop", "booth"]);
   const transactionId = String(request.data?.transactionId || "").trim(), approve = request.data?.approve === true;
@@ -1763,7 +1762,7 @@ async function allocateTopUpOrderV2(request,cart,queueId) {
   return inOrder(db,'topup:'+(cart.test?'test':cart.total),allocateGroup,{uid,auth,cart,queueId,accept:request.data?.accept!==false,groupKey:queueId?'claim':'new'});
 }
 
-export const createTopUpOrderV2 = operationalCall('createTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const createTopUpOrderV2 = operationalCall('createTopUpOrderV2',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   if (Object.prototype.hasOwnProperty.call(request.data || {}, 'uid')) throw new HttpsError('invalid-argument','자동 충전은 본인 계정에만 신청할 수 있습니다.');
@@ -1771,7 +1770,7 @@ export const createTopUpOrderV2 = operationalCall('createTopUpOrderV2',{ region:
   return allocateTopUpOrderV2(request,cart);
 });
 
-export const claimQueuedTopUpOrderV2 = operationalCall('claimQueuedTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const claimQueuedTopUpOrderV2 = operationalCall('claimQueuedTopUpOrderV2',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   const id = String(request.data?.queueId || '').trim();
@@ -1806,13 +1805,13 @@ function ambiguousDeposit(previous, event) {
     previous.keyHash === depositDigest(event.notificationKey);
 }
 
-export const listCollectorAccounts = onCall({ region: REGION, serviceAccount: collectorRuntime, enforceAppCheck: true }, async request => {
+export const listCollectorAccounts = onCall({ region: REGION, serviceAccount: collectorRuntime, enforceAppCheck: false }, async request => {
   await requireActiveRole(request, ["admin1"]);
   if(request.data?.devicesOnly) return {devices:await deviceStatus(db)};
   return collectorAccounts(db);
 });
 
-export const registerCollectorDevice = onCall({ region: REGION, serviceAccount: collectorRuntime, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const registerCollectorDevice = onCall({ region: REGION, serviceAccount: collectorRuntime, enforceAppCheck: false, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   return registerDevice(db, request, requireActiveRole);
 });
@@ -1998,7 +1997,7 @@ export const ingestDepositNotificationV2 = operationalCall('ingestDepositNotific
 
 // V2 충전 주문만 반환한다. 구형 경로는 배포된 이전 수집기와의 호환성을 위해
 // 남아 있으나, 현재 관리자 화면과 수집기 앱은 이 목록을 사용한다.
-export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV2',{ region: REGION, enforceAppCheck: true }, async (request) => {
+export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV2',{ region: REGION, enforceAppCheck: false }, async (request) => {
   await requireActiveRole(request, collectorRoles);
   if(request.data?.exportPage || request.data?.countsOnly) {
     await requireActiveRole(request,['admin1']);
@@ -2109,7 +2108,7 @@ export const listPendingTopUpOrdersV2 = operationalCall('listPendingTopUpOrdersV
     reviewsNext:byPriority.length>pageSize ? page.at(-1).key : null};
 });
 
-export const confirmTopUpOrderV2 = operationalCall('confirmTopUpOrderV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const confirmTopUpOrderV2 = operationalCall('confirmTopUpOrderV2',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   const checker = await requireActiveRole(request, collectorRoles);
   const orderId = String(request.data?.orderId || "").trim();
@@ -2157,7 +2156,7 @@ export const confirmTopUpOrderV2 = operationalCall('confirmTopUpOrderV2',{ regio
 
 // 만료 후 늦게 업로드된 은행 알림은 자동으로 지급하지 않는다. 담당자가 해당
 // 알림과 은행 거래내역을 직접 대조한 뒤에만 이 경로로 처리할 수 있다.
-export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   const checker = await requireActiveRole(request, collectorRoles);
   // A dismissal must also fail closed on an older server that only accepts eventId.
@@ -2256,7 +2255,7 @@ export const resolveTopUpReviewV2 = operationalCall('resolveTopUpReviewV2',{ reg
 
 // 입금 확인 담당자가 대기 주문의 시간을 한 번 연장한다. 동일 고유 금액의 잠금도
 // 함께 연장되어 다른 사용자에게 중복 발급되지 않는다.
-export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   const actor = await requireActiveRole(request, [...autoTopupRoles, ...collectorRoles]);
   const orderId = String(request.data?.orderId || "").trim();
@@ -2288,7 +2287,7 @@ export const extendTopUpOrderV2 = onCall({ region: REGION, enforceAppCheck: true
 // 사용자가 본인의 입금 대기 요청(고유 금액 발급 주문 또는 배정 대기열)을 취소한다.
 // 이미 송금했을 수도 있으므로 고유 금액 잠금은 원래 기한까지 그대로 두어 다른 사람에게
 // 같은 금액이 발급되지 않게 하고, 늦게 들어온 입금은 입금 확인 담당자가 검토해 지급한다.
-export const cancelTopUpRequestV2 = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const cancelTopUpRequestV2 = onCall({ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, autoTopupRoles);
   const orderId = String(request.data?.orderId || "").trim(), queueId = String(request.data?.queueId || "").trim();
@@ -2396,7 +2395,7 @@ export const expireStaleTopUpRequests = onSchedule({
 });
 
 // QR 결제와 관리자 충전은 클라이언트 쓰기 규칙이 아니라 이 트랜잭션만 사용한다.
-export const processOrderPayment = operationalCall('processOrderPayment',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true , timeoutSeconds: 120 }, async (request) => {
+export const processOrderPayment = operationalCall('processOrderPayment',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true , timeoutSeconds: 120 }, async (request) => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, paymentRoles);
   if (request.data?.action==='donate') return submitDonation(db,request);
@@ -2591,7 +2590,7 @@ function appreciationStudent(snap, operator) {
   return {uid:user.uid || snap.id, name:user.name || '', studentId:String(user.studentId), count};
 }
 
-export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,consumeAppCheckToken:true}, async request => {
+export const manageAppreciation = onCall({region:REGION,enforceAppCheck:false,consumeAppCheckToken:true}, async request => {
   rejectReplayedAppCheck(request);
   const roles = ['admin1'];
   const {action,term,uid,quantity,expected,studentId,name} = request.data || {};
@@ -2629,7 +2628,7 @@ export const manageAppreciation = onCall({region:REGION,enforceAppCheck:true,con
 });
 
 // One immutable debit per original credit. Retries with the same facts return the first receipt.
-export const correctTopUp = onCall({region:REGION,enforceAppCheck:true,consumeAppCheckToken:true},async request=>{
+export const correctTopUp = onCall({region:REGION,enforceAppCheck:false,consumeAppCheckToken:true},async request=>{
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   const {transactionId,uid,amount,reason}=request.data || {};
@@ -2666,7 +2665,7 @@ export const correctTopUp = onCall({region:REGION,enforceAppCheck:true,consumeAp
   });
 });
 
-export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async (request) => {
+export const adjustUserBalance = onCall({ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async (request) => {
   rejectReplayedAppCheck(request);
   requireSignedIn(request);
   const uid = String(request.data?.uid || "").trim(), amount = positiveInteger(request.data?.amount, "충전 금액"), memo = String(request.data?.memo || "").trim().slice(0, 80);
@@ -2743,7 +2742,7 @@ function applyCredit(tx,{auth,uid,amount,memo,transactionRef},actorSnap,targetSn
 }
 
 // Festival map data is separate from payment and legacy reservation records.
-export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true }, async request => {
+export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: false }, async request => {
   requireSignedIn(request);
   if (request.auth.token?.email_verified !== true) throw new HttpsError("permission-denied", "이메일 인증이 필요합니다.");
   const member = (await readProfile(db, request.auth.uid)).data();
@@ -2758,7 +2757,7 @@ export const listFestivalBooths = onCall({ region: REGION, enforceAppCheck: true
   }) };
 });
 const boothVersion = doc => doc.updateTime.seconds + ':' + doc.updateTime.nanoseconds;
-export const listManagedFestivalBooths = operationalCall('listManagedFestivalBooths',{ region: REGION, enforceAppCheck: true }, async request => {
+export const listManagedFestivalBooths = operationalCall('listManagedFestivalBooths',{ region: REGION, enforceAppCheck: false }, async request => {
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
   const booths = db.collection('info/booths/items'), scoped = councilStaffRoles.includes(profile.role);
@@ -2769,7 +2768,7 @@ export const listManagedFestivalBooths = operationalCall('listManagedFestivalBoo
     (admin || scoped || (doc.id !== 'council-donate' && doc.id === profile.boothSession.boothId)));
   return { admin, categories: festivalCategories, booths: visible.map(doc => ({ id: doc.id, ...doc.data(), ...(admin ? {deleteVersion:boothVersion(doc)} : {}), donationQrEligible:donationOperatorRoles.includes(profile.role) && doc.id==='council-donate', products:catalogProducts(doc.get('products')), category:publicBoothCategory(doc.get('category')), updatedAt: undefined })) };
 });
-export const setFestivalBoothManager = operationalCall('setFestivalBoothManager',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const setFestivalBoothManager = operationalCall('setFestivalBoothManager',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   await requireActiveRole(request, ['admin1']);
   const requestedId = String(request.data?.boothId || '').trim();
@@ -2910,7 +2909,7 @@ async function removeFestivalBooth(request, id) {
   });
 }
 
-export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: REGION, enforceAppCheck: true, consumeAppCheckToken: true }, async request => {
+export const saveFestivalBooth = operationalCall('saveFestivalBooth',{ region: REGION, enforceAppCheck: false, consumeAppCheckToken: true }, async request => {
   rejectReplayedAppCheck(request);
   const profile = await requireActiveRole(request, boothManagementRoles);
   const admin = profile.role === 'admin1';
@@ -3067,7 +3066,7 @@ export const notifyBankIncident=onValueCreated({
   });
 });
 
-export const listActivityLogs = operationalCall('listActivityLogs',{region:REGION,enforceAppCheck:true},async request=>{
+export const listActivityLogs = operationalCall('listActivityLogs',{region:REGION,enforceAppCheck:false},async request=>{
   const admin=await requireActiveRole(request,['admin1']);
   if(request.data?.incident){
     const result=await manageIncidents(rtdb,request.auth.uid,request.data.incident);
@@ -3174,7 +3173,7 @@ async function ensureBingoBoard(uid, profile) {
   });
 }
 
-export const getBingoBoard = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const getBingoBoard = onCall({ region: REGION, enforceAppCheck: false }, async (request) => {
   const profile = await requireActiveRole(request, paymentRoles);
   await requireBingoOpen();
   return { board: bingoView(await ensureBingoBoard(request.auth.uid, profile)) };
@@ -3251,7 +3250,7 @@ async function bingoOfficerState(uid, officer) {
 }
 
 // 임원 화면: 캐릭터·소속·활동 여부를 바꾸고, 30초마다 새 QR을 받는다.
-export const getBingoOfficerQr = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const getBingoOfficerQr = onCall({ region: REGION, enforceAppCheck: false }, async (request) => {
   await requireActiveRole(request, bingoOperatorRoles);
   const snap = await bingoOfficerRef(request.auth.uid).get();
   return bingoOfficerState(request.auth.uid, snap.data());
@@ -3266,7 +3265,7 @@ async function bingoSpotConflicts(tx, booths, spot, id) {
   return [...new Map([...same.docs,...(legacy?.docs || [])].filter(doc=>doc.id!==id).map(doc=>[doc.id,doc.ref])).values()];
 }
 
-export const setBingoOfficer = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const setBingoOfficer = onCall({ region: REGION, enforceAppCheck: false }, async (request) => {
   const profile = await requireActiveRole(request, bingoOperatorRoles);
   const booths = db.collection('info/booths/items');
   if (request.data?.action === 'listSpots') {
@@ -3299,7 +3298,7 @@ export const setBingoOfficer = onCall({ region: REGION, enforceAppCheck: true },
   return bingoOfficerState(request.auth.uid, next);
 });
 
-export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: false }, async (request) => {
   await requireActiveRole(request, paymentRoles);
   await requireBingoOpen();
   const parsed = parseBingoToken(request.data?.token);
@@ -3331,7 +3330,7 @@ export const claimBingoOfficer = onCall({ region: REGION, enforceAppCheck: true 
 });
 
 // 추첨용 응모 명단(관리자).
-export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: true }, async (request) => {
+export const listBingoEntrants = onCall({ region: REGION, enforceAppCheck: false }, async (request) => {
   await requireActiveRole(request, bingoOperatorRoles);
   const snapshot = await db.collection("bingo/state/boards").where("tickets", ">", 0).limit(2000).get();
   // 옛 구성 판은 다시 열어 새 판이 만들어져야 명단에 들어간다.

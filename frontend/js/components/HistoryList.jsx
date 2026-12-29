@@ -83,7 +83,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
     const label = kind === "refund" ? "환불" : "결제 취소";
     if (!window.confirm(`${label}를 요청합니까? 결제 상대방이 동의하면 포인트가 즉시 되돌아갑니다.`)) return;
     try {
-      const call = httpsCallable(functions, "createPaymentReversalRequest", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "createPaymentReversalRequest");
       await withProgress(`${label} 요청을 보내고 있어요`, () => call({ transactionId, kind }));
       window.alert(`${label} 요청이 접수되었습니다. 상대방의 동의가 필요합니다.`);
     } catch (e) { window.alert(friendlyError(e)); }
@@ -91,7 +91,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
   async function refundReservation(transactionId) {
     if (!window.confirm("학생회 먹거리 부스에 환불을 요청할까요? 승인하면 수령 전 예약이 취소됩니다.")) return;
     try {
-      const call = httpsCallable(functions, "requestReservationRefund", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "requestReservationRefund");
       const { data } = await withProgress("예약 환불을 처리하고 있어요", () => call({ transactionId }));
       window.alert(({ awaiting_consent:"학생회 먹거리 부스의 승인을 기다리고 있습니다.", processing: "환불을 접수했습니다. 결제 내역에서 처리 결과를 확인하세요.", approved: "환불이 완료되었습니다.", declined: "기한이 지났거나 환불할 수 없는 예약입니다." })[data.status]);
     } catch (e) { window.alert(friendlyError(e)); }
@@ -100,7 +100,7 @@ export function HistoryList({ uid, admin = false, canPay = false, canCancel = fa
     const label = request.kind === "refund" ? "환불" : "결제 취소";
     if (!window.confirm(approved ? `${label} 요청에 동의합니까? 동의하면 포인트가 즉시 되돌아갑니다.` : `${label} 요청을 거절합니까?`)) return;
     try {
-      const call = httpsCallable(functions, "respondPaymentReversal", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "respondPaymentReversal");
       await withProgress("요청을 처리하고 있어요", () => call({ transactionId: request.transactionId, approve: approved }));
       window.alert(approved ? "동의가 완료되어 포인트를 되돌렸습니다." : "요청을 거절했습니다.");
     } catch (e) { window.alert(friendlyError(e)); }

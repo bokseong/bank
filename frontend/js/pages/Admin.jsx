@@ -147,7 +147,7 @@ export function PaymentRecoveryAdmin() {
   async function retry(row) {
     setBusy(true);
     try {
-      const result = await httpsCallable(functions, "retryPaymentRecovery", { limitedUseAppCheckTokens: true })({ kind: row.kind, id: row.id });
+      const result = await httpsCallable(functions, "retryPaymentRecovery")({ kind: row.kind, id: row.id });
       await load();
       setMessage(`처리 결과: ${result.data.status}`);
     } catch (error) { setMessage(friendlyError(error)); setBusy(false); }
@@ -181,7 +181,7 @@ export function PaymentRecoveryAdmin() {
 // 승인·반려 전에 확인을 받고, 결과 문구를 돌려준다. 확인을 취소하면 null을 던진다.
 async function reviewProfileChange(item, approve) {
   if (!window.confirm(`${item.currentName} (${item.currentStudentId})의 정보를 ${item.requestedName} (${item.requestedStudentId})로 ${approve ? "승인" : "반려"}합니까?`)) throw null;
-  const result = await httpsCallable(functions, "reviewProfileChangeRequest", { limitedUseAppCheckTokens: true })({ uid: item.uid, approve });
+  const result = await httpsCallable(functions, "reviewProfileChangeRequest")({ uid: item.uid, approve });
   const state = result.data?.state;
   return state === "approved" ? "정보 수정 요청을 승인했습니다." : state === "rejected" && result.data?.reason === "student_id_taken" ? "요청 학번이 이미 사용 중이어서 반려했습니다." : "정보 수정 요청을 반려했습니다.";
 }
@@ -260,7 +260,7 @@ function FestivalBoothManagers({ users, refreshUser, changeRole }) {
       try {
         const payload=bulk ? { boothId, uids:uid, assigned } :
           { boothId, uid, assigned, location: room && { roomId: room.id, floor: room.floor, name: room.name } };
-        const {data}=await httpsCallable(functions, "setFestivalBoothManager", { limitedUseAppCheckTokens: true })(payload);
+        const {data}=await httpsCallable(functions, "setFestivalBoothManager")(payload);
         if (!bulk) setSelection(items => ({ ...items, [uid]: "" }));
         setEditing("");
         if (room || data?.boothId!==boothId || !Array.isArray(data.managerUids)) await load();
@@ -487,7 +487,7 @@ function BoothPaymentControl({config,booths}) {
     if(!window.confirm(name+" 결제를 "+(stopped?"재개":"중지")+"할까요?"))return;
     setBusy(true);setMessage("");
     try {
-      await httpsCallable(functions,"saveOperationalConfig",{limitedUseAppCheckTokens:true})({boothPayments:{id,paused:!stopped}});
+      await httpsCallable(functions,"saveOperationalConfig")({boothPayments:{id,paused:!stopped}});
       setMessage(name+" 결제를 "+(stopped?"재개":"중지")+"했습니다.");
     } catch(error){setMessage(friendlyError(error));}
     finally {setBusy(false);}
@@ -520,7 +520,7 @@ function AdminHome({ config, onOpen }) {
     if(!window.confirm(festivalEnded?"신규 충전·예약·결제와 QR 발급을 중지할까요? 기존 입금 대조와 환불·정산은 유지합니다.":"축제 종료 모드를 해제하고 이전 운영 설정을 적용할까요?"))return;
     setBusy(true);
     try{
-      const result=await httpsCallable(functions,"saveOperationalConfig",{limitedUseAppCheckTokens:true})({festivalEnded});
+      const result=await httpsCallable(functions,"saveOperationalConfig")({festivalEnded});
       if(result.data.festivalEnded!==festivalEnded) throw new Error('운영 상태를 확인해 주세요.');
     }catch(error){window.alert(friendlyError(error));}
     finally{setBusy(false);}
@@ -721,7 +721,7 @@ export function Admin({ config, profile }) {
     return runAccessChange(accessLock, setAccessBusy, async () => {
       setMsg("");
       try {
-        const { data } = await httpsCallable(functions, "updateUserAccess", { limitedUseAppCheckTokens: true })(payload);
+        const { data } = await httpsCallable(functions, "updateUserAccess")(payload);
         const changes = data.changes || [{uid:data.uid,role:data.role,status:data.status,clearSession:data.status !== "active"}];
         accounts.applyChanges(changes);
         reps.applyChanges(changes, payload.role === "booth_rep" ? selected : []);
@@ -756,7 +756,7 @@ export function Admin({ config, profile }) {
   async function releaseStudentId(u) {
     if (!window.confirm(`${u.name || "이 계정"}의 학번 ${u.studentId}을(를) 해제합니까?\n이 계정은 학번이 비워지고 정지됩니다. 잔액과 거래 기록은 남고, 학번 주인이 이 학번으로 새로 가입할 수 있습니다.`)) return;
     try {
-      await httpsCallable(functions, "releaseStudentId", { limitedUseAppCheckTokens: true })({ uid: u.id, studentId: u.studentId });
+      await httpsCallable(functions, "releaseStudentId")({ uid: u.id, studentId: u.studentId });
       void refreshUser(u.id);
       setMsg(`학번 ${u.studentId}을(를) 해제하고 ${u.name} 계정을 정지했습니다.`);
     } catch (e) { setMsg(friendlyError(e)); }
@@ -769,7 +769,7 @@ export function Admin({ config, profile }) {
     if (!min || !max || min > max)
       return setMsg("결제 최소·최대 금액을 확인하세요.");
     try {
-      await httpsCallable(functions, "saveOperationalConfig", { limitedUseAppCheckTokens: true })({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: 180 } });
+      await httpsCallable(functions, "saveOperationalConfig")({ config: { ...form, minPayment: min, maxPayment: max, maxTopupAmount: validAmount(form.maxTopupAmount) || 50000, qrExpirySeconds: Math.min(Math.max(validAmount(form.qrExpirySeconds) || 180, 60), 300), topupOrderExpirySeconds: 180 } });
       setMsg("운영 설정이 저장되었습니다.");
       alert("운영 설정이 저장되었습니다.");
     } catch (e) { setMsg(friendlyError(e)); }
