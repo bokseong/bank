@@ -108,7 +108,13 @@ test('unpaid closure releases only after review, new-only stop permits extension
   const admin='load-admin',uid='no-bank-receipt';
   await seed([uid,'blocked-new']);
   await user(admin).set({uid:admin,status:'active',role:'admin1'});
+  await user(uid).update({studentId:'9017'});
   const first=await issue(uid);
+  const lookup=(studentId,reviewFilter)=>run(listPendingTopUpOrdersV2,admin,{studentId,reviewFilter});
+  await assert.rejects(lookup('901'),{code:'invalid-argument'});
+  await assert.rejects(run(listPendingTopUpOrdersV2,uid,{studentId:'9017'}),{code:'permission-denied'});
+  assert.deepEqual((await lookup('9017')).orders.map(o=>o.id),[first.orderId]);
+  assert.equal((await lookup('9018')).orderCount,0);
   await db.doc('info/site').update({newTopupsEnabled:false});
   await assert.rejects(issue('blocked-new'),{code:'failed-precondition'});
   await run(extendTopUpOrderV2,uid,{orderId:first.orderId});
@@ -120,6 +126,9 @@ test('unpaid closure releases only after review, new-only stop permits extension
   const held=await run(listPendingTopUpOrdersV2,admin,{reviewFilter:'held'});
   assert.ok(held.reviews.every(e=>e.held));
   assert.equal(held.reviewCount,held.heldCount);
+  assert.deepEqual((await lookup('9017','held')).reviews.map(r=>r.id),[id]);
+  assert.equal((await lookup('9017','new')).reviewCount,0);
+  assert.equal((await lookup('9018')).reviewCount,0);
   await assert.rejects(run(resolveTopUpReviewV2,'load-checker',close),{code:'permission-denied'});
   await run(resolveTopUpReviewV2,admin,close);
   assert.equal((await user(uid).get()).get('balance'),0);
