@@ -1,4 +1,4 @@
-import { functions, ensureAppCheck } from './firebase.js?v=20261117-1';
+import { functions } from './firebase.js?v=20261117-1';
 import { auth, db } from './firebase-staff.js?v=20261117-1';
 import { staffPasswordLogin } from '../../password-defense.js';
 import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
@@ -162,12 +162,12 @@ qs('#dialog-content').addEventListener('click', async (event) => {
 qsa('[data-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog').close()));
 qs('#login-form').addEventListener('submit', async (event) => {
   event.preventDefault(); show(qs('#login-error'), false);
-  try { await ensureAppCheck(true); await staffPasswordLogin(auth, functions, httpsCallable, signInWithEmailAndPassword, qs('#email'), qs('#password')); }
+  try { await staffPasswordLogin(auth, functions, httpsCallable, signInWithEmailAndPassword, qs('#email'), qs('#password')); }
   catch (error) { qs('#login-error').textContent = friendlyError(error); show(qs('#login-error'), true); }
 });
 qs('#google-login').addEventListener('click', async () => {
   show(qs('#login-error'), false); setBusy(qs('#google-login'), true, 'Google 로그인 중…');
-  try { await ensureAppCheck(true); await signInWithPopup(auth, googleProvider); }
+  try { await signInWithPopup(auth, googleProvider); }
   catch (error) { qs('#login-error').textContent = friendlyError(error); show(qs('#login-error'), true); }
   finally { setBusy(qs('#google-login'), false); }
 });
@@ -175,7 +175,7 @@ qs('#logout-button').addEventListener('click', () => signOut(auth));
 onAuthStateChanged(auth, async (user) => {
   if (user?.emailVerified === false) return location.replace('../index.html');
   resetSubscriptions();
-  if (user && !user.isAnonymous) { try { await ensureAppCheck(); await loadStaff(user); } catch (error) { qs('#login-error').textContent = friendlyError(error); show(qs('#login-error'), true); } }
+  if (user && !user.isAnonymous) { try { await loadStaff(user); } catch (error) { qs('#login-error').textContent = friendlyError(error); show(qs('#login-error'), true); } }
   else { profile = null; show(qs('#login-view'), true); show(qs('#staff-view'), false); }
 });
 

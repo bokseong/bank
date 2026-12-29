@@ -36,7 +36,7 @@ export function DonationForm({qr,profile,config,refreshBalance}) {
     try{
       const proof=await authorize(method,'bank/checkout/orders/'+orderId,value,code);
       setCode('');trackPayment(profile.id,'qr',orderId);submitted=true;
-      const {data}=await httpsCallable(functions,'processOrderPayment',{limitedUseAppCheckTokens:true})({
+      const {data}=await httpsCallable(functions,'processOrderPayment')({
         action:'donate',...qr,amount:value,version:info.version,expectedCarry:info.carry,acceptedNoRefund:true,...proof});
       trackPayment(profile.id,'qr',orderId,false);setReceipt(data);void refreshBalance?.();
     }catch(err){

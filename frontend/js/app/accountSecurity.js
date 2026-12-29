@@ -5,7 +5,7 @@ import { auth, functions } from '../firebase';
 import { passkeySupport, promptDevice } from './passkeyBrowser';
 
 async function invoke(name,action,data={}) {
-  return (await httpsCallable(functions,name,{limitedUseAppCheckTokens:true})({action,...data})).data;
+  return (await httpsCallable(functions,name)({action,...data})).data;
 }
 
 export const paymentAction=(action,data)=>invoke('paymentVerification',action,data);

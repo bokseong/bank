@@ -64,7 +64,7 @@ async function reserve(kind, email) {
 
 // This endpoint must also serve signed-out reset requests and unverified signups.
 import {tryIncident} from './incidents.js';
-export const sendAccountEmail = onCall({region:'asia-northeast3', enforceAppCheck:true,
+export const sendAccountEmail = onCall({region:'asia-northeast3', enforceAppCheck:false,
   consumeAppCheckToken:true, maxInstances:6, secrets:[loopsKey,zohoToken]}, async req=>{
   if (req.app?.alreadyConsumed) throw new HttpsError('unauthenticated','다시 시도해 주세요.');
   const kind = req.data?.kind;

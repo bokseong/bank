@@ -145,7 +145,7 @@ export function BingoOfficer({ config }) {
       <button type="button" disabled={saving} onClick={async () => {
         setSaving(true);
         try {
-          await httpsCallable(functions, 'saveOperationalConfig', {limitedUseAppCheckTokens:true})({bingoEnabled:config.bingoEnabled === false});
+          await httpsCallable(functions, 'saveOperationalConfig')({bingoEnabled:config.bingoEnabled === false});
         } catch (e) { setError(e.message || '행사 상태를 변경하지 못했어요.'); }
         finally { setSaving(false); }
       }}>{config.bingoEnabled === false ? '학생회를 찾아라 시작' : '학생회를 찾아라 중지'}</button>

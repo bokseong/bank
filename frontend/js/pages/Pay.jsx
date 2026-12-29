@@ -83,7 +83,7 @@ function OrderPay({ profile, config, refreshBalance }) {
     setBusy(true);
     setMsg("");
     try {
-      const extend = httpsCallable(functions, "extendReservationPayment", { limitedUseAppCheckTokens:true });
+      const extend = httpsCallable(functions, "extendReservationPayment");
       const {data} = await extend({id:booking.id, council:Boolean(reservationCheckout), expiresAt});
       if (reservationCheckout) setReservationCheckout(current => ({...current,expiresAt:data.expiresAt}));
       else setInvoice(current => ({...current,expiresAt:Timestamp.fromMillis(data.expiresAt)}));
@@ -174,7 +174,7 @@ function OrderPay({ profile, config, refreshBalance }) {
       trackPayment(profile.id,reservationCheckout?'council':'qr',payable.id);
       if (reservationCheckout) {
         try {
-          const result = await httpsCallable(functions, "payReservationCheckout", { limitedUseAppCheckTokens: true })({ checkoutId: reservationCheckout.id, ...grant });
+          const result = await httpsCallable(functions, "payReservationCheckout")({ checkoutId: reservationCheckout.id, ...grant });
           trackPayment(profile.id,'council',payable.id,false);
           setReservationCheckout(current=>({...current,status:"paid"}));
           location.assign(result.data.returnUrl);
@@ -188,7 +188,7 @@ function OrderPay({ profile, config, refreshBalance }) {
         }
         return;
       }
-      const charge = httpsCallable(functions, "processOrderPayment", {limitedUseAppCheckTokens:true, timeout:125000});
+      const charge = httpsCallable(functions, "processOrderPayment", {timeout:125000});
       const orderRef = doc(db, "bank/checkout/orders", invoice.id);
       const receiptNo = await settleQrOrder({
         charge: () => charge({orderId:invoice.id,...grant}),

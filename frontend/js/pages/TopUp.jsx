@@ -44,14 +44,14 @@ export function AutoTopUp({ profile, config, refreshBalance }) {
     if (!test && (!amount || amount > topupMax)) return setMsg(`충전 금액은 1,000원부터 ${topupMax.toLocaleString("ko-KR")}원까지 고를 수 있어요.`);
     setBusy(true); setMsg("");
     try {
-      const call = httpsCallable(functions, "createTopUpOrderV2", { limitedUseAppCheckTokens: true });
+      const call = httpsCallable(functions, "createTopUpOrderV2");
       let result;
       try {
         result = await call(test ? { test: true } : { packageQuantities: topUpPackages(amount) });
       } catch (error) {
         const uncertain=['functions/aborted','functions/deadline-exceeded','functions/unavailable','functions/internal'];
         if (!uncertain.includes(error.code)) throw error;
-        const resume=httpsCallable(functions,'claimQueuedTopUpOrderV2',{limitedUseAppCheckTokens:true});
+        const resume=httpsCallable(functions,'claimQueuedTopUpOrderV2');
         for (const delay of [500,1500,3000]) {
           await new Promise(resolve=>setTimeout(resolve,delay));
           let data;
@@ -98,7 +98,7 @@ export function AutoTopUp({ profile, config, refreshBalance }) {
     let active = true;
     setQueue(null);
     setRestoring(true);
-    const resume = httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true });
+    const resume = httpsCallable(functions, "claimQueuedTopUpOrderV2");
     resume({resume:true,accept:false}).then(({data}) => { if (active) applyClaim(data); })
       .catch(error => { if (active) setMsg(friendlyError(error)); })
       .finally(() => { if (active) setRestoring(false); });
@@ -110,7 +110,7 @@ export function AutoTopUp({ profile, config, refreshBalance }) {
     checking.current = true;
     setClaiming(true);
     try {
-      const {data} = await httpsCallable(functions, "claimQueuedTopUpOrderV2", { limitedUseAppCheckTokens: true })({queueId:queue.id,accept:confirm===true || autoClaim.current});
+      const {data} = await httpsCallable(functions, "claimQueuedTopUpOrderV2")({queueId:queue.id,accept:confirm===true || autoClaim.current});
       applyClaim(data);
     } catch (error) { setMsg(friendlyError(error)); }
     finally { checking.current = false; setClaiming(false); }
@@ -145,7 +145,7 @@ export function AutoTopUp({ profile, config, refreshBalance }) {
     if (!order || busy) return;
     setBusy(true);
     try {
-      const extend = httpsCallable(functions, "extendTopUpOrderV2", { limitedUseAppCheckTokens: true });
+      const extend = httpsCallable(functions, "extendTopUpOrderV2");
       const {data} = await extend({orderId:order.id});
       setOrder(current => current?.id === order.id ? {...current, expiresAt:Timestamp.fromMillis(data.expiresAt), extensionCount:1} : current);
       setMsg("입금 기한을 2분 연장했습니다.");
@@ -160,7 +160,7 @@ export function AutoTopUp({ profile, config, refreshBalance }) {
     if (!window.confirm(queue && !pendingOrder ? "충전 신청을 취소할까요?" : "이미 송금했다면 취소하지 마세요. 충전 신청을 취소할까요?")) return;
     setBusy(true); setMsg("");
     try {
-      await httpsCallable(functions, "cancelTopUpRequestV2", { limitedUseAppCheckTokens: true })(queue && !pendingOrder ? { queueId: queue.id } : { orderId: order.id });
+      await httpsCallable(functions, "cancelTopUpRequestV2")(queue && !pendingOrder ? { queueId: queue.id } : { orderId: order.id });
       if (queue && !pendingOrder) setQueue(null); else setOrder((current) => current ? { ...current, status: "cancelled" } : current);
       setFollowId(null);
     } catch (error) { setMsg(friendlyError(error)); }

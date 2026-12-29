@@ -197,4 +197,4 @@ export const notifyBannerReview=onDocumentCreated({region,retry:true,document:'i
   await ref.delete();
 });
 
-export const festivalBanners=onCall({region,enforceAppCheck:true,memory:'512MiB',concurrency:8},request=>handleBanners(request));
+export const festivalBanners=onCall({region,enforceAppCheck:false,memory:'512MiB',concurrency:8},request=>handleBanners(request));

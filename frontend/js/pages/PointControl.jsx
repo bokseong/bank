@@ -34,7 +34,7 @@ function TopUpCorrection({user,refreshUser}) {
     if (!window.confirm(`${user.name}님의 ${credit.amount.toLocaleString()}P 충전에서 ${points.toLocaleString()}P를 회수할까요?\n일부만 회수해도 같은 거래는 다시 정정할 수 없습니다.`)) return;
     setBusy(true);
     try {
-      const call=httpsCallable(functions,"correctTopUp",{limitedUseAppCheckTokens:true});
+      const call=httpsCallable(functions,"correctTopUp");
       const {data}=await call({transactionId:credit.id,uid:user.id,amount:points,reason:reason.trim()});
       setMessage(data.alreadyProcessed ? "이미 반영된 정정입니다." : `${points.toLocaleString()}P를 회수했습니다.`);
       setRows(rows.filter(row=>row.id!==selected)); setSelected(""); setAmount(""); setReason("");
@@ -167,7 +167,7 @@ export function PointControl({ profile, config }) {
       const key = JSON.stringify(['pending-adjustment',profile.id,form.uid,amount,memo]);
       const operationId = sessionStorage.getItem(key) || crypto.randomUUID();
       sessionStorage.setItem(key,operationId);
-      await httpsCallable(functions, "adjustUserBalance", { limitedUseAppCheckTokens: true })({uid:form.uid,amount,memo,operationId});
+      await httpsCallable(functions, "adjustUserBalance")({uid:form.uid,amount,memo,operationId});
       sessionStorage.removeItem(key);
       if (fullAccess) void refreshUser(form.uid);
       setForm({ uid: "", amount: "", memo: "" });

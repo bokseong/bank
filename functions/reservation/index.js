@@ -19,8 +19,8 @@ const runtime = { serviceAccount: 'festival-runtime@hs-bokseong.iam.gserviceacco
 const httpOptions = { ...runtime, invoker: 'public' };
 
 function checkedCall(options, handler) {
-  if (typeof options === 'function') return onCall({ ...httpOptions, enforceAppCheck: true }, options);
-  return onCall({ ...httpOptions, ...options, enforceAppCheck: true }, handler);
+  if (typeof options === 'function') return onCall({ ...httpOptions, enforceAppCheck: false }, options);
+  return onCall({ ...httpOptions, ...options, enforceAppCheck: false }, handler);
 }
 
 const db = getFirestore();

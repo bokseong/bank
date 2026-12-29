@@ -1,6 +1,5 @@
 // Manual Identity Platform configuration. No writes without --apply.
-// Rollout: enable Identity Platform and verify the service agent, authorized
-// domains and registered Android package before requesting reCAPTCHA AUDIT.
+// This setup leaves reCAPTCHA settings untouched.
 // Use --plan first. --apply updates the project, including blocking SMS.
 // Check for existing SMS-only users before applying. No changes to App Check.
 // PAYMENT_PIN_KEY is a stable base64-encoded 32-byte secret for payment PIN hashes.
@@ -11,15 +10,9 @@ import { pathToFileURL } from 'node:url';
 
 export function operatorConfig(current) {
   const patch = {};
-  const captcha = current.recaptchaConfig || {};
   const mfa = current.mfa || {};
   if (current.emailPrivacyConfig?.enableImprovedEmailPrivacy !== true)
     patch['emailPrivacyConfig.enableImprovedEmailPrivacy'] = true;
-  if (!['AUDIT','ENFORCE'].includes(captcha.emailPasswordEnforcementState)) {
-    patch['recaptchaConfig.emailPasswordEnforcementState'] = 'AUDIT';
-    if (!captcha.managedRules?.length && (!captcha.phoneEnforcementState || captcha.phoneEnforcementState === 'OFF'))
-      patch['recaptchaConfig.managedRules'] = [{endScore:0.5,action:'BLOCK'}];
-  }
   if (current.signIn?.phoneNumber?.enabled)
     patch['signIn.phoneNumber.enabled'] = false;
   if (mfa.enabledProviders?.includes('PHONE_SMS'))

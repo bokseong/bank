@@ -24,7 +24,7 @@ function CollectorDevices({revision,config}) {
     if(!window.confirm("은행 앱의 알림 수신을 확인했나요? 수집기 장애로 인한 중지를 해제합니다. 운영 설정에서 끈 항목은 그대로 유지됩니다."))return;
     setResuming(true);
     try {
-      await httpsCallable(functions,"saveOperationalConfig",{limitedUseAppCheckTokens:true})({resumeCollectors:true});
+      await httpsCallable(functions,"saveOperationalConfig")({resumeCollectors:true});
       setNotice("수집기 연결 문제로 인한 접수 중지를 해제했습니다.");
     } catch(e){reload(v=>v+1);window.alert(friendlyError(e));}
     finally{setResuming(false);}
@@ -145,7 +145,7 @@ export function CollectorRegistration({config={}}) {
     setBusy(true);
     setMessage("");
     try {
-      const register = httpsCallable(functions, "registerCollectorDevice", {limitedUseAppCheckTokens: true});
+      const register = httpsCallable(functions, "registerCollectorDevice");
       const {data} = await register({
         uid: account.uid,
         email: account.email,

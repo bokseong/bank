@@ -20,7 +20,7 @@ export async function checkPassword(functions, httpsCallable, email, password, w
           if (sent) return typeof data.leaked === 'boolean' ? resolve(data.leaked) : reject();
           sent = true;
           const call = httpsCallable(functions, 'checkPasswordExposure', {
-            limitedUseAppCheckTokens: true, timeout: 12000
+            timeout: 12000
           });
           const response = await call({
             lookupHashPrefix: data.lookupHashPrefix,
@@ -53,20 +53,18 @@ export async function checkPassword(functions, httpsCallable, email, password, w
 // A separate memory-only Firebase session confirms the current password.
 // It never signs the bank UI in or sends plaintext to our functions.
 async function reportExposure(options,email,password) {
-  const [app,check,auth,https] = await Promise.all([
+  const [app,auth,https] = await Promise.all([
     import('https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js'),
-    import('https://www.gstatic.com/firebasejs/13.2.0/firebase-app-check.js'),
     import('https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js'),
     import('https://www.gstatic.com/firebasejs/13.2.0/firebase-functions.js')
   ]);
   const isolated=app.initializeApp(options,'exposure-'+crypto.randomUUID());
   let session;
   try {
-    check.initializeAppCheck(isolated,{provider:new check.ReCaptchaEnterpriseProvider('6LeTORYuAAAAAMvEjJ8cbklms8rWzp9TTzJXnS1d')});
     session=auth.initializeAuth(isolated,{persistence:auth.inMemoryPersistence});
     await auth.signInWithEmailAndPassword(session,email,password);
     const fn=https.getFunctions(isolated,'asia-northeast3');
-    await https.httpsCallable(fn,'accountPasskey',{limitedUseAppCheckTokens:true})({action:'exposure'});
+    await https.httpsCallable(fn,'accountPasskey')({action:'exposure'});
   } finally {
     try { if (session) await auth.signOut(session); } finally { await app.deleteApp(isolated); }
   }

@@ -180,7 +180,7 @@ function DeleteBooth({booths, onDeleted, refresh}) {
       if (changed) refresh();
       const title = (changed ? '부스 정보가 변경되어 최신 정보를 불러왔습니다.\n' : '') + boothLabel(current);
       if (!window.confirm(title + '\n' + notice)) return;
-      await call('saveFestivalBooth', {action:archive ? 'archive' : 'delete', id, version:current.deleteVersion}, {limitedUseAppCheckTokens:true});
+      await call('saveFestivalBooth', {action:archive ? 'archive' : 'delete', id, version:current.deleteVersion});
       setId('');
       onDeleted(id,archive);
     } catch (err) {
@@ -469,7 +469,7 @@ function SellTab({ boothId, council, canStock, enabled: allowed, resting, settin
     let order;
     try {
       order = council
-        ? await call('issueCouncilOnsiteOrder', payload, { limitedUseAppCheckTokens: true })
+        ? await call('issueCouncilOnsiteOrder', payload)
         : await desk('order', { boothId, ...payload });
     } catch (error) {
       if (error.code === 'functions/already-exists') pending.current = null;
@@ -951,7 +951,7 @@ function InfoTab({ booth, creating, admin, councilAdmin, rooms, categories, onSa
         floor: Number(floor), roomId: room, visible: next.visible,
         ...(admin ? { bingoSpot: next.bingoSpot } : {}),
       };
-      const result = await call('saveFestivalBooth', settings, { limitedUseAppCheckTokens: true });
+      const result = await call('saveFestivalBooth', settings);
       setMessage('저장했어요.');
       if (result?.productIds) {
         settings.products = products.map((p,i) => ({ ...p, productId: result.productIds[i] }));

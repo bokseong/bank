@@ -30,7 +30,7 @@ it('only sends blinded fields and authenticates the checked pair once', async ()
   const call = vi.fn(async () => ({data:{}}));
   const {result, field, stop, signIn, callable} = attempt(false, call);
   await result;
-  expect(callable).toHaveBeenCalledWith('functions','checkPasswordExposure',expect.objectContaining({limitedUseAppCheckTokens:true}));
+  expect(callable).toHaveBeenCalledWith('functions','checkPasswordExposure',{timeout:12000});
   expect(call).toHaveBeenCalledWith({lookupHashPrefix:'prefix',encryptedUserCredentialsHash:'encrypted'});
   expect(signIn).toHaveBeenCalledExactlyOnceWith('auth','test@example.invalid','synthetic');
   expect(field).toEqual({value:'',disabled:false});

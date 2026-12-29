@@ -2,7 +2,7 @@ import { shortcutProfile } from '../account-shortcuts.js';
 import { withProgress } from '../action-progress.js';
 import { renderShortcuts } from '../shortcut-nav.js';
 import { profileAccess } from '../profile-access.js?v=20261213-session';
-import { functions, ensureAppCheck } from '../reservation/js/firebase.js?v=20261213-session';
+import { functions } from '../reservation/js/firebase.js?v=20261213-session';
 import { auth } from '../reservation/js/firebase-staff.js?v=20261213-session';
 import { getFirestore, doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js';
@@ -614,7 +614,7 @@ async function loadBoothData() {
       if (!response.ok) throw Error('장소 목록을 불러오지 못했습니다.');
       return response.json();
     }),
-    ensureAppCheck().then(() => Promise.all([listBooths().then(r => r.data), councilBooth()])),
+    Promise.all([listBooths().then(r => r.data), councilBooth()]),
   ]);
   if (!Array.isArray(roomData)) throw Error('장소 목록을 읽지 못했습니다.');
   rooms = roomData;
@@ -744,7 +744,6 @@ async function updateManageable(profile, revision) {
   if (role === 'admin1') { manageable = 'all'; return; }
   if (['support','council','admin2','admin3','field_admin'].includes(role)) { manageable = new Set(['council-food','council-photo','council-keyring']); return; }
   if (role !== 'booth_rep') { manageable = new Set(); return; }
-  await ensureAppCheck();
   const { data } = await listDeskChoices();
   if (revision === manageRevision) manageable = new Set((data.booths || []).map(b => b.id));
 }
