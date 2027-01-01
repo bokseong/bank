@@ -33,7 +33,7 @@ export async function isRootUid(uid) {
   const data = new TextEncoder().encode('festival-root-v1:' + uid);
   const hash = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', data));
   return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('') ===
-    'bf114ce961dbe5b8d2a53eb8ae7de2a2c8a2ba75c8aa834b612eab93f6ef7f63';
+    '3bc240581c977572c8f1c1048d4d394c0f336fad41ce6dfde804657e38923f5e';
 }
 
 export function isProtectedAccount(actorUid, targetUid, target) {
